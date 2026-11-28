@@ -16,7 +16,7 @@ export interface WidgetPrefs {
   proposalWait?: number; clashWait?: number; mute?: boolean; typing?: "sound" | "quiet" | "off"; typeSpeed?: "slow" | "normal" | "fast";
   accent?: Accent; textSize?: "s" | "m" | "l"; taskCount?: number; nextCount?: 1 | 3 | 5; doneHabits?: "dim" | "hide";
   napAfter?: 0 | 5 | 15 | 30 | 60; napNight?: boolean; napRecap?: boolean; napFold?: boolean; popSound?: Pop;
-  xpBar?: "always" | "event"; fx?: "quiet" | "normal" | "festive";
+  xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
   weatherMorning?: boolean; weatherChip?: "noon" | "day" | "off";
 }
 type Pop = "bubble" | "chime" | "off";
@@ -530,10 +530,12 @@ export function Widget() {
               options={(["s", "m", "l"] as const).map((v) => [v, { s: "Мельче", m: "Обычный", l: "Крупнее" }[v],
                 <div className={`wm-ts ts-${v}`}><p className="nx"><em>14:30</em>· Созвон</p><Row t="Купить хлеб" /><Row t="Оплатить свет" /></div>])} />
           </Setting>
-          <Setting title="Опыт и уровень в шапке" hint={p.xpBar === "event"
+          <Setting title="Опыт и уровень в шапке" hint={p.xpBar === "off"
+            ? "Полосы и «ур. N» в шапке нет, «+10 ✦» после галочки не летит; опыт всё равно копится"
+            : p.xpBar === "event"
             ? "Полоса и «ур. N» появляются на несколько секунд после галочки и при наведении на шапку"
             : "Тонкая полоса под часами и «ур. N» видны всегда; после галочки в полосу летит «+10 ✦»"}
-            side={<Segment label="Опыт и уровень в шапке" value={p.xpBar} onPick={(xpBar) => save({ xpBar })} options={[["always", "Всегда"], ["event", "По событию"]]} />} />
+            side={<Segment label="Опыт и уровень в шапке" value={p.xpBar} onPick={(xpBar) => save({ xpBar })} options={[["always", "Всегда"], ["event", "По событию"], ["off", "Нет"]]} />} />
         </section>
 
         <section className="card wp-sec reveal">

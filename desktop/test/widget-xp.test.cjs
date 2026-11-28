@@ -1,5 +1,6 @@
 // Опыт в шапке виджета (renderer/xp.js): уровень считается как на сервере, опрос не дёргает полосу, пока отметка едет,
-// ошибка или отмена возвращают свой опыт, настройка «Опыт и уровень в шапке» (xpBar: always | event) доходит от сайта до виджета.
+// ошибка или отмена возвращают свой опыт, настройка «Опыт и уровень в шапке» (xpBar: always | event | off) доходит от сайта до виджета.
+// «Нет» (29.11.2026): ни полосы, ни «ур. N», ни искр, ни звона, ни прыжка нового уровня; опыт при этом считается дальше.
 // Запуск: node desktop/test/widget-xp.test.cjs
 const fs = require("fs");
 const path = require("path");
@@ -19,12 +20,14 @@ const server = read("server/src/profile.ts");
 
 // --- 1. xpLevel — та же формула, что levelOf на сервере ---
 const els = {};
+const timers = [], tracked = [];
+let reduced = true, chimes = 0;
 const el = (id) => (els[id] ??= { id, textContent: "", title: "", style: {}, offsetWidth: 1, isConnected: true,
   classList: { s: new Set(), add(...c) { c.forEach((x) => this.s.add(x)); }, remove(...c) { c.forEach((x) => this.s.delete(x)); },
     toggle(c, on) { if (on ?? !this.s.has(c)) this.s.add(c); else this.s.delete(c); }, contains(c) { return this.s.has(c); } } });
 const ctx = vm.createContext({ $: (sel) => el(sel.replace("#", "")), cfg: { mute: true, xpBar: "always" }, Date, Math, Number, leavingRows: new Map(),
-  setTimeout: () => 0, clearTimeout: () => {}, matchMedia: () => ({ matches: true }), document: { createElement: () => el("tmp"), body: { append() {} } } });
-vm.runInContext(xpSrc + "\nthis.api = { xpLevel, xpSync, xpGain, xpTake, xpUndo, xpSent, xpHold, xpApplyCfg, get shown() { return xpShown; },"
+  setTimeout: (f) => timers.push(f), clearTimeout: () => {}, matchMedia: () => ({ matches: reduced }), maid: { track: (k) => tracked.push(k) }, AudioContext: function () { chimes++; throw new Error("звук в проверке не нужен"); }, actx: null, document: { createElement: () => el("tmp"), body: { append() {} } } });
+vm.runInContext(xpSrc + "\nthis.api = { xpLevel, xpSync, xpGain, xpTake, xpUndo, xpSent, xpHold, xpApplyCfg, xpPlusEnd, xpComboEnd, get combo() { return xpCombo; }, get shown() { return xpShown; },"
   + " setHold(v) { xpHoldUntil = v; }, setAir(v) { xpAirSum = v; }, get void() { return xpVoid; }, get plus() { return xpPlusSum; } };", ctx);
 const x = ctx.api;
 const levelOf = (xp) => { let level = 1, left = xp; while (left >= 100 + 25 * (level - 1)) { left -= 100 + 25 * (level - 1); level++; } return { level, into: left, need: 100 + 25 * (level - 1) }; };
@@ -85,13 +88,50 @@ ctx.cfg.xpBar = "event"; x.xpApplyCfg();
 check(els.w.classList.contains("xp-event"), "xpBar: event → класс xp-event у панели");
 ctx.cfg.xpBar = "always"; x.xpApplyCfg();
 check(!els.w.classList.contains("xp-event"), "xpBar: always → класса нет");
-check(/xpBar: oneOf\("always", "event"\)/.test(main), "main.js WIDGET_PREFS пропускает xpBar (иначе сайт не сохранит)");
-check(/xpBar: w\.xpBar === "event" \? "event" : "always"/.test(widget), "widget.js loadCfg читает xpBar, по умолчанию «always»");
+check(/xpBar: oneOf\("always", "event", "off"\)/.test(main), "main.js WIDGET_PREFS пропускает xpBar (иначе сайт не сохранит)");
+check(/xpBar: \["event", "off"\]\.includes\(w\.xpBar\) \? w\.xpBar : "always"/.test(widget), "widget.js loadCfg читает xpBar, по умолчанию «always»");
 check(/xpApplyCfg\(\)/.test(widget.match(/function applyCfg\(\)[^]*?\n\}/)?.[0] ?? ""), "applyCfg зовёт xpApplyCfg");
-check(/xpBar\?: "always" \| "event"/.test(site) && /xpBar: "always"/.test(site) && /\["always", "Всегда"\], \["event", "По событию"\]/.test(site), "сайт: тип, значение по умолчанию и выбор «Всегда / По событию»");
+check(/xpBar\?: "always" \| "event" \| "off"/.test(site) && /xpBar: "always"/.test(site) && /\["always", "Всегда"\], \["event", "По событию"\], \["off", "Нет"\]/.test(site), "сайт: тип, значение по умолчанию и выбор «Всегда / По событию / Нет»");
 check(/xpSync\(data\.xp\)/.test(widget.match(/async function load\(\)[^]*?\n\}/)?.[0] ?? ""), "load() отдаёт опыт из /api/today в xpSync");
 check(html.indexOf('src="xp.js"') > 0 && html.indexOf('src="xp.js"') < html.indexOf('src="widget.js"'), "xp.js подключён в widget.html до widget.js");
 for (const id of ["xpLvl", "xpBar", "xpFill"]) check(html.includes(`id="${id}"`), `в шапке есть #${id}`);
+
+// --- 5. «Нет»: уровня и полосы в шапке нет, прибавки не показываются, опыт считается дальше ---
+x.setHold(0); x.setAir(0);
+x.xpSync({ xp: 1180 }); // 7-й уровень, у самого порога 8-го (1225)
+x.xpPlusEnd(); // метка снова «ур. 7»
+ctx.cfg.xpBar = "off"; x.xpApplyCfg();
+check(!els.head.classList.contains("has-xp"), "xpBar: off → у шапки нет has-xp: полосы и «ур. N» не видно, места под них нет");
+check(!els.w.classList.contains("xp-event") && !els.w.classList.contains("xp-show"), "off: ни xp-event, ни xp-show");
+els.w.classList.remove("xp-show"); els.xpBar.classList.remove("glow"); els.xpLvl.classList.remove("up", "gain");
+timers.length = 0; tracked.length = 0; chimes = 0; reduced = false; ctx.cfg.mute = false;
+const lvlText = els.xpLvl.textContent;
+let flew = 0;
+const mark = { isConnected: true, getBoundingClientRect: () => { flew++; return { left: 0, top: 0, width: 10, height: 10 }; } };
+for (let i = 0; i < 5; i++) x.xpGain(mark, "task"); // +50: через порог уровня
+check(x.shown.xp === 1230 && x.shown.level === 8, `off: опыт считается дальше (${JSON.stringify(x.shown)})`);
+check(flew === 0 && x.plus === 0 && !x.combo && els.xpLvl.textContent === lvlText, `off: искра не летит, «+N ✦» нет, серии нет (метка «${els.xpLvl.textContent}»)`);
+for (const f of timers.splice(0)) f();
+x.xpPlusEnd(); x.xpComboEnd();
+check(!els.xpLvl.classList.contains("up") && !els.xpLvl.classList.contains("gain") && !els.xpBar.classList.contains("glow") && !els.w.classList.contains("xp-show"),
+  "off: новый уровень не празднуется, полоса не вспыхивает и не показывается");
+check(chimes === 0 && !tracked.includes("maid.party.level"), `off: звона нет, праздник уровня в счётчик не идёт (${chimes}, ${tracked})`);
+x.setHold(0);
+x.xpSync({ xp: 1300 });
+check(x.shown.xp === 1300 && x.plus === 0 && !els.w.classList.contains("xp-show") && !els.head.classList.contains("has-xp"), "off: прибавка не из виджета тоже молча");
+x.xpTake("task"); x.xpUndo("task", 1); x.xpGain(null, "habit"); x.xpUndo("habit");
+check(x.shown.xp === 1300, "off: снятие, ошибка и возврат считаются как обычно");
+// Выключили посреди серии — серия обрывается молча.
+ctx.cfg.xpBar = "always"; x.xpApplyCfg();
+check(els.head.classList.contains("has-xp") && els.xpLvl.textContent === "ур. 8" && els.xpFill.style.width === "27.3%", `снова «Всегда»: полоса и уровень сразу верные (${els.xpLvl.textContent}, ${els.xpFill.style.width})`);
+x.setHold(0); timers.length = 0; reduced = true;
+x.xpGain(null, "task");
+check(x.plus === 10 && x.combo && els.w.classList.contains("xp-show"), "включено: галочка снова показывает «+10 ✦»");
+ctx.cfg.xpBar = "off"; x.xpApplyCfg();
+check(x.plus === 0 && !x.combo && !els.w.classList.contains("xp-show") && !els.xpLvl.classList.contains("gain") && !els.head.classList.contains("has-xp"), "выключили посреди серии — всё гаснет сразу");
+check(x.shown.xp === 1310, "…а опыт на месте");
+ctx.cfg.xpBar = "always"; x.xpApplyCfg();
+check(/\.w \.head:not\(\.has-xp\) \.xp-tag, \.w \.head:not\(\.has-xp\) \.xp-bar \{ display: none; \}/.test(read("desktop/renderer/style.css")), "без has-xp полоса и метка скрыты");
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

@@ -1,7 +1,9 @@
 // Опыт и уровень в шапке виджета: тонкая полоса под часами, «ур. N» — на её правом конце.
 // Числа — с сервера (/api/today, поле xp; формула — server/src/profile.ts xpOf). Галочка в виджете сразу пускает искру «+10 ✦»
 // в полосу, не дожидаясь опроса; сервер потом только подтверждает. Настройка «Опыт и уровень в шапке» (cfg.xpBar):
-// «always» — полоса видна всегда, приглушённо; «event» — появляется на несколько секунд после прибавки (и при наведении на шапку).
+// «always» — полоса видна всегда, приглушённо; «event» — появляется на несколько секунд после прибавки (и при наведении на шапку);
+// «off» — в шапке нет ни полосы, ни «ур. N», и прибавки не показываются: ни искры, ни «+N ✦», ни звона, ни прыжка нового уровня.
+// Опыт при этом считается как всегда (сервер — по отметкам, xpShown здесь идёт следом молча): включат снова — числа сразу верные.
 
 // Сколько даёт галочка — как XP на сервере (server/src/profile.ts): задача 10, привычка 5.
 const XP_GAIN = { task: 10, habit: 5 };
@@ -21,6 +23,9 @@ let xpPlusTimer = 0;
 let xpAirSum = 0; // сколько опыта сейчас летит искрами
 let xpVoid = 0; // сколько из летящих уже отменили (сняли галочку на лету) — такие садятся молча
 
+// «Опыт и уровень в шапке: Нет».
+const xpOff = () => cfg.xpBar === "off";
+
 // Уровень по опыту — копия levelOf из server/src/profile.ts.
 function xpLevel(xp) {
   let level = 1;
@@ -37,8 +42,9 @@ function xpDraw() {
   const head = $("#head");
   const fill = $("#xpFill");
   if (!head || !fill) return;
-  head.classList.toggle("has-xp", Boolean(xpShown));
+  head.classList.toggle("has-xp", Boolean(xpShown) && !xpOff());
   if (!xpShown) return;
+  if (xpOff()) { xpDrawnLevel = 0; return; } // включат снова — полоса встанет сразу, без «дозаполнения» пропущенных уровней
   if (!xpPlusSum) $("#xpLvl").textContent = `ур. ${xpShown.level}`;
   const width = `${Math.min(100, Math.round((xpShown.into / xpShown.need) * 1000) / 10)}%`;
   clearTimeout(xpFillTimer);
@@ -87,6 +93,7 @@ function xpGain(from, kind) {
   xpHoldUntil = Date.now() + XP_HOLD_MS;
   if (!xpPlusSum && !xpCombo) xpPlusLevel = xpShown.level;
   xpShown = xpLevel(xpShown.xp + n);
+  if (xpOff()) return;
   const first = !xpCombo;
   if (first) xpCombo = { sum: 0, timer: 0 };
   xpCombo.sum += n;
@@ -165,7 +172,7 @@ function xpFly(from, text, done) {
 // Метка уровня на время серии показывает «+N ✦» (в серии растёт одно число), потом снова «ур. N»; вырос уровень — подпрыгивает.
 function xpPlus(n) {
   const l = $("#xpLvl");
-  if (!l) return;
+  if (!l || xpOff()) return;
   xpPlusSum += n;
   l.textContent = `+${xpPlusSum} ✦`;
   l.classList.add("gain");
@@ -210,7 +217,7 @@ function xpChime() {
 // Новый уровень: метка подпрыгивает и светится. Церемония — отдельной задачей (ревью 20.11, «Поклон»).
 function xpLevelUp() {
   const l = $("#xpLvl");
-  if (!l) return;
+  if (!l || xpOff()) return;
   maid.track?.("maid.party.level"); // новый уровень — в счётчик «Рины» (usage.js)
   l.classList.remove("up");
   void l.offsetWidth;
@@ -221,13 +228,24 @@ function xpLevelUp() {
 // «По событию»: показать полосу на время. В режиме «всегда» — просто ярче на это время.
 function xpPeek(ms = XP_SHOW_MS) {
   const w = $("#w");
-  if (!w) return;
+  if (!w || xpOff()) return;
   w.classList.add("xp-show");
   clearTimeout(xpShowTimer);
   xpShowTimer = setTimeout(() => w.classList.remove("xp-show"), ms);
 }
 
-// Настройка из cfg (widget.js applyCfg).
+// Настройка из cfg (widget.js applyCfg). «Нет» посреди серии — серия обрывается молча: без звона и без прыжка уровня.
 function xpApplyCfg() {
-  $("#w")?.classList.toggle("xp-event", cfg.xpBar === "event");
+  const w = $("#w");
+  w?.classList.toggle("xp-event", cfg.xpBar === "event");
+  if (xpOff()) {
+    clearTimeout(xpCombo?.timer);
+    xpCombo = null;
+    clearTimeout(xpPlusTimer);
+    xpPlusSum = 0;
+    clearTimeout(xpShowTimer);
+    w?.classList.remove("xp-show");
+    $("#xpLvl")?.classList.remove("gain", "up");
+  }
+  xpDraw();
 }

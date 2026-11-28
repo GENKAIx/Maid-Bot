@@ -1305,7 +1305,7 @@ const WIDGET_PREFS = {
   napFold: (v) => typeof v === "boolean",
   popSound: oneOf("bubble", "chime", "off"),
   fx: oneOf("quiet", "normal", "festive"),
-  xpBar: oneOf("always", "event"),
+  xpBar: oneOf("always", "event", "off"),
   weatherMorning: (v) => typeof v === "boolean",
   weatherChip: oneOf("noon", "day", "off"),
   sections: (v) => v && typeof v === "object" && Object.entries(v).every(([k, x]) => ["next", "habits", "tasks"].includes(k) && typeof x === "boolean"),
