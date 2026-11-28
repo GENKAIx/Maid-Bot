@@ -63,3 +63,31 @@ test("мысль стоиков: своя каждый день, подписи 
   const days = Array.from({ length: 60 }, (_, i) => stoicOfDay(new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10)).text);
   assert.equal(new Set(days).size, 60);
 });
+
+// 29.11.2026: утром 27.11 строка про день пришла оборванной («…здравого смысла. Список нуж») — модели не хватило длины ответа.
+test("утро: строка про день оборвана на полуслове — остаются законченные предложения, напутствие — мысль дня", async () => {
+  const [text] = await morning(async () => JSON.stringify({ fact: "Сегодня Чёрная пятница: день, когда корзины наполняются быстрее, чем остаётся здравого смысла. Список нуж" }));
+  assert.ok(text?.includes("чем остаётся здравого смысла.\n"), text);
+  assert.ok(!text.includes("Список нуж"), `обрывок попал в утро:\n${text}`);
+  assert.ok(text.endsWith(`💭 ${stoicOfDay(DAY).text}`), text);
+});
+
+test("утро: оборвано единственное предложение — строки нет совсем; целая строка с «!» или эмодзи в конце остаётся", async () => {
+  const [cut] = await morning(async () => JSON.stringify({ fact: "Сегодня День философии, и это пов", wish: "Едь спокойно и не тра" }));
+  assert.ok(cut && !cut.includes("День философии") && cut.endsWith(`💭 ${stoicOfDay(DAY).text}`), cut);
+  const [whole] = await morning(async () => JSON.stringify({ fact: "Сегодня День философии — думаем! 🤔", wish: "Едь спокойно, хозяин 😌" }));
+  assert.ok(whole?.includes("Сегодня День философии — думаем! 🤔\n") && whole.endsWith("💭 Едь спокойно, хозяин 😌"), whole);
+});
+
+test("утро: строка длиннее предела режется до целого предложения, а не посреди фразы", async () => {
+  const first = "Сегодня День философии — самое время подумать.";
+  const [text] = await morning(async () => JSON.stringify({ fact: `${first} ${"Очень длинное продолжение без конца ".repeat(10)}`, wish: "Едь спокойно." }));
+  assert.ok(text?.includes(`${first}\n`), text);
+  assert.ok(!text.includes("продолжение"), text);
+});
+
+test("утро: запрос к модели идёт с запасом длины — у модели с «обдумыванием» 500 кончались посреди фразы", async () => {
+  let max = 0;
+  await morning(async (_m, opts) => ((max = opts?.maxTokens ?? 0), JSON.stringify({ fact: "Факт.", wish: "Совет." })));
+  assert.ok(max >= 1500, `maxTokens ${max}`);
+});

@@ -2,7 +2,7 @@ import type { Store, User } from "./db.ts";
 import type { LlmCall } from "./llm.ts";
 import { persona } from "./personas.ts";
 import { prompt, setPromptPreview } from "./prompts.ts";
-import { esc, eventLine, taskLine } from "./report.ts";
+import { esc, eventLine, taskLine, wholeSentences } from "./report.ts";
 import { humanDay } from "./time.ts";
 import { weatherFor, type WeatherView } from "./weather.ts";
 
@@ -83,9 +83,19 @@ export function stoicOfDay(day: string) {
 }
 
 const LINE_MAX = 240;
+/** Потолок длины ответа модели на утро. С запасом: у модели с «обдумыванием» в него входят и токены размышления — при 500 ответ
+ *  кончался посреди фразы («…здравого смысла. Список нуж», 27.11.2026), а напутствие и погода не приходили вовсе. */
+const MORNING_MAX_TOKENS = 1500;
+/** Одна строка утра от модели. Строка без конца предложения (нет . ! ? … или эмодзи в конце) — оборвана: остаются только её
+ *  законченные предложения, нет ни одного — пусто (сработает запасной вариант). Длиннее LINE_MAX — до последнего целого предложения
+ *  в пределе; нет и его — по слову с «…». */
 const oneLine = (v: unknown) => {
   const line = typeof v === "string" ? v.trim().replace(/\s*\n+\s*/g, " ") : "";
-  return line.length > LINE_MAX ? `${line.slice(0, LINE_MAX).replace(/\s+\S*$/, "")}…` : line;
+  if (line.length > LINE_MAX) {
+    const cut = line.slice(0, LINE_MAX).replace(/\s+\S*$/, "");
+    return wholeSentences(cut) || `${cut}…`;
+  }
+  return /[\p{Extended_Pictographic}\uFE0F]$/u.test(line) ? line : wholeSentences(line);
 };
 
 /** Строка модели о погоде годится, только если все её числа есть в фактах прогноза: выдуманных градусов и часов не пускаем. */
@@ -122,7 +132,7 @@ async function dayWords(llm: LlmCall | null, u: User, today: string, thought: st
         content: morningAsk(persona(u.persona, u).voice, today, Boolean(wx)),
       },
       { role: "user", content: `Мысль дня: ${thought}\nПланы на сегодня: ${plans.join("; ") || "нет"}${wx ? `\nПогода (факты): ${wx.facts}` : ""}` },
-    ], { json: true, temperature: 0.8, maxTokens: 500, kind: "summary" });
+    ], { json: true, temperature: 0.8, maxTokens: MORNING_MAX_TOKENS, kind: "summary" });
     const o = JSON.parse(text) as { fact?: unknown; wish?: unknown; weather?: unknown };
     const weather = wx ? oneLine(o.weather) : "";
     return { fact: oneLine(o.fact), wish: oneLine(o.wish), weather: wx && weatherLineOk(weather, wx.facts) ? weather : "" };
