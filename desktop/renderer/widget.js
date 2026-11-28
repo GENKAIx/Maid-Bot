@@ -1838,7 +1838,7 @@ function render() {
     renderCourses();
     return;
   }
-  $("#day").textContent = humanDay(data.day);
+  $("#day").textContent = wxDay(data.day);
   $("#miniClock").title = miniDay(data.day);
   // Ближайшие планы — одним списком на сутки вперёд: сегодняшние (не начавшиеся больше 30 мин назад) и планы со временем
   // из следующих дней в пределах NEXT_WINDOW ч. Ближайший, если до него не больше HERO_FAR мин или он идёт, — выделенной
@@ -3162,7 +3162,7 @@ async function loadCfg() {
     napAfter: [0, 5, 15, 30, 60].includes(w.napAfter) ? w.napAfter : 15, napNight: w.napNight !== false, napRecap: w.napRecap !== false, napFold: w.napFold !== false,
     popSound: ["chime", "off"].includes(w.popSound) ? w.popSound : "bubble", xpBar: w.xpBar === "event" ? "event" : "always",
     fx: ["quiet", "festive"].includes(w.fx) ? w.fx : "normal",
-    weatherMorning: w.weatherMorning !== false, weatherChip: ["day", "off"].includes(w.weatherChip) ? w.weatherChip : "noon" }; // «plans» — с тех пор, как появился список (старое «clock» не переносим: по умолчанию теперь список)
+    weatherMorning: w.weatherMorning !== false, weatherChip: ["noon", "day"].includes(w.weatherChip) ? w.weatherChip : "off" }; // «plans» — с тех пор, как появился список (старое «clock» не переносим: по умолчанию теперь список)
   if (w.bedtime !== undefined || w.morning !== undefined) oldSleep = { bed: w.bedtime, wake: w.morning };
   // «Звуки выключены» раньше жили в localStorage виджета — переносим в настройки один раз.
   if (w.mute === undefined && localStorage.getItem("maid.mute")) {

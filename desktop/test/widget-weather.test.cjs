@@ -5,6 +5,8 @@
 // через WX_FX_MS угасает и снимается (часы поддельные), повтор — с начала, «тихо» / меньше движения / свёрнут / спит — нет.
 // Этап 15 (26.11.2026): опасная погода — сцена по danger (снег вбок только в метель), слой и над облачком, края над прозрачным
 // окном гаснут маской, путь частиц — до низа слоя (--fh), место — заново после раскрытия виджета, признак погоды из быстрой записи.
+// Погода в шапке по умолчанию выключена (29.11.2026): плашки нет — дата целиком («29 ноября, Вс»); плашка видна — дата короче
+// («29 нояб., Вс», wxDay) и шапка в одну строку; прежний выбор у старых установок сбрасывается один раз (main.js weatherChipVer).
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -14,11 +16,11 @@ const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..", "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const src = read("desktop/renderer/weather.js"), widget = read("desktop/renderer/widget.js"), main = read("desktop/src/main.js");
-const html = read("desktop/renderer/widget.html"), site = read("web/src/screens/Widget.tsx");
+const html = read("desktop/renderer/widget.html"), site = read("web/src/screens/Widget.tsx"), common = read("desktop/renderer/common.js");
 
 const store = {};
 const said = [], posted = [], reacted = [];
-let bubbleHidden = true, bubbleRect = null;
+let bubbleHidden = true, bubbleRect = null, chipEl = null;
 // Маленький DOM: узлы с классами и детьми, место на экране — у #stage, #w и #maid.
 function node(tag) {
   const cls = new Set();
@@ -35,6 +37,8 @@ function node(tag) {
 }
 const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
 const stage = node("div"), panel = node("div"), maidEl = node("div");
+const dayEl = node("span"), headEl = node("div");
+dayEl.after = (c) => { chipEl = c; };
 stage.rect = box(0, 0, 620, 760); panel.rect = box(288, 300, 324, 452); maidEl.rect = box(400, 90, 196, 210);
 // Поддельные часы: setTimeout/clearTimeout идут по clock, advance(ms) прогоняет срок.
 let clock = 0, timers = [], tid = 0;
@@ -55,7 +59,7 @@ let reduced = false;
 const ctx = {
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   document: { addEventListener: () => {}, querySelectorAll: () => [], createElement: node },
-  $: (q) => (q === "#bubble" ? { classList: { contains: () => bubbleHidden }, getBoundingClientRect: () => bubbleRect ?? box(0, 0, 0, 0) } : q === "#stage" ? stage : q === "#w" ? panel : q === "#maid" ? maidEl : null),
+  $: (q) => (q === "#bubble" ? { classList: { contains: () => bubbleHidden }, getBoundingClientRect: () => bubbleRect ?? box(0, 0, 0, 0) } : q === "#stage" ? stage : q === "#w" ? panel : q === "#maid" ? maidEl : q === "#day" ? dayEl : q === "#head" ? headEl : q === "#wxChip" ? chipEl : null),
   setTimeout: fakeSet, clearTimeout: fakeClear, matchMedia: () => ({ matches: reduced }),
   touring: false, collapsed: false,
   say: (text, o = {}) => said.push({ text, ...o }), react: (m) => reacted.push(m), play: () => {}, errText: (e) => String(e.message),
@@ -64,9 +68,10 @@ const ctx = {
   daySleep: { wakeMin: 7 * 60 }, cfg: { weatherMorning: true, weatherChip: "noon", fx: "normal" }, data: { day: "2026-11-21" }, napping: false,
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay };
+vm.runInContext(common.slice(common.indexOf("const MONTHS"), common.indexOf("function dur(")), ctx); // MONTHS, WD, humanDay — как в окне
+vm.runInContext(`${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
   this.consts = { WX_FX_MS, WX_FX_FADE };`, ctx);
-const { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay } = ctx.fns;
+const { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw } = ctx.fns;
 
 const at = (h, m = 0) => new Date(2026, 10, 21, h, m);
 const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", text: "С обеда метель. А у вас шиномонтаж в 18:00 — может, перенесём?", pose: "worried", emotion: "worried",
@@ -110,8 +115,27 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(wxShowing(at(11, 59)) && !wxShowing(at(12)), "до полудня");
   ctx.cfg.weatherChip = "day";
   check(wxShowing(at(18)), "весь день");
+  // Дата в шапке: плашка видна — короче («29 нояб., Вс»), чтобы шапка осталась в одну строку; плашки нет — целиком, как раньше.
+  ctx.data.day = "2026-11-29";
+  ctx.set({ ...STORM, day: "2026-11-29" });
+  check(wxDay("2026-11-29", at(18)) === "29 нояб., Вс", `плашка видна — дата короче: ${wxDay("2026-11-29", at(18))}`);
+  const shortAll = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => wxDay(`2026-${String(m).padStart(2, "0")}-01`, at(18)).split(" ")[1]).join(" ");
+  check(shortAll === "янв., февр., марта, апр., мая, июня, июля, авг., сент., окт., нояб., дек.,", `короткие месяцы: ${shortAll}`);
+  wxDraw(at(18));
+  check(dayEl.textContent === "29 нояб., Вс" && chipEl && !chipEl.classList.contains("hidden") && chipEl.textContent === "🌬 −4°" && headEl.classList.contains("wx-on"),
+    `wxDraw: плашка и короткая дата (${dayEl.textContent} · ${chipEl?.textContent})`);
+  ctx.cfg.weatherChip = "noon";
+  check(wxDay("2026-11-29", at(11)) === "29 нояб., Вс" && wxDay("2026-11-29", at(12)) === "29 ноября, Вс", "до полудня: после полудня плашки нет — дата целиком");
   ctx.cfg.weatherChip = "off";
   check(!wxShowing(at(8)), "нет");
+  check(wxDay("2026-11-29", at(8)) === "29 ноября, Вс", `плашка выключена — дата целиком: ${wxDay("2026-11-29", at(8))}`);
+  wxDraw(at(8));
+  check(dayEl.textContent === "29 ноября, Вс" && chipEl.classList.contains("hidden") && !headEl.classList.contains("wx-on"), `wxDraw без плашки: ${dayEl.textContent}`);
+  ctx.cfg.weatherChip = "day";
+  ctx.set(null);
+  check(wxDay("2026-11-29", at(8)) === "29 ноября, Вс", "включено, но погоды нет (нет города) — дата целиком");
+  ctx.data.day = "2026-11-21";
+  ctx.cfg.weatherChip = "off";
   ctx.set(null);
   check(!wxShowing(at(8)) && !wxGreetDue(at(8)), "нет города — нет погоды");
 
@@ -242,7 +266,12 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(/if \(!news\.length && wxGreet\(\)\) return;/.test(widget), "подъём: погода вместо «С возвращением»");
   check(/daySleepSync\(data\);[^\n]*\n\s*wxLoad\(\);/.test(widget), "опрос погоды из load()");
   check(/\n  wxDraw\(\);[^\n]*\n\}/.test(widget), "wxDraw в конце render()");
-  check(/weatherMorning: w\.weatherMorning !== false, weatherChip: \["day", "off"\]\.includes\(w\.weatherChip\) \? w\.weatherChip : "noon"/.test(widget), "loadCfg");
+  check(/weatherMorning: w\.weatherMorning !== false, weatherChip: \["noon", "day"\]\.includes\(w\.weatherChip\) \? w\.weatherChip : "off"/.test(widget), "loadCfg: погода в шапке по умолчанию выключена");
+  check(/\$\("#day"\)\.textContent = wxDay\(data\.day\);/.test(widget) && !/\$\("#day"\)\.textContent = humanDay/.test(widget), "render: дата в шапке — через wxDay");
+  check(/\.w \.head #day \{ flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(css), "дата в шапке не переносится на вторую строку");
+  check(/\.w \.head\.wx-on \{/.test(css), "шапка с плашкой — плотнее (wx-on)");
+  check(/weatherChipVer \?\? 1\) < 2\) \{\n\s*delete settings\.widget\.weatherChip;\n\s*settings\.widget\.weatherChipVer = 2;/.test(main), "main.js: прежний выбор «Погода в шапке» сбрасывается один раз");
+  check(/weatherMorning: true, weatherChip: "off",/.test(site) && /options=\{\[\["off", "Нет"\], \["noon", "До полудня"\], \["day", "Весь день"\]\]\}/.test(site), "сайт: по умолчанию «Нет»");
   check(/weatherMorning: \(v\) => typeof v === "boolean",\n  weatherChip: oneOf\("noon", "day", "off"\),/.test(main), "WIDGET_PREFS");
   check(html.indexOf('src="weather.js"') > 0 && html.indexOf('src="weather.js"') < html.indexOf('src="widget.js"'), "weather.js до widget.js");
   check(/weatherMorning/.test(site) && /weatherChip/.test(site) && /weather_rain/.test(site), "настройки на сайте");

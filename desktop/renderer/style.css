@@ -570,7 +570,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .head { display: flex; gap: 10px; align-items: baseline; cursor: grab; margin: -12px -14px 0; padding: 12px 14px 4px; border-radius: 16px 16px 0 0; }
 .w .head:hover { background: rgba(255, 255, 255, .03); }
 .w .head.dragging, .maid.dragging { cursor: grabbing; }
-.w .head #day { flex: 1; }
+.w .head #day { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w .gear { align-self: center; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 9px; background: transparent; border-color: transparent; color: var(--muted); cursor: pointer; }
 .w .fold-btn + .gear { margin-left: -6px; }
 .w .gear:hover, .w .gear.on { background: var(--panel-2); color: var(--text); }
@@ -1547,6 +1547,8 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 /* Погода (weather.js, 21.11.2026): плашка в шапке, значок у задетого плана, частицы над панелью. */
 .w .head .wx-chip { flex: none; align-self: center; font-size: 12px; line-height: 1; padding: 3px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: var(--text); white-space: nowrap; cursor: default; }
 .w .head .wx-chip.hidden { display: none; }
+/* Плашка видна (weather.js wxDraw) — шапка плотнее, чтобы короткая дата («20 марта, Сб») и «🌨 −12°» встали в одну строку. */
+.w .head.wx-on { gap: 6px; }
 .nx .nx-wx { flex: none; margin-left: 6px; font-size: 12px; opacity: .9; }
 /* Сцена погоды (weather.js wxFx, 26.11.2026) — из макета docs/review/погода-утром-2026-11-20.html («Шесть утр», «Новое»): формы,
    количество и формы те же. Слой — в #stage над панелью, горничной и облачком (место, панель в слое --pl/--pt/--pw и путь частиц

@@ -122,6 +122,17 @@ test("старый открытый ключ в файле шифруется п
   assert.ok(h.disk().tokenEnc);
 });
 
+test("«Погода в шапке» теперь по умолчанию выключена: прежний выбор сбрасывается один раз, новый — остаётся", async (t) => {
+  const h = await start(t, { settings: loggedIn(SERVER, { widget: { show: true, weatherChip: "day", weatherMorning: false } }), keep: true });
+  assert.equal(h.disk().widget.weatherChip, undefined, "прежний выбор убран");
+  assert.equal(h.disk().widget.weatherChipVer, 2);
+  assert.equal(h.disk().widget.weatherMorning, false, "остальные настройки погоды не тронуты");
+  await h.invoke("settings:set", [{ widget: { weatherChip: "day" } }]);
+  t.after(() => fs.rmSync(h.app.paths.appData, { recursive: true, force: true }));
+  const again = await start(t, { userData: h.app.paths.appData });
+  assert.equal(again.disk().widget.weatherChip, "day", "выбранное после сброса переживает перезапуск");
+});
+
 test("окно не может поменять адрес сервера и ключ через «сохранить настройки»", async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER) });
   await h.invoke("settings:set", [{ server: "https://evil.example", token: "x" }]);

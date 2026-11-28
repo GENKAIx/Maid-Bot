@@ -131,6 +131,12 @@ function loadSettings() {
       settings.widget.taskCountVer = 2;
       saveSettings();
     }
+    // До 29.11.2026 плашка погоды в шапке виджета была видна до полудня — теперь по умолчанию выключена: прежний выбор сбросить один раз.
+    if ((settings.widget.weatherChipVer ?? 1) < 2) {
+      delete settings.widget.weatherChip;
+      settings.widget.weatherChipVer = 2;
+      saveSettings();
+    }
     // До 0.1.44 Hearthstone и Deadlock в списке игр не было — новый трекер писал их в программы. Дописать один раз.
     if ((settings.tracker.gamesVer ?? 1) < 2) {
       settings.tracker.games = addMissingGames(settings.tracker.games ?? []);

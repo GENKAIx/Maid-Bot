@@ -91,7 +91,7 @@ const DEFAULTS: Required<WidgetPrefs> = {
   plans: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal",
   accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim",
   napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", xpBar: "always", fx: "normal",
-  weatherMorning: true, weatherChip: "noon",
+  weatherMorning: true, weatherChip: "off",
 };
 const ACCENTS: [Accent, string][] = [["violet", "Сиреневый"], ["blue", "Голубой"], ["green", "Мятный"], ["pink", "Розовый"], ["amber", "Янтарный"]];
 const SECTIONS: [keyof NonNullable<WidgetPrefs["sections"]>, string][] = [["next", "Ближайший план"], ["habits", "Привычки"], ["tasks", "Задачи"]];
@@ -616,8 +616,10 @@ export function Widget() {
             side={<button type="button" className="link" onClick={() => navigate("/persona")}>Указать</button>} />}
           <Setting title="Говорить о погоде утром" hint="Первая фраза после подъёма — погода и дело, которое она задевает"
             side={<Toggle label="Говорить о погоде утром" on={p.weatherMorning} set={(weatherMorning) => save({ weatherMorning })} />} />
-          <Setting title="Погода в шапке" hint="Значок и температура рядом с датой, снег или дождь над панелью"
-            side={<Segment label="Погода в шапке" value={p.weatherChip} onPick={(weatherChip) => save({ weatherChip })} options={[["noon", "До полудня"], ["day", "Весь день"], ["off", "Нет"]]} />} />
+          <Setting title="Погода в шапке" hint={p.weatherChip === "off"
+            ? "Плашки нет, дата в шапке целиком: «29 ноября, Вс»"
+            : "Значок и температура рядом с датой; дата при этом короче: «29 нояб., Вс»"}
+            side={<Segment label="Погода в шапке" value={p.weatherChip} onPick={(weatherChip) => save({ weatherChip })} options={[["off", "Нет"], ["noon", "До полудня"], ["day", "Весь день"]]} />} />
           {wx && <Setting title="Предупредить о дожде за час" hint="Если план на улице попадает под дождь — сообщение за час. На всех устройствах"
             side={<Toggle label="Предупредить о дожде за час" on={wx.rain} set={(rain) => void saveRain(rain)} />} />}
         </section>
