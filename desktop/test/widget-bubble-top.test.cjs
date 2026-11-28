@@ -28,7 +28,14 @@ const bubble = {
     return { bottom, top: bottom - Math.min(tall, Number.isFinite(room) ? room : Infinity) };
   },
 };
-const ctx = { $: () => bubble, screenY: 500, screen: { availTop: 0 }, Math, parseFloat };
+// Ряд горничной (#perch): всё, что ниже верха панели, срезано (style.css, .perch clip-path) — линия среза на 70 px ниже
+// обычного низа облачка (его отступ снизу). В режиме «вниз» и без горничной среза нет (clip = "none").
+let clip = "inset(-400px -400px 26px -400px)", line = null; // line — линия среза в окне; null — base + 70
+const perch = { getBoundingClientRect: () => ({ bottom: (line ?? base + 70) + 26 }) };
+const ctx = {
+  $: (q) => (q === "#perch" ? perch : bubble), screenY: 500, screen: { availTop: 0 }, Math, parseFloat, Number, Infinity,
+  getComputedStyle: () => ({ clipPath: clip, marginBottom: "-26px" }),
+};
 vm.createContext(ctx);
 const drop = () => parseFloat(props.get("--drop")) || 0;
 const onScreenTop = () => ctx.screenY + bubble.getBoundingClientRect().top - ctx.screen.availTop;
@@ -63,6 +70,46 @@ try {
   base = 340; // планы спрятали — облачко снова во весь рост
   ctx.fitBubble();
   check(bubble.getBoundingClientRect().top === 40, `облачко не выросло обратно: верх на ${bubble.getBoundingClientRect().top}`);
+
+  // 29.11.2026: развёрнутый виджет у верха экрана, длинная сводка (облачко 272 px). Над панелью — только голова горничной
+  // (верх экрана в окне на 188, верх панели на 372): облачко опускалось на 162 px и уходило под срез ряда горничной — конец
+  // текста и кнопки пропадали. Теперь оно садится на верх панели и укорачивается: целиком между верхом экрана и панелью.
+  const cut = 372;
+  line = cut; base = 302; tall = 272;
+  props.clear();
+  ctx.screenY = -188;
+  ctx.fitBubble();
+  ctx.fitBubble();
+  let q = bubble.getBoundingClientRect();
+  check(q.bottom <= cut, `высокое облачко у верха экрана ушло под срез: низ ${q.bottom}, срез ${cut}`);
+  check(onScreenTop() >= 0 && onScreenTop() <= 8, `высокое облачко у верха экрана: верх на ${onScreenTop()}`);
+  check(Math.abs(parseFloat(props.get("--room")) - 180) <= 2, `потолок высоты у верха экрана: ${props.get("--room")}`);
+  ctx.fitBubble(); // повторная проверка ничего не меняет
+  check(drop() === 70 && bubble.getBoundingClientRect().bottom === q.bottom, `облачко у верха экрана дрожит: ${drop()}`);
+
+  tall = 140; // короткая реплика там же: опускается сколько нужно и не укорачивается
+  props.clear();
+  ctx.fitBubble();
+  ctx.fitBubble();
+  q = bubble.getBoundingClientRect();
+  check(q.bottom - q.top === 140, `короткое облачко у верха экрана укоротилось: ${q.bottom - q.top}`);
+  check(onScreenTop() >= 0 && onScreenTop() <= 8 && q.bottom <= cut, `короткое облачко у верха экрана: верх ${onScreenTop()}, низ ${q.bottom}`);
+
+  tall = 272; // окно отпустили на середину экрана — облачко снова во весь рост на своём месте
+  ctx.screenY = 300;
+  ctx.fitBubble();
+  ctx.fitBubble();
+  q = bubble.getBoundingClientRect();
+  check(drop() === 0 && q.bottom - q.top === 272, `облачко не выросло после верха экрана: сдвиг ${drop()}, высота ${q.bottom - q.top}`);
+
+  clip = "none"; // режим «вниз» и виджет без горничной: среза нет — облачко опускается на всё ушедшее, как раньше
+  props.clear();
+  ctx.screenY = -188;
+  ctx.fitBubble();
+  ctx.fitBubble();
+  q = bubble.getBoundingClientRect();
+  check(onScreenTop() >= 0 && onScreenTop() <= 8 && q.bottom - q.top === 272, `без среза: верх ${onScreenTop()}, высота ${q.bottom - q.top}`);
+  clip = "inset(-400px -400px 26px -400px)";
 
   classes.add("hidden");
   ctx.screenY = -300;

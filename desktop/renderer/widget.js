@@ -2868,7 +2868,10 @@ function placeBubble() {
   st.classList.toggle("bubble-up", top >= BUBBLE_UP_GAP);
 }
 // Окно у верха экрана: прозрачный верх окна разрешено уводить за край (main.js, widgetBounds), а с ним уходил и верх высокого
-// облачка. Тогда облачко опускается ровно на ушедшее (может накрыть верх панели) и возвращается, когда окно ниже.
+// облачка. Тогда облачко опускается ровно на ушедшее и возвращается, когда окно ниже. Ниже верха панели ему нельзя: ряд
+// горничной там срезан (style.css, .perch clip-path) — 29.11.2026 длинная сводка у верха экрана уходила под срез, конец текста
+// и кнопки пропадали. Опускается до верха панели (на отступ облачка, 70 px), а что не поместилось между верхом экрана и
+// панелью — укорачивается (--room). Где среза нет (режим «вниз», виджет без горничной) — опускается на всё ушедшее.
 // Окно двигает main.js, событий о сдвиге здесь нет — проверка раз в 250 мс, пока облачко видно, и при смене его размера.
 // Свёрнутый виджет с выдвинутыми «Планами на день»: облачко поднимается выше верха окна (окно на экране целиком) — тогда оно
 // укорачивается сверху (--room, текст и карточки листаются), низ на месте.
@@ -2882,9 +2885,17 @@ function fitBubble() {
   if (b._jolt?.playState === "running") return; // облачко трясётся (wordfxJolt) — замер был бы с поворотом; перемерит по окончании
   const r = b.getBoundingClientRect();
   const top = screenY + r.top - was - (screen.availTop ?? 0);
-  const drop = Math.max(0, Math.ceil(4 - top));
+  const perch = $("#perch");
+  const cs = getComputedStyle(perch);
+  // Сколько облачку можно опуститься: от его обычного низа до линии среза ряда горничной (верх панели).
+  const maxDrop = cs.clipPath === "none" ? Infinity : Math.max(0, Math.floor(perch.getBoundingClientRect().bottom + parseFloat(cs.marginBottom) - (r.bottom - was)));
+  const drop = Math.min(Math.max(0, Math.ceil(4 - top)), maxDrop);
   if (drop !== was) b.style.setProperty("--drop", `${drop}px`);
-  const room = `${Math.max(120, Math.floor(r.bottom - was + drop - 4))}px`;
+  // Потолок высоты не зависит от нынешней высоты облачка (иначе укороченное не вырастало бы обратно): от верха окна, а когда
+  // верх окна ушёл за экран дальше, чем облачко может опуститься, — меньше на этот остаток.
+  const gone = Math.max(0, (screen.availTop ?? 0) - screenY); // столько верха окна за краем экрана
+  const lift = Number.isFinite(maxDrop) ? -Math.max(0, gone - maxDrop) : drop;
+  const room = `${Math.max(120, Math.floor(r.bottom - was + lift - 4))}px`;
   if (b.style.getPropertyValue("--room") !== room) b.style.setProperty("--room", room);
   // Слова с характером и походка букв у текста, который помещается (say: data-fits): тексту снимают обрезку, только пока
   // облачко не упёрлось в потолок высоты (иначе текст должен листаться).
