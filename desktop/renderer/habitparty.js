@@ -217,13 +217,22 @@ function hpCourseSalute(el) {
   setTimeout(() => el.classList.remove("party"), 700);
   hpSaluteFrom(pick, () => say(line("courseDone"), { emotion: "proud", ms: 7000, mood: "bow" }));
 }
-// Кометы от источников (отметки, дни курса) летят к Рине, потом подсветка панели и три залпа над ней; done — облачко после залпов.
+// Куда летят кометы и где рвутся залпы: сбоку от Рины на высоте её головы (макет ревью: точка слева от фигурки, на 0,8 её ширины
+// от края) — слева при горничной справа, справа при горничной слева; не на самой фигурке. away — сдвиг залпа от Рины (минус — к ней).
+// Точка не уходит за край окна ближе 56 px: там частицы обрезались бы.
+function hpAim(f, left, vw, away = 0, dy = 0) {
+  const x = left ? f.right + f.width * 0.8 + away : f.left - f.width * 0.8 - away;
+  return { x: Math.min(vw - 56, Math.max(56, x)), y: f.top + f.height * 0.32 + dy };
+}
+// Кометы от источников (отметки, дни курса) летят к точке сбоку от Рины (hpAim), потом подсветка панели и три залпа там же;
+// done — облачко после залпов.
 function hpSaluteFrom(from, done) {
   const face = $("#face");
   const still = hpStill();
   animUntil = Math.max(animUntil, Date.now() + from.length * 80 + 900); // список не перерисовывать, пока летят кометы
   const f = face?.getBoundingClientRect();
-  const to = f?.width ? { x: f.left + f.width * 0.5, y: f.top + f.height * 0.32 } : null;
+  const left = cfg.side === "left";
+  const to = f?.width ? hpAim(f, left, innerWidth) : null;
   const cols = ["#4fd09a", "#b79cff", "#ffb36b"];
   from.forEach((m, i) => {
     setTimeout(() => {
@@ -238,7 +247,7 @@ function hpSaluteFrom(from, done) {
     hpAgain($("#w"), "hp-lit");
     if (to) {
       const shots = [[0, 0, 0], [300, 46, -14], [580, -34, 18]];
-      shots.forEach(([at, dx, dy], k) => setTimeout(() => hpSalvo(to.x + dx, to.y + dy, k, still), at));
+      shots.forEach(([at, away, dy], k) => setTimeout(() => { const p = hpAim(f, left, innerWidth, away, dy); hpSalvo(p.x, p.y, k, still); }, at));
     }
     setTimeout(done, 1300);
   }, from.length * 80 + 800);
@@ -294,7 +303,7 @@ function hpConfetti(over, n) {
     c.style.animationDelay = `${Math.random() * 120}ms`;
   }
 }
-// Комета от отметки к Рине.
+// Комета от отметки к точке салюта сбоку от Рины.
 function hpComet(from, to, color, delay, dur) {
   const a = hpCenter(from);
   const e = hpFx("hp-comet", a.x, a.y, delay + dur + 80);

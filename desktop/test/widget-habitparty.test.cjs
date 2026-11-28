@@ -160,6 +160,34 @@ check(!x.party && !x.hpMark.has(13), "раздел спрятан — рубеж
 ctx.cfg.sections.habits = true;
 check(/transition: box-shadow \.3s, filter \.3s; \}/.test(css.match(/\.w \.list \.course-meter \.cm-bar \{[^}]*\}/)?.[0] ?? ""), "свечение полоски курса гаснет плавно (переход на самой полоске)");
 
+// --- 5б. Где рвётся салют: сбоку от Рины на высоте головы, а не на ней (макет ревью: слева от фигурки) ---
+{
+  const shots = [];
+  const el = { classList: { add() {}, remove() {}, contains: () => false }, offsetWidth: 0 };
+  const saved = { setTimeout: ctx.setTimeout, side: ctx.cfg.side };
+  Object.assign(ctx, { react() {}, burst() {}, animUntil: 0, innerWidth: 620, __shots: shots, setTimeout: (f) => { f(); return 0; } });
+  vm.runInContext("this.__salvo = hpSalvo; hpSalvo = (x, y) => { __shots.push({ x, y }); };", ctx);
+  // Числа — как на стенде: окно 620, панель 288…612, фигурка m 196×209 у правого или у левого края панели.
+  for (const [side, left, width, top, height] of [["right", 458, 160, 222, 171], ["right", 422, 196, 188, 209], ["right", 382, 236, 151, 252], ["left", 288, 160, 222, 171], ["left", 288, 196, 188, 209], ["left", 288, 236, 151, 252]]) {
+    const f = { left, top, width, height, right: left + width, bottom: top + height };
+    ctx.cfg.side = side;
+    ctx.$ = (q) => (q === "#face" ? { getBoundingClientRect: () => f } : el);
+    shots.length = 0;
+    vm.runInContext("hpSaluteFrom([], () => {})", ctx);
+    const xs = shots.map((p) => Math.round(p.x));
+    check(shots.length === 3, `салют, горничная ${side} ${width}: три залпа (${shots.length})`);
+    check(shots.every((p) => (side === "right" ? p.x < f.left : p.x > f.right)), `салют, горничная ${side} ${width}: все залпы ${side === "right" ? "слева" : "справа"} от фигурки, а не на ней (x: ${xs}, фигурка ${f.left}…${f.right})`);
+    check(shots.every((p) => p.x >= 56 && p.x <= 620 - 56), `салют, горничная ${side} ${width}: залпы не уходят за край окна (x: ${xs})`);
+    check(shots.every((p) => p.y > f.top && p.y < f.top + f.height * 0.6), `салют, горничная ${side} ${width}: на высоте головы (y: ${shots.map((p) => Math.round(p.y))})`);
+  }
+  ctx.$ = (q) => (q === "#face" ? { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }) } : el);
+  shots.length = 0;
+  vm.runInContext("hpSaluteFrom([], () => {})", ctx);
+  check(shots.length === 0, "фигурки не видно (нулевой размер) — залпов нет, как раньше");
+  vm.runInContext("hpSalvo = this.__salvo;", ctx);
+  ctx.setTimeout = saved.setTimeout; ctx.cfg.side = saved.side; delete ctx.$;
+}
+
 // --- 5в. Конец курса — салют, одинаковый на курс любой длины ---
 const course = read("desktop/renderer/course.js");
 check(/setTimeout\(\(\) => el\.isConnected && hpCourseSalute\(el\), after\)/.test(course), "celebrate (course.js): после волны по дням — салют");
