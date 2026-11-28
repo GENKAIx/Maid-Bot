@@ -743,9 +743,16 @@ function habitSnoozeCheck(value, now) {
 function habitSnoozeBody(day, s) {
   return typeof s === "number" ? { day, in: s } : { day, at: s };
 }
+// Текст облачка на втором шаге «Позже»: название привычки, под ним вопрос (просьба пользователя 29.11.2026). Без названия — один вопрос.
+function habitSnoozeAsk(title) {
+  return (title ? `<b>${esc(title)}</b>
+` : "") + "Через сколько напомнить повторно?";
+}
 async function habitSnoozeStep(acts, { id, day, notice }) {
   const b = $("#bubble");
+  const tx = $("#bubbleText");
   const first = [...acts.childNodes];
+  let was = null; // вопрос, каким он был до второго шага: «←» с ряда шагов возвращает его вместе с кнопками
   const close = acts.querySelector('[data-i="close"]');
   let mine = first;
   let busy = false;
@@ -775,8 +782,24 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
       say(errText(e), { ms: 6000 });
     }
   };
+  // Второй шаг показан — вместо вопроса «…сегодня сделали?» название привычки и «Через сколько напомнить повторно?».
+  // Название — из данных виджета; привычки там нет (данные ещё не пришли) — из самого вопроса. Печать вопроса обрывается
+  // (буквы — сразу все, кольцо времени на ✕ запускается, как после печати), походка букв и обрезка текста сбрасываются.
+  const ask = () => {
+    if (was) return;
+    const then = typing?.then;
+    stopType();
+    then?.();
+    tx.querySelectorAll(".tw").forEach((sp) => sp.classList.add("on"));
+    was = { html: tx.innerHTML, fx: tx.dataset.fx ?? "", fits: tx.dataset.fits ?? "" };
+    const title = data?.habits?.find?.((v) => v.id === id)?.title ?? /^🔁\s*(.+?) — сегодня сделали\?/.exec(tx.textContent)?.[1] ?? "";
+    tx.innerHTML = habitSnoozeAsk(title);
+    tx.dataset.fx = tx.dataset.gait = tx.dataset.fits = "";
+    tx.classList.remove("fxb");
+  };
   const render = (html) => {
     release();
+    ask();
     acts.innerHTML = html;
     if (close) acts.insertBefore(close, acts.querySelector(".snooze-err")); // ✕ с кольцом — тот же, справа (строка ошибки — под рядом)
     mine = [...acts.childNodes];
@@ -857,6 +880,12 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
       release();
       acts.replaceChildren(...first); // первый ряд — те же кнопки с теми же обработчиками
       mine = first;
+      if (was) { // и прежний вопрос; походка букв (gait) не возвращается — иначе буквы впрыгнули бы заново
+        tx.innerHTML = was.html;
+        tx.dataset.fx = was.fx;
+        tx.dataset.fits = was.fits;
+        was = null;
+      }
       placeBubble();
       return fitBubble();
     }

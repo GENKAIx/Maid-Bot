@@ -11,7 +11,7 @@ const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const widget = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8").replace(/\r\n/g, "\n");
 const fn = (name) => widget.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}\\n`))?.[0] ?? (check(false, `в widget.js нет ${name}`), "");
 const label = widget.match(/\nconst HABIT_SNOOZE_LABEL = [^\n]*\n/)?.[0] ?? (check(false, "нет HABIT_SNOOZE_LABEL"), "");
-const NAMES = ["habitSnoozeNow", "habitSnoozeSteps", "habitSnoozeHtml", "habitSnoozePickHtml", "habitSnoozeCheck", "habitSnoozeBody", "habitSnoozeStep"];
+const NAMES = ["habitSnoozeNow", "habitSnoozeSteps", "habitSnoozeHtml", "habitSnoozePickHtml", "habitSnoozeCheck", "habitSnoozeBody", "habitSnoozeAsk", "habitSnoozeStep"];
 const src = label + NAMES.map(fn).join("\n") + `\nthis.f = { ${NAMES.join(", ")} };`;
 const T = (h, m) => h * 60 + m;
 
@@ -55,12 +55,22 @@ const tick = () => new Promise((r) => setImmediate(r));
 // --- окружение облачка ---
 let clock = Date.parse("2026-11-27T12:00:00Z");
 const bubble = { dataset: { ask: "h:5:2026-11-27" }, classList: cls() };
+// Текст облачка (#bubbleText): вопрос сервера; на втором шаге «Позже» — название привычки и «Через сколько напомнить повторно?».
+const QUESTION = "🔁 Зарядка — сегодня сделали? (серия 4 🔥)";
+const ASK = "Через сколько напомнить повторно?";
+const unesc = (h) => h.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+const tx = { innerHTML: QUESTION, dataset: {}, classList: cls(), querySelectorAll: () => [], get textContent() { return unesc(tx.innerHTML); } };
+let stops = 0;
 const calls = [], said = [], read = [];
 let reply = {}; // путь → ответ или Error
 const ctx = {
   Math, Number, String, JSON, Error, setTimeout, setInterval: () => 1, clearInterval: () => {}, grabbed: false,
   Date: class extends Date { static now() { return clock; } },
-  $: (s) => (s === "#bubble" ? bubble : null),
+  $: (s) => (s === "#bubble" ? bubble : s === "#bubbleText" ? tx : null),
+  data: { habits: [{ id: 5, title: "Зарядка" }] },
+  typing: null,
+  stopType: () => stops++,
+  esc: (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]),
   maid: {
     api: async (method, p, body) => {
       calls.push({ method, p, body });
@@ -122,6 +132,10 @@ vm.createContext(ctx);
       const acts = makeActs(html);
       calls.length = said.length = read.length = 0;
       bubble.dataset.ask = `h:5:${DAY}`;
+      tx.innerHTML = QUESTION;
+      tx.dataset = { fx: "", gait: "happy", fits: "1" };
+      tx.classList = cls("fxb");
+      stops = 0;
       reply = { "GET /api/habits/5/snooze": opt, "POST /api/habits/5/snooze": (b) => ({ text: `⏰ Зарядка — напомню в ${b.at ?? "+" + b.in}.` }), "POST /api/habits/5/mark": { text: "⏳ Зарядка — хорошо, спрошу ещё раз в 23:00." } };
       const first = [...acts.kids];
       await f.habitSnoozeStep(acts, { id: 5, day: DAY, notice: 41 });
@@ -266,6 +280,61 @@ vm.createContext(ctx);
       open({ steps: [15], hours: [], now: "12:00" });
       await run;
       check(same(texts(a), ["Другое"]) && !said.length, "второй шаг поверх другого облачка");
+    }
+
+    // --- текст облачка на втором шаге (29.11.2026): название привычки, потом «Через сколько напомнить повторно?» ---
+    const asked = (title) => { const t = tx.textContent; const i = t.indexOf(title), j = t.indexOf(ASK); return i >= 0 && j > i && !/сегодня сделали/.test(t); };
+    check(/Зарядка/.test(f.habitSnoozeAsk("Зарядка")) && f.habitSnoozeAsk("Зарядка").includes(ASK), `текст второго шага: ${f.habitSnoozeAsk("Зарядка")}`);
+    check(f.habitSnoozeAsk("") === ASK, `без названия — один вопрос: ${f.habitSnoozeAsk("")}`);
+    check(/&lt;b&gt; &amp; Ко/.test(f.habitSnoozeAsk("<b> & Ко")) && !/<b> &/.test(f.habitSnoozeAsk("<b> & Ко")), "название с < и & не экранировано");
+    ({ acts, first } = await start({ steps: [15, 30, 60, 120], hours: [], now: "15:10" }));
+    check(asked("Зарядка"), `после «Позже» в облачке не «название + вопрос»: ${tx.textContent}`);
+    check(stops >= 1, "печать прежнего текста не остановлена");
+    check(!tx.dataset.gait && !tx.dataset.fits && !tx.dataset.fx && !tx.classList.contains("fxb"), `признаки прежнего текста не сброшены: ${JSON.stringify(tx.dataset)}`);
+    // «Выбрать» — текст тот же; «←» из поля — тот же; «←» с ряда шагов — снова вопрос, как был.
+    btn(acts, "Выбрать").onclick();
+    check(asked("Зарядка"), `в поле времени текст другой: ${tx.textContent}`);
+    btn(acts, "←").onclick();
+    check(asked("Зарядка"), `← из поля времени сменил текст: ${tx.textContent}`);
+    btn(acts, "←").onclick();
+    check(tx.innerHTML === QUESTION, `← с ряда шагов не вернул вопрос: ${tx.innerHTML}`);
+    check(tx.dataset.fits === "1" && tx.dataset.fx === "" && !tx.dataset.gait, `признаки вопроса не вернулись (походка букв заново не играет): ${JSON.stringify(tx.dataset)}`);
+    check(acts.kids.every((x, i) => x === first[i]), "← вернул текст, но не кнопки");
+    // Привычки нет в данных виджета — название из самого вопроса; с знаками < & — экранируется.
+    ctx.data = { habits: [] };
+    ({ acts } = await start({ steps: [15, 30], hours: [], now: "12:00" }));
+    check(asked("Зарядка"), `название не взято из вопроса: ${tx.textContent}`);
+    ctx.data = null;
+    {
+      const a = makeActs(FIRST);
+      tx.innerHTML = "🔁 Чай &lt;зелёный&gt; &amp; мёд — сегодня сделали?";
+      reply["GET /api/habits/5/snooze"] = { steps: [15], hours: [], now: "12:00" };
+      await f.habitSnoozeStep(a, { id: 5, day: DAY, notice: 41 });
+      check(tx.innerHTML.includes("Чай &lt;зелёный&gt; &amp; мёд") && asked("Чай <зелёный> & мёд"), `название с < и &: ${tx.innerHTML}`);
+      // Текст не про привычку (название не найти) — один вопрос.
+      const a2 = makeActs(FIRST);
+      tx.innerHTML = "Что-то другое";
+      await f.habitSnoozeStep(a2, { id: 5, day: DAY, notice: 41 });
+      check(tx.textContent === ASK, `без названия: ${tx.textContent}`);
+    }
+    ctx.data = { habits: [{ id: 5, title: "Зарядка" }] };
+    // Второй шаг не показан (старый сервер, до 00:00 не успеть, отказ) — текст вопроса не трогали.
+    for (const opt of [new Error("нет такого адреса"), { steps: [], hours: [], now: "23:50" }, new Error("Этот день уже закончился — отложить нельзя.")]) {
+      await start(opt);
+      check(tx.innerHTML === QUESTION && stops === 0, `второго шага нет, а текст сменился: ${tx.innerHTML}`);
+    }
+    // Пока сервер думает — вопрос на месте.
+    {
+      const a = makeActs(FIRST);
+      tx.innerHTML = QUESTION;
+      let open;
+      reply["GET /api/habits/5/snooze"] = () => new Promise((r) => (open = r));
+      const run = f.habitSnoozeStep(a, { id: 5, day: DAY, notice: 41 });
+      await tick();
+      check(tx.innerHTML === QUESTION, "текст сменился до ответа сервера");
+      open({ steps: [15], hours: [], now: "12:00" });
+      await run;
+      check(asked("Зарядка"), "после ответа сервера текст не сменился");
     }
   } catch (e) {
     check(false, `тест оборвался: ${e?.stack ?? e}`);
