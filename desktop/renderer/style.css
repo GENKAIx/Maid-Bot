@@ -116,10 +116,12 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .perch { clip-path: inset(-400px -400px var(--peek, 26px) -400px); }
 .stage.no-maid .maid { display: none; }
 .stage.no-maid .perch { margin-bottom: 8px; clip-path: none; }
+/* Тень панели, свёрнутой карточки и «Планов» — «под блоком», с отрицательным растяжением: до правого края прозрачного окна всего 8 px,
+   широкая тень (была 0 10px 30px) срезалась там прямой линией. Проверка — test/widget-shadow-edge.test.cjs. */
 .w {
   position: relative; z-index: 2; align-self: flex-end; width: 324px; margin: 0 8px 8px; flex: 0 0 max(380px, calc(100vh - 380px)); min-height: 120px; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
   background: rgba(29, 24, 48, .86); border: 1px solid rgba(255, 255, 255, .09); backdrop-filter: blur(14px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .2); overflow: hidden; transition: opacity .25s, transform .25s, box-shadow .4s;
+  box-shadow: 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); overflow: hidden; transition: opacity .25s, transform .25s, box-shadow .4s;
 }
 .w.hidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
 .stage.folded .w { display: none; }
@@ -127,7 +129,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Свёрнутая панель (.mini): горничная выглядывает из-за её верха так же, как из-за большой панели. */
 .mini { display: none; position: relative; z-index: 2; align-self: flex-end; width: 324px; margin: 0 8px 8px; padding: 12px 14px 12px 18px; border-radius: 22px;
   background: rgba(29, 24, 48, .86); border: 1px solid rgba(255, 255, 255, .09); backdrop-filter: blur(14px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .2); cursor: grab; animation: pop .2s ease; }
+  box-shadow: 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); cursor: grab; animation: pop .2s ease; }
 .stage.folded .mini { display: block; }
 .stage.folded .perch { --peek: calc(var(--maid-w, 196px) * .4); } /* из-за маленькой карточки видна только голова */
 .mini.dragging { cursor: grabbing; }
@@ -586,7 +588,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-hero.live:not(.heat) { box-shadow: inset 0 0 0 1px #ff9a4d; animation: liveGlow 3.2s ease-in-out infinite; }
 .stage.folded .mini.live { border-color: #ff9a4d; animation: liveGlowMini 3.2s ease-in-out infinite; }
 @keyframes liveGlow { 50% { box-shadow: inset 0 0 0 1px #ff9a4d, 0 0 16px -4px rgba(255, 154, 77, .65); } }
-@keyframes liveGlowMini { 50% { box-shadow: 0 0 16px -4px rgba(255, 154, 77, .65); } }
+@keyframes liveGlowMini { 50% { box-shadow: 0 0 12px -4px rgba(255, 154, 77, .65); } }
 @property --heat-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .w .next .nx-hero { position: relative; isolation: isolate; }
 /* Бегущий огонёк — кольцо поверх фона плашки (z-index 1): под полупрозрачным фоном края сглаживались по-разному и на стыках
@@ -852,7 +854,7 @@ body.quick { background: transparent; }
 /* --- часы планов (clock.js): слева от панели, низом вровень с ней --- */
 .plan-clock { position: absolute; z-index: 2; right: 342px; bottom: 8px; width: 270px; padding: 10px 8px 10px; border-radius: 22px;
   background: rgba(29, 24, 48, .86); border: 1px solid rgba(255, 255, 255, .09); backdrop-filter: blur(14px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .35); cursor: pointer; transition: opacity .3s, transform .35s cubic-bezier(.3, 1.3, .5, 1); transform-origin: right bottom; }
+  box-shadow: 0 14px 22px -14px rgba(0, 0, 0, .5); cursor: pointer; transition: opacity .3s, transform .35s cubic-bezier(.3, 1.3, .5, 1); transform-origin: right bottom; }
 .plan-clock { display: flex; flex-direction: column; box-sizing: border-box; }
 .plan-clock svg, .pc-head, .pc-days { flex: none; }
 .plan-clock .pc-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
@@ -1516,8 +1518,8 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .w .cm-bar.hp-shine { box-shadow: 0 0 8px rgba(79, 208, 154, .8); filter: brightness(1.4); }
 .w .habit-list.hp-party, #body.hp-party { animation: party .6s cubic-bezier(.3, 1.6, .4, 1); }
 /* «Салют из искр»: подсветка панели. */
-.w.hp-lit { box-shadow: 0 0 0 1px rgba(183, 156, 255, .5), 0 0 34px rgba(139, 92, 246, .45), 0 10px 30px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .2); }
-.w.hp-goldw { box-shadow: 0 0 0 1px rgba(242, 198, 97, .6), 0 0 34px rgba(242, 198, 97, .45), 0 10px 30px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .2); }
+.w.hp-lit { box-shadow: 0 0 0 1px rgba(183, 156, 255, .5), 0 0 34px rgba(139, 92, 246, .45), 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); }
+.w.hp-goldw { box-shadow: 0 0 0 1px rgba(242, 198, 97, .6), 0 0 34px rgba(242, 198, 97, .45), 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); }
 /* Частицы — fixed поверх окна, вне списка. */
 .hp-fx { position: fixed; z-index: 6; pointer-events: none; font-style: normal; transform: translate(-50%, -50%); }
 .hp-dot { width: 5px; height: 5px; border-radius: 50%; }
@@ -1575,7 +1577,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .wx-sky .cap { left: calc(var(--pl, 0px) + 6px); width: calc(var(--pw, 100%) - 12px); top: calc(var(--pt, 0px) - 7px); height: 11px; border-radius: 10px 10px 6px 6px; background: radial-gradient(14px 9px at 12% 100%, #fff 98%, transparent), radial-gradient(18px 10px at 40% 100%, #fff 98%, transparent), radial-gradient(16px 9px at 70% 100%, #fff 98%, transparent), linear-gradient(#fff, #e9f1ff); animation: wx-cap 5s ease-out both; }
 @keyframes wx-cap { from { height: 0; opacity: 0; } 12% { opacity: 1; } }
 /* Иней по краю панели в мороз: нарастает за 2,5 с, при угасании сцены (.wx-thaw) сходит за столько же. */
-.w.wx-frost { box-shadow: inset 0 0 22px 2px rgba(140, 200, 255, .45), 0 10px 30px rgba(0, 0, 0, .35); border-color: rgba(190, 228, 255, .6); }
+.w.wx-frost { box-shadow: inset 0 0 22px 2px rgba(140, 200, 255, .45), 0 14px 22px -14px rgba(0, 0, 0, .5); border-color: rgba(190, 228, 255, .6); }
 .w.wx-frost, .w.wx-thaw { transition: opacity .25s, transform .25s, box-shadow 2.5s, border-color 2.5s; }
 .w.wx-shake { animation: wx-shake .5s ease-in-out 3; }
 @keyframes wx-shake { 25% { transform: translateX(-2px) rotate(-.3deg); } 75% { transform: translateX(2px) rotate(.3deg); } }
