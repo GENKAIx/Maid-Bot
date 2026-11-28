@@ -792,7 +792,7 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
     then?.();
     tx.querySelectorAll(".tw").forEach((sp) => sp.classList.add("on"));
     was = { html: tx.innerHTML, fx: tx.dataset.fx ?? "", fits: tx.dataset.fits ?? "" };
-    const title = data?.habits?.find?.((v) => v.id === id)?.title ?? /^🔁\s*(.+?) — сегодня сделали\?/.exec(tx.textContent)?.[1] ?? "";
+    const title = data?.habits?.find?.((v) => v.id === id)?.title ?? /^🔁\s*(.+?) — (?:сегодня|вчера) сделали\?/.exec(tx.textContent)?.[1] ?? "";
     tx.innerHTML = habitSnoozeAsk(title);
     tx.dataset.fx = tx.dataset.gait = tx.dataset.fits = "";
     tx.classList.remove("fxb");

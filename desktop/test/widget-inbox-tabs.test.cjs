@@ -93,6 +93,38 @@ t.inboxTidy();
 check(!t.inbox.some((x) => x.id === 80), "вчерашний день отметили — вопрос ушёл");
 ctx.data.habits = [];
 
+// 29.11.2026: «Гулять» отметили сегодня, а вчерашний вопрос о ней (пришёл в 23:00, в полночь за вчера встал минус — «none»)
+// весь день висел во «Вчера 1» со словами «сегодня сделали?» — выглядело, будто спросила уже после отметки.
+const askWalk = (id, day, when) => add(id, "🔁 Гулять — сегодня сделали? (серия 3 🔥)", when, { kind: "habit", buttons: [{ text: "Да", data: `habit:9:${day}:done` }] });
+askWalk(81, "2026-11-23", at("2026-11-23", 23));
+ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "none" }];
+t.inboxTidy();
+check(!t.inbox.some((x) => x.id === 81), "привычку отметили сегодня — вчерашний вопрос о ней ушёл из ящика");
+// Сегодня ещё не отмечали — вчерашний вопрос остаётся, но в списке и в облачке он про «вчера», а не про «сегодня».
+askWalk(82, "2026-11-23", at("2026-11-23", 23));
+ctx.data.habits[0].status = null;
+t.inboxTidy();
+check(t.inbox.some((x) => x.id === 82), "сегодня не отмечено — вчерашний вопрос остаётся");
+t.openGroup("alarm");
+cards.tabs[0].onclick();
+check(/Гулять — вчера сделали\?/.test(cards.innerHTML) && !/сегодня сделали/.test(cards.innerHTML), `вчерашний вопрос в списке назван сегодняшним: ${cards.innerHTML.replace(/<[^>]+>/g, " ")}`);
+clickRow(cards.rows.findIndex((b) => /Гулять/.test(b.html)));
+check(said.at(-1).o.notice === 82 && said.at(-1).t === "🔁 Гулять — вчера сделали? (серия 3 🔥)", `вчерашний вопрос в облачке: ${said.at(-1).t}`);
+check(t.inbox.find((x) => x.id === 82).text === "🔁 Гулять — сегодня сделали? (серия 3 🔥)", "сохранённый текст письма изменился");
+ctx.data.habits[0].yesterday = "done";
+t.inboxTidy();
+check(!t.inbox.some((x) => x.id === 82), "вчера отметили — вопрос ушёл");
+// Обратное: вопрос за сегодня не уходит от вчерашней отметки и остаётся «сегодня сделали?».
+askWalk(83, "2026-11-24", at("2026-11-24", 23));
+t.inboxTidy();
+check(t.inbox.some((x) => x.id === 83), "вчерашняя отметка убрала сегодняшний вопрос");
+t.openGroup("alarm");
+check(/Гулять — сегодня сделали\?/.test(cards.innerHTML), "сегодняшний вопрос переименован во вчерашний");
+ctx.data.habits[0].status = "done";
+t.inboxTidy();
+check(!t.inbox.some((x) => x.id === 83), "сегодня отметили — сегодняшний вопрос ушёл");
+ctx.data.habits = [];
+
 // Вкладки: по умолчанию «Сегодня»; во «Вчера» — вчерашнее и привычка за вчера.
 t.openGroup("alarm");
 check(cards.tabs.map((b) => b.html.replace(/<[^>]+>/g, "")).join("|") === "Вчера 2|Сегодня 3", `вкладки: ${cards.tabs.map((b) => b.html)}`);

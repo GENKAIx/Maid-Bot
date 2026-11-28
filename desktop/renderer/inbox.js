@@ -149,16 +149,18 @@ function inboxRead(id) {
   drawInbox();
 }
 // Данные дня обновились: привычку уже отметили (в Telegram, в окне, в списке задач) — напоминание о ней больше не нужно;
+// вчерашний вопрос уходит и тогда, когда эту привычку отметили сегодня (29.11.2026: за вчера в полночь встал минус, вопрос
+// висел во «Вчера» весь день после сегодняшней галочки);
 // число хвостов под будильником тоже могло измениться. Новый день: напоминания старше вчерашнего гаснут; повторы об одном
 // плане склеиваются (могли накопиться до 0.1.87); закрытые хвосты, которых больше нет, забываются.
 function inboxTidy() {
   if (!data?.habits) return;
   const before = inbox.length;
+  const yesterday = ibPrevDay(data.day);
   inbox = inbox.filter((n) => !n.buttons?.some((b) => {
     const m = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "");
-    return m && habitAnswered(Number(m[1]), m[2]);
+    return m && (habitAnswered(Number(m[1]), m[2]) || (m[2] === yesterday && habitAnswered(Number(m[1]), data.day)));
   }));
-  const yesterday = ibPrevDay(data.day);
   inbox = inbox.filter((n) => noticeGroup(n) !== "alarm" || ibDay(n) >= yesterday);
   const last = new Map();
   for (const n of inbox) if (ibPlanKey(n)) last.set(ibPlanKey(n), n.id);
@@ -212,9 +214,14 @@ function drawInbox(fresh = "") {
   }
 }
 
+/** Текст письма для показа: вопрос о привычке за прошлый день — «вчера сделали?» (с сервера он пришёл как «сегодня сделали?»). */
+function ibShown(n) {
+  const text = String(n.text ?? "");
+  return n.buttons?.some((b) => /^habit:/.test(b.data ?? "")) && ibDay(n) < ibToday() ? text.replace("— сегодня сделали?", "— вчера сделали?") : text;
+}
 function openNotice(n, extra = []) {
   const own = startButtons(n);
-  say(n.text, { buttons: [...own, ...extra], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? "remind" : null });
+  say(ibShown(n), { buttons: [...own, ...extra], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? "remind" : null });
 }
 /** Первая строка письма без разметки — для списка. */
 function ibLine(text) {
@@ -253,7 +260,7 @@ function drawIbList(items, tab) {
   const x = `<span class="ib-x" data-x role="button" title="Прочитано — убрать из списка" aria-label="Прочитано">✕</span>`;
   $("#bubbleCards").innerHTML = `${tabs}<div class="ib-list">${shown.map((it) => it.tail
     ? `<button type="button" data-key="${it.key}"><b>${esc(it.tail.title)}</b><small class="ib-time">срок был ${esc(tailWhen(it.tail.due_date))}</small>${x}</button>`
-    : `<button type="button" data-key="${it.key}"><b>${esc(ibLine(it.notice.text))}</b><small class="ib-time">${new Date(it.notice.at).toTimeString().slice(0, 5)}</small>${x}</button>`).join("")}</div>`;
+    : `<button type="button" data-key="${it.key}"><b>${esc(ibLine(ibShown(it.notice)))}</b><small class="ib-time">${new Date(it.notice.at).toTimeString().slice(0, 5)}</small>${x}</button>`).join("")}</div>`;
   $("#bubbleCards").querySelectorAll("[data-tab]").forEach((btn) => {
     btn.onclick = () => drawIbList(groupItems(g.id), btn.dataset.tab);
   });
