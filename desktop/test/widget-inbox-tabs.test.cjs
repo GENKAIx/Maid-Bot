@@ -101,8 +101,10 @@ ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "n
 t.inboxTidy();
 check(!t.inbox.some((x) => x.id === 81), "привычку отметили сегодня — вчерашний вопрос о ней ушёл из ящика");
 // Сегодня ещё не отмечали — вчерашний вопрос остаётся, но в списке и в облачке он про «вчера», а не про «сегодня».
-askWalk(82, "2026-11-23", at("2026-11-23", 23));
+check(t.inboxAdd({ id: 82, text: "🔁 Гулять — сегодня сделали?", kind: "habit", buttons: [{ text: "Да", data: "habit:9:2026-11-23:done" }] }) === false && !t.inbox.some((x) => x.id === 82),
+  "вопрос за вчера о привычке, отмеченной сегодня, лёг в ящик при поступлении");
 ctx.data.habits[0].status = null;
+askWalk(82, "2026-11-23", at("2026-11-23", 23));
 t.inboxTidy();
 check(t.inbox.some((x) => x.id === 82), "сегодня не отмечено — вчерашний вопрос остаётся");
 t.openGroup("alarm");
@@ -205,5 +207,43 @@ const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8")
 check(/function say\([^]*?if \(napping \|\| \(touring && !tour\)\) return;\r?\n  ibToastOff\(\);/.test(widget), "новая реплика убирает «Прочитано · ↩ Вернуть» чужого списка");
 check(/\.ib-tabs button\.on \{ background: #4b3f72;/.test(css) && /\.ib-toast \{ position: absolute;[^}]*bottom: calc\(100% \+ 6px\)/.test(css), "стили: тёмная вкладка, облачко над списком");
 
-console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок списка напоминаний`);
-process.exit(bad ? 1 : 0);
+// Сверка 29.11.2026: правило работало только в inboxTidy (когда меняются данные дня). Вопрос, пришедший лентой уже ПОСЛЕ отметки
+// (ПК спал, привычку отметили в Telegram, виджет проснулся и забрал вчерашний вопрос 23:00), ложился в ящик и всплывал облачком.
+// Здесь — настоящий pollNotices из widget.js на той же ленте: отвеченный вопрос не кладётся и не говорится.
+const wsrc = widget;
+const poll = wsrc.match(/\nasync function pollNotices\(\) \{[^]*?\n\}\r?\n/);
+check(Boolean(poll), "в widget.js нет pollNotices");
+let feed = [];
+ctx.maid.api = async () => feed;
+vm.runInContext(`let lastNotice = 1, napping = false, missed = [], unheardAt = 0; const NOTICE_MOOD = {};${poll?.[0] ?? ""};globalThis.t2 = { pollNotices, get missed() { return missed; }, set napping(v) { napping = v; } };`, ctx);
+const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня сделали? (серия 3 🔥)", emotion: "neutral", kind: "habit", buttons: [{ text: "Да", data: `habit:9:${day}:done` }] });
+(async () => {
+  ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "none" }];
+  let before = said.length;
+  feed = [walkNote(301, "2026-11-23")];
+  await ctx.t2.pollNotices();
+  check(!t.inbox.some((x) => x.id === 301), "вопрос за вчера пришёл после сегодняшней отметки — и лёг в ящик");
+  check(said.length === before, `вопрос за вчера пришёл после сегодняшней отметки — и всплыл облачком: ${said.at(-1)?.t}`);
+  feed = [walkNote(302, "2026-11-24")];
+  await ctx.t2.pollNotices();
+  check(!t.inbox.some((x) => x.id === 302) && said.length === before, "вопрос за сегодня пришёл после отметки — и показан");
+  ctx.t2.napping = true; // спит — отвеченный вопрос не копится и в пересказ «пока вас не было»
+  feed = [walkNote(303, "2026-11-23")];
+  await ctx.t2.pollNotices();
+  check(!ctx.t2.missed.length, "отвеченный вопрос попал в пересказ пропущенного");
+  ctx.t2.napping = false;
+  // Не отмечено ни вчера, ни сегодня: вчерашний вопрос приходит, но в облачке он про «вчера» — кнопки отмечают вчерашний день.
+  ctx.data.habits[0].status = null;
+  feed = [walkNote(304, "2026-11-23")];
+  await ctx.t2.pollNotices();
+  check(t.inbox.some((x) => x.id === 304), "неотвеченный вчерашний вопрос не лёг в ящик");
+  check(said.length === before + 1 && said.at(-1).t === "🔁 Гулять — вчера сделали? (серия 3 🔥)" && said.at(-1).o.notice === 304, `вчерашний вопрос всплыл как: ${said.at(-1)?.t}`);
+  feed = [walkNote(305, "2026-11-24")];
+  await ctx.t2.pollNotices();
+  check(said.at(-1).t === "🔁 Гулять — сегодня сделали? (серия 3 🔥)" && t.inbox.some((x) => x.id === 305), `сегодняшний вопрос всплыл как: ${said.at(-1)?.t}`);
+  // Пересказ после сна (wakeUp) берёт строку тем же путём — ibShown.
+  check(/news\.slice\(-4\)\.map\(\(n\) => `• \$\{ibShown\(n\)\.split/.test(wsrc), "пересказ пропущенного показывает текст не через ibShown");
+})().catch((e) => check(false, `проверка ленты оборвалась: ${e?.stack ?? e}`)).then(() => {
+  console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок списка напоминаний`);
+  process.exit(bad ? 1 : 0);
+});

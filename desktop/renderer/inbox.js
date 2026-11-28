@@ -131,15 +131,28 @@ function saveInbox() {
   inbox = inbox.slice(-INBOX_MAX);
   localStorage.setItem(INBOX_KEY, JSON.stringify(inbox));
 }
-// Новое напоминание с сервера: в ящик и сразу сказать (если вы тут — прочитаете сразу).
+/** Вопрос о привычке, на который уже ответили: её отметили за день вопроса, а у вчерашнего вопроса — и сегодня (29.11.2026:
+ *  за вчера в полночь встал минус, вопрос висел во «Вчера» весь день после сегодняшней галочки). */
+function ibSettled(n) {
+  if (typeof data === "undefined" || !data?.habits) return false;
+  const yesterday = ibPrevDay(data.day);
+  return Boolean(n.buttons?.some((b) => {
+    const m = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "");
+    return m && (habitAnswered(Number(m[1]), m[2]) || (m[2] === yesterday && habitAnswered(Number(m[1]), data.day)));
+  }));
+}
+// Новое напоминание с сервера: в ящик и сразу сказать (если вы тут — прочитаете сразу). Вопрос о привычке, которую уже отметили
+// (он пришёл позже отметки: ПК спал, отметили в Telegram), в ящик не кладётся — ответ false, и говорить его не надо (pollNotices).
 function inboxAdd(n) {
-  if (inbox.some((x) => x.id === n.id)) return;
+  if (ibSettled(n)) return false;
+  if (inbox.some((x) => x.id === n.id)) return true;
   // Новое напоминание о плане — прежние о нём же («Через 1 ч» → «Пора») больше не нужны.
   const plan = ibPlanKey(n);
   if (plan) inbox = inbox.filter((x) => ibPlanKey(x) !== plan);
   inbox.push({ id: n.id, text: n.text, emotion: n.emotion, buttons: n.buttons ?? [], kind: n.kind ?? "", at: Date.now() });
   saveInbox();
   drawInbox(noticeGroup(n));
+  return true;
 }
 function inboxRead(id) {
   const before = inbox.length;
@@ -149,18 +162,14 @@ function inboxRead(id) {
   drawInbox();
 }
 // Данные дня обновились: привычку уже отметили (в Telegram, в окне, в списке задач) — напоминание о ней больше не нужно;
-// вчерашний вопрос уходит и тогда, когда эту привычку отметили сегодня (29.11.2026: за вчера в полночь встал минус, вопрос
-// висел во «Вчера» весь день после сегодняшней галочки);
+// вчерашний вопрос уходит и тогда, когда эту привычку отметили сегодня (ibSettled);
 // число хвостов под будильником тоже могло измениться. Новый день: напоминания старше вчерашнего гаснут; повторы об одном
 // плане склеиваются (могли накопиться до 0.1.87); закрытые хвосты, которых больше нет, забываются.
 function inboxTidy() {
   if (!data?.habits) return;
   const before = inbox.length;
   const yesterday = ibPrevDay(data.day);
-  inbox = inbox.filter((n) => !n.buttons?.some((b) => {
-    const m = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "");
-    return m && (habitAnswered(Number(m[1]), m[2]) || (m[2] === yesterday && habitAnswered(Number(m[1]), data.day)));
-  }));
+  inbox = inbox.filter((n) => !ibSettled(n));
   inbox = inbox.filter((n) => noticeGroup(n) !== "alarm" || ibDay(n) >= yesterday);
   const last = new Map();
   for (const n of inbox) if (ibPlanKey(n)) last.set(ibPlanKey(n), n.id);
@@ -214,7 +223,8 @@ function drawInbox(fresh = "") {
   }
 }
 
-/** Текст письма для показа: вопрос о привычке за прошлый день — «вчера сделали?» (с сервера он пришёл как «сегодня сделали?»). */
+/** Текст письма для показа: вопрос о привычке за прошлый день — «вчера сделали?» (с сервера он пришёл как «сегодня сделали?»).
+ *  Так же он называется, когда всплывает сам (pollNotices) и в пересказе после сна (wakeUp): кнопки отмечают вчерашний день. */
 function ibShown(n) {
   const text = String(n.text ?? "");
   return n.buttons?.some((b) => /^habit:/.test(b.data ?? "")) && ibDay(n) < ibToday() ? text.replace("— сегодня сделали?", "— вчера сделали?") : text;

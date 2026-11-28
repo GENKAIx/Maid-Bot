@@ -36,7 +36,8 @@ const wire = (m: ChatMessage) =>
       }
     : { role: m.role, content: m.content };
 
-export type LlmCall = (messages: ChatMessage[], opts?: { json?: boolean; temperature?: number; maxTokens?: number; kind?: UsageKind }) => Promise<string>;
+/** meta — куда положить, чем кончился ответ (finish_reason провайдера: «stop» — договорила, «length» — упёрлась в maxTokens). */
+export type LlmCall = (messages: ChatMessage[], opts?: { json?: boolean; temperature?: number; maxTokens?: number; kind?: UsageKind; meta?: { finish?: string } }) => Promise<string>;
 
 /** Потолок длины ответа: разбор (JSON) — длиннее, разговор и ответы на вопросы — короче. */
 export const MAX_TOKENS_JSON = 3000;
@@ -134,7 +135,7 @@ async function callModel(model: string, messages: ChatMessage[], opts: Parameter
       });
       if (res.status === 429 || res.status >= 500) throw httpError(res.status, await res.text());
       if (!res.ok) throw httpError(res.status, await res.text(), true);
-      const data = (await res.json()) as { model?: string; choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
+      const data = (await res.json()) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number } };
       if (data.usage) {
         cost = usageCost(data.usage);
         reportUsage({ kind, model, input: data.usage.prompt_tokens ?? 0, output: data.usage.completion_tokens ?? 0, cost });
@@ -142,6 +143,7 @@ async function callModel(model: string, messages: ChatMessage[], opts: Parameter
       const text = data.choices?.[0]?.message?.content;
       if (!text) throw Object.assign(new Error("LLM вернул пустой ответ"), { code: "empty" });
       reportCall({ kind, model, ms: performance.now() - t0, cost });
+      if (opts.meta) opts.meta.finish = data.choices?.[0]?.finish_reason ?? "";
       return text;
     } catch (e) {
       reportCall({ kind, model, ms: performance.now() - t0, cost, error: llmErrorCode(e) });

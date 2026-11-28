@@ -165,7 +165,7 @@ check(/transition: box-shadow \.3s, filter \.3s; \}/.test(css.match(/\.w \.list 
   const shots = [];
   const el = { classList: { add() {}, remove() {}, contains: () => false }, offsetWidth: 0 };
   const saved = { setTimeout: ctx.setTimeout, side: ctx.cfg.side };
-  Object.assign(ctx, { react() {}, burst() {}, animUntil: 0, innerWidth: 620, __shots: shots, setTimeout: (f) => { f(); return 0; } });
+  Object.assign(ctx, { react() {}, burst() {}, animUntil: 0, innerWidth: 620, screenY: 300, screen: { availTop: 0 }, __shots: shots, setTimeout: (f) => { f(); return 0; } });
   vm.runInContext("this.__salvo = hpSalvo; hpSalvo = (x, y) => { __shots.push({ x, y }); };", ctx);
   // Числа — как на стенде: окно 620, панель 288…612, фигурка m 196×209 у правого или у левого края панели.
   for (const [side, left, width, top, height] of [["right", 458, 160, 222, 171], ["right", 422, 196, 188, 209], ["right", 382, 236, 151, 252], ["left", 288, 160, 222, 171], ["left", 288, 196, 188, 209], ["left", 288, 236, 151, 252]]) {
@@ -176,9 +176,38 @@ check(/transition: box-shadow \.3s, filter \.3s; \}/.test(css.match(/\.w \.list 
     vm.runInContext("hpSaluteFrom([], () => {})", ctx);
     const xs = shots.map((p) => Math.round(p.x));
     check(shots.length === 3, `салют, горничная ${side} ${width}: три залпа (${shots.length})`);
-    check(shots.every((p) => (side === "right" ? p.x < f.left : p.x > f.right)), `салют, горничная ${side} ${width}: все залпы ${side === "right" ? "слева" : "справа"} от фигурки, а не на ней (x: ${xs}, фигурка ${f.left}…${f.right})`);
-    check(shots.every((p) => p.x >= 56 && p.x <= 620 - 56), `салют, горничная ${side} ${width}: залпы не уходят за край окна (x: ${xs})`);
+    // Сверка 29.11.2026: при «горничной слева» залпы рвались справа от неё, в щели 124 px до края окна — все три в одной точке,
+    // искры срезались краем окна. Слева от фигурки свободны 288 px окна: салют всегда там, как в макете.
+    check(shots.every((p) => p.x < f.left), `салют, горничная ${side} ${width}: все залпы слева от фигурки, а не на ней (x: ${xs}, фигурка ${f.left}…${f.right})`);
+    // Искры разлетаются на ~90 px: ближе 96 px к краю окна их срезало бы.
+    check(shots.every((p) => p.x >= 96 && p.x <= 620 - 96), `салют, горничная ${side} ${width}: искры не достают до края окна (x: ${xs})`);
     check(shots.every((p) => p.y > f.top && p.y < f.top + f.height * 0.6), `салют, горничная ${side} ${width}: на высоте головы (y: ${shots.map((p) => Math.round(p.y))})`);
+    if (width < 236) check(new Set(xs).size === 3, `салют, горничная ${side} ${width}: три залпа в разных точках (x: ${xs})`);
+  }
+  // Виджет у самого верха экрана (верх экрана в окне на 188): залпы опускаются, чтобы верхние искры не срезал край экрана.
+  {
+    const f = { left: 422, top: 188, width: 196, height: 209, right: 618, bottom: 397 };
+    ctx.cfg.side = "right";
+    ctx.$ = (q) => (q === "#face" ? { getBoundingClientRect: () => f } : el);
+    ctx.screenY = -188;
+    shots.length = 0;
+    vm.runInContext("hpSaluteFrom([], () => {})", ctx);
+    check(shots.length === 3 && shots.every((p) => p.y - 90 >= 188), `салют у верха экрана: искры уходят за край экрана (y: ${shots.map((p) => Math.round(p.y))}, верх экрана 188)`);
+    check(shots.every((p) => p.x < f.left), "салют у верха экрана: слева от фигурки");
+    ctx.screen.availTop = 40; ctx.screenY = -148; // панель задач сверху: край — её низ
+    shots.length = 0;
+    vm.runInContext("hpSaluteFrom([], () => {})", ctx);
+    check(shots.every((p) => p.y - 90 >= 188), `салют под верхней панелью задач (y: ${shots.map((p) => Math.round(p.y))})`);
+    ctx.screen.availTop = 0; ctx.screenY = 300;
+  }
+  // Облачко на месте салюта (вопрос о другой привычке, ответ «Отмечено…»): искры залпа рисуются под рядом горничной —
+  // под облачком и под Риной, текст и кнопки не закрывают. Кометы от отметок летят поверх панели, как раньше.
+  check(/\n\.hp-fx\.hp-low \{ z-index: 0; \}/.test(css) && /\n\.hp-fx \{[^}]*z-index: 6;/.test(css) && /\n\.perch \{[^}]*z-index: 1;/.test(css), "стили: искры залпа (.hp-low) ниже ряда горничной, кометы выше");
+  {
+    const made = [];
+    const savedFx = vm.runInContext("this.__fx = hpFx; hpFx = (cls, x, y, life) => { __made.push(cls); return { style: {}, animate() {} }; }; 0", Object.assign(ctx, { __made: made }));
+    vm.runInContext("this.__salvo(300, 250, 0, false); hpFx = this.__fx;", ctx);
+    check(made.length > 20 && made.every((c) => /\bhp-low\b/.test(c)), `искры залпа без hp-low: ${[...new Set(made)]}`);
   }
   ctx.$ = (q) => (q === "#face" ? { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }) } : el);
   shots.length = 0;

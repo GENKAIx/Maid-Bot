@@ -217,13 +217,17 @@ function hpCourseSalute(el) {
   setTimeout(() => el.classList.remove("party"), 700);
   hpSaluteFrom(pick, () => say(line("courseDone"), { emotion: "proud", ms: 7000, mood: "bow" }));
 }
-// Куда летят кометы и где рвутся залпы: сбоку от Рины на высоте её головы (макет ревью: точка слева от фигурки, на 0,8 её ширины
-// от края) — слева при горничной справа, справа при горничной слева; не на самой фигурке. away — сдвиг залпа от Рины (минус — к ней).
-// Точка не уходит за край окна ближе 56 px: там частицы обрезались бы.
-function hpAim(f, left, vw, away = 0, dy = 0) {
-  const x = left ? f.right + f.width * 0.8 + away : f.left - f.width * 0.8 - away;
-  return { x: Math.min(vw - 56, Math.max(56, x)), y: f.top + f.height * 0.32 + dy };
+// Куда летят кометы и где рвутся залпы: слева от Рины на высоте её головы (макет ревью: точка слева от фигурки, на 0,8 её ширины
+// от края), не на самой фигурке. И при «горничной слева» — тоже слева: справа от неё до края окна всего 124 px, залпы вставали
+// в одну точку и срезались краем, а слева свободны 288 px окна. away — сдвиг залпа от Рины (минус — к ней).
+// Искры разлетаются на ~90 px: точка не подходит к краю окна ближе HP_REACH и не поднимается выше minY (верх экрана, hpAimTop).
+const HP_REACH = 96;
+function hpAim(f, vw, away = 0, dy = 0, minY = 0) {
+  const x = f.left - f.width * 0.8 - away;
+  return { x: Math.min(vw - HP_REACH, Math.max(HP_REACH, x)), y: Math.max(minY, f.top + f.height * 0.32 + dy) };
 }
+/** Выше этой высоты окна залпу нельзя: окно у верха экрана уходит за его край (main.js, widgetBounds), искры срезались бы. */
+const hpAimTop = () => (screen.availTop ?? 0) - screenY + HP_REACH;
 // Кометы от источников (отметки, дни курса) летят к точке сбоку от Рины (hpAim), потом подсветка панели и три залпа там же;
 // done — облачко после залпов.
 function hpSaluteFrom(from, done) {
@@ -231,8 +235,8 @@ function hpSaluteFrom(from, done) {
   const still = hpStill();
   animUntil = Math.max(animUntil, Date.now() + from.length * 80 + 900); // список не перерисовывать, пока летят кометы
   const f = face?.getBoundingClientRect();
-  const left = cfg.side === "left";
-  const to = f?.width ? hpAim(f, left, innerWidth) : null;
+  const minY = hpAimTop();
+  const to = f?.width ? hpAim(f, innerWidth, 0, 0, minY) : null;
   const cols = ["#4fd09a", "#b79cff", "#ffb36b"];
   from.forEach((m, i) => {
     setTimeout(() => {
@@ -247,7 +251,7 @@ function hpSaluteFrom(from, done) {
     hpAgain($("#w"), "hp-lit");
     if (to) {
       const shots = [[0, 0, 0], [300, 46, -14], [580, -34, 18]];
-      shots.forEach(([at, away, dy], k) => setTimeout(() => { const p = hpAim(f, left, innerWidth, away, dy); hpSalvo(p.x, p.y, k, still); }, at));
+      shots.forEach(([at, away, dy], k) => setTimeout(() => { const p = hpAim(f, innerWidth, away, dy, minY); hpSalvo(p.x, p.y, k, still); }, at));
     }
     setTimeout(done, 1300);
   }, from.length * 80 + 800);
@@ -255,7 +259,8 @@ function hpSaluteFrom(from, done) {
 function hpSalvo(x, y, k, still) {
   hpSound((s) => { s.voice(0, 190, 60, 0.22, 0.1); s.noise(0, 0.28, 0.05, { kind: "highpass", f0: 2200 }); });
   if (still) return;
-  hpFx("hp-orb", x, y, 600);
+  // Искры залпа — под рядом горничной (hp-low): на их месте бывает облачко (вопрос о другой привычке, «Отмечено…») — текст не закрывают.
+  hpFx("hp-orb hp-low", x, y, 600);
   hpBloom(x, y, { n: 22, r: 82, size: 5.5, life: 1250, cols: [["#4fd09a", "#b8ffe0", "#fff"], ["#b79cff", "#e2d6ff", "#fff"], ["#ffb36b", "#ffe27a", "#fff"]][k % 3] });
   hpBloom(x, y, { n: 10, r: 46, size: 5, life: 800, drop: 8, streak: true, cols: ["#ffe27a", "#fff"] });
 }
@@ -320,7 +325,7 @@ function hpComet(from, to, color, delay, dur) {
 function hpBloom(x, y, { n = 20, r = 70, cols = ["#fff"], size = 5, life = 1000, drop = 26, streak = false } = {}) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.283 + Math.random() * 0.3, d = r * (0.7 + Math.random() * 0.4), c = cols[i % cols.length], s = size * (0.7 + Math.random() * 0.6);
-    const e = hpFx("hp-spark", x, y, life * 1.25);
+    const e = hpFx("hp-spark hp-low", x, y, life * 1.25);
     Object.assign(e.style, { width: `${streak ? s * 0.45 : s}px`, height: `${streak ? s * 2.6 : s}px`, borderRadius: `${s}px`, background: c, boxShadow: `0 0 ${s * 1.6}px ${s * 0.3}px ${c}` });
     const rot = streak ? ` rotate(${(a + 1.571).toFixed(2)}rad)` : "", ex = Math.cos(a) * d, ey = Math.sin(a) * d;
     e.animate([

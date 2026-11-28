@@ -377,7 +377,7 @@ function wakeUp() {
     react("hello", 4500);
     if (!news.length && wxGreet()) return; // первый подъём за день — погода вместо «С возвращением» (weather.js)
     if (!cfg.napRecap || (away < 2 * 60_000 && !news.length)) return;
-    const lines = news.slice(-4).map((n) => `• ${String(n.text).split("\n")[0].replace(/<[^>]+>/g, "")}`);
+    const lines = news.slice(-4).map((n) => `• ${ibShown(n).split("\n")[0].replace(/<[^>]+>/g, "")}`);
     const more = news.length > 4 ? `\n…и ещё ${news.length - 4} — в ящике у головы.` : news.length ? "\nВсё это — в ящике у головы." : "";
     say(news.length ? `${line("backNews")}\n${lines.join("\n")}${more}` : line("back"), { ms: news.length ? 20000 : 4000, emotion: "happy", sound: news.length ? "ding" : null, mood: news.length ? "letter" : null });
   }, 1300);
@@ -655,6 +655,7 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
   // с характером. Мерить сейчас: буквы ещё не двигаются.
   const tx = $("#bubbleText");
   tx.dataset.fits = tx.dataset.gait && tx.scrollHeight <= tx.clientHeight + 1 ? "1" : "";
+  $("#stage").classList.remove("bubble-side"); // новая реплика — место облачку выбирается заново (placeBubble)
   placeBubble();
   fitBubble();
   if (tw) runType(tw, emotion);
@@ -2500,12 +2501,13 @@ async function pollNotices() {
       lastNotice = Math.max(lastNotice, n.id);
       const emotion = /🎮/.test(n.text) ? "angry" : n.emotion;
       // В ящик непрочитанного (значок у головы) и сразу сказать; напоминание с кнопками — звонит в колокольчик.
-      inboxAdd({ ...n, emotion });
+      // Вопрос о привычке, которую уже отметили (пришёл позже отметки), — ни в ящик, ни в облачко (inbox.js, ibSettled).
+      if (!inboxAdd({ ...n, emotion })) continue;
       // Спит (человека нет) — не будит и не звенит: перескажет, когда он вернётся.
       if (napping) { missed.push(n); continue; }
       unheardAt = Date.now();
       const buttons = startButtons(n);
-      say(n.text, { buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: NOTICE_MOOD[n.kind] ?? (buttons.length ? "remind" : /🎮/.test(n.text) ? "refuse" : null), notice: n.id });
+      say(ibShown(n), { buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: NOTICE_MOOD[n.kind] ?? (buttons.length ? "remind" : /🎮/.test(n.text) ? "refuse" : null), notice: n.id });
     }
   } catch {
     /* нет связи — молчим */
@@ -2890,28 +2892,71 @@ const BUBBLE_UP_GAP = 4; // столько от верха экрана обла
 function placeBubble() {
   const st = $("#stage");
   const b = $("#bubble");
-  if (!st.classList.contains("down")) return st.classList.remove("bubble-up");
+  // То же облачко сменило шаг (ряд «Позже», поле времени), окно не двигали — место не меняется: не прыгает от панели к голове.
+  const keep = st.classList.contains("bubble-side") && bubbleSideY === screenY;
+  st.classList.remove("bubble-side");
+  bubbleSideY = screenY;
+  if (!st.classList.contains("down")) {
+    st.classList.remove("bubble-up");
+    return void st.classList.toggle("bubble-side", bubbleCramped(keep));
+  }
   st.classList.add("bubble-up");
   const drop = parseFloat(b.style.getPropertyValue("--drop")) || 0; // сдвиг fitBubble — не в счёт
   const top = screenY + b.getBoundingClientRect().top - drop - (screen.availTop ?? 0);
   st.classList.toggle("bubble-up", top >= BUBBLE_UP_GAP);
 }
+// Развёрнутый виджет у самого верха экрана: над панелью видна одна голова горничной, и облачку у головы остаётся полоска между
+// верхом экрана и панелью (при размере «m» — 180 px, «s» — 146). Сверка 29.11.2026: длинная сводка в ней показывалась окошком
+// в 5 строк из 11, а при «горничной слева» (облачко шириной 124 px) на втором шаге «Позже» текста не было вовсе — одни кнопки.
+// Если облачко во весь рост в эту полоску не помещается, оно встаёт сбоку от панели, слева, и растёт вниз от её верха
+// (CSS .stage.bubble-side) — как у свёрнутой карточки в режиме «вниз»: полная ширина, весь текст и кнопки. Меряется облачко на
+// обычном месте у головы и без потолка высоты (--room); помещается — остаётся у головы. Свёрнутый вид и виджет без горничной — как было.
+// Место выбирается на каждую новую реплику (say) и когда окно подвинули; пока то же облачко меняет шаги — остаётся, где встало (keep).
+let bubbleSideY = null; // при каком положении окна место облачку выбрано (fitBubble перевыбирает, когда окно подвинули)
+function bubbleCramped(keep = false) {
+  const st = $("#stage");
+  const b = $("#bubble");
+  const gone = (screen.availTop ?? 0) - screenY; // столько верха окна за краем экрана
+  if (gone <= 0 || st.classList.contains("folded") || b.classList.contains("hidden")) return false;
+  const perch = $("#perch");
+  const cs = getComputedStyle(perch);
+  if (cs.clipPath === "none") return false;
+  if (keep) return true;
+  const room = b.style.getPropertyValue("--room");
+  if (room) b.style.removeProperty("--room");
+  const tall = b.offsetHeight;
+  if (room) b.style.setProperty("--room", room);
+  const line = perch.getBoundingClientRect().bottom + parseFloat(cs.marginBottom); // верх панели в окне
+  return tall > line - gone - BUBBLE_UP_GAP;
+}
 // Окно у верха экрана: прозрачный верх окна разрешено уводить за край (main.js, widgetBounds), а с ним уходил и верх высокого
 // облачка. Тогда облачко опускается ровно на ушедшее и возвращается, когда окно ниже. Ниже верха панели ему нельзя: ряд
 // горничной там срезан (style.css, .perch clip-path) — 29.11.2026 длинная сводка у верха экрана уходила под срез, конец текста
-// и кнопки пропадали. Опускается до верха панели (на отступ облачка, 70 px), а что не поместилось между верхом экрана и
-// панелью — укорачивается (--room). Где среза нет (режим «вниз», виджет без горничной) — опускается на всё ушедшее.
+// и кнопки пропадали. Опускается до верха панели (на отступ облачка, 70 px); не помещается и так — встаёт сбоку от панели
+// (bubbleCramped), и там его потолок высоты (--room) — до низа окна. Где среза нет (режим «вниз», виджет без горничной) —
+// опускается на всё ушедшее.
 // Окно двигает main.js, событий о сдвиге здесь нет — проверка раз в 250 мс, пока облачко видно, и при смене его размера.
 // Свёрнутый виджет с выдвинутыми «Планами на день»: облачко поднимается выше верха окна (окно на экране целиком) — тогда оно
 // укорачивается сверху (--room, текст и карточки листаются), низ на месте.
 function fitBubble() {
   const b = $("#bubble");
   const was = parseFloat(b.style.getPropertyValue("--drop")) || 0;
+  const st = $("#stage");
   if (b.classList.contains("hidden")) {
     if (was) b.style.setProperty("--drop", "0px");
+    st.classList.remove("bubble-side");
     return;
   }
   if (b._jolt?.playState === "running") return; // облачко трясётся (wordfxJolt) — замер был бы с поворотом; перемерит по окончании
+  if (bubbleSideY !== screenY) placeBubble(); // окно подвинули (к верху экрана или от него) — место облачку выбирается заново
+  if (st.classList.contains("bubble-side")) {
+    // Сбоку от панели: не опускается, растёт вниз от верха панели — потолок высоты до низа окна.
+    if (was) b.style.setProperty("--drop", "0px");
+    const low = `${Math.max(120, Math.floor(innerHeight - b.getBoundingClientRect().top - 8))}px`;
+    if (b.style.getPropertyValue("--room") !== low) b.style.setProperty("--room", low);
+    const txt = $("#bubbleText");
+    return void txt.classList.toggle("fxb", (txt.dataset.fx === "1" || txt.dataset.fits === "1") && b.offsetHeight < parseFloat(low) - 1);
+  }
   const r = b.getBoundingClientRect();
   const top = screenY + r.top - was - (screen.availTop ?? 0);
   const perch = $("#perch");

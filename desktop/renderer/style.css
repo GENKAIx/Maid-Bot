@@ -117,11 +117,12 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .stage.no-maid .maid { display: none; }
 .stage.no-maid .perch { margin-bottom: 8px; clip-path: none; }
 /* Тень панели, свёрнутой карточки и «Планов» — «под блоком», с отрицательным растяжением: до правого края прозрачного окна всего 8 px,
-   широкая тень (была 0 10px 30px) срезалась там прямой линией. Проверка — test/widget-shadow-edge.test.cjs. */
+   широкая тень (была 0 10px 30px) срезалась там прямой линией. Проверка — test/widget-shadow-edge.test.cjs.
+   У развёрнутой панели и до низа окна 8 px — её тень короче (0 7px 16px -14px); под карточкой запас 30–76 px. */
 .w {
   position: relative; z-index: 2; align-self: flex-end; width: 324px; margin: 0 8px 8px; flex: 0 0 max(380px, calc(100vh - 380px)); min-height: 120px; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
   background: rgba(29, 24, 48, .86); border: 1px solid rgba(255, 255, 255, .09); backdrop-filter: blur(14px);
-  box-shadow: 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); overflow: hidden; transition: opacity .25s, transform .25s, box-shadow .4s;
+  box-shadow: 0 7px 16px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); overflow: hidden; transition: opacity .25s, transform .25s, box-shadow .4s;
 }
 .w.hidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
 .stage.folded .w { display: none; }
@@ -241,6 +242,13 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
    Заходит в облачко на 1 px: при дробной ширине облачка между ними иначе видна щель. */
 .bubble::after { content: ""; position: absolute; right: -7px; bottom: min(22px, calc(50% - 8px)); border: 8px solid transparent; border-left: 8px solid var(--tail, rgba(255,255,255,.97)); border-right: 0; }
 .bubble.hidden { opacity: 0; pointer-events: none; }
+/* Развёрнутый виджет у самого верха экрана, облачко не помещается между верхом экрана и панелью (widget.js, bubbleCramped):
+   оно встаёт слева от панели и растёт вниз от её верха, во всю свою ширину — и при «горничной слева». Срез ряда горничной
+   переходит на саму фигурку, как в режиме «вниз». Хвостик — вверху, у головы. */
+.stage.bubble-side .perch { clip-path: none; }
+.stage.bubble-side .maid { clip-path: inset(-400px -400px var(--peek, 26px) -400px); }
+.stage.bubble-side .bubble { position: absolute; top: calc(100% - var(--peek, 26px) + 8px); right: 340px; margin: 0; }
+.stage.bubble-side .bubble::after { right: -7px; left: auto; bottom: auto; top: 12px; border-left: 8px solid var(--tail, rgba(255,255,255,.97)); border-right: 0; }
 .bubble { translate: 0 var(--drop, 0px); } /* у верха экрана облачко опускается, но не ниже верха панели (widget.js, fitBubble) */
 /* Выше верха окна и экрана облачку некуда: потолок высоты (--room, fitBubble) — текст и карточки сжимаются и листаются, кнопки на месте. */
 .bubble { display: flex; flex-direction: column; max-height: var(--room, none); box-sizing: border-box; }
@@ -1518,10 +1526,13 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .w .cm-bar.hp-shine { box-shadow: 0 0 8px rgba(79, 208, 154, .8); filter: brightness(1.4); }
 .w .habit-list.hp-party, #body.hp-party { animation: party .6s cubic-bezier(.3, 1.6, .4, 1); }
 /* «Салют из искр»: подсветка панели. */
-.w.hp-lit { box-shadow: 0 0 0 1px rgba(183, 156, 255, .5), 0 0 34px rgba(139, 92, 246, .45), 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); }
-.w.hp-goldw { box-shadow: 0 0 0 1px rgba(242, 198, 97, .6), 0 0 34px rgba(242, 198, 97, .45), 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); }
+/* Свечение салюта: наружу — узкое (до края окна 8 px, широкое срезалось прямой линией), остальное — внутрь панели. */
+.w.hp-lit { box-shadow: 0 7px 16px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2), 0 0 0 1px rgba(183, 156, 255, .5), 0 0 12px -4px rgba(139, 92, 246, .6), inset 0 0 26px rgba(139, 92, 246, .32); }
+.w.hp-goldw { box-shadow: 0 7px 16px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2), 0 0 0 1px rgba(242, 198, 97, .6), 0 0 12px -4px rgba(242, 198, 97, .6), inset 0 0 26px rgba(242, 198, 97, .32); }
 /* Частицы — fixed поверх окна, вне списка. */
 .hp-fx { position: fixed; z-index: 6; pointer-events: none; font-style: normal; transform: translate(-50%, -50%); }
+/* Искры залпа салюта — под рядом горничной (.perch, z-index 1): не закрывают ни облачко, ни Рину. */
+.hp-fx.hp-low { z-index: 0; }
 .hp-dot { width: 5px; height: 5px; border-radius: 50%; }
 .hp-star { font-size: 11px; line-height: 1; text-shadow: 0 0 6px currentColor; }
 .hp-comet { width: 6px; height: 6px; border-radius: 50%; }
@@ -1577,7 +1588,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .wx-sky .cap { left: calc(var(--pl, 0px) + 6px); width: calc(var(--pw, 100%) - 12px); top: calc(var(--pt, 0px) - 7px); height: 11px; border-radius: 10px 10px 6px 6px; background: radial-gradient(14px 9px at 12% 100%, #fff 98%, transparent), radial-gradient(18px 10px at 40% 100%, #fff 98%, transparent), radial-gradient(16px 9px at 70% 100%, #fff 98%, transparent), linear-gradient(#fff, #e9f1ff); animation: wx-cap 5s ease-out both; }
 @keyframes wx-cap { from { height: 0; opacity: 0; } 12% { opacity: 1; } }
 /* Иней по краю панели в мороз: нарастает за 2,5 с, при угасании сцены (.wx-thaw) сходит за столько же. */
-.w.wx-frost { box-shadow: inset 0 0 22px 2px rgba(140, 200, 255, .45), 0 14px 22px -14px rgba(0, 0, 0, .5); border-color: rgba(190, 228, 255, .6); }
+.w.wx-frost { box-shadow: inset 0 0 22px 2px rgba(140, 200, 255, .45), 0 7px 16px -14px rgba(0, 0, 0, .5); border-color: rgba(190, 228, 255, .6); }
 .w.wx-frost, .w.wx-thaw { transition: opacity .25s, transform .25s, box-shadow 2.5s, border-color 2.5s; }
 .w.wx-shake { animation: wx-shake .5s ease-in-out 3; }
 @keyframes wx-shake { 25% { transform: translateX(-2px) rotate(-.3deg); } 75% { transform: translateX(2px) rotate(.3deg); } }

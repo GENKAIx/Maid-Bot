@@ -86,17 +86,25 @@ const LINE_MAX = 240;
 /** Потолок длины ответа модели на утро. С запасом: у модели с «обдумыванием» в него входят и токены размышления — при 500 ответ
  *  кончался посреди фразы («…здравого смысла. Список нуж», 27.11.2026), а напутствие и погода не приходили вовсе. */
 const MORNING_MAX_TOKENS = 1500;
-/** Одна строка утра от модели. Строка без конца предложения (нет . ! ? … или эмодзи в конце) — оборвана: остаются только её
- *  законченные предложения, нет ни одного — пусто (сработает запасной вариант). Длиннее LINE_MAX — до последнего целого предложения
- *  в пределе; нет и его — по слову с «…». */
-const oneLine = (v: unknown) => {
+/** Одна строка утра от модели. torn — ответ модели оборван как раз на этой строке (tornKey): от неё остаются только законченные
+ *  предложения, нет ни одного — пусто (сработает запасной вариант). Целая строка идёт как есть, и без точки в конце («Сегодня День
+ *  моржа», «Пасмурно, −3°»). Длиннее LINE_MAX — до последнего целого предложения в пределе; нет и его — по слову с «…». */
+const oneLine = (v: unknown, torn = false) => {
   const line = typeof v === "string" ? v.trim().replace(/\s*\n+\s*/g, " ") : "";
   if (line.length > LINE_MAX) {
     const cut = line.slice(0, LINE_MAX).replace(/\s+\S*$/, "");
     return wholeSentences(cut) || `${cut}…`;
   }
-  return /[\p{Extended_Pictographic}\uFE0F]$/u.test(line) ? line : wholeSentences(line);
+  return !torn || /[\p{Extended_Pictographic}\uFE0F]$/u.test(line) ? line : wholeSentences(line);
 };
+/** На какой строке оборван ответ модели ("" — не оборван). Оборван — когда провайдер так и сказал (finish_reason «length»: кончился
+ *  maxTokens) или, если он не сказал ничего, когда в JSON не хватает ожидаемых ключей (27.11.2026 пришла одна строка про день без
+ *  напутствия и погоды: «…здравого смысла. Список нуж»). Оборвана всегда последняя строка ответа; «stop» — ответ целый. */
+export function tornKey(o: Record<string, unknown>, want: string[], finish: string | undefined): string {
+  const got = Object.keys(o).filter((k) => typeof o[k] === "string");
+  const torn = finish === "length" || (!finish && want.some((k) => !got.includes(k)));
+  return torn ? got.at(-1) ?? "" : "";
+}
 
 /** Строка модели о погоде годится, только если все её числа есть в фактах прогноза: выдуманных градусов и часов не пускаем. */
 export function weatherLineOk(line: string, facts: string): boolean {
@@ -126,16 +134,18 @@ for (const id of ["fact", "wish", "weather"] as const)
 async function dayWords(llm: LlmCall | null, u: User, today: string, thought: string, plans: string[], wx: WeatherView | null = null): Promise<{ fact: string; wish: string; weather: string }> {
   if (!llm) return { fact: "", wish: "", weather: "" };
   try {
+    const meta: { finish?: string } = {};
     const text = await llm([
       {
         role: "system",
         content: morningAsk(persona(u.persona, u).voice, today, Boolean(wx)),
       },
       { role: "user", content: `Мысль дня: ${thought}\nПланы на сегодня: ${plans.join("; ") || "нет"}${wx ? `\nПогода (факты): ${wx.facts}` : ""}` },
-    ], { json: true, temperature: 0.8, maxTokens: MORNING_MAX_TOKENS, kind: "summary" });
+    ], { json: true, temperature: 0.8, maxTokens: MORNING_MAX_TOKENS, kind: "summary", meta });
     const o = JSON.parse(text) as { fact?: unknown; wish?: unknown; weather?: unknown };
-    const weather = wx ? oneLine(o.weather) : "";
-    return { fact: oneLine(o.fact), wish: oneLine(o.wish), weather: wx && weatherLineOk(weather, wx.facts) ? weather : "" };
+    const torn = tornKey(o, wx ? ["fact", "wish", "weather"] : ["fact", "wish"], meta.finish);
+    const weather = wx ? oneLine(o.weather, torn === "weather") : "";
+    return { fact: oneLine(o.fact, torn === "fact"), wish: oneLine(o.wish, torn === "wish"), weather: wx && weatherLineOk(weather, wx.facts) ? weather : "" };
   } catch (e) {
     console.error("[morning]", e);
     return { fact: "", wish: "", weather: "" };

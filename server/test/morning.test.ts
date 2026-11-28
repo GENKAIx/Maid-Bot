@@ -73,10 +73,32 @@ test("утро: строка про день оборвана на полусл�
 });
 
 test("утро: оборвано единственное предложение — строки нет совсем; целая строка с «!» или эмодзи в конце остаётся", async () => {
-  const [cut] = await morning(async () => JSON.stringify({ fact: "Сегодня День философии, и это пов", wish: "Едь спокойно и не тра" }));
+  const [cut] = await morning(async () => JSON.stringify({ fact: "Сегодня День философии, и это пов" }));
   assert.ok(cut && !cut.includes("День философии") && cut.endsWith(`💭 ${stoicOfDay(DAY).text}`), cut);
+  // Провайдер сказал «length» (кончился maxTokens): оборвана последняя строка ответа — напутствие; строка про день целая.
+  const [len] = await morning(async (_m, opts) => ((opts!.meta!.finish = "length"), JSON.stringify({ fact: "Сегодня День моржа", wish: "Едь спокойно и не тра" })));
+  assert.ok(len?.includes("Сегодня День моржа\n") && len.endsWith(`💭 ${stoicOfDay(DAY).text}`), len);
   const [whole] = await morning(async () => JSON.stringify({ fact: "Сегодня День философии — думаем! 🤔", wish: "Едь спокойно, хозяин 😌" }));
   assert.ok(whole?.includes("Сегодня День философии — думаем! 🤔\n") && whole.endsWith("💭 Едь спокойно, хозяин 😌"), whole);
+});
+
+// Сверка 29.11.2026: оборванность определялась по знаку в конце — целая строка без точки пропадала, от напутствия оставалось начало.
+test("утро: целый ответ без точки в конце идёт как есть — оборванным считается только оборванный ответ", async () => {
+  const whole = { fact: "Сегодня День моржа", wish: "Сначала кофе. Потом всё остальное — по порядку" };
+  for (const finish of ["stop", ""]) {
+    const [text] = await morning(async (_m, opts) => ((opts!.meta!.finish = finish), JSON.stringify(whole)));
+    assert.ok(text?.includes("Сегодня День моржа\n"), `finish «${finish}»:\n${text}`);
+    assert.ok(text.endsWith("💭 Сначала кофе. Потом всё остальное — по порядку"), `finish «${finish}»:\n${text}`);
+  }
+  // Модель договорила («stop»), но напутствие не написала — строка про день всё равно целая.
+  const [alone] = await morning(async (_m, opts) => ((opts!.meta!.finish = "stop"), JSON.stringify({ fact: "Сегодня День моржа" })));
+  assert.ok(alone?.includes("Сегодня День моржа\n") && alone.endsWith(`💭 ${stoicOfDay(DAY).text}`), alone);
+});
+
+test("утро: чем кончился ответ, llm.ts берёт из finish_reason провайдера", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/llm.ts", import.meta.url), "utf8");
+  assert.match(src, /opts\.meta\.finish = data\.choices\?\.\[0\]\?\.finish_reason/);
 });
 
 test("утро: строка длиннее предела режется до целого предложения, а не посреди фразы", async () => {

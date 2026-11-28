@@ -24,7 +24,7 @@ const bubble = {
 };
 const ctx = { $: (q) => (q === "#stage" ? stage : q === "#bubble" ? bubble : null), screenY: 0, screen: { availTop: 0 } };
 vm.createContext(ctx);
-vm.runInContext(`${widget.match(/\nconst BUBBLE_UP_GAP = .*/)[0]}\n${fn("placeBubble")}\nthis.place = placeBubble;`, ctx);
+vm.runInContext(`${widget.match(/\nconst BUBBLE_UP_GAP = .*/)[0]}\n${widget.match(/\nlet bubbleSideY = .*/)?.[0] ?? ""}\n${fn("placeBubble")}\n${fn("bubbleCramped")}\nthis.place = placeBubble;`, ctx);
 const up = () => classes.has("bubble-up");
 
 // Случай со снимка: окно у самого верха (карточка в 139 px от края), горничная видна целиком, «…» у головы на 31 px — остаётся у головы.
