@@ -332,8 +332,9 @@ button.link.forever:hover { color: var(--bad-ink); text-decoration: none; }
 .diary-section li.entry .tiny { opacity: 0; }
 .diary-section li.entry:hover .tiny, .diary-section li.entry .tiny:focus-visible { opacity: 1; }
 .diary-section .chip { margin-right: 6px; }
-.diary-layout { display: grid; grid-template-columns: minmax(440px, 640px) 1fr; gap: 18px; align-items: start; }
-.calendar { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 16px 12px; position: sticky; top: 0; }
+/* Календарь — до 640 px, но дню справа остаётся не меньше 340 px; уже 360 px календарь не бывает: на 900 px экран складывается. */
+.diary-layout { display: grid; grid-template-columns: minmax(360px, min(640px, 100% - 358px)) 1fr; gap: 18px; align-items: start; }
+.calendar { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 16px 12px; position: sticky; top: 0; container: cal / inline-size; }
 .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .cal-head b { font-size: 18px; }
 .cal-head b::first-letter { text-transform: uppercase; }
@@ -398,6 +399,12 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 /* Выбран значок внизу: дни с ним — с золотой рамкой, остальные приглушены. */
 .cal-grid.filtering .cal-day:not(.match) { opacity: .28; }
 .cal-day.match { border-color: var(--orange); box-shadow: 0 0 0 2px color-mix(in srgb, var(--orange) 30%, transparent); }
+/* Узкий календарь (клетка меньше ~60 px): число дня и оценка мельче, как на телефоне, — пилюля «сегодня» не наезжает на оценку. */
+@container cal (max-width: 450px) {
+  .cal-day.has .cal-num, .cal-day.rated:not(.has) .cal-num { font-size: 10px; top: 3px; left: 4px; }
+  .cal-day.rated.today .cal-num { padding: 2px 3px; }
+  .cal-score { top: 3px; right: 3px; width: 15px; height: 15px; font-size: 9px; }
+}
 .day-nav { display: flex; align-items: center; gap: 8px; }
 .day-nav .ghost { font-size: 20px; padding: 2px 10px; }
 
@@ -771,7 +778,7 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s !important; animation-iteration-count: infinite !important; } }
 
 /* телефон */
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
   .diary-layout { grid-template-columns: 1fr; }
   .calendar { position: static; max-width: 620px; }
 }
@@ -1308,7 +1315,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .ghost.tiny { padding: 3px 10px; font-size: 13px; }
 .primary.tiny, .ghost.tiny { white-space: nowrap; }
 
-.char-sheet-main { min-width: 0; display: grid; gap: 2px; align-content: start; padding-top: 6px; }
+.char-sheet-main { min-width: 0; display: grid; gap: 2px; align-content: start; padding-top: 6px; container-type: inline-size; }
 .char-sheet-name { font-size: 40px; font-weight: 850; letter-spacing: -.03em; line-height: 1.05; overflow-wrap: anywhere; }
 .char-sheet-steam { justify-self: start; margin-top: 4px; font-size: 13px; color: var(--muted); text-decoration: none; }
 .char-sheet-steam:hover { color: var(--accent); }
@@ -1320,6 +1327,8 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .stat-val { margin-left: auto; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stat-pill button.stat-val { font-size: 14px; color: var(--text); }
 .primary.tiny { padding: 3px 10px; font-size: 13px; }
+/* Узкая середина карточки (окно примерно 900–1090 px, справа дебафы и бафы): плашки в одну колонку. */
+@container (max-width: 380px) { .stat-pills { grid-template-columns: minmax(0, 1fr); } }
 
 .char-sheet-auras { position: relative; display: grid; gap: 18px; padding-left: 28px; }
 .char-sheet-auras::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 1px;
@@ -1374,7 +1383,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .trait-form input { flex: 1 1 160px; width: auto; }
 .trait-form select { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; color: inherit; }
 
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
   .char-sheet { grid-template-columns: auto minmax(0, 1fr); }
   .char-sheet-auras { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(262px, 1fr)); padding: 20px 0 0; }
   .char-sheet-auras::before { left: 0; right: 0; top: 0; bottom: auto; width: auto; height: 1px;
@@ -1769,7 +1778,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wp-mini .nx em { font-style: normal; font-weight: 700; color: var(--wa); font-variant-numeric: tabular-nums; }
 .wp-mini .nx.ahead { opacity: .65; }
 .wp-mini-empty { color: #a8a1bd; font-size: .9em; }
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
   .wp { grid-template-columns: minmax(0, 1fr); }
   .wp-aside { grid-column: 1; grid-row: 1; position: static; max-width: 560px; }
   .wp-main { grid-row: 2; }
