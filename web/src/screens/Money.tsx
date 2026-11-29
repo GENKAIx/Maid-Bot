@@ -3,13 +3,13 @@ import { get } from "../api";
 import { Shares, StackedBars } from "../charts";
 import { Card, Chip, Empty, Spinner } from "../components";
 import { addDays, humanDay, money, todayKey } from "../format";
-import { catColor, catKey, catTotals, dayGroups, moneyWindow, monthForecast, signed, spendBars, spendTitle } from "../moneyview";
+import { catColor, dayGroups, moneyTotals, moneyWindow, signed, spendBars, spendTitle } from "../moneyview";
 import { STAT_RANGES, type Range } from "../pcday";
 import type { MoneyRow } from "../types";
 
 // «Обзор → Деньги» — раздел статистики (Stats.tsx), с 29.11.2026 с общим периодом и общими ‹ ›: доходы и расходы по валютам,
 // расходы столбиками из категорий — по дням (неделя, календарный месяц), по неделям (3 месяца), по месяцам (год), у дня столбиков
-// нет; у текущего месяца — прогноз до конца месяца и линия среднего в день, у прошлого — итог (с 30.11.2026); категории (щелчок — показать
+// нет; у текущего месяца — прогноз до конца месяца и линия среднего в день, у прошлого — итог (с 30.11.2026); все суммы и списки — только по дням до сегодня (moneyTotals); категории (щелчок — показать
 // только её), записи по дням (у «Дня» — без строки дня: день — в заголовке периода). У категории везде один цвет (moneyview.ts).
 
 export function Money({ range, end, version }: { range: Range; end: string; version: number }) {
@@ -32,23 +32,9 @@ export function Money({ range, end, version }: { range: Range; end: string; vers
   if (error) return <Empty>Нет связи: {error}</Empty>;
   if (!rows) return <Spinner />;
 
-  const currencies = [...new Set(rows.map((r) => r.currency))];
-  const c = currencies.includes(cur) ? cur : currencies[0] ?? "RUB";
-  const mine = rows.filter((r) => r.currency === c);
-  const spent = mine.filter((r) => r.kind === "expense");
-  const income = mine.filter((r) => r.kind === "income").reduce((s, r) => s + r.amount, 0);
-  const expense = spent.reduce((s, r) => s + r.amount, 0);
+  const { currencies, c, mine, spent, income, expense, order, sel, shown, shownExpense, forecast } = moneyTotals(rows, { last, today, month, cur, pick });
   const fmt = (v: number) => money(v, c);
-
-  const order = catTotals(spent);
-  const cats = new Map(order);
   const shares = order.map(([label, value]) => ({ label, value, color: catColor(label) }));
-  // Выбранная категория пропала (другой период или валюта) — выбора нет.
-  const sel = pick && cats.has(pick) ? pick : null;
-  const shown = sel ? spent.filter((r) => catKey(r.category) === sel) : mine;
-  const shownExpense = sel ? cats.get(sel) ?? 0 : expense;
-
-  const forecast = month ? monthForecast(rows.filter((r) => r.currency === c && (!sel || catKey(r.category) === sel)), month, today) : null;
   const bars = range === "day" ? [] : spendBars(spent, from, to, group, today, last);
 
   return (

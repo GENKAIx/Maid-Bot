@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { catColor, catKey, dayGroups, monthForecast, OTHER_COLOR } from "../src/moneyview.ts";
+import { catColor, catKey, dayGroups, moneyTotals, monthForecast, OTHER_COLOR } from "../src/moneyview.ts";
 import type { MoneyRow } from "../src/types.ts";
 
 // Экран «Деньги» (web/src/screens/Money.tsx), ревью 18.11.2026: у категории свой цвет везде, прогноз до конца
@@ -55,4 +55,36 @@ test("записи по дням: свежий день сверху, итог �
   assert.equal(g[1].total, 700);
   // Внутри дня — последняя запись сверху.
   assert.equal(g[0].rows[0].amount, 381);
+});
+
+// Ревью 30.11.2026: «Месяц» грузится за весь календарный месяц, а запись денег может получить будущий день («завтра заплачу
+// за квартиру»). Итоги, прогноз, «По категориям» и «Записи» — только по дням до последнего показанного (statRows, как statDays).
+test("будущая запись не попадает в прогноз «К концу месяца»", () => {
+  const rows = [row("2026-12-02", 14_000), row("2026-12-24", 30_000, "дом")];
+  const f = monthForecast(rows, "2026-12", "2026-12-14");
+  assert.ok(f);
+  assert.equal(f.total, (14_000 / 14) * 31);
+});
+
+test("деньги периода: доходы, расходы, категории, записи и прогноз — без будущих дней", () => {
+  const rows = [
+    row("2026-12-02", 14_000, "продукты"), row("2026-12-14", 1000, "кафе"), row("2026-12-10", 50_000, "зарплата", "income"),
+    row("2026-12-22", 30_000, "дом"), row("2026-12-24", 500, "кафе"), row("2026-12-23", 9000, "премия", "income"),
+  ];
+  const v = moneyTotals(rows, { last: "2026-12-14", today: "2026-12-14", month: "2026-12", cur: "", pick: null });
+  assert.equal(v.income, 50_000);
+  assert.equal(v.expense, 15_000);
+  assert.deepEqual(v.order, [["продукты", 14_000], ["кафе", 1000]], "категории «дом» нет — она только 22 декабря");
+  assert.ok(v.mine.every((r) => r.day_key <= "2026-12-14"), "в записях нет 22–24 декабря");
+  assert.equal(v.mine.length, 3);
+  assert.equal(v.forecast!.total, (15_000 / 14) * 31);
+  // Выбранная категория: сумма и прогноз — тоже без будущего.
+  const k = moneyTotals(rows, { last: "2026-12-14", today: "2026-12-14", month: "2026-12", cur: "", pick: "кафе" });
+  assert.equal(k.shownExpense, 1000);
+  assert.equal(k.shown.length, 1);
+  assert.equal(k.forecast!.total, (1000 / 14) * 31);
+  // Прошлый месяц показан целиком, прогноза нет.
+  const past = moneyTotals([row("2026-11-30", 700), row("2026-11-01", 300)], { last: "2026-11-30", today: "2026-12-14", month: null, cur: "", pick: null });
+  assert.equal(past.expense, 1000);
+  assert.equal(past.forecast, null);
 });

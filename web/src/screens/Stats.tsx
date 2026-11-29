@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { get } from "../api";
-import { appsWithoutGames, iconKey, prettyName, sumByApp } from "../appnames";
+import { iconKey, prettyName, statApps } from "../appnames";
 import { Bars, DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
 import { Card, Empty, Spinner } from "../components";
 import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
 import { dur, humanDay, metricText, monthTitle, shortDay, todayKey } from "../format";
 import { STAT_SECTIONS, statSection, type StatSection } from "../nav";
-import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statStep, statSwitch, statWindow, type Range, type StatBucket } from "../pcday";
+import { metricBars, STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statRows, statStep, statSwitch, statWindow, type Range, type StatBucket } from "../pcday";
 import { navigate } from "../router";
 import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
 import { sleepScorePairs, sleepScoreTakeaway } from "../sleepscore";
@@ -17,7 +17,7 @@ import { Money } from "./Money";
 
 // Статистика: компьютер, игры, шаги, сон, спорт — за один день (по умолчанию сегодня, любой день — из календаря у даты),
 // по дням (неделя, календарный месяц — с 30.11.2026), по неделям (3 месяца), по месяцам (год). У текущего месяца ось — весь
-// месяц, дни после сегодня — пустые места; средние и «дн. с данными» — только по дням до сегодня (statWindow, last). Под периодом — одна строка разделов «Обзора»: Компьютер, Сон,
+// месяц, дни после сегодня — пустые места; все числа, списки и графики — только по дням до сегодня (statWindow, last; statDays и statRows). Под периодом — одна строка разделов «Обзора»: Компьютер, Сон,
 // Шаги и спорт, Оценка дня, Деньги (STAT_SECTIONS в nav.ts); раздел — в адресе /stats/<раздел>, последний открытый запоминается
 // в этом браузере (его открывает просто /stats).
 
@@ -136,8 +136,8 @@ export function Stats({ section, version }: { section?: string; version: number 
   const h = (v: number) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
   const n = (v: number) => Math.round(v).toLocaleString("ru-RU");
 
-  const topGames = sumByApp(activity.flatMap((a) => a.games));
-  const topApps = sumByApp(appsWithoutGames(activity));
+  const { apps: topApps, games: topGames } = statApps(activity, last);
+  const otherMetrics = statRows(metrics, last).filter((m) => !["steps", "sleep_hours", "sport_min", "weight", "rating_day"].includes(m.key));
 
   const sd = sleepDays(sleepNotes, metrics);
   const sleepTexts = new Map<string, string[]>();
@@ -223,9 +223,9 @@ export function Stats({ section, version }: { section?: string; version: number 
             {chart(weight, "var(--accent)", (v) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} кг`)}
           </Card>
         )}
-        {metrics.some((m) => !["steps", "sleep_hours", "sport_min", "weight", "rating_day"].includes(m.key)) && (
+        {otherMetrics.length > 0 && (
           <Card title="Другие показатели" className="reveal wide">
-            <OtherMetrics metrics={metrics.filter((m) => !["steps", "sleep_hours", "sport_min", "weight", "rating_day"].includes(m.key))} bs={bs} oneDay={oneDay} />
+            <OtherMetrics metrics={otherMetrics} bs={bs} last={last} oneDay={oneDay} />
           </Card>
         )}
         </>)}
@@ -251,15 +251,12 @@ function DayValue({ value, format, goal, color }: { value: number; format: (v: n
   );
 }
 
-function OtherMetrics({ metrics, bs, oneDay }: { metrics: MetricRow[]; bs: StatBucket[]; oneDay: boolean }) {
+function OtherMetrics({ metrics, bs, last, oneDay }: { metrics: MetricRow[]; bs: StatBucket[]; last: string; oneDay: boolean }) {
   const keys = [...new Map(metrics.map((m) => [m.key, m])).values()];
   return (
     <div className="metric-grid">
       {keys.map((k) => {
-        const bars = bs.map((b) => {
-          const vals = b.days.map((d) => metrics.find((m) => m.key === k.key && m.day_key === d)?.value).filter((v): v is number => v !== undefined);
-          return { label: b.label, title: b.title, future: b.future, value: vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0 };
-        });
+        const bars = metricBars(metrics, k.key, bs, last);
         return (
           <div key={k.key}>
             <h4 className="sub">{k.label} <span className="muted">{k.unit}</span></h4>

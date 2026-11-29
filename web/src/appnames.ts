@@ -1,3 +1,5 @@
+import { statRows } from "./pcday";
+
 // Имена программ в статистике (экран «Статистика», Stats.tsx).
 
 /** Тот же ключ, что на сервере (server/src/activity.ts iconKey) и в программе на ПК (desktop/src/icons.js). */
@@ -30,4 +32,11 @@ export function sumByApp(rows: { name: string; sec: number }[]): Map<string, num
     by.set(k, e);
   }
   return new Map([...by.values()].map((e) => [[...e.names].sort((a, b) => b[1] - a[1])[0][0], e.sec]));
+}
+
+/** Списки «Программы» и «Игры» раздела «Компьютер»: время по программам и играм за дни до last (statRows) — как «в день»
+ *  и «дн. с данными»; до 30.11.2026 списки складывали весь загруженный месяц вместе с будущими днями. */
+export function statApps(activity: { day_key: string; apps: { name: string; sec: number }[]; games: { name: string; sec: number }[] }[], last: string) {
+  const shown = statRows(activity, last);
+  return { apps: sumByApp(appsWithoutGames(shown)), games: sumByApp(shown.flatMap((a) => a.games)) };
 }

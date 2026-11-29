@@ -1,6 +1,6 @@
 import { daysInMonth } from "./format";
 import { daysText } from "./habitpanel";
-import { statBuckets, statWindow, type Range } from "./pcday";
+import { statBuckets, statRows, statWindow, type Range } from "./pcday";
 import type { MoneyRow } from "./types";
 
 // «Обзор → Деньги» без React: цвет категории, прогноз до конца месяца, записи по дням (ревью 18.11.2026); с 29.11.2026 —
@@ -86,13 +86,34 @@ export function spendTitle(group: "day" | "week" | "month") {
   return group === "day" ? "Расходы по дням" : group === "week" ? "Расходы по неделям" : "Расходы по месяцам";
 }
 
-/** Прогноз расходов текущего месяца при нынешнем темпе (трат ещё нет — ноль); для прошлых и будущих месяцев — null. */
+/** Прогноз расходов текущего месяца при нынешнем темпе: траты с 1-го по сегодня (statRows — записи с будущей датой не
+ *  считаются; трат ещё нет — ноль), делённые на прошедшие дни; для прошлых и будущих месяцев — null. */
 export function monthForecast(rows: MoneyRow[], month: string, today: string) {
   if (today.slice(0, 7) !== month) return null;
-  const spent = rows.filter((r) => r.kind === "expense" && r.day_key.startsWith(month)).reduce((s, r) => s + r.amount, 0);
+  const spent = statRows(rows, today).filter((r) => r.kind === "expense" && r.day_key.startsWith(month)).reduce((s, r) => s + r.amount, 0);
   const day = Number(today.slice(8, 10));
   const perDay = spent / day;
   return { today: day, perDay, total: perDay * daysInMonth(month) };
+}
+
+/** Всё, что показывает «Деньги» (Money.tsx), из загруженных строк периода: только дни до last (statRows — у текущего месяца
+ *  до сегодня, запрос же идёт за весь месяц), валюта cur (нет такой — первая), выбранная категория pick (пропала — выбора
+ *  нет). Доходы, расходы, «По категориям», «Записи» и прогноз month (moneyWindow) — по одним и тем же строкам. */
+export function moneyTotals(rows: MoneyRow[], o: { last: string; today: string; month: string | null; cur: string; pick: string | null }) {
+  const past = statRows(rows, o.last);
+  const currencies = [...new Set(past.map((r) => r.currency))];
+  const c = currencies.includes(o.cur) ? o.cur : currencies[0] ?? "RUB";
+  const mine = past.filter((r) => r.currency === c);
+  const spent = mine.filter((r) => r.kind === "expense");
+  const income = mine.filter((r) => r.kind === "income").reduce((s, r) => s + r.amount, 0);
+  const expense = spent.reduce((s, r) => s + r.amount, 0);
+  const order = catTotals(spent);
+  const cats = new Map(order);
+  const sel = o.pick && cats.has(o.pick) ? o.pick : null;
+  const shown = sel ? spent.filter((r) => catKey(r.category) === sel) : mine;
+  const shownExpense = sel ? cats.get(sel) ?? 0 : expense;
+  const forecast = o.month ? monthForecast(mine.filter((r) => !sel || catKey(r.category) === sel), o.month, o.today) : null;
+  return { currencies, c, mine, spent, income, expense, order, sel, shown, shownExpense, forecast };
 }
 
 /** Записи по дням: свежий день сверху, внутри — последняя запись сверху; total — доходы минус расходы. */

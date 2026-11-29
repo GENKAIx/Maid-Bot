@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDays } from "../src/format.ts";
 import { dayFacts } from "../src/dayrate.ts";
-import { barLabels, statBuckets, statDays, statStep, statSwitch, statWindow, type Range } from "../src/pcday.ts";
+import { statApps } from "../src/appnames.ts";
+import { barLabels, metricBars, statBuckets, statDays, statRows, statStep, statSwitch, statWindow, type Range } from "../src/pcday.ts";
 
 // «Обзор»: с 30.11.2026 «Месяц» — календарный месяц (с 1-го по последнее число) во всех разделах, а не последние 30 дней.
 // ‹ › листают целыми месяцами; у текущего месяца ось — весь месяц, дни после сегодня — пустые (будущие) места; последний
@@ -123,4 +124,34 @@ test("подписи оси: обычный шаг всегда с первог�
   assert.deepEqual(shown(30), ["1", "5", "9", "13", "17", "21", "25", "29", "31"], "31-е: «29» через день — не прячется");
   const week = ["23", "24", "25", "26", "27", "28", "29"];
   assert.deepEqual(barLabels(week, 6), week, "неделя — все подписи");
+});
+
+test("строки с будущей датой не попадают никуда: statRows — то же правило, что statDays", () => {
+  const rows = [{ day_key: "2026-12-01" }, { day_key: "2026-12-14" }, { day_key: "2026-12-15" }, { day_key: "2026-12-24" }];
+  assert.deepEqual(statRows(rows, "2026-12-14").map((r) => r.day_key), ["2026-12-01", "2026-12-14"]);
+  const w = statWindow("month", TODAY, TODAY);
+  const days = new Set(statDays(statBuckets(w.from, w.to, "day", w.last), w.last));
+  assert.ok(rows.every((r) => days.has(r.day_key) === statRows([r], w.last).length > 0));
+});
+
+test("«Компьютер»: списки «Программы» и «Игры» — без будущих дней, как «в день» и «дн. с данными»", () => {
+  const act = (day_key: string, app: number, game: number) =>
+    ({ day_key, source: "pc", active_sec: app + game, afk_sec: 0, apps: [{ name: "chrome.exe", sec: app }], games: [{ name: "cs2", sec: game }] });
+  const { apps, games } = statApps([act("2026-12-10", 3600, 1800), act("2026-12-20", 7200, 9000)], TODAY);
+  assert.deepEqual([...apps], [["chrome", 3600]]);
+  assert.deepEqual([...games], [["cs2", 1800]]);
+});
+
+test("«Другие показатели»: среднее столбика — только по дням до сегодня", () => {
+  const w = statWindow("month", TODAY, TODAY);
+  const bs = statBuckets(w.from, w.to, "day", w.last);
+  const m = (day_key: string, value: number) => ({ day_key, key: "pulse", value }) as never;
+  const metrics = [m("2026-12-03", 60), m("2026-12-20", 90)];
+  const bars = metricBars(metrics, "pulse", bs, w.last);
+  assert.equal(bars[2].value, 60);
+  assert.equal(bars[19].value, 0, "20 декабря — будущее, значения нет");
+  assert.ok(bars[19].future);
+  // Неделя «3 месяцев», где часть дней — после сегодня: среднее только по прошедшим.
+  const wb = statBuckets("2026-12-14", "2026-12-20", "week", TODAY);
+  assert.equal(metricBars([m("2026-12-14", 50), m("2026-12-16", 100)], "pulse", wb, TODAY)[0].value, 50);
 });

@@ -75,10 +75,30 @@ export function statBuckets(from: string, to: string, group: "day" | "week" | "m
   return out;
 }
 
+/** Одно правило «Обзора» для всех разделов: день считается, только если он не позже last (последнего показанного дня,
+ *  у текущего месяца — сегодня). Запрос идёт за весь календарный месяц, поэтому данные с будущей датой (запись денег
+ *  «завтра заплачу за квартиру», импорт) приходят, но не попадают ни в числа, ни в списки, ни в графики. */
+const shownDay = (d: string, last: string) => d <= last;
+
 /** Дни столбиков bs до last включительно: по ним средние, суммы, «N дн. с данными», сон и оценки — дни текущего месяца
  *  после сегодня не считаются, даже если за них есть данные. У будущего столбика — пусто. */
 export function statDays(bs: StatBucket[], last: string) {
-  return bs.flatMap((b) => b.days).filter((d) => d <= last);
+  return bs.flatMap((b) => b.days).filter((d) => shownDay(d, last));
+}
+
+/** Строки данных (деньги, трекер, показатели) за дни до last включительно — то же правило, что statDays (с 30.11.2026:
+ *  до того будущие записи денег попадали в итоги, прогноз, категории и записи текущего месяца). */
+export function statRows<T extends { day_key: string }>(rows: T[], last: string): T[] {
+  return rows.filter((r) => shownDay(r.day_key, last));
+}
+
+/** Столбики «Других показателей» (Stats.tsx OtherMetrics): среднее показателя key по дням столбика до last (statDays);
+ *  у будущего столбика — ноль и пустое место. */
+export function metricBars(metrics: { day_key: string; key: string; value: number }[], key: string, bs: StatBucket[], last: string) {
+  return bs.map((b) => {
+    const vals = statDays([b], last).map((d) => metrics.find((m) => m.key === key && m.day_key === d)?.value).filter((v): v is number => v !== undefined);
+    return { label: b.label, title: b.title, future: b.future, value: vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0 };
+  });
 }
 
 /** Подписи оси столбиков (одни на все графики, charts.tsx): обычные — с первого столбика через шаг (не больше 10);
