@@ -1,6 +1,8 @@
 // Экраны сайта, разделы меню и вкладки разделов без React (App.tsx, screens/SettingsTabs.tsx).
 // 27.11.2026 (дизайн v2, docs/design): вместо 15 пунктов меню и шторки «Ещё» — пять разделов (Сегодня, Планы, Дневник, Обзор,
 // Рина) и Настройки; экраны стали вкладками своего раздела. Адреса экранов прежние. Поиск — строкой в шапке (и Ctrl+K).
+// 29.11.2026: у «Обзора» вкладок в шапке нет — на экране одна строка разделов статистики (STAT_SECTIONS, адрес /stats/<раздел>),
+// «Деньги» — её последний раздел (/stats/money, прежний /money переводит туда); «Здоровье» — вкладка «Дневника» (адрес /health).
 
 export type NavTab = { id: string; path: string; title: string; icon: string };
 
@@ -14,7 +16,7 @@ export const NAV_TABS: NavTab[] = [
   { id: "persona", path: "/persona", title: "Персонализация", icon: "persona" },
   { id: "notes", path: "/notes", title: "Заметки", icon: "notes" },
   { id: "health", path: "/health", title: "Здоровье", icon: "health" },
-  { id: "money", path: "/money", title: "Деньги", icon: "money" },
+  { id: "money", path: "/stats/money", title: "Деньги", icon: "money" },
   { id: "stats", path: "/stats", title: "Статистика", icon: "stats" },
   { id: "trash", path: "/trash", title: "Корзина", icon: "trash" },
   { id: "history", path: "/history", title: "История", icon: "history" },
@@ -29,7 +31,7 @@ export type HubTab = { key: string; path: string; title: string };
 export type Hub = { id: HubId; title: string; icon: string; path: string; tabs: HubTab[] };
 
 /** Разделы меню: пять главных (слева на ПК, внизу на телефоне) и Настройки (внизу меню на ПК, шестерёнка в шапке на телефоне).
- *  У «Сегодня» вкладок нет. «Виджет» — только в программе на ПК (desk). */
+ *  У «Сегодня» и «Обзора» вкладок нет (у «Обзора» разделы — строкой на экране, STAT_SECTIONS). «Виджет» — только в программе на ПК (desk). */
 export function hubs(desk: boolean): Hub[] {
   return [
     { id: "today", title: "Сегодня", icon: "today", path: "/", tabs: [] },
@@ -42,12 +44,9 @@ export function hubs(desk: boolean): Hub[] {
       { key: "diary", path: "/diary", title: "Дни" },
       { key: "notes", path: "/notes", title: "Заметки" },
       { key: "history", path: "/history", title: "История" },
-    ] },
-    { id: "stats", title: "Обзор", icon: "stats", path: "/stats", tabs: [
-      { key: "stats", path: "/stats", title: "Статистика" },
-      { key: "money", path: "/money", title: "Деньги" },
       { key: "health", path: "/health", title: "Здоровье" },
     ] },
+    { id: "stats", title: "Обзор", icon: "stats", path: "/stats", tabs: [] },
     { id: "rina", title: "Рина", icon: "rina", path: "/persona", tabs: [
       { key: "persona", path: "/persona", title: "Персонализация" },
       { key: "profile", path: "/profile", title: "Профиль" },
@@ -65,10 +64,27 @@ export function hubs(desk: boolean): Hub[] {
 export function whereAmI(path: string, desk: boolean): { hub: HubId | null; tab: string | null } {
   const [, a = "", b] = path.split("/");
   if (a === "search" || a === "catalog") return { hub: null, tab: null };
+  if (a === "stats") return { hub: "stats", tab: "stats" };
   if (a === "plans") return { hub: "plans", tab: b === "dates" ? "plans/dates" : "plans" };
   if (a === "settings") return { hub: "settings", tab: `settings/${settingsTab(b || undefined, desk)}` };
   for (const h of hubs(desk)) if (h.tabs.some((t) => t.key === a)) return { hub: h.id, tab: a };
   return { hub: "today", tab: null };
+}
+
+/** Разделы «Обзора» — одна строка на экране статистики (screens/Stats.tsx), под общим периодом; адрес — /stats/<id>. */
+export const STAT_SECTIONS = [
+  { id: "pc", title: "Компьютер" },
+  { id: "sleep", title: "Сон" },
+  { id: "body", title: "Шаги и спорт" },
+  { id: "rating", title: "Оценка дня" },
+  { id: "money", title: "Деньги" },
+] as const;
+export type StatSection = (typeof STAT_SECTIONS)[number]["id"];
+
+/** Открытый раздел «Обзора»: из адреса; без него (или с незнакомым) — запомненный в браузере; иначе первый. */
+export function statSection(arg: string | undefined, saved: string | null): StatSection {
+  const ok = (v: string | null | undefined) => STAT_SECTIONS.find((t) => t.id === v)?.id;
+  return ok(arg) ?? ok(saved) ?? STAT_SECTIONS[0].id;
 }
 
 /** Сколько полей в «Персонализации → О вас» (screens/AboutYou.tsx; сервер отдаёт заполненные в /api/you → filled). */
@@ -97,8 +113,11 @@ export function settingsTab(arg: string | undefined, desk: boolean): SettingsTab
 }
 
 /** Прежние адреса: виджет на ПК и старые закладки открывают /widget и /maid; /settings/maid и /settings/persona —
- *  Персонализация, пока она была вкладкой «Настроек» (19–20.11.2026). */
+ *  Персонализация, пока она была вкладкой «Настроек» (19–20.11.2026); /money — «Деньги», пока они были вкладкой «Обзора»
+ *  (до 29.11.2026; месяц экрана в адресе не жил, переносить нечего). */
 export function oldPath(path: string): string | null {
-  const moved: Record<string, string> = { "/maid": "/persona", "/settings/maid": "/persona", "/settings/persona": "/persona", "/widget": "/settings/widget" };
+  const moved: Record<string, string> = {
+    "/maid": "/persona", "/settings/maid": "/persona", "/settings/persona": "/persona", "/widget": "/settings/widget", "/money": "/stats/money",
+  };
   return moved[path.replace(/\/+$/, "")] ?? null;
 }

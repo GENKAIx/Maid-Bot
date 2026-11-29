@@ -108,7 +108,7 @@ export const REGISTRY: Registry = {
       {"id":"persona","path":"/persona","title":"Персонализация","feature":"screen.persona"},
       {"id":"notes","path":"/notes","title":"Заметки","feature":"screen.notes"},
       {"id":"health","path":"/health","title":"Здоровье","feature":"screen.health"},
-      {"id":"money","path":"/money","title":"Деньги","feature":"screen.money"},
+      {"id":"money","path":"/stats/money","title":"Деньги","feature":"screen.money"},
       {"id":"stats","path":"/stats","title":"Статистика","feature":"screen.stats"},
       {"id":"trash","path":"/trash","title":"Корзина","feature":"screen.trash"},
       {"id":"history","path":"/history","title":"История","feature":"screen.history"},

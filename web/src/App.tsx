@@ -9,7 +9,6 @@ import { Habits } from "./screens/Habits";
 import { Health } from "./screens/Health";
 import { History } from "./screens/History";
 import { Login } from "./screens/Login";
-import { Money } from "./screens/Money";
 import { Notes } from "./screens/Notes";
 import { Persona } from "./screens/Persona";
 import { Plans } from "./screens/Plans";
@@ -43,7 +42,8 @@ export function App() {
   const [version, setVersion] = useState(0);
   const path = usePath();
   const { tab, arg } = parsePath(path);
-  // Прежние адреса: /maid, /settings/persona — «Персонализация», /widget — вкладка «Настроек» (его открывает виджет на ПК).
+  // Прежние адреса (с заменой в истории — «Назад» не возвращает на них): /maid, /settings/persona — «Персонализация»,
+  // /widget — вкладка «Настроек» (его открывает виджет на ПК), /money — «Обзор → Деньги».
   useEffect(() => { const to = oldPath(path); if (to) navigate(to, true); }, [path]);
   const onChanged = useCallback(() => setVersion((v) => v + 1), []);
   // Сколько заполнено в «Персонализации → О вас» — счётчик «2/7» в меню; перечитывается после каждой записи.
@@ -70,10 +70,11 @@ export function App() {
   // Счётчики фич для админки (usage.ts): открытый экран — раз на переход (прежний адрес — по новому, куда его сменят);
   // пачка на сервер раз в 10 минут и при уходе со страницы.
   useEffect(() => (authed ? startUsage() : undefined), [authed]);
+  // Экран — по фиче адреса: внутри экрана (день дневника, раздел «Обзора») не считается заново, а «Деньги» в «Обзоре» — свой экран.
+  const feature = authed && tab !== "admin" ? screenFeature(path) : null;
   useEffect(() => {
-    const f = authed && tab !== "admin" ? screenFeature(path) : null;
-    if (f) track(f);
-  }, [authed, tab]); // eslint-disable-line react-hooks/exhaustive-deps -- раз на экран, не на каждый адрес внутри него
+    if (feature) track(feature);
+  }, [feature]);
   // Вернулись в приложение (вкладка снова видна) — обновить.
   useEffect(() => {
     const on = () => document.visibilityState === "visible" && onChanged();
@@ -117,8 +118,7 @@ export function App() {
     : tab === "profile" ? <Profile version={version} onChanged={onChanged} />
     : tab === "persona" ? <Persona onChanged={onChanged} />
     : tab === "health" ? <Health version={version} />
-    : tab === "money" ? <Money version={version} />
-    : tab === "stats" ? <Stats version={version} />
+    : tab === "stats" ? <Stats section={arg} version={version} />
     : tab === "search" ? <Search query={arg} version={version} />
     : tab === "trash" ? <Trash version={version} onChanged={onChanged} />
     : tab === "settings" ? <SettingsTabs tab={arg} onLogout={logout} />

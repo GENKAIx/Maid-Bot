@@ -127,6 +127,9 @@ export const dropUsage = () => counter().drop();
 const SCREENS = new Set([...NAV_TABS.map((t) => t.id), "search", "catalog"]);
 export function screenFeature(path: string): string | null {
   if (oldPath(path)) return null;
+  // Экран внутри раздела другого экрана (/stats/money — «Деньги» в «Обзоре») считается своим.
+  const inner = NAV_TABS.find((t) => t.path.indexOf("/", 1) > 0 && (path === t.path || path.startsWith(t.path + "/")));
+  if (inner) return `screen.${inner.id}`;
   const { tab } = parsePath(path);
   return `screen.${SCREENS.has(tab) ? tab : "today"}`;
 }

@@ -2,16 +2,8 @@ import { dur } from "./format";
 import { clock, type SleepDay } from "./sleep";
 import type { ActivityRow, MetricRow } from "./types";
 
-// «Статистика»: вкладки сверху и «Оценка дня» — по дню оценка (rating_day, из вечернего итога) и коротко, что было:
-// компьютер и игры, сон, записи в дневнике, шаги, спорт. Проверка — web/test/dayrate.test.ts.
-
-export const STAT_TABS = [
-  { id: "pc", title: "Компьютер" },
-  { id: "sleep", title: "Сон" },
-  { id: "body", title: "Шаги и спорт" },
-  { id: "rating", title: "Оценка дня" },
-] as const;
-export type StatTab = (typeof STAT_TABS)[number]["id"];
+// «Статистика» → «Оценка дня»: по дню оценка (rating_day, из вечернего итога) и коротко, что было:
+// компьютер и игры, сон, записи в дневнике, шаги, спорт. Проверка — web/test/dayrate.test.ts. Разделы «Обзора» — nav.ts STAT_SECTIONS.
 
 export interface DayFacts {
   day: string;

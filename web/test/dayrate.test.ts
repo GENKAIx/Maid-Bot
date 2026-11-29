@@ -1,18 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayFacts, factChips, rateTone, STAT_TABS } from "../src/dayrate.ts";
+import { dayFacts, factChips, rateTone } from "../src/dayrate.ts";
 import type { ActivityRow, MetricRow } from "../src/types.ts";
 
-// Статистика (web/src/screens/Stats.tsx): вкладки сверху и «Оценка дня» — по дню оценка и коротко, что было.
+// Статистика (web/src/screens/Stats.tsx): «Оценка дня» — по дню оценка и коротко, что было. Разделы — nav.ts STAT_SECTIONS (nav.test.ts).
 
 const metric = (day_key: string, key: string, value: number): MetricRow =>
   ({ id: 0, day_key, key, label: key, value, unit: "", note: "", source: "" });
 const act = (day_key: string, active_sec: number, games: number): ActivityRow =>
   ({ day_key, source: "pc", active_sec, afk_sec: 0, apps: [], games: games ? [{ name: "Game", sec: games }] : [] });
-
-test("вкладки: Компьютер, Сон, Шаги и спорт, в конце — Оценка дня", () => {
-  assert.deepEqual(STAT_TABS.map((t) => t.title), ["Компьютер", "Сон", "Шаги и спорт", "Оценка дня"]);
-});
 
 test("сводка дня: оценка, компьютер, сон, записи, шаги, спорт; свежие дни сверху, пустые пропущены", () => {
   const days = ["2026-11-15", "2026-11-16", "2026-11-17"];

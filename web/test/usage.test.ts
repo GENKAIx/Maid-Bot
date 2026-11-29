@@ -128,6 +128,12 @@ test("имена: экраны меню, поиск и каталог и каж�
   assert.equal(screenFeature("/nope"), "screen.today", "незнакомый адрес показывает «Сегодня»");
   for (const p of ["/widget", "/maid", "/settings/maid", "/settings/persona/"]) assert.equal(screenFeature(p), null, `${p}: прежний адрес — считается новый`);
   assert.equal(screenFeature("/settings/widget"), "screen.settings");
+  // 29.11.2026: «Деньги» — раздел «Обзора», но считаются своим экраном; прежний /money — по новому адресу.
+  assert.equal(screenFeature("/stats/money"), "screen.money");
+  assert.equal(screenFeature("/stats/sleep"), "screen.stats");
+  assert.equal(screenFeature("/stats"), "screen.stats");
+  assert.equal(screenFeature("/money"), null);
+  assert.equal(screenFeature("/health"), "screen.health");
   const files = (dir: URL): URL[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? files(new URL(`${d.name}/`, dir)) : /\.tsx?$/.test(d.name) ? [new URL(d.name, dir)] : []);
   const used = files(new URL("../src/", import.meta.url)).flatMap((f) => [...readFileSync(f, "utf8").matchAll(/\btrack\("([^"]+)"\)/g)].map((m) => m[1]));

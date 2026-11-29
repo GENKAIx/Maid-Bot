@@ -4,24 +4,25 @@ import { appsWithoutGames, iconKey, prettyName, sumByApp } from "../appnames";
 import { Bars, DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
 import { Card, Empty, Spinner } from "../components";
 import { dayScores } from "../dayscore";
-import { dayFacts, STAT_TABS, type StatTab } from "../dayrate";
+import { dayFacts } from "../dayrate";
 import { addDays, dur, humanDay, metricText, monthTitle, shortDay, todayKey } from "../format";
+import { STAT_SECTIONS, statSection, type StatSection } from "../nav";
 import { STAT_DEFAULT, STAT_RANGES as RANGES, type Range } from "../pcday";
+import { navigate } from "../router";
 import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
 import { sleepScorePairs, sleepScoreTakeaway } from "../sleepscore";
 import type { ActivityRow, DiaryRow, MetricRow } from "../types";
 import { DayRatings } from "./DayRatings";
+import { Money } from "./Money";
 
 // Статистика: компьютер, игры, шаги, сон, спорт — за один день (по умолчанию сегодня, любой день — из календаря у даты),
-// по дням (неделя, месяц), по неделям (3 месяца), по месяцам (год). Сверху вкладки: Компьютер, Сон, Шаги и спорт, Оценка дня
-// (STAT_TABS в dayrate.ts); открытая вкладка запоминается в этом браузере.
+// по дням (неделя, месяц), по неделям (3 месяца), по месяцам (год). Под периодом — одна строка разделов «Обзора»: Компьютер, Сон,
+// Шаги и спорт, Оценка дня, Деньги (STAT_SECTIONS в nav.ts); раздел — в адресе /stats/<раздел>, последний открытый запоминается
+// в этом браузере (его открывает просто /stats).
 
 const TAB_KEY = "maid.statTab";
-function savedTab(): StatTab {
-  try {
-    const v = localStorage.getItem(TAB_KEY);
-    return STAT_TABS.some((t) => t.id === v) ? (v as StatTab) : STAT_TABS[0].id;
-  } catch { return STAT_TABS[0].id; }
+function savedTab(): string | null {
+  try { return localStorage.getItem(TAB_KEY); } catch { return null; }
 }
 
 interface Bucket { key: string; label: string; title: string; days: string[] }
@@ -45,7 +46,7 @@ function buckets(from: string, to: string, group: "day" | "week" | "month"): Buc
   return out;
 }
 
-export function Stats({ version }: { version: number }) {
+export function Stats({ section, version }: { section?: string; version: number }) {
   const today = todayKey();
   const [range, setRange] = useState<Range>(STAT_DEFAULT);
   const [end, setEnd] = useState(today);
@@ -53,11 +54,12 @@ export function Stats({ version }: { version: number }) {
   const [metrics, setMetrics] = useState<MetricRow[]>([]);
   const [sleepNotes, setSleepNotes] = useState<DiaryRow[]>([]);
   const [noteDays, setNoteDays] = useState<{ day: string; n: number }[]>([]);
-  const [tab, setTabState] = useState<StatTab>(savedTab);
-  const setTab = (t: StatTab) => {
-    setTabState(t);
-    try { localStorage.setItem(TAB_KEY, t); } catch { /* приватный режим — вкладка не запомнится */ }
-  };
+  const tab = statSection(section, savedTab());
+  // Переход между разделами не копит историю браузера, как вкладки в шапке.
+  const setTab = (t: StatSection) => navigate(`/stats/${t}`, true);
+  useEffect(() => {
+    try { localStorage.setItem(TAB_KEY, tab); } catch { /* приватный режим — раздел не запомнится */ }
+  }, [tab]);
   const [icons, setIcons] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
 
@@ -164,7 +166,7 @@ export function Stats({ version }: { version: number }) {
         <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(today); }} />
       </div>
       <div className="stat-tabs" role="tablist">
-        {STAT_TABS.map((t) => (
+        {STAT_SECTIONS.map((t) => (
           <button key={t.id} role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.title}</button>
         ))}
       </div>
@@ -222,6 +224,7 @@ export function Stats({ version }: { version: number }) {
           </Card>
         )}
         </>)}
+        {tab === "money" && <Money version={version} />}
         {tab === "rating" && <DayRatings rows={facts} bars={rating} oneDay={oneDay} onPick={(d) => { setRange("day"); setEnd(d); }} />}
       </div>
     </div>
