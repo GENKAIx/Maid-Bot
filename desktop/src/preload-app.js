@@ -20,13 +20,28 @@ try {
 
 // У главного окна нет полосы Windows (main.js, «шапка главного окна»): сайт сам отводит место под кнопки окна и говорит, за что
 // окно тащить (web/src/winframe.ts ставит <html class="win-own">). Прежняя версия сайта (из кэша, или сервер ещё не обновлён)
-// этого не умеет — тогда полосу, за которую окно тащится, кладёт сама программа: 10 px по верху, левее кнопок окна.
-window.addEventListener("load", () => {
+// этого не умеет — тогда место под кнопки окна отводит сама программа: вся страница опускается на 32 px, сверху — полоса в цвет
+// страницы, за которую окно тащится. Под кнопками окна не остаётся ни поиска, ни объявления владельца с крестиком. Кнопки окна
+// красятся в цвет страницы (тема сайта может не совпадать с темой системы) — и заново, когда тема сменилась или открыта админка.
+function spareBar() {
   if (document.documentElement.classList.contains("win-own")) return;
+  const style = document.createElement("style");
+  style.textContent = "html{box-sizing:border-box;padding-top:32px}";
   const bar = document.createElement("div");
-  bar.style.cssText = "position:fixed;top:0;left:0;right:138px;height:10px;z-index:2147483647;-webkit-app-region:drag";
+  bar.style.cssText = "position:fixed;top:0;left:0;right:0;height:32px;z-index:2147483647;background-color:inherit;-webkit-app-region:drag";
+  document.head.append(style);
   document.body.append(bar);
-});
+  const hex = (c) => "#" + (c.match(/\d+/g) ?? []).slice(0, 3).map((x) => Number(x).toString(16).padStart(2, "0")).join("");
+  let said = "";
+  const paint = () => {
+    const st = getComputedStyle(document.body), look = { color: hex(st.backgroundColor), symbolColor: hex(st.color), height: 32 };
+    if (said !== (said = JSON.stringify(look))) ipcRenderer.invoke("app:titlebar", look);
+  };
+  paint();
+  new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  new MutationObserver(paint).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+}
+window.addEventListener("load", spareBar);
 
 contextBridge.exposeInMainWorld("maidDesktop", {
   // Окно без полосы Windows: сайт узнаёт такую программу по этой функции (в прежних её нет) и шлёт цвет и высоту кнопок окна.

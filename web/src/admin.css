@@ -223,6 +223,10 @@ body.admin-body { background: #0f1114; }
 .adm-live-ctl { align-items: center; margin-top: auto; }
 .adm-live-mood { font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--a-line); background: var(--a-panel-2); color: var(--a-text); max-width: 140px; }
 html.win-own .adm-live-shade { -webkit-app-region: no-drag; }
+/* Программа без полосы Windows: сверху полоса 32 px (styles.css .win-strip) и кнопки окна в цвет админки — админка стоит под
+   ними и прокручивается сама, а не всей страницей: под полосу и кнопки ничего не заезжает. */
+html.win-own .admin { position: fixed; inset: 32px 0 0; min-height: 0; overflow-y: auto; }
+@media (min-width: 761px) { html.win-own .adm-side { height: calc(100vh - 32px); } }
 .adm-live-shade { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(8, 10, 14, .72); }
 .adm-live-big { display: grid; grid-template-columns: auto minmax(260px, 340px); gap: 18px; max-width: min(1100px, 100%); max-height: 100%; overflow: auto; padding: 16px;
   border: 1px solid var(--a-line); border-radius: 14px; background: var(--a-panel); outline: none; }

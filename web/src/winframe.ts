@@ -6,7 +6,7 @@
 
 /** Ширина родных кнопок окна (три по 46 px) — столько правого края шапки занято. */
 export const WIN_BUTTONS = 138;
-/** Высота полосы сверху на экранах без шапки (вход, админка): .win-strip и кнопки окна. */
+/** Высота полосы сверху на экранах без шапки (вход, админка): .win-strip и кнопки окна; экран стоит под ней (styles.css, admin.css). */
 export const BARE_BAR = 32;
 
 export interface BarLook { color: string; symbolColor: string; height: number }
@@ -23,10 +23,10 @@ export function hexColor(css: string): string | null {
   return "#" + [m[1], m[2], m[3]].map((x) => Math.min(255, Number(x)).toString(16).padStart(2, "0")).join("");
 }
 
-/** Высота кнопок окна по шапке (числа — от верха шапки): середина поиска × 2 — вся шапка в одну строку; в узком окне вкладки
- *  уходят второй строкой на всю ширину (tabsTop ниже поиска) — тогда кнопки кончаются над ними. */
-export function barHeight(findTop: number, findHeight: number, tabsTop: number | null): number {
-  return tabsTop !== null && tabsTop >= findTop + findHeight ? tabsTop : 2 * (findTop + findHeight / 2);
+/** Высота кнопок окна по шапке (числа — от верха шапки): шапка в программе всегда в одну строку, поиск стоит по её середине —
+ *  середина поиска × 2 и есть вся шапка (без нижней линии). */
+export function barHeight(findTop: number, findHeight: number): number {
+  return 2 * (findTop + findHeight / 2);
 }
 
 /** Что сказать программе о кнопках окна: фон и цвет текста шапки, её высота. Нечего сказать (шапка не нарисована) — null. */
@@ -37,16 +37,15 @@ export function barLook(bg: string, text: string, height: number): BarLook | nul
 }
 
 let sent = "";
-/** Сверить кнопки окна с тем, что на экране: шапка раздела (её первая строка), иначе админка или страница целиком. */
+/** Сверить кнопки окна с тем, что на экране: шапка раздела, иначе полоса над админкой (в её цвет) или над входом (цвет страницы). */
 export function syncWinBar(): void {
   if (!ownFrame()) return;
   const top = document.querySelector<HTMLElement>(".top");
   const find = top?.querySelector<HTMLElement>(".top-find")?.getBoundingClientRect();
-  const tabs = top?.querySelector<HTMLElement>(".top-tabs")?.getBoundingClientRect();
   const el = top ?? document.querySelector<HTMLElement>(".admin") ?? document.body;
   const st = getComputedStyle(el);
   const y = top?.getBoundingClientRect().top ?? 0;
-  const height = find ? barHeight(find.top - y, find.height, tabs ? tabs.top - y : null) : BARE_BAR;
+  const height = find ? barHeight(find.top - y, find.height) : BARE_BAR;
   const look = barLook(st.backgroundColor, st.color, height);
   const key = JSON.stringify(look);
   if (!look || key === sent) return;

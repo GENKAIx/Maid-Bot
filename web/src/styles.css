@@ -131,8 +131,11 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px
 .top-gear { display: none; }
 /* Главное окно программы без полосы Windows (winframe.ts ставит html.win-own; в браузере и прежней программе класса нет).
    Шапка — верх окна: за пустое место окно тащится, справа 138 px под родные кнопки окна и 12 px воздуха — поиск левее них.
-   Верх боковой панели со значком программы (68 px) тоже тащит окно. Экраны без шапки — полоса сверху, левее кнопок окна.
-   Сам значок — кнопка «Показать виджет» (нажимается, окно не тащит). */
+   Верх боковой панели со значком программы (68 px) тоже тащит окно. Экраны без шапки (вход, админка) — полоса 32 px сверху,
+   левее кнопок окна; экран стоит под ней и прокручивается сам — под полосу и кнопки ничего не заезжает.
+   Сам значок — кнопка «Показать виджет» (нажимается, окно не тащит).
+   Окно программы не уже 640 px, и раскладки телефона в нём нет: колонка разделов со значком остаётся слева (правила — ниже,
+   после правил телефона). До 940 px поиск — значком: в «Рине» полный поиск рядом с кнопками окна помещается с 934 px. */
 html.win-own .top { padding-right: 150px; -webkit-app-region: drag; }
 html.win-own .top a, html.win-own .top-tabs { -webkit-app-region: no-drag; }
 html.win-own .rail-head { align-self: stretch; display: grid; justify-items: center; margin: -14px -6px 0; padding: 14px 0 10px; -webkit-app-region: drag; }
@@ -141,13 +144,10 @@ html.win-own .rail-widget { display: block; padding: 0; border: 0; border-radius
 html.win-own .rail-widget:hover { box-shadow: 0 0 0 2px var(--accent); }
 html.win-own .rail-widget:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .win-strip { position: fixed; z-index: 60; top: 0; left: 0; right: 138px; height: 32px; -webkit-app-region: drag; }
-@media (max-width: 900px) {
+html.win-own .login { position: fixed; inset: 32px 0 0; min-height: 0; overflow-y: auto; }
+@media (max-width: 940px) {
   html.win-own .top-find { padding: 7px; }
   html.win-own .top-find span, html.win-own .top-find kbd { display: none; }
-}
-@media (max-width: 760px) {
-  html.win-own .rail-head { display: none; }
-  html.win-own .top-tabs { margin-right: -136px; flex-basis: calc(100% + 136px); }
 }
 .spacer { flex: 1; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
@@ -803,6 +803,18 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .rings .ring svg { width: 64px; height: 64px; }
   .composer-wrap { padding: 6px 10px 8px; }
   .diary-section li.entry .tiny { opacity: 1; }
+}
+/* Окно программы без полосы Windows (html.win-own, выше) уже 760 px: не телефон — колонка разделов слева, шапка в одну строку. */
+@media (max-width: 760px) {
+  html.win-own .app { grid-template-columns: 76px 1fr; grid-template-rows: none; }
+  html.win-own .rail { order: 0; flex-direction: column; justify-content: normal; gap: 4px; padding: 14px 6px; background: var(--bg); border-right: 1px solid var(--line); border-top: 0; }
+  html.win-own .rail-app { display: inline; }
+  html.win-own .rail .spacer { display: block; }
+  html.win-own .rail-gear { display: flex; }
+  html.win-own .rail-item { flex: 0 1 auto; width: 64px; min-height: 0; justify-content: normal; }
+  html.win-own .top { flex-wrap: nowrap; }
+  html.win-own .top-tabs { order: 0; flex-basis: auto; }
+  html.win-own .top-gear { display: none; }
 }
 @media (max-width: 400px) {
   /* клетка ~33 px при 320 px: число 9 px с x 3, кружок 12 px с правым краем 2 — между ними зазор */

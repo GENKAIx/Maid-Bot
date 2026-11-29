@@ -46,8 +46,38 @@ ok(/overlayLook\(/.test(h) && /mainWin\.setTitleBarOverlay\(/.test(h), "app:titl
 
 // 5. Мост: сайт узнаёт новую программу по titleBar (а не по «это программа») — в прежней программе его нет.
 ok(/titleBar: \(look\) => ipcRenderer\.invoke\("app:titlebar", look\)/.test(preload), "preload-app.js: titleBar → app:titlebar");
-// Прежняя версия сайта (из кэша) про окно без полосы не знает: preload сам кладёт полосу, за которую окно тащится.
-ok(/classList\.contains\("win-own"\)/.test(preload) && /-webkit-app-region:\s*drag/.test(preload) && /right:\s*138px/.test(preload), "preload-app.js: запасная полоса для прежнего сайта");
+// Прежняя версия сайта (из кэша, или сервер ещё не обновлён) про окно без полосы не знает: preload сам отводит сверху 32 px
+// всей странице и кладёт туда полосу в цвет страницы — за неё окно тащится, а под кнопками окна нет ни поиска, ни объявления
+// с крестиком. Кнопки красит тоже он (тема сайта может не совпадать с темой системы), и при смене темы — заново.
+const spare = cut(preload, "function spareBar()", "\n}\n");
+ok(spare, "preload-app.js: spareBar");
+if (spare) {
+  const sent = [], made = [], watched = [];
+  const node = (tag) => ({ tag, style: {}, textContent: "" });
+  const page = (own, bg, color) => ({
+    documentElement: { classList: { contains: (c) => own && c === "win-own" } }, head: { append: (n) => made.push(n) }, body: { append: (n) => made.push(n), look: { backgroundColor: bg, color } },
+    createElement: node,
+  });
+  const run = (document) => new Function("document", "getComputedStyle", "MutationObserver", "ipcRenderer", spare + "\n}; spareBar();")(document, (el) => el.look,
+    class { constructor(cb) { this.cb = cb; } observe(el, o) { watched.push([this.cb, el, o]); } }, { invoke: (ch, v) => sent.push([ch, v]) });
+  const now = page(true, "rgb(21, 18, 31)", "rgb(236, 233, 245)");
+  run(now);
+  ok(made.length === 0 && sent.length === 0 && watched.length === 0, "новый сайт (html.win-own): запасной полосы нет");
+  const old = page(false, "rgb(244, 243, 248)", "rgb(29, 24, 48)");
+  run(old);
+  const style = made.find((n) => n.tag === "style"), bar = made.find((n) => n.tag === "div");
+  ok(style && /html\s*\{[^}]*box-sizing:\s*border-box[^}]*padding-top:\s*32px/.test(style.textContent), "прежний сайт: странице сверху 32 px (вместе с высотой, без прокрутки)");
+  ok(bar && /position:fixed;top:0;left:0;right:0;height:32px/.test(bar.style.cssText) && /-webkit-app-region:drag/.test(bar.style.cssText) && /background-color:inherit/.test(bar.style.cssText),
+    "прежний сайт: полоса 32 px во всю ширину в цвет страницы, тащит окно");
+  ok(JSON.stringify(sent) === JSON.stringify([["app:titlebar", { color: "#f4f3f8", symbolColor: "#1d1830", height: 32 }]]), "прежний сайт: кнопки окна в цвет страницы: " + JSON.stringify(sent));
+  ok(watched.length === 2 && watched[0][2].attributeFilter[0] === "data-theme" && watched[1][2].attributeFilter[0] === "class", "следит за темой сайта и классом страницы (админка)");
+  old.body.look = { backgroundColor: "rgb(21, 18, 31)", color: "rgb(236, 233, 245)" };
+  watched[0][0]();
+  ok(sent.length === 2 && sent[1][1].color === "#15121f", "тема сменилась — кнопки перекрашены");
+  watched[0][0]();
+  ok(sent.length === 2, "без перемен — второй раз не шлёт");
+}
+ok(/window\.addEventListener\("load", spareBar\)/.test(preload), "preload-app.js: spareBar после загрузки страницы");
 
 // 6. Локальная страница (нет связи, настройки): своя полоса сверху — за неё тащится окно, под кнопками окна пусто.
 ok(/<main>\s*<div class="winbar"><\/div>/.test(html), "index.html: полоса .winbar первой в main");
