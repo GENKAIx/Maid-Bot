@@ -1310,7 +1310,9 @@ const WIDGET_PREFS = {
   weatherChip: oneOf("noon", "day", "off"),
   sections: (v) => v && typeof v === "object" && Object.entries(v).every(([k, x]) => ["next", "habits", "tasks"].includes(k) && typeof x === "boolean"),
 };
-const widgetPrefs = () => Object.fromEntries(Object.keys(WIDGET_PREFS).filter((k) => k in settings.widget).map((k) => [k, settings.widget[k]]));
+// «Погода в шапке» уходит сайту всегда, и невыбранная («Нет»): у прежних версий значением по умолчанию было «До полудня», и сайт
+// по пустому месту отличает их от этой (web/src/widgetprefs.ts shownChip).
+const widgetPrefs = () => ({ weatherChip: "off", ...Object.fromEntries(Object.keys(WIDGET_PREFS).filter((k) => k in settings.widget).map((k) => [k, settings.widget[k]])) });
 ipcMain.handle("app:widget-get", (e) => (fromApp(e) ? widgetPrefs() : null));
 let settingsUseAt = 0;
 ipcMain.handle("app:widget-set", (e, patch) => {

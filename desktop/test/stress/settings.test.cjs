@@ -133,6 +133,16 @@ test("«Погода в шапке» теперь по умолчанию вык
   assert.equal(again.disk().widget.weatherChip, "day", "выбранное после сброса переживает перезапуск");
 });
 
+test("сайту программа сообщает «Погода в шапке» всегда: не выбирали — «Нет», выбрали — выбранное", async (t) => {
+  const h = await start(t, { settings: loggedIn(SERVER, { widget: { show: true, weatherChip: "noon" } }) });
+  h.send("open-main", []);
+  const site = [h.mainWin(), `${SERVER}/settings/widget`];
+  assert.equal((await h.invoke("app:widget-get", [], ...site)).weatherChip, "off", "прежний выбор сброшен — сайт видит «Нет», а не пустоту");
+  assert.equal((await h.invoke("app:widget-set", [{ mute: true }], ...site)).weatherChip, "off", "и в ответе на сохранение другой настройки");
+  assert.equal((await h.invoke("app:widget-set", [{ weatherChip: "day" }], ...site)).weatherChip, "day");
+  assert.equal((await h.invoke("app:widget-get", [], ...site)).weatherChip, "day");
+});
+
 test("окно не может поменять адрес сервера и ключ через «сохранить настройки»", async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER) });
   await h.invoke("settings:set", [{ server: "https://evil.example", token: "x" }]);

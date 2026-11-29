@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { get, post } from "../api";
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
 import { navigate } from "../router";
+import { refusedPrefs, shownChip } from "../widgetprefs";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 27.11.2026 — по дизайну v2: группы
 // карточками слева, справа (на узком экране — сверху) живая копия «Так это выглядит»: облачко печатает с выбранной скоростью и
@@ -95,6 +96,11 @@ const DEFAULTS: Required<WidgetPrefs> = {
 };
 const ACCENTS: [Accent, string][] = [["violet", "Сиреневый"], ["blue", "Голубой"], ["green", "Мятный"], ["pink", "Розовый"], ["amber", "Янтарный"]];
 const SECTIONS: [keyof NonNullable<WidgetPrefs["sections"]>, string][] = [["next", "Ближайший план"], ["habits", "Привычки"], ["tasks", "Задачи"]];
+
+/** Настройки, как они действуют в виджете: ответ программы поверх значений по умолчанию. */
+function fromProgram(w: WidgetPrefs | null | undefined): Required<WidgetPrefs> {
+  return { ...DEFAULTS, ...w, sections: { ...DEFAULTS.sections, ...w?.sections }, weatherChip: shownChip(w) };
+}
 
 function Segment<T extends string | number>({ value, options, onPick, label }: { value: T; options: [T, string][]; onPick: (v: T) => void; label: string }) {
   return (
@@ -427,7 +433,7 @@ export function Widget() {
     if (!bridge) return;
     // Программа не ответила — причина и «Повторить» вместо вечной крутилки.
     bridge.widget().then((w) => {
-      const all = { ...DEFAULTS, ...w, sections: { ...DEFAULTS.sections, ...w?.sections } };
+      const all = fromProgram(w);
       setP(all);
       setOpacity(all.opacity);
       setError("");
@@ -444,7 +450,13 @@ export function Widget() {
   async function save(patch: WidgetPrefs) {
     setP((x) => ({ ...x!, ...patch, sections: { ...x!.sections, ...patch.sections } }));
     const r = await bridge!.saveWidget(patch).catch(() => null);
-    if (!r) fail("Не сохранилось: перезапустите программу «Горничная».");
+    if (!r) return fail("Не сохранилось: перезапустите программу «Горничная».");
+    // Сайт новее программы: незнакомое значение она молча не приняла — вернуть на экран то, что в виджете на самом деле.
+    const refused = refusedPrefs(patch, r);
+    if (!refused.length) return;
+    const real = fromProgram(r);
+    setP((x) => ({ ...x!, ...Object.fromEntries(refused.map((k) => [k, real[k as keyof WidgetPrefs]])) }));
+    fail("Не сохранилось: в этой версии программы «Горничная» такой настройки ещё нет — обновите её.");
   }
   async function saveRain(rain: boolean) {
     setWx((x) => x && { ...x, rain });
@@ -619,8 +631,8 @@ export function Widget() {
           <Setting title="Говорить о погоде утром" hint="Первая фраза после подъёма — погода и дело, которое она задевает"
             side={<Toggle label="Говорить о погоде утром" on={p.weatherMorning} set={(weatherMorning) => save({ weatherMorning })} />} />
           <Setting title="Погода в шапке" hint={p.weatherChip === "off"
-            ? "Плашки нет, дата в шапке целиком: «29 ноября, Вс»"
-            : "Значок и температура рядом с датой; дата при этом короче: «29 нояб., Вс»"}
+            ? "Плашки нет, дата в шапке целиком: «29 ноября, Вс»"
+            : "Значок и температура рядом с датой; дата при этом короче: «29 нояб., Вс»"}
             side={<Segment label="Погода в шапке" value={p.weatherChip} onPick={(weatherChip) => save({ weatherChip })} options={[["off", "Нет"], ["noon", "До полудня"], ["day", "Весь день"]]} />} />
           {wx && <Setting title="Предупредить о дожде за час" hint="Если план на улице попадает под дождь — сообщение за час. На всех устройствах"
             side={<Toggle label="Предупредить о дожде за час" on={wx.rain} set={(rain) => void saveRain(rain)} />} />}

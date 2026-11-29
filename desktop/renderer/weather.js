@@ -124,7 +124,10 @@ function wxDraw(now = new Date()) {
   chip.classList.toggle("hidden", !on);
   $("#head")?.classList.toggle("wx-on", on);
   const dayEl = $("#day");
-  if (dayEl && data) dayEl.textContent = wxDay(data.day, now);
+  if (dayEl && data) {
+    dayEl.textContent = wxDay(data.day, now);
+    dayEl.title = on ? humanDay(data.day) : ""; // у короткой даты подсказка — дата целиком; без плашки — подсказка шапки
+  }
   // Плашку видно — раз в день в счётчик фич (у неё нет щелчка: счёт — «показалась»).
   if (on && wxCountedDay !== wxNow.day) {
     wxCountedDay = wxNow.day;

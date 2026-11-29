@@ -124,6 +124,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   wxDraw(at(18));
   check(dayEl.textContent === "29 нояб., Вс" && chipEl && !chipEl.classList.contains("hidden") && chipEl.textContent === "🌬 −4°" && headEl.classList.contains("wx-on"),
     `wxDraw: плашка и короткая дата (${dayEl.textContent} · ${chipEl?.textContent})`);
+  check(dayEl.title === "29 ноября, Вс", `у короткой даты подсказка — дата целиком: ${dayEl.title}`);
   ctx.cfg.weatherChip = "noon";
   check(wxDay("2026-11-29", at(11)) === "29 нояб., Вс" && wxDay("2026-11-29", at(12)) === "29 ноября, Вс", "до полудня: после полудня плашки нет — дата целиком");
   ctx.cfg.weatherChip = "off";
@@ -131,6 +132,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(wxDay("2026-11-29", at(8)) === "29 ноября, Вс", `плашка выключена — дата целиком: ${wxDay("2026-11-29", at(8))}`);
   wxDraw(at(8));
   check(dayEl.textContent === "29 ноября, Вс" && chipEl.classList.contains("hidden") && !headEl.classList.contains("wx-on"), `wxDraw без плашки: ${dayEl.textContent}`);
+  check(dayEl.title === "", `дата целиком — своей подсказки нет: «${dayEl.title}»`);
   ctx.cfg.weatherChip = "day";
   ctx.set(null);
   check(wxDay("2026-11-29", at(8)) === "29 ноября, Вс", "включено, но погоды нет (нет города) — дата целиком");
@@ -269,7 +271,10 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(/weatherMorning: w\.weatherMorning !== false, weatherChip: \["noon", "day"\]\.includes\(w\.weatherChip\) \? w\.weatherChip : "off"/.test(widget), "loadCfg: погода в шапке по умолчанию выключена");
   check(/\$\("#day"\)\.textContent = wxDay\(data\.day\);/.test(widget) && !/\$\("#day"\)\.textContent = humanDay/.test(widget), "render: дата в шапке — через wxDay");
   check(/\.w \.head #day \{ flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(css), "дата в шапке не переносится на вторую строку");
-  check(/\.w \.head\.wx-on \{/.test(css), "шапка с плашкой — плотнее (wx-on)");
+  check(/\.w \.head\.wx-on \{ gap: 5px; \}/.test(css) && /\.w \.head\.wx-on \.wx-chip \{ padding: 3px 5px; \}/.test(css), "шапка с плашкой — плотнее (wx-on): промежутки и поля плашки по 5 px");
+  check(/const widgetPrefs = \(\) => \(\{ weatherChip: "off", \.\.\./.test(main), "main.js: «Погода в шапке» уходит сайту всегда, невыбранная — «Нет»");
+  check(/weatherChip: shownChip\(w\)/.test(site) && /refusedPrefs\(patch, r\)/.test(site), "сайт: значение погоды — по ответу программы, непринятая настройка возвращается");
+  check(/«29\u00a0ноября,\u00a0Вс»/.test(site) && /«29\u00a0нояб\.,\u00a0Вс»/.test(site), "сайт: пример даты в подсказке не рвётся переносом");
   check(/weatherChipVer \?\? 1\) < 2\) \{\n\s*delete settings\.widget\.weatherChip;\n\s*settings\.widget\.weatherChipVer = 2;/.test(main), "main.js: прежний выбор «Погода в шапке» сбрасывается один раз");
   check(/weatherMorning: true, weatherChip: "off",/.test(site) && /options=\{\[\["off", "Нет"\], \["noon", "До полудня"\], \["day", "Весь день"\]\]\}/.test(site), "сайт: по умолчанию «Нет»");
   check(/weatherMorning: \(v\) => typeof v === "boolean",\n  weatherChip: oneOf\("noon", "day", "off"\),/.test(main), "WIDGET_PREFS");
