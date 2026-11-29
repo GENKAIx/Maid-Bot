@@ -18,7 +18,19 @@ try {
   }, 1500);
 } catch { /* хранилище недоступно — сайт попросит войти, как обычно */ }
 
+// У главного окна нет полосы Windows (main.js, «шапка главного окна»): сайт сам отводит место под кнопки окна и говорит, за что
+// окно тащить (web/src/winframe.ts ставит <html class="win-own">). Прежняя версия сайта (из кэша, или сервер ещё не обновлён)
+// этого не умеет — тогда полосу, за которую окно тащится, кладёт сама программа: 10 px по верху, левее кнопок окна.
+window.addEventListener("load", () => {
+  if (document.documentElement.classList.contains("win-own")) return;
+  const bar = document.createElement("div");
+  bar.style.cssText = "position:fixed;top:0;left:0;right:138px;height:10px;z-index:2147483647;-webkit-app-region:drag";
+  document.body.append(bar);
+});
+
 contextBridge.exposeInMainWorld("maidDesktop", {
+  // Окно без полосы Windows: сайт узнаёт такую программу по этой функции (в прежних её нет) и шлёт цвет и высоту кнопок окна.
+  titleBar: (look) => ipcRenderer.invoke("app:titlebar", look),
   widget: () => ipcRenderer.invoke("app:widget-get"),
   saveWidget: (patch) => ipcRenderer.invoke("app:widget-set", patch),
   resetWidget: () => ipcRenderer.invoke("app:widget-reset"),

@@ -286,6 +286,26 @@ const icon = () => nativeImage.createFromPath(path.join(__dirname, "..", "assets
 const page = (name) => path.join(__dirname, "..", "renderer", name);
 const prefs = { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true };
 
+// --- шапка главного окна ---
+// Полосы Windows у главного окна нет (29.11.2026, макет docs/design/шапка-окна): верх окна — шапка самой страницы, а кнопки
+// «свернуть / развернуть / закрыть» — родные от Windows поверх её правого края (138 px). Их цвет и высоту говорит сайт
+// (preload-app.js titleBar → app:titlebar, web/src/winframe.ts): фон и цвет текста шапки по теме сайта, высота — как у шапки.
+// До первого слова сайта — barStart: у локальной страницы её фон (renderer/style.css --bg, --text), у сайта — последний вид
+// от него, а если его ещё не было — по теме системы (styles.css --bg, --text). BAR_H — узкая полоса на экранах без шапки.
+const BAR_H = 32;
+let barLast = null;
+const barStart = (local) => (local ? { color: "#1d1830", symbolColor: "#f1eef8", height: BAR_H }
+  : barLast ?? (nativeTheme.shouldUseDarkColors ? { color: "#15121f", symbolColor: "#ece9f5", height: BAR_H } : { color: "#f4f3f8", symbolColor: "#1d1830", height: BAR_H }));
+/** Просьба сайта о виде кнопок окна: только цвета #rrggbb и высота 24…96 px; иначе null. */
+function overlayLook(v) {
+  const hex = (c) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
+  if (!v || typeof v !== "object") return null;
+  const color = hex(v.color), symbolColor = hex(v.symbolColor);
+  if (!color || !symbolColor || typeof v.height !== "number" || !(v.height >= 24 && v.height <= 96)) return null;
+  return { color, symbolColor, height: Math.round(v.height) };
+}
+// --- конец шапки окна ---
+
 // Главное окно — веб-приложение с сервера (то же, что на телефоне). Страница с сервера — со своим маленьким preload
 // (preload-app.js: настройки виджета, раздел «Виджет», и один вход с программой — site-login:*).
 // Сервер не отвечает — локальная страница настроек.
@@ -297,7 +317,8 @@ function showMain(settingsOnly = false) {
   }
   if (!mainWin) {
     mainWin = new BrowserWindow({
-      width: 1060, height: 760, minWidth: 640, minHeight: 480, title: "Горничная", icon: icon(), backgroundColor: local ? "#1d1830" : nativeTheme.shouldUseDarkColors ? "#15121f" : "#f4f3f8",
+      width: 1060, height: 760, minWidth: 640, minHeight: 480, title: "Горничная", icon: icon(),
+      titleBarStyle: "hidden", titleBarOverlay: barStart(local), backgroundColor: local ? "#1d1830" : nativeTheme.shouldUseDarkColors ? "#15121f" : "#f4f3f8",
       webPreferences: local ? prefs : { preload: path.join(__dirname, "preload-app.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     mainWin.isLocal = local;
@@ -1335,6 +1356,13 @@ ipcMain.handle("app:widget-set", (e, patch) => {
 });
 ipcMain.handle("app:widget-reset", (e) => {
   if (fromApp(e)) resetWidgetPlace();
+});
+// Вид кнопок окна от сайта (шапка главного окна, выше): тема сменилась, открыт другой экран, шапка стала выше или ниже.
+ipcMain.handle("app:titlebar", (e, look) => {
+  if (!fromApp(e)) return null;
+  const v = overlayLook(look);
+  if (v) mainWin.setTitleBarOverlay((barLast = v));
+  return v;
 });
 // Общее (раньше — только в меню значка у часов): запуск с Windows и горячие клавиши.
 // Клавиша — строка Electron (Ctrl/Alt/Shift/Win + клавиша); занятая другой программой не сохраняется — возвращается ошибка.

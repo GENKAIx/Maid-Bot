@@ -1,3 +1,4 @@
+import type { BarLook } from "../winframe";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { get, post } from "../api";
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
@@ -39,6 +40,9 @@ interface Bridge {
   // Войти в тестовый аккаунт ключом из админки («Тестовые аккаунты», screens/AdminTests.tsx; desktop/src/preload-app.js →
   // main.js settings:enter-test): программа откладывает свой ключ и ставит тестовый. В старых версиях нет — там «Показать ключ».
   enterTest?(token: string): Promise<{ ok: boolean; error?: string } | null>;
+  // Окно программы без полосы Windows (web/src/winframe.ts): цвет и высота родных кнопок окна. В прежних версиях нет —
+  // там полоса Windows на месте, и сайт выглядит как в браузере.
+  titleBar?(look: BarLook): Promise<BarLook | null>;
 }
 interface Upd { version: string; status: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error" | "dev"; next?: string; percent?: number; error?: string }
 /** Подсказка под «Версия программы» по состоянию обновления. */

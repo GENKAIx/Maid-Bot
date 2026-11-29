@@ -129,6 +129,22 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px
 .top-find:hover, .top-find.on { border-color: var(--accent); color: var(--text); }
 .top-find kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
 .top-gear { display: none; }
+/* Главное окно программы без полосы Windows (winframe.ts ставит html.win-own; в браузере и прежней программе класса нет).
+   Шапка — верх окна: за пустое место окно тащится, справа 138 px под родные кнопки окна и 12 px воздуха — поиск левее них.
+   Верх боковой панели со значком программы (68 px) тоже тащит окно. Экраны без шапки — полоса сверху, левее кнопок окна. */
+html.win-own .top { padding-right: 150px; -webkit-app-region: drag; }
+html.win-own .top a, html.win-own .top-tabs { -webkit-app-region: no-drag; }
+html.win-own .rail-head { align-self: stretch; display: grid; justify-items: center; margin: -14px -6px 0; padding: 14px 0 10px; -webkit-app-region: drag; }
+html.win-own .rail-app { margin: 0; border-radius: 12px; background: none; object-position: 50% 50%; }
+.win-strip { position: fixed; z-index: 60; top: 0; left: 0; right: 138px; height: 32px; -webkit-app-region: drag; }
+@media (max-width: 900px) {
+  html.win-own .top-find { padding: 7px; }
+  html.win-own .top-find span, html.win-own .top-find kbd { display: none; }
+}
+@media (max-width: 760px) {
+  html.win-own .rail-head { display: none; }
+  html.win-own .top-tabs { margin-right: -136px; flex-basis: calc(100% + 136px); }
+}
 .spacer { flex: 1; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 .content { flex: 1; overflow: auto; padding: 26px 32px 16px; -webkit-overflow-scrolling: touch; }

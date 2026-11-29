@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { ApiError, get, post } from "../api";
 import { ADMIN_ACTIONS, ADMIN_LIVE_STAGE, ADMIN_SECTIONS, adminNavGroups, adminSection } from "../admin";
 import { Icon } from "../icons";
+import { syncWinBar } from "../winframe";
 import { AdminAudience, AdminFeatures, AdminHealth, AdminLost, AdminOverview, AdminPayments, AdminQuality, AdminSpend, AdminUsers } from "./AdminSections";
 import { AdminTariffs } from "./AdminTariffs";
 import { AdminAccount } from "./AdminAccount";
@@ -43,6 +44,8 @@ export function Admin({ section }: { section?: string }) {
     document.body.classList.add("admin-body");
     return () => document.body.classList.remove("admin-body");
   }, []);
+  // Программа без полосы Windows: кнопки окна — в цвет админки (winframe.ts; в браузере ничего не делает).
+  useEffect(syncWinBar);
 
   if (missing) {
     return (

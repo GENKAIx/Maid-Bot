@@ -24,6 +24,7 @@ import { desktop } from "./screens/Widget";
 import { Icon } from "./icons";
 import { NewsBar } from "./NewsBar";
 import { dropUsage, logoutUsage, screenFeature, startUsage, track } from "./usage";
+import { ownFrame, syncWinBar } from "./winframe";
 
 // Каталог для разработки — отдельным куском: обычным экранам его тексты не нужны.
 const Catalog = lazy(() => import("./screens/Catalog").then((m) => ({ default: m.Catalog })));
@@ -33,6 +34,8 @@ const Admin = lazy(() => import("./screens/Admin").then((m) => ({ default: m.Adm
 // Каркас: вход, меню разделов (узкая колонка слева на ПК; на телефоне — пять разделов внизу), шапка раздела с вкладками
 // и строкой поиска, экран, строка ввода. Разделы и вкладки — nav.ts hubs (27.11.2026, дизайн v2).
 // version растёт после каждой записи — экраны перечитывают данные.
+// В программе без полосы Windows (winframe.ts, own): шапка раздела — верх окна, слева сверху значок программы вместо Рины,
+// объявления — под шапкой; на экранах без шапки (вход, админка) окно тащится за полосу .win-strip.
 
 export function App() {
   const [authed, setAuthed] = useState(Boolean(getToken()));
@@ -90,9 +93,13 @@ export function App() {
     return () => removeEventListener("keydown", on);
   }, []);
 
-  if (!authed) return <Login onDone={() => { setAuthed(true); onChanged(); }} />;
+  // Кнопки окна программы — в цвет и высоту того, что сейчас сверху (после каждой отрисовки; шлёт только перемены).
+  useEffect(syncWinBar);
+  const own = ownFrame();
 
-  if (tab === "admin") return <Suspense fallback={null}><Admin section={arg} /></Suspense>;
+  if (!authed) return <>{own && <div className="win-strip" />}<Login onDone={() => { setAuthed(true); onChanged(); }} /></>;
+
+  if (tab === "admin") return <>{own && <div className="win-strip" />}<Suspense fallback={null}><Admin section={arg} /></Suspense></>;
 
   async function logout() {
     await logoutUsage(); // пока ключ ещё действует; не ушедшее — выбросить
@@ -141,15 +148,17 @@ export function App() {
   return (
     <div className="app">
       <nav className="rail" aria-label="Разделы">
-        <img className="rail-me" src="/maid/idle.webp" alt="" width={44} height={44} />
+        {own
+          ? <div className="rail-head"><img className="rail-me rail-app" src="/app-icon.webp" alt="" width={44} height={44} /></div>
+          : <img className="rail-me" src="/maid/idle.webp" alt="" width={44} height={44} />}
         {HUBS.filter((h) => h.id !== "settings").map(hubLink)}
         <div className="spacer" />
         {adminLink}
         {hubLink(gear)}
       </nav>
       <main className="main">
-        {/* Объявления владельца (этап 6, NewsBar.tsx): плашка с крестиком над экраном. */}
-        <NewsBar />
+        {/* Объявления владельца (этап 6, NewsBar.tsx): плашка с крестиком над экраном; в программе без полосы Windows — под шапкой. */}
+        {!own && <NewsBar />}
         <header className="top">
           <h1 className="top-title">{title}</h1>
           {hub && hub.tabs.length > 0 && (
@@ -169,6 +178,7 @@ export function App() {
           </a>
           <a className={`top-gear ${here.hub === "settings" ? "on" : ""}`} href={gear.path} onClick={go(gear.path)} aria-label="Настройки"><Icon name="settings" /></a>
         </header>
+        {own && <NewsBar />}
         <div className="content" key={tab}>{screen}</div>
         <Composer onChanged={onChanged} />
       </main>

@@ -41,11 +41,13 @@ input:focus, textarea:focus { border-color: var(--accent); }
 /* --- главное окно --- */
 .app { display: grid; grid-template-columns: 190px 1fr; height: 100%; }
 nav { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 10px; display: flex; flex-direction: column; gap: 4px; }
-nav h1 { font-size: 17px; margin: 0 8px 14px; }
+nav h1 { font-size: 17px; margin: 0 8px 14px; -webkit-app-region: drag; }
 nav a { padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--muted); }
 nav a.on, nav a:hover { background: var(--panel-2); color: var(--text); }
 nav .spacer { flex: 1; }
 main { display: flex; flex-direction: column; min-width: 0; }
+/* Главное окно без полосы Windows (main.js, «шапка главного окна»): за эту полосу окно тащится, справа на ней кнопки окна. */
+.winbar { flex: none; height: 32px; -webkit-app-region: drag; }
 .content { flex: 1; overflow: auto; padding: 22px 26px; }
 .content h2 { margin: 0 0 4px; font-size: 22px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 16px; }
