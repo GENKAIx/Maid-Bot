@@ -71,8 +71,16 @@ export function Stats({ section, version }: { section?: string; version: number 
     get<Record<string, string>>("/api/icons").then(setIcons).catch(() => setIcons({}));
   }, [version]);
 
-  // Строка разделов на телефоне листается: открытый раздел (например, «Деньги» по ссылке) — в видимую часть.
+  // Строка разделов на телефоне листается: открытый раздел (например, «Деньги» по ссылке) — в видимую часть; у края, за которым
+  // есть ещё разделы, строка затухает (more-l, more-r) — видно, что её можно листать (ревью 30.11.2026).
   const row = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState("");
+  const edges = () => {
+    const r = row.current;
+    if (!r) return;
+    const m = [r.scrollLeft > 1 && "more-l", r.scrollLeft + r.clientWidth < r.scrollWidth - 1 && "more-r"].filter(Boolean).join(" ");
+    setMore((v) => (v === m ? v : m));
+  };
   const shown = activity !== null;
   useEffect(() => {
     const r = row.current, b = r?.querySelector<HTMLElement>(".on");
@@ -80,7 +88,12 @@ export function Stats({ section, version }: { section?: string; version: number 
     const rb = r.getBoundingClientRect(), bb = b.getBoundingClientRect();
     if (bb.right > rb.right) r.scrollLeft += bb.right - rb.right;
     else if (bb.left < rb.left) r.scrollLeft -= rb.left - bb.left;
+    edges();
   }, [tab, shown]);
+  useEffect(() => {
+    addEventListener("resize", edges);
+    return () => removeEventListener("resize", edges);
+  }, []);
 
   if (error) return <Empty>Нет связи: {error}</Empty>;
   if (!activity) return <Spinner />;
@@ -155,7 +168,7 @@ export function Stats({ section, version }: { section?: string; version: number 
         <span className="spacer" />
         <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(today); }} />
       </div>
-      <div className="stat-tabs" role="tablist" ref={row}>
+      <div className={`stat-tabs ${more}`} role="tablist" ref={row} onScroll={edges}>
         {STAT_SECTIONS.map((t) => (
           <button key={t.id} role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.title}</button>
         ))}

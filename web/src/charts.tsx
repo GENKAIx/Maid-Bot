@@ -70,7 +70,8 @@ export function Bars({ bars, color = "var(--accent)", format = (v: number) => St
 }
 
 /** Столбики из частей (расходы дня, недели или месяца по категориям).
- *  highlight — выбранная часть: остальные бледнеют. mark — подпись, которая видна всегда («сегодня, 18»). */
+ *  highlight — выбранная часть: остальные бледнеют. mark — сегодняшний столбик: подпись видна всегда и выделена
+ *  (класс bar-today: общий .mark — отметки привычек — сдвигал её влево и выпускал за рамку). */
 export function StackedBars({ bars, format, height = 150, avg, highlight }: {
   bars: { label: string; title?: string; mark?: boolean; parts: { key: string; value: number; color: string }[] }[];
   format: (v: number) => string; height?: number; avg?: { value: number; label: string }; highlight?: string | null;
@@ -111,7 +112,7 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
       </div>
       <div className="chart-labels">
         {bars.map((b, i) => (
-          <span key={i} className={b.mark ? "mark" : ""} style={{ width: `${w}%` }}>{b.mark || (i % step === 0 && !bars.slice(i + 1, i + step).some((x) => x.mark) && !bars.slice(Math.max(0, i - 2), i).some((x) => x.mark)) ? b.label : ""}</span>
+          <span key={i} className={b.mark ? "bar-today" : ""} style={{ width: `${w}%` }}>{b.mark || (i % step === 0 && !bars.slice(i + 1, i + step).some((x) => x.mark) && !bars.slice(Math.max(0, i - 2), i).some((x) => x.mark)) ? b.label : ""}</span>
         ))}
       </div>
     </div>

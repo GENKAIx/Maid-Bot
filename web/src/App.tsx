@@ -110,8 +110,10 @@ export function App() {
     setAuthed(false);
   }
 
-  const screen =
-    tab === "diary" ? <Diary day={arg} version={version} onChanged={onChanged} />
+  // Прежний адрес (oldPath) — на первом кадре экрана нет: эффект выше сразу сменит адрес, а запасная ветка («Сегодня»)
+  // успела бы мелькнуть и послать свои запросы.
+  const screen = oldPath(path) ? null
+    : tab === "diary" ? <Diary day={arg} version={version} onChanged={onChanged} />
     : tab === "habits" ? <Habits month={arg} version={version} onChanged={onChanged} />
     : tab === "plans" ? <Plans tab={arg} version={version} onChanged={onChanged} />
     : tab === "notes" ? <Notes version={version} onChanged={onChanged} />

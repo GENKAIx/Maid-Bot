@@ -920,6 +920,10 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .stat-tabs { display: flex; gap: 4px; margin: 14px 0 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .stat-tabs button { border: none; background: transparent; padding: 8px 14px; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .stat-tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+/* Строка листается: у края, за которым есть ещё разделы, — затухание (Stats.tsx, more-l / more-r). */
+.stat-tabs.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+.stat-tabs.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+.stat-tabs.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
 .day-rates { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .day-rate { width: 100%; display: grid; grid-template-columns: 160px 40px 1fr; align-items: center; gap: 12px; text-align: left; border: none; background: transparent; padding: 7px 8px; border-radius: 8px; color: var(--text); font-size: 14px; }
 .day-rate:not(:disabled):hover { background: var(--panel-2); }
@@ -948,6 +952,7 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .chart-tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--ink-bg); color: var(--on-ink); font-size: 12px; padding: 3px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
 .chart-labels { display: flex; font-size: 11px; color: var(--muted); margin-top: 4px; }
 .chart-labels span { text-align: center; overflow: hidden; white-space: nowrap; }
+.chart-labels .bar-today { color: var(--text); font-weight: 600; }
 .shares { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .shares li { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center; font-size: 13.5px; }
 .share-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -970,7 +975,6 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .chart-area.dim .chart-bar.stack i:not(.hl) { opacity: .18; }
 .chart-avg { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--orange); pointer-events: none; z-index: 1; }
 .chart-avg span { position: absolute; right: 2px; bottom: 3px; font-size: 11px; color: var(--orange); background: var(--panel); padding: 0 4px; border-radius: 4px; }
-.chart-labels .mark { color: var(--text); font-weight: 600; overflow: visible; }
 .total.warn b { color: var(--orange); }
 .shares li.pick { cursor: pointer; border-radius: 8px; padding: 3px 6px; margin: 0 -6px; transition: background .15s, opacity .2s; }
 .shares li.pick:hover, .shares li.pick.on { background: var(--panel-2); }
