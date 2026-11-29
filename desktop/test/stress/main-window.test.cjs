@@ -107,3 +107,80 @@ test("мусор в настройках окна — по умолчанию, �
   assert.deepEqual(placeOf(h.mainWin()), DEFAULT);
   assert.equal(h.bootError(), null);
 });
+
+test("видимое окно при повторном показе не двигается (стык двух мониторов, частью за краем)", async (t) => {
+  const two = [display(1, 0, 0, 1920, 1080), display(2, 1920, 0, 2560, 1440)];
+  const h = await start(t, { displays: two });
+  for (const b of [{ x: 1800, y: 100, width: 1280, height: 800 }, { x: 300, y: 600, width: 1280, height: 800 }]) {
+    moveTo(h, b);
+    const n = h.mainWin().calls.filter((c) => c === "setBounds").length;
+    h.peek("showMain()"); // щелчок по значку у часов, «Открыть», полная версия из виджета, второй запуск
+    assert.deepEqual(h.mainWin().getBounds(), b);
+    assert.equal(h.mainWin().calls.filter((c) => c === "setBounds").length, n, "setBounds не звали");
+  }
+});
+
+test("спрятанное развёрнутое окно, монитор отключили: на основном экране и снова развёрнуто", async (t) => {
+  const h = await start(t, { displays: [display(1, 0, 0, 1920, 1080), display(2, 1920, 0, 2560, 1440)] });
+  moveTo(h, { x: 2300, y: 100, width: 1500, height: 1000 });
+  h.mainWin().maximize();
+  h.mainWin().close();
+  h.screen.displays = [display(1, 0, 0, 1920, 1080)];
+  const w = h.mainWin(), from = w.calls.length;
+  h.peek("showMain()");
+  assert.deepEqual(w.getNormalBounds(), DEFAULT);
+  assert.equal(w.isMaximized(), true);
+  const after = w.calls.slice(from);
+  assert.ok(after.indexOf("unmaximize") < after.indexOf("setBounds") && after.indexOf("setBounds") < after.lastIndexOf("maximize")
+    && after.lastIndexOf("maximize") < after.indexOf("show"), after.join(","));
+  // Монитор на месте — развёрнутое не трогаем.
+  const g = await start(t, { displays: [display(1, 0, 0, 1920, 1080), display(2, 1920, 0, 2560, 1440)] });
+  moveTo(g, { x: 2300, y: 100, width: 1500, height: 1000 });
+  g.mainWin().maximize();
+  g.mainWin().close();
+  const v = g.mainWin(), at = v.calls.length;
+  g.peek("showMain()");
+  assert.deepEqual(v.calls.slice(at).filter((c) => !c.startsWith("min:")), ["show", "focus"]);
+});
+
+test("выход из меню у часов: место пишется сразу, окно закрывается", async (t) => {
+  const h = await start(t);
+  moveTo(h, { x: 150, y: 80, width: 1350, height: 850 });
+  const quit = h.menus.at(-1).find((i) => i.label === "Выход");
+  quit.click();
+  h.mainWin().close(); // app.quit() закрывает окна
+  assert.deepEqual(h.disk().mainWindow, { x: 150, y: 80, width: 1350, height: 850, maximized: false });
+  assert.equal(h.mainWin(), null);
+});
+
+test("свёрнутое окно место не перезаписывает", async (t) => {
+  const h = await start(t);
+  moveTo(h, { x: 100, y: 60, width: 1400, height: 900 });
+  await h.wait(700);
+  const w = h.mainWin();
+  w.minimize();
+  w.setBounds({ x: -32000, y: -32000, width: 160, height: 28 }); // так Windows отдаёт место свёрнутого окна
+  w.emit("move");
+  await h.wait(700);
+  w.close();
+  assert.deepEqual(h.disk().mainWindow, { x: 100, y: 60, width: 1400, height: 900, maximized: false });
+});
+
+test("экран меньше минимума окна (1280×720 со 150%): окно и его минимум — по рабочей области", async (t) => {
+  const small = [{ id: 1, bounds: { x: 0, y: 0, width: 853, height: 480 }, workArea: { x: 0, y: 0, width: 853, height: 440 }, scaleFactor: 1.5 }];
+  const h = await start(t, { displays: small });
+  const w = h.mainWin(), p = placeOf(w);
+  assert.ok(p.y >= 0 && p.y + p.height <= 440 && p.x >= 0 && p.x + p.width <= 853, JSON.stringify(p));
+  assert.ok(w.opts.minWidth <= p.width && w.opts.minHeight <= p.height, `минимум ${w.opts.minWidth}×${w.opts.minHeight}, окно ${p.width}×${p.height}`);
+  // Экран побольше — минимум обычный.
+  const g = await start(t);
+  assert.equal(g.mainWin().opts.minWidth, 760);
+  assert.equal(g.mainWin().opts.minHeight, 480);
+  // Спрятанное окно с большого экрана показали на маленьком: место и минимум — по рабочей области.
+  g.mainWin().close();
+  g.screen.displays = [{ ...small[0], bounds: { x: 0, y: 0, width: 683, height: 512 }, workArea: { x: 0, y: 0, width: 683, height: 472 } }]; // 1024×768 со 150%
+  g.peek("showMain()");
+  const b = g.mainWin().getBounds();
+  assert.ok(b.x >= 0 && b.x + b.width <= 683 && b.y >= 0 && b.y + b.height <= 472, JSON.stringify(b));
+  assert.ok(g.mainWin().min && g.mainWin().min[0] <= b.width && g.mainWin().min[1] <= b.height, String(g.mainWin().min));
+});

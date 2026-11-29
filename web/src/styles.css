@@ -1150,7 +1150,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wp-list { margin-top: 14px; display: grid; gap: 14px; }
 .wp-sec h3, .wp-aside-head h3 { margin: 0 0 2px; font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .wp-set { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
-.wp-set-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.wp-set-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .wp-set-text { display: grid; gap: 2px; min-width: 0; }
 .wp-set-text b { font-size: 15px; font-weight: 600; }
 .wp-set-text span { font-size: 12.5px; color: var(--muted); }
@@ -1176,7 +1176,12 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wp .dm-mini { zoom: 1.4; height: 100px; }
 .wp .wm-stage { height: 100px; }
 .wp .done-modes.cols-5 .dm { flex: none; }
-@media (max-width: 560px) { .wp-set-head { flex-wrap: wrap; } }
+/* Узкая левая колонка (окно 900–1040 px, справа «Так это выглядит»): заголовок строки не уже 160 px — кнопки, которым не хватает
+   места, уходят строкой ниже и переносятся сами, а не вылезают за карточку на превью. Телефон — как было: строка переносится. */
+@media (min-width: 561px) {
+  .wp-set-text { flex: 1 1 160px; }
+  .wp .segment { flex-wrap: wrap; max-width: 100%; }
+}
 .wp-sub { margin: 10px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 650; }
 .wp-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; }
 .wp .segment button { white-space: nowrap; }
@@ -1327,8 +1332,12 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .stat-val { margin-left: auto; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stat-pill button.stat-val { font-size: 14px; color: var(--text); }
 .primary.tiny { padding: 3px 10px; font-size: 13px; }
-/* Узкая середина карточки (окно примерно 900–1090 px, справа дебафы и бафы): плашки в одну колонку. */
-@container (max-width: 380px) { .stat-pills { grid-template-columns: minmax(0, 1fr); } }
+/* Узкая середина карточки (окно примерно 900–1090 px, справа дебафы и бафы): плашки в одну колонку, имя мельче по ширине
+   середины (26–40 px) — «Александра» не рвётся посреди слова; посреди слова — только очень длинное. Телефон — 30 px, правило ниже. */
+@container (max-width: 380px) {
+  .stat-pills { grid-template-columns: minmax(0, 1fr); }
+  .char-sheet-name { font-size: clamp(26px, 10cqi, 40px); }
+}
 
 .char-sheet-auras { position: relative; display: grid; gap: 18px; padding-left: 28px; }
 .char-sheet-auras::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 1px;

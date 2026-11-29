@@ -83,7 +83,9 @@ function boot(opts = {}) {
       this.calls.push("setBounds");
     }
     isDestroyed() { return this.destroyed; }
-    isMinimized() { return false; }
+    isMinimized() { return Boolean(this.minimized); }
+    minimize() { this.minimized = true; this.calls.push("minimize"); this.emit("minimize"); }
+    setMinimumSize(w, h) { this.min = [w, h]; this.calls.push(`min:${w}x${h}`); }
     // Развёрнутое окно: getBounds — весь экран (на стенде не меняется), getNormalBounds — обычное место.
     isMaximized() { return Boolean(this.maximized); }
     maximize() { this.maximized = true; this.calls.push("maximize"); this.emit("maximize"); }
@@ -93,7 +95,7 @@ function boot(opts = {}) {
     isAlwaysOnTop() { return this.top; }
     isFocused() { return false; }
     isFocusable() { return true; }
-    restore() {}
+    restore() { this.minimized = false; }
     show() { this.visible = true; this.calls.push("show"); }
     showInactive() { this.visible = true; this.calls.push("showInactive"); }
     hide() { this.visible = false; this.calls.push("hide"); }

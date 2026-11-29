@@ -13,7 +13,7 @@ const cut = (src, from, to) => { const i = src.indexOf(from); return i < 0 ? "" 
 const win = cut(main, "function showMain", "mainWin.isLocal = local");
 ok(/titleBarStyle:\s*"hidden"/.test(win), "showMain: titleBarStyle \"hidden\"");
 ok(/titleBarOverlay:\s*barStart\(local\)/.test(win), "showMain: titleBarOverlay — цвет и высота из barStart(local)");
-ok(/minWidth: MAIN_MIN_W, minHeight: MAIN_MIN_H/.test(win) && /icon: icon\(\)/.test(win) && /title: "Горничная"/.test(win), "showMain: минимум (MAIN_MIN_W × MAIN_MIN_H, test/main-place.test.cjs), название и значок прежние");
+ok(/minWidth, minHeight/.test(win) && /icon: icon\(\)/.test(win) && /title: "Горничная"/.test(win), "showMain: минимум (mainMinSize, stress/main-window.test.cjs), название и значок прежние");
 ok(!/frame:\s*false/.test(win), "showMain: окно не frame:false — края тянутся, прилипание работает");
 
 // 2. Цвета до первого слова сайта: локальная страница — её фон, сайт — по теме системы; высота — узкая полоса.

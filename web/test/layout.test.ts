@@ -54,3 +54,23 @@ test("карточка профиля на узкой ширине: плашки
   assert.ok(q, "@container (max-width: 380px)");
   assert.match(q.slice(0, q.indexOf("}") + 1), /\.stat-pills \{ grid-template-columns: minmax\(0, 1fr\); \}/);
 });
+
+test("«Настройки → Виджет» в узкой левой колонке: кнопки строки уходят под заголовок, а не за карточку", () => {
+  // Окно 900–1040 px: левая колонка 380–520 px, а кнопки «Засыпает, если вас нет» — около 394 px. Заголовок строки не уже
+  // 160 px; не помещается — кнопки строкой ниже и переносятся сами. Телефон (до 560 px) — как было: строка переносится.
+  assert.match(rule(".wp-set-head"), /flex-wrap: wrap;/);
+  assert.ok(!css.includes("@media (max-width: 560px) { .wp-set-head"), "отдельного правила телефона для .wp-set-head больше нет");
+  const q = css.split("@media (min-width: 561px) {")[1];
+  assert.ok(q, "@media (min-width: 561px)");
+  const body = q.slice(0, q.indexOf("\n}"));
+  assert.ok(body.includes(".wp-set-text { flex: 1 1 160px; }"), "заголовок не уже 160 px");
+  assert.ok(body.includes(".wp .segment { flex-wrap: wrap; max-width: 100%; }"), "кнопки не шире строки");
+});
+
+test("карточка профиля: в узкой середине имя мельче, а не рвётся посреди слова", () => {
+  const q = css.split("@container (max-width: 380px) {")[1];
+  const body = q.slice(0, q.indexOf("\n}"));
+  assert.ok(body.includes(".char-sheet-name { font-size: clamp(26px, 10cqi, 40px); }"), body);
+  // Телефон (30 px) — правило ниже, перекрывает.
+  assert.ok(css.indexOf("@container (max-width: 380px)") < css.lastIndexOf(".char-sheet-name { font-size: 30px; }"));
+});

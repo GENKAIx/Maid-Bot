@@ -88,12 +88,7 @@ if (code) {
   ok([f.x, f.y, f.width, f.height].every(Number.isInteger), "целые числа: " + JSON.stringify(f));
 }
 
-// Подключение: окно открывается по mainPlace, не меньше MAIN_MIN_W×MAIN_MIN_H, развёрнутое разворачивается до показа.
-const win = cut(main, "function showMain", "mainWin.isLocal = local");
-ok(/mainPlace\(settings\.mainWindow, mainAreas\(\)\)/.test(win), "showMain: место из mainPlace(settings.mainWindow, …)");
-ok(/minWidth: MAIN_MIN_W, minHeight: MAIN_MIN_H/.test(win), "showMain: минимум MAIN_MIN_W × MAIN_MIN_H");
-ok(/show: false/.test(win), "showMain: окно не показывается до места и разворота");
-ok(/if \(at\.maximized\) mainWin\.maximize\(\);/.test(main), "развёрнутое — maximize до show");
+// Подключение (место из mainPlace, минимум, разворот до показа, повторный показ) — на стенде, stress/main-window.test.cjs.
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

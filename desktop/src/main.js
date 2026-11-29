@@ -340,6 +340,9 @@ function mainPlace(saved, areas) {
   return fit(a, w, h, a.x + (a.width - w) / 2, a.y + (a.height - h) / 2);
 }
 // --- конец: место главного окна ---
+/** Минимум окна на месте at: MAIN_MIN_W × MAIN_MIN_H, а на экране меньше — по месту (mainPlace уже ужал окно по рабочей
+ *  области; минимум больше места Electron растянул бы окно, и низ или кнопки окна ушли бы за экран). */
+const mainMinSize = (at) => [Math.min(MAIN_MIN_W, at.width), Math.min(MAIN_MIN_H, at.height)];
 /** Рабочие области экранов для mainPlace: основной — первым. */
 function mainAreas() {
   const primary = screen.getPrimaryDisplay();
@@ -369,9 +372,9 @@ function showMain(settingsOnly = false) {
     mainWin = null;
   }
   if (!mainWin) {
-    const at = mainPlace(settings.mainWindow, mainAreas());
+    const at = mainPlace(settings.mainWindow, mainAreas()), [minWidth, minHeight] = mainMinSize(at);
     mainWin = new BrowserWindow({
-      x: at.x, y: at.y, width: at.width, height: at.height, show: false, minWidth: MAIN_MIN_W, minHeight: MAIN_MIN_H, title: "Горничная", icon: icon(),
+      x: at.x, y: at.y, width: at.width, height: at.height, show: false, minWidth, minHeight, title: "Горничная", icon: icon(),
       titleBarStyle: "hidden", titleBarOverlay: barStart(local), backgroundColor: local ? "#1d1830" : nativeTheme.shouldUseDarkColors ? "#15121f" : "#f4f3f8",
       webPreferences: local ? prefs : { preload: path.join(__dirname, "preload-app.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
@@ -403,10 +406,16 @@ function showMain(settingsOnly = false) {
     mainWin.on("closed", () => (mainWin = null));
   } else {
     if (!local) refreshIfStale(mainWin);
-    // Спрятанное окно ушло за экран (монитор отключили, сменили разрешение) — обратно на экран.
-    if (!mainWin.isMaximized() && !mainWin.isMinimized()) {
-      const b = mainWin.getBounds(), at = mainPlace(b, mainAreas());
-      if (at.x !== b.x || at.y !== b.y || at.width !== b.width || at.height !== b.height) mainWin.setBounds({ x: at.x, y: at.y, width: at.width, height: at.height });
+    // Спрятанное окно ушло за экран (монитор отключили, сменили разрешение или масштаб) — обратно на экран; развёрнутое —
+    // по обычному месту, потом снова развернуть. Видимое окно не трогаем: его поставил сам пользователь (на стык экранов, за край).
+    if (!mainWin.isVisible() && !mainWin.isMinimized()) {
+      const max = mainWin.isMaximized(), b = max ? mainWin.getNormalBounds() : mainWin.getBounds(), at = mainPlace(b, mainAreas());
+      mainWin.setMinimumSize(...mainMinSize(at));
+      if (at.x !== b.x || at.y !== b.y || at.width !== b.width || at.height !== b.height) {
+        if (max) mainWin.unmaximize();
+        mainWin.setBounds({ x: at.x, y: at.y, width: at.width, height: at.height });
+        if (max) mainWin.maximize();
+      }
     }
   }
   mainWin.show();
