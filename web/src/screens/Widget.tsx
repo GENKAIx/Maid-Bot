@@ -43,6 +43,8 @@ interface Bridge {
   // Окно программы без полосы Windows (web/src/winframe.ts): цвет и высота родных кнопок окна. В прежних версиях нет —
   // там полоса Windows на месте, и сайт выглядит как в браузере.
   titleBar?(look: BarLook): Promise<BarLook | null>;
+  // Значок программы слева сверху (App.tsx): показать виджет рядом с главным окном; выключенный — включить.
+  widgetBeside?(): Promise<boolean | null>;
 }
 interface Upd { version: string; status: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error" | "dev"; next?: string; percent?: number; error?: string }
 /** Подсказка под «Версия программы» по состоянию обновления. */
@@ -433,6 +435,12 @@ export function Widget() {
   // «Предупредить о дожде за час» — настройка сервера (users.weather_rain), одна на все устройства; город — из «О вас».
   const [wx, setWx] = useState<{ rain: boolean; city: boolean } | null>(null);
 
+  // Виджет показали значком программы в шапке окна (App.tsx showWidget) — переключатель «Виджет на рабочем столе» это видит.
+  useEffect(() => {
+    const on = () => setP((x) => (x ? { ...x, show: true } : x));
+    addEventListener("maid:widget-shown", on);
+    return () => removeEventListener("maid:widget-shown", on);
+  }, []);
   useEffect(() => {
     if (!bridge) return;
     // Программа не ответила — причина и «Повторить» вместо вечной крутилки.

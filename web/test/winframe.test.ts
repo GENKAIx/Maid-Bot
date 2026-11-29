@@ -81,3 +81,17 @@ test("каркас: значок программы и перенос объяв
   assert.equal([...app.matchAll(/\{own && <div className="win-strip" \/>\}/g)].length, 2, "вход и админка");
   assert.match(app, /useEffect\(syncWinBar\);/);
 });
+
+test("значок программы слева сверху — кнопка «Показать виджет»: ставит виджет рядом с главным окном", () => {
+  // Кнопка (с клавиатуры — Tab и Enter/Пробел), подсказка и имя для чтения с экрана; щелчок не тащит окно.
+  assert.match(app, /<button type="button" className="rail-widget" title="Показать виджет" aria-label="Показать виджет" onClick=\{showWidget\}><img className="rail-me rail-app"/);
+  assert.match(app, /const showWidget = \(\) => void desktop\(\)\?\.widgetBeside\?\.\(\)/);
+  const rule = (sel: string) => { const m = ("\n" + css).split("\n" + sel + " {")[1]; return m ? m.slice(0, m.indexOf("}")) : ""; };
+  assert.match(rule("html.win-own .rail-widget"), /-webkit-app-region: no-drag/);
+  assert.match(rule("html.win-own .rail-widget"), /padding: 0/);
+  assert.match(rule("html.win-own .rail-widget:hover"), /box-shadow/);
+  assert.match(rule("html.win-own .rail-widget:focus-visible"), /outline: 2px solid var\(--accent\)/);
+  // Раздел «Виджет» открыт — его переключатель «Виджет на рабочем столе» узнаёт, что виджет показан.
+  assert.match(app, /new CustomEvent\("maid:widget-shown"\)/);
+  assert.match(read("../src/screens/Widget.tsx"), /addEventListener\("maid:widget-shown", on\)/);
+});

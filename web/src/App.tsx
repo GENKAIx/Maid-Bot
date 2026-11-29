@@ -35,7 +35,8 @@ const Admin = lazy(() => import("./screens/Admin").then((m) => ({ default: m.Adm
 // и строкой поиска, экран, строка ввода. Разделы и вкладки — nav.ts hubs (27.11.2026, дизайн v2).
 // version растёт после каждой записи — экраны перечитывают данные.
 // В программе без полосы Windows (winframe.ts, own): шапка раздела — верх окна, слева сверху значок программы вместо Рины,
-// объявления — под шапкой; на экранах без шапки (вход, админка) окно тащится за полосу .win-strip.
+// объявления — под шапкой; на экранах без шапки (вход, админка) окно тащится за полосу .win-strip. Значок программы — кнопка
+// «Показать виджет»: программа ставит виджет рядом с главным окном (desktop/src/main.js, app:widget-beside).
 
 export function App() {
   const [authed, setAuthed] = useState(Boolean(getToken()));
@@ -141,6 +142,9 @@ export function App() {
   // Заголовок шапки: раздел; вне разделов — экран (Поиск, Каталог).
   const title = hub ? hub.title : tab === "catalog" ? "Каталог" : "Поиск";
   const gear = HUBS.find((h) => h.id === "settings")!;
+  // Значок программы слева сверху (только в программе без полосы Windows): виджет встаёт рядом с главным окном; выключенный —
+  // включается. Раздел «Виджет» узнаёт об этом по событию (его переключатель «Виджет на рабочем столе»).
+  const showWidget = () => void desktop()?.widgetBeside?.().then((ok) => ok && window.dispatchEvent(new CustomEvent("maid:widget-shown")));
   const adminLink = admin && (
     <a className="rail-item rail-admin" href="/admin" onClick={go("/admin")}><Icon name="profile" /><span>Админка</span></a>
   );
@@ -149,7 +153,7 @@ export function App() {
     <div className="app">
       <nav className="rail" aria-label="Разделы">
         {own
-          ? <div className="rail-head"><img className="rail-me rail-app" src="/app-icon.webp" alt="" width={44} height={44} /></div>
+          ? <div className="rail-head"><button type="button" className="rail-widget" title="Показать виджет" aria-label="Показать виджет" onClick={showWidget}><img className="rail-me rail-app" src="/app-icon.webp" alt="" width={44} height={44} /></button></div>
           : <img className="rail-me" src="/maid/idle.webp" alt="" width={44} height={44} />}
         {HUBS.filter((h) => h.id !== "settings").map(hubLink)}
         <div className="spacer" />

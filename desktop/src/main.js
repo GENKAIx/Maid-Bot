@@ -441,6 +441,10 @@ let foldSettled = false;
 ipcMain.on("widget-fold", (_e, folded, miniH, head) => {
   const was = fold;
   fold = { folded: Boolean(folded), miniH: Number(miniH) || fold.miniH, head: Number(head) || 0 };
+  if (besideWait) {
+    besideWait = false;
+    placeBeside();
+  }
   // Первый отчёт после запуска: решить «вверх или вниз» по месту, где стоит карточка (раньше — только после перетаскивания).
   if (fold.folded && !foldSettled && widget && !widget.isDestroyed() && !drag) {
     foldSettled = true;
@@ -474,13 +478,18 @@ function settleWidget() {
     const area = screen.getDisplayNearestPoint({ x: b.x + b.width - PANEL_W / 2, y: cardBottom - fold.miniH / 2 }).workArea;
     down = wantDown(cardBottom, panelInWindow(b.height), area);
   }
-  if (down === wasDown) {
+  settleTo(down === wasDown ? b : { ...b, y: b.y + (down ? lift : -lift) }, down);
+}
+/** Поставить окно на место b (с поправкой widgetBounds) и запомнить его. Режим «вниз» прежний — сразу; сменился — сначала окно
+ *  переставит карточку внутри себя (down → down-ready → placeDown). */
+function settleTo(b, down) {
+  if (down === Boolean(settings.widget.down)) {
     widget.setBounds(widgetBounds(b));
     rememberWidget();
     return;
   }
   settings.widget.down = down;
-  pendingDown = widgetBounds({ ...b, y: b.y + (down ? lift : -lift) });
+  pendingDown = widgetBounds(b);
   widget.webContents.send("down", down);
   setTimeout(() => pendingDown && placeDown(), 400); // окно не ответило — всё равно поставить
 }
@@ -492,6 +501,50 @@ function placeDown() {
   widget.webContents.send("down-shown");
 }
 ipcMain.on("down-ready", placeDown);
+
+// --- виджет рядом с главным окном ---
+// Щелчок по значку программы слева сверху в главном окне (сайт: App.tsx .rail-widget → preload-app.js widgetBeside →
+// app:widget-beside): виджет встаёт рядом с главным окном, как на снимке владельца 29.11.2026, — панель справа от окна, верх
+// к верху, горничная над ней. Место запоминается, как после перетаскивания (settleTo → rememberWidget).
+const BESIDE_GAP = 18; // зазор между главным окном и панелью
+/** Где встать видимой части виджета (панель или свёрнутая карточка) рядом с главным окном. Чистая функция.
+ *  main — границы главного окна; areas — рабочие области экранов (первая — основного);
+ *  o — { panelW, blockH: высота видимой части, head: сколько над ней нужно горничной, leftNeed: место слева под выдвижные планы }.
+ *  Экран — тот, на котором главного окна больше. Справа помещается — справа; иначе слева; иначе с той стороны, где места больше,
+ *  прижавшись к краю экрана (поверх окна). По высоте — верх к верху окна, но целиком на экране. → { panelX, top, side, area }. */
+function besideMain(main, areas, o) {
+  const over = (a) => Math.max(0, Math.min(main.x + main.width, a.x + a.width) - Math.max(main.x, a.x))
+    * Math.max(0, Math.min(main.y + main.height, a.y + a.height) - Math.max(main.y, a.y));
+  const area = areas.reduce((best, a) => (over(a) > over(best) ? a : best), areas[0]);
+  const maxL = area.x + area.width - o.panelW, minL = Math.min(area.x + o.leftNeed, maxL);
+  const right = main.x + main.width + BESIDE_GAP, left = main.x - BESIDE_GAP - o.panelW;
+  const side = right <= maxL ? "right" : left >= minL ? "left" : area.x + area.width - (main.x + main.width) >= main.x - area.x ? "right" : "left";
+  const panelX = Math.min(Math.max(side === "right" ? right : left, minL), maxL);
+  const top = Math.min(Math.max(main.y, area.y + o.head), area.y + area.height - 8 - o.blockH);
+  return { panelX, top, side, area };
+}
+/** Что сейчас видно у виджета — для besideMain: развёрнутая панель или свёрнутая карточка (её высота — без 76 px запаса снизу,
+ *  widget.js sendFold). Над видимой частью — голова горничной и 12 px, на которые расчёт widgetBounds выше видимой панели. */
+function besideOpts() {
+  const panel = panelInWindow(WIDGET_H + extraH());
+  const head = fold.head + PANEL_H + extraH() - 8 - panel;
+  return fold.folded ? { panelW: PANEL_W, blockH: fold.miniH - 76, head, leftNeed: 0 }
+    : { panelW: PANEL_W, blockH: panel, head, leftNeed: WIDGET_W - PANEL_W - CLOCK_LEFT };
+}
+let besideWait = false; // виджет только что включён щелчком по значку: встанет рядом, когда его окно скажет, свёрнут ли он
+function placeBeside() {
+  if (!widget || widget.isDestroyed() || !mainWin || mainWin.isDestroyed()) return;
+  const o = besideOpts();
+  const p = besideMain(mainWin.getBounds(), screen.getAllDisplays().map((d) => d.workArea), o);
+  const h = WIDGET_H + extraH(), panel = panelInWindow(h);
+  // Свёрнутая карточка у низа окна виджета раскрывается вверх, у верха панели — вниз: вниз, если под ней есть место на всю панель
+  // (то же правило, что после перетаскивания, — wantDown). Развёрнутая панель стоит одинаково в обоих режимах.
+  const down = fold.folded ? wantDown(p.top + fold.miniH, panel, p.area) : Boolean(settings.widget.down);
+  const blockTop = fold.folded && !down ? h - 8 - o.blockH : h - 8 - panel; // верх видимой части в окне виджета
+  reviveWidget("рядом с главным окном");
+  settleTo({ x: p.panelX - (WIDGET_W - PANEL_W), y: p.top - blockTop, width: WIDGET_W, height: h }, down);
+}
+// --- конец: виджет рядом с главным окном ---
 function followCursor() {
   if (!drag || !widget || widget.isDestroyed()) return;
   const c = screen.getCursorScreenPoint();
@@ -1356,6 +1409,18 @@ ipcMain.handle("app:widget-set", (e, patch) => {
 });
 ipcMain.handle("app:widget-reset", (e) => {
   if (fromApp(e)) resetWidgetPlace();
+});
+// Значок программы слева сверху в главном окне: показать виджет рядом с ним («виджет рядом с главным окном», выше). Выключенный
+// включается тем же путём, что из меню у часов (toggleWidget: настройка show, меню), и встаёт на место, как только его окно
+// загрузится; видимый — просто переезжает.
+ipcMain.handle("app:widget-beside", (e) => {
+  if (!fromApp(e)) return null;
+  if (widget && !widget.isDestroyed()) placeBeside();
+  else {
+    besideWait = true;
+    toggleWidget(true);
+  }
+  return true;
 });
 // Вид кнопок окна от сайта (шапка главного окна, выше): тема сменилась, открыт другой экран, шапка стала выше или ниже.
 ipcMain.handle("app:titlebar", (e, look) => {

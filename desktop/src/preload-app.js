@@ -31,6 +31,8 @@ window.addEventListener("load", () => {
 contextBridge.exposeInMainWorld("maidDesktop", {
   // Окно без полосы Windows: сайт узнаёт такую программу по этой функции (в прежних её нет) и шлёт цвет и высоту кнопок окна.
   titleBar: (look) => ipcRenderer.invoke("app:titlebar", look),
+  // Щелчок по значку программы слева сверху: показать виджет рядом с главным окном (main.js «виджет рядом с главным окном»).
+  widgetBeside: () => ipcRenderer.invoke("app:widget-beside"),
   widget: () => ipcRenderer.invoke("app:widget-get"),
   saveWidget: (patch) => ipcRenderer.invoke("app:widget-set", patch),
   resetWidget: () => ipcRenderer.invoke("app:widget-reset"),
