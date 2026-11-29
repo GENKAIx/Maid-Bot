@@ -306,22 +306,78 @@ function overlayLook(v) {
 }
 // --- конец шапки окна ---
 
+// --- место главного окна ---
+// По умолчанию 1280×800 (29.11.2026; было 1060×760 — двухколоночные экраны сайта складывались в одну колонку) посередине
+// основного экрана; экран меньше — окно меньше, с полями MAIN_GAP. Размер, место и «развёрнуто» запоминаются
+// (settings.mainWindow: обычное место окна и признак maximized) — через MAIN_SAVE_MS после движения и сразу при закрытии,
+// пересоздании и выходе — и восстанавливаются, если окно ещё видно на подключённом экране. Проверка — test/main-place.test.cjs,
+// stress/main-window.test.cjs.
+const MAIN_W = 1280, MAIN_H = 800;
+const MAIN_MIN_W = 760, MAIN_MIN_H = 480; // уже 760 сайт складывается, как на телефоне
+const MAIN_GAP = 24; // поле от окна по умолчанию до края экрана
+const MAIN_SEEN_W = 160, MAIN_SEEN_H = 24; // сколько верхней полосы окна (40 px, шапка — за неё тащить) должно быть на одном экране
+/** Где открыть главное окно. Чистая функция. saved — settings.mainWindow { x, y, width, height, maximized } или что угодно;
+ *  areas — рабочие области подключённых экранов, первая — основного. Верх окна виден на каком-то экране (MAIN_SEEN_W ×
+ *  MAIN_SEEN_H) — окно целиком на этот экран (больше экрана — по экрану); нет или в настройках мусор — по умолчанию посередине
+ *  основного. Признак «развёрнуто» остаётся и тогда. → { x, y, width, height, maximized }. */
+function mainPlace(saved, areas) {
+  const num = (v) => typeof v === "number" && Number.isFinite(v);
+  const maximized = saved?.maximized === true;
+  const fit = (a, w, h, x, y) => {
+    const width = Math.min(Math.round(w), a.width), height = Math.min(Math.round(h), a.height);
+    return { x: Math.min(Math.max(Math.round(x), a.x), a.x + a.width - width), y: Math.min(Math.max(Math.round(y), a.y), a.y + a.height - height), width, height, maximized };
+  };
+  if (saved && num(saved.x) && num(saved.y) && num(saved.width) && num(saved.height) && saved.width > 0 && saved.height > 0) {
+    const w = Math.max(saved.width, MAIN_MIN_W), h = Math.max(saved.height, MAIN_MIN_H);
+    const seen = (a) => [Math.min(saved.x + w, a.x + a.width) - Math.max(saved.x, a.x), Math.min(saved.y + 40, a.y + a.height) - Math.max(saved.y, a.y)];
+    const home = areas.filter((a) => { const [sw, sh] = seen(a); return sw >= MAIN_SEEN_W && sh >= MAIN_SEEN_H; })
+      .reduce((best, a) => (!best || seen(a)[0] * seen(a)[1] > seen(best)[0] * seen(best)[1] ? a : best), null);
+    if (home) return fit(home, w, h, saved.x, saved.y);
+  }
+  const a = areas[0];
+  const w = Math.max(Math.min(MAIN_W, a.width - 2 * MAIN_GAP), Math.min(MAIN_MIN_W, a.width));
+  const h = Math.max(Math.min(MAIN_H, a.height - 2 * MAIN_GAP), Math.min(MAIN_MIN_H, a.height));
+  return fit(a, w, h, a.x + (a.width - w) / 2, a.y + (a.height - h) / 2);
+}
+// --- конец: место главного окна ---
+/** Рабочие области экранов для mainPlace: основной — первым. */
+function mainAreas() {
+  const primary = screen.getPrimaryDisplay();
+  return [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)].map((d) => d.workArea);
+}
+const MAIN_SAVE_MS = 500;
+let mainSaveTimer = null;
+/** Запомнить обычное место главного окна и «развёрнуто» (свёрнутое — не трогать: место у него прежнее). */
+function rememberMain() {
+  clearTimeout(mainSaveTimer);
+  mainSaveTimer = null;
+  if (!mainWin || mainWin.isDestroyed() || mainWin.isMinimized()) return;
+  const b = mainWin.getNormalBounds();
+  settings.mainWindow = { x: b.x, y: b.y, width: b.width, height: b.height, maximized: mainWin.isMaximized() };
+  saveSettings();
+}
+const rememberMainSoon = () => { clearTimeout(mainSaveTimer); mainSaveTimer = setTimeout(rememberMain, MAIN_SAVE_MS); };
+
 // Главное окно — веб-приложение с сервера (то же, что на телефоне). Страница с сервера — со своим маленьким preload
 // (preload-app.js: настройки виджета, раздел «Виджет», и один вход с программой — site-login:*).
 // Сервер не отвечает — локальная страница настроек.
 function showMain(settingsOnly = false) {
   const local = settingsOnly || !settings.server;
   if (mainWin && mainWin.isLocal !== local) {
+    rememberMain();
     mainWin.destroy();
     mainWin = null;
   }
   if (!mainWin) {
+    const at = mainPlace(settings.mainWindow, mainAreas());
     mainWin = new BrowserWindow({
-      width: 1060, height: 760, minWidth: 640, minHeight: 480, title: "Горничная", icon: icon(),
+      x: at.x, y: at.y, width: at.width, height: at.height, show: false, minWidth: MAIN_MIN_W, minHeight: MAIN_MIN_H, title: "Горничная", icon: icon(),
       titleBarStyle: "hidden", titleBarOverlay: barStart(local), backgroundColor: local ? "#1d1830" : nativeTheme.shouldUseDarkColors ? "#15121f" : "#f4f3f8",
       webPreferences: local ? prefs : { preload: path.join(__dirname, "preload-app.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     mainWin.isLocal = local;
+    if (at.maximized) mainWin.maximize();
+    for (const ev of ["move", "resize", "maximize", "unmaximize"]) mainWin.on(ev, rememberMainSoon);
     mainWin.removeMenu();
     // Ссылки «в новом окне» (бот в Telegram и т. п.) — в браузере системы, а не новым окном программы.
     mainWin.webContents.setWindowOpenHandler(({ url }) => {
@@ -338,13 +394,21 @@ function showMain(settingsOnly = false) {
       });
     }
     mainWin.on("close", (e) => {
+      rememberMain();
       if (!quitting) {
         e.preventDefault();
         mainWin.hide();
       }
     });
     mainWin.on("closed", () => (mainWin = null));
-  } else if (!local) refreshIfStale(mainWin);
+  } else {
+    if (!local) refreshIfStale(mainWin);
+    // Спрятанное окно ушло за экран (монитор отключили, сменили разрешение) — обратно на экран.
+    if (!mainWin.isMaximized() && !mainWin.isMinimized()) {
+      const b = mainWin.getBounds(), at = mainPlace(b, mainAreas());
+      if (at.x !== b.x || at.y !== b.y || at.width !== b.width || at.height !== b.height) mainWin.setBounds({ x: at.x, y: at.y, width: at.width, height: at.height });
+    }
+  }
   mainWin.show();
   mainWin.focus();
 }

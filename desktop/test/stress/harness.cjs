@@ -84,6 +84,11 @@ function boot(opts = {}) {
     }
     isDestroyed() { return this.destroyed; }
     isMinimized() { return false; }
+    // Развёрнутое окно: getBounds — весь экран (на стенде не меняется), getNormalBounds — обычное место.
+    isMaximized() { return Boolean(this.maximized); }
+    maximize() { this.maximized = true; this.calls.push("maximize"); this.emit("maximize"); }
+    unmaximize() { this.maximized = false; this.calls.push("unmaximize"); this.emit("unmaximize"); }
+    getNormalBounds() { return { ...this.bounds }; }
     isVisible() { return this.visible; }
     isAlwaysOnTop() { return this.top; }
     isFocused() { return false; }
