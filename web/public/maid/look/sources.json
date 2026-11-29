@@ -1,6 +1,6 @@
 {
  "about": "Пишет tools/maid-look/make_previews.py, руками не править: LOOK_VERSION из desktop/renderer/look.js и sha256 исходной анимации (src) и её маски (keep), по которым сделаны картинки этой папки.",
- "version": 2,
+ "version": 3,
  "size": [
   360,
   384

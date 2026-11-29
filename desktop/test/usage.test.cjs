@@ -21,7 +21,7 @@ check(JSON.stringify(server) === JSON.stringify(WIDGET_FEATURES.filter((x) => x.
 const album = fs.readFileSync(path.join(root, "server", "src", "album.ts"), "utf8").match(/export const ALBUM = \[([^\]]+)\]/)?.[1] ?? "";
 const serverMoods = [...album.matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((x) => x !== "idle");
 const serverSteps = [...(list.match(/TOUR_STEP_NAMES: \[string, string\]\[\] = \[([^]*?)\n\];/)?.[1] ?? "").matchAll(/\["([^"]+)", "/g)].map((m) => m[1]);
-check(serverMoods.length === 40 && serverSteps.length >= 10, `сервер: реакций ${serverMoods.length}, шагов ${serverSteps.length}`);
+check(serverMoods.length === 41 && serverSteps.length >= 10, `сервер: реакций ${serverMoods.length}, шагов ${serverSteps.length}`);
 check(list.includes("...TOUR_STEP_NAMES.map(([id, t]) => onboarding(`onboarding.tour.step.${id}`") && list.includes("...REACT_MOODS.map((m) => rina(`maid.react.${m}`"),
   "сервер собирает имена шагов и реакций не так, как программа");
 const serverAll = [

@@ -223,19 +223,19 @@ function runStubDom(files: Record<string, string>) {
   return { ctx, loads, img: (on: boolean) => Object.assign(new HTMLImageElement(), { isConnected: on }) };
 }
 
-test("заглушка: карточка тянет только свою анимацию — предзагрузка всех 41 пропущена, адреса картинок и звуков — с меткой", { skip: existsSync(new URL("renderer/widget.js", DESK)) ? false : "нет desktop/" }, () => {
+test("заглушка: карточка тянет только свою анимацию — предзагрузка всех 42 пропущена, адреса картинок и звуков — с меткой", { skip: existsSync(new URL("renderer/widget.js", DESK)) ? false : "нет desktop/" }, () => {
   const widget = readFileSync(new URL("renderer/widget.js", DESK), "utf8");
   const pre = widget.match(/const MOODS = \[[\s\S]*?\];\r?\nfor \(const n of MOODS\) new Image\(\)\.src = `[^`]+`;/);
   assert.ok(pre, "в widget.js нет предзагрузки MOODS той же формы — проверить заглушку");
   const moods = JSON.parse(pre![0].match(/\[[\s\S]*?\]/)![0].replace(/\s+/g, " ")) as string[];
-  assert.equal(moods.length, 41);
+  assert.equal(moods.length, 42);
   const files: Record<string, string> = { "assets/sounds/pop.wav": "a".repeat(16) };
   moods.forEach((n, i) => { files[`assets/maid/${n}.webp`] = i.toString(16).padStart(16, "0"); });
   const w = runStubDom(files);
   // Настоящая строка предзагрузки из widget.js — в песочнице: ни одного запроса анимаций.
   vm.runInContext(pre![0], w.ctx);
-  assert.deepEqual(w.loads, [], "предзагрузка 41 анимации в показе не грузит ничего");
-  assert.equal((w.ctx.__preview as { lazy: string[] }).lazy.length, 41);
+  assert.deepEqual(w.loads, [], "предзагрузка 42 анимаций в показе не грузит ничего");
+  assert.equal((w.ctx.__preview as { lazy: string[] }).lazy.length, 42);
   // Фигурка на странице: её анимация — с меткой (из кэша браузера), forget со своей меткой времени — тоже.
   const face = w.img(true);
   face.src = "../assets/maid/angry.webp";
@@ -255,7 +255,7 @@ test("заглушка: карточка тянет только свою ани
 test("кадр-превью: у каждой анимации — неподвижный первый кадр WebP, 20–60 КБ; испорченный файл — null", { skip: existsSync(new URL("assets/maid/idle.webp", DESK)) ? false : "нет desktop/assets/maid" }, async () => {
   const dir = new URL("assets/maid/", DESK);
   const names = (await import("node:fs")).readdirSync(dir).filter((n) => n.endsWith(".webp"));
-  assert.ok(names.length >= 41, `анимаций: ${names.length}`);
+  assert.ok(names.length >= 42, `анимаций: ${names.length}`);
   const files = new PreviewFiles();
   const list = await files.list();
   for (const n of names) {

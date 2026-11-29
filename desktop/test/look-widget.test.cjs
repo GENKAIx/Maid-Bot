@@ -71,7 +71,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
     check(p.maidSrc("idle") === "../assets/maid/idle.webp", "пока набор не готов — прежние цвета");
     await until(() => p.log.keep.length === 1, "набор gold/green собран");
     eq(p.log.render, ["gold/green:a-idle", "gold/green:a-think", "gold/green:a-forget"], "каждая анимация перекрашена один раз, из исходника assets");
-    eq(p.log.put, ["look2-gold-green/idle", "look2-gold-green/think", "look2-gold-green/forget"], "все три положены в кэш (ключ — lookKey с LOOK_VERSION)");
+    eq(p.log.put, ["look3-gold-green/idle", "look3-gold-green/think", "look3-gold-green/forget"], "все три положены в кэш (ключ — lookKey с LOOK_VERSION)");
     eq(p.log.keep, [p.log.put[0].split("/")[0]], "после сборки кэш оставляет только этот набор");
     check(/^blob:/.test(p.maidSrc("idle")) && /^blob:/.test(p.maidSrc("think")), "готово — адреса перекрашенных");
     check(/^blob:/.test(p.face.src), "картинка на экране (ещё ничего не показано — idle) сразу в новых цветах");
@@ -179,7 +179,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
   // --- первый опрос со своими цветами стирает набор, оставшийся с прошлого запуска (ревью) ---
   {
     const p = page();
-    p.disk.set("look2-gold-green/idle", new Uint8Array([1]));
+    p.disk.set("look3-gold-green/idle", new Uint8Array([1]));
     p.lookSync("red", "violet");
     await tick();
     eq(p.log.keep, [null], "первый опрос со своими цветами — кэш стирается");
@@ -220,7 +220,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
       for (const bad of ["../maid/idle", "..\\icon", "idle.webp", "", "IDLE", "a/b"]) eq(await h.invoke("look:asset", [bad, false]), null, `look:asset: имя «${bad}» не принимается`);
       eq(await h.invoke("look:asset", ["nosuch", false]), null, "look:asset: нет файла — null");
 
-      const set = "look2-gold-green";
+      const set = "look3-gold-green";
       const bytes = WEBP("data");
       eq(await h.invoke("look:get", [set, "idle"]), null, "look:get: пустой кэш — null");
       eq(await h.invoke("look:put", [set, "idle", bytes]), true, "look:put кладёт WebP");
@@ -243,7 +243,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
       eq(await h.invoke("look:keep", [null], other), false, "look:keep из другого окна — отказ");
       check(fs.existsSync(file), "чужое окно ничего не стёрло");
 
-      await h.invoke("look:put", ["look2-black-blue", "idle", bytes]);
+      await h.invoke("look:put", ["look3-black-blue", "idle", bytes]);
       eq(await h.invoke("look:keep", [set]), true, "look:keep(набор)");
       eq(fs.readdirSync(path.join(h.dir, "maid-look")), [set], "look:keep оставил только нынешний набор");
       eq(await h.invoke("look:keep", ["../.."]), false, "look:keep: набор с путём — отказ");

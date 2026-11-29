@@ -49,6 +49,7 @@ export const ALBUM_CARDS: AlbumCard[] = [
   { id: "shy", name: "Засмущалась" },
   { id: "shh", name: "«Тсс»" },
   { id: "bedtime", name: "«Марш спать»" },
+  { id: "blush", name: "Краснеет" },
 ];
 
 /** Сколько открыто из всего альбома. */

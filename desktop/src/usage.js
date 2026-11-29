@@ -16,7 +16,7 @@ const TOUR_STEP_IDS = ["hello", "input", "mic", "clip", "history", "next", "list
 const REACT_MOODS = ["think", "sleep", "offline", "remind", "angry", "clean", "hello", "happy", "proud", "write", "done",
   "streak", "sad", "worried", "surprised", "neutral", "listen", "tea", "bow", "excited", "smitten", "giggle", "gasp", "smug",
   "refuse", "forget", "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout",
-  "shy", "shh", "bedtime"];
+  "shy", "shh", "bedtime", "blush"];
 const WIDGET_FEATURES = [
   "widget.start", "widget.fold", "widget.quick", "widget.tour", "widget.poke", "widget.hints", "widget.clock",
   "widget.inbox", "widget.tails", "widget.main", "widget.section", "widget.settings", "widget.weather", "widget.drag",
