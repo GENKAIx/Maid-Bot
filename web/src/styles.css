@@ -112,8 +112,9 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px
   color: var(--muted); font-size: 11px; font-weight: 600; text-decoration: none; text-align: center; transition: background .15s, color .15s; }
 .rail-item:hover { color: var(--text); background: var(--panel-2); }
 .rail-item.on { background: var(--accent-soft); color: var(--accent-ink); }
-/* Шапка раздела: название, вкладки (лентой; на телефоне листаются пальцем), строка поиска; шестерёнка — только на телефоне. */
-.top { display: flex; align-items: center; gap: 14px; padding: 10px 32px; border-bottom: 1px solid var(--line); background: var(--bg); min-width: 0; }
+/* Шапка раздела: название и вкладки (лентой; на телефоне листаются пальцем). Поиск на ПК — Ctrl+K и «/», кнопки в шапке нет
+   (30.11.2026); на телефоне лупа и шестерёнка. Высота одна с вкладками и без: под ряд вкладок 36 px + 20 + линия 1. */
+.top { display: flex; align-items: center; gap: 14px; min-height: 57px; padding: 10px 32px; border-bottom: 1px solid var(--line); background: var(--bg); min-width: 0; }
 .top-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
 .top-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--panel-2); overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .top-tabs::-webkit-scrollbar { display: none; }
@@ -124,18 +125,14 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px
 /* Счётчик на вкладке (Персонализация «2/7», nav.ts navCount). */
 .top-count { padding: 0 6px; border-radius: 99px; background: var(--bg); color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .top-tabs a.on .top-count { color: var(--accent-ink); background: var(--accent-soft); }
-.top-find { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 10px; border: 1px solid var(--line);
-  background: var(--panel); color: var(--muted); text-decoration: none; font-size: 13.5px; white-space: nowrap; cursor: text; transition: border-color .15s, color .15s; }
-.top-find:hover, .top-find.on { border-color: var(--accent); color: var(--text); }
-.top-find kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
-.top-gear { display: none; }
+.top-find, .top-gear { display: none; }
 /* Главное окно программы без полосы Windows (winframe.ts ставит html.win-own; в браузере и прежней программе класса нет).
-   Шапка — верх окна: за пустое место окно тащится, справа 138 px под родные кнопки окна и 12 px воздуха — поиск левее них.
+   Шапка — верх окна: за пустое место окно тащится, справа 138 px под родные кнопки окна и 12 px воздуха.
    Верх боковой панели со значком программы (68 px) тоже тащит окно. Экраны без шапки (вход, админка) — полоса 32 px сверху,
    левее кнопок окна; экран стоит под ней и прокручивается сам — под полосу и кнопки ничего не заезжает.
    Сам значок — кнопка «Показать виджет» (нажимается, окно не тащит).
    Окно программы не уже 640 px, и раскладки телефона в нём нет: колонка разделов со значком остаётся слева (правила — ниже,
-   после правил телефона). До 940 px поиск — значком: в «Рине» полный поиск рядом с кнопками окна помещается с 934 px. */
+   после правил телефона). */
 html.win-own .top { padding-right: 150px; -webkit-app-region: drag; }
 html.win-own .top a, html.win-own .top-tabs { -webkit-app-region: no-drag; }
 html.win-own .rail-head { align-self: stretch; display: grid; justify-items: center; margin: -14px -6px 0; padding: 14px 0 10px; -webkit-app-region: drag; }
@@ -145,10 +142,6 @@ html.win-own .rail-widget:hover { box-shadow: 0 0 0 2px var(--accent); }
 html.win-own .rail-widget:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .win-strip { position: fixed; z-index: 60; top: 0; left: 0; right: 138px; height: 32px; -webkit-app-region: drag; }
 html.win-own .login { position: fixed; inset: 32px 0 0; min-height: 0; overflow-y: auto; }
-@media (max-width: 940px) {
-  html.win-own .top-find { padding: 7px; }
-  html.win-own .top-find span, html.win-own .top-find kbd { display: none; }
-}
 .spacer { flex: 1; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 .content { flex: 1; overflow: auto; padding: 26px 32px 16px; -webkit-overflow-scrolling: touch; }
@@ -791,10 +784,9 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .rail-item { flex: 1; width: auto; min-height: 52px; justify-content: center; }
   .top { flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; }
   .top-tabs { order: 3; flex-basis: 100%; }
-  .top-find { padding: 7px; }
-  .top-find span, .top-find kbd { display: none; }
-  .top-gear { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); }
-  .top-gear.on { color: var(--accent-ink); background: var(--accent-soft); }
+  .top-find, .top-gear { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); }
+  .top-find { margin-left: auto; }
+  .top-find.on, .top-gear.on { color: var(--accent-ink); background: var(--accent-soft); }
   .content { padding: 18px 14px 8px; }
   .screen-title { font-size: 22px; }
   .day-name { font-size: 20px; }
@@ -822,7 +814,7 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   html.win-own .rail-item { flex: 0 1 auto; width: 64px; min-height: 0; justify-content: normal; }
   html.win-own .top { flex-wrap: nowrap; }
   html.win-own .top-tabs { order: 0; flex-basis: auto; }
-  html.win-own .top-gear { display: none; }
+  html.win-own .top-find, html.win-own .top-gear { display: none; }
 }
 @media (max-width: 400px) {
   /* клетка ~33 px при 320 px: число 9 px с x 3, кружок 12 px с правым краем 2 — между ними зазор */

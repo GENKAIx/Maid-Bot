@@ -23,12 +23,6 @@ export function hexColor(css: string): string | null {
   return "#" + [m[1], m[2], m[3]].map((x) => Math.min(255, Number(x)).toString(16).padStart(2, "0")).join("");
 }
 
-/** Высота кнопок окна по шапке (числа — от верха шапки): шапка в программе всегда в одну строку, поиск стоит по её середине —
- *  середина поиска × 2 и есть вся шапка (без нижней линии). */
-export function barHeight(findTop: number, findHeight: number): number {
-  return 2 * (findTop + findHeight / 2);
-}
-
 /** Что сказать программе о кнопках окна: фон и цвет текста шапки, её высота. Нечего сказать (шапка не нарисована) — null. */
 export function barLook(bg: string, text: string, height: number): BarLook | null {
   const color = hexColor(bg), symbolColor = hexColor(text);
@@ -41,11 +35,10 @@ let sent = "";
 export function syncWinBar(): void {
   if (!ownFrame()) return;
   const top = document.querySelector<HTMLElement>(".top");
-  const find = top?.querySelector<HTMLElement>(".top-find")?.getBoundingClientRect();
   const el = top ?? document.querySelector<HTMLElement>(".admin") ?? document.body;
   const st = getComputedStyle(el);
-  const y = top?.getBoundingClientRect().top ?? 0;
-  const height = find ? barHeight(find.top - y, find.height) : BARE_BAR;
+  // Шапка в программе всегда в одну строку и одной высоты (styles.css, .top min-height) — кнопки окна во всю её высоту без нижней линии.
+  const height = top ? top.clientHeight : BARE_BAR;
   const look = barLook(st.backgroundColor, st.color, height);
   const key = JSON.stringify(look);
   if (!look || key === sent) return;

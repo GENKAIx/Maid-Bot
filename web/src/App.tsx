@@ -179,9 +179,8 @@ export function App() {
               })}
             </div>
           )}
-          <a className={`top-find ${tab === "search" ? "on" : ""}`} href="/search" onClick={go("/search")}>
-            <Icon name="search" size={18} /><span>Найти…</span><kbd>Ctrl K</kbd>
-          </a>
+          {/* Поиск на ПК — Ctrl+K и «/» (кнопки в шапке нет с 30.11.2026); на телефоне клавиш нет — лупа рядом с шестерёнкой. */}
+          <a className={`top-find ${tab === "search" ? "on" : ""}`} href="/search" onClick={go("/search")} aria-label="Поиск"><Icon name="search" /></a>
           <a className={`top-gear ${here.hub === "settings" ? "on" : ""}`} href={gear.path} onClick={go(gear.path)} aria-label="Настройки"><Icon name="settings" /></a>
         </header>
         {own && <NewsBar />}

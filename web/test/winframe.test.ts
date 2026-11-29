@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { BARE_BAR, barHeight, barLook, hasOwnFrame, hexColor, initWinFrame, syncWinBar, WIN_BUTTONS } from "../src/winframe.ts";
+import { BARE_BAR, barLook, hasOwnFrame, hexColor, initWinFrame, syncWinBar, WIN_BUTTONS } from "../src/winframe.ts";
 
 // Главное окно программы без полосы Windows (29.11.2026, макет docs/design/шапка-окна; desktop/src/main.js «шапка главного окна»):
 // шапка раздела — верх окна, справа на ней родные кнопки окна (138 px), слева сверху — значок программы. В браузере и в прежней
@@ -34,9 +34,6 @@ test("вид кнопок окна: цвета и высота шапки; му�
   assert.equal(barLook("rgb(21, 18, 31)", "rgb(236, 233, 245)", NaN), null);
   assert.equal(barLook("rgb(21, 18, 31)", "rgb(236, 233, 245)", 300), null);
   assert.equal(WIN_BUTTONS, 138);
-  // Высота кнопок — вся шапка: она в одну строку, поиск стоит по её середине.
-  assert.equal(barHeight(11, 34), 56);
-  assert.equal(barHeight(10, 34), 54);
   assert.equal(BARE_BAR, 32);
 });
 
@@ -63,9 +60,8 @@ test("стили: всё про окно без полосы — только п
   assert.match(rule(".win-strip"), /right: 138px/);
   assert.match(rule(".win-strip"), /height: 32px/);
   assert.match(rule(".win-strip"), /-webkit-app-region: drag/);
-  // Узкое окно программы: поиск — значком. Порог 940: в «Рине» (4 вкладки и счётчик) полный поиск рядом с кнопками окна
-  // помещается с 934 px (76 + 32 + 43 + 14 + 460 + 14 + 145 + 150).
-  assert.match(css, /@media \(max-width: 940px\) \{\n  html\.win-own \.top-find \{ padding: 7px; \}\n  html\.win-own \.top-find span, html\.win-own \.top-find kbd \{ display: none; \}/);
+  // Кнопки поиска в шапке на ПК нет (30.11.2026) — порога 940 px, где она сжималась в лупу, тоже нет.
+  assert.doesNotMatch(css, /max-width: 940px/);
   // Самое узкое окно (760 px — минимум окна, desktop/src/main.js MAIN_MIN_W; правила телефона max-width: 760px на нём ещё
   // срабатывают): в программе — не раскладка телефона, а та же колонка слева со значком программы (макет, «Самая узкая»):
   // меню не уходит вниз, шапка в одну строку, вкладки листаются, шестерёнки в шапке нет.
@@ -74,11 +70,35 @@ test("стили: всё про окно без полосы — только п
   assert.equal(css.lastIndexOf("@media (max-width: 760px) {\n", at), css.lastIndexOf("@media", at));
   for (const line of ["html.win-own .app { grid-template-columns: 76px 1fr; grid-template-rows: none; }", "html.win-own .rail { order: 0; flex-direction: column;",
     "html.win-own .rail-app { display: inline; }", "html.win-own .rail .spacer { display: block; }", "html.win-own .rail-gear { display: flex; }",
-    "html.win-own .top { flex-wrap: nowrap; }", "html.win-own .top-tabs { order: 0; flex-basis: auto; }", "html.win-own .top-gear { display: none; }"])
+    "html.win-own .top { flex-wrap: nowrap; }", "html.win-own .top-tabs { order: 0; flex-basis: auto; }", "html.win-own .top-find, html.win-own .top-gear { display: none; }"])
     assert.ok(block.includes(line), line);
   assert.doesNotMatch(css, /html\.win-own \.rail-head \{ display: none; \}/);
   // Окно на весь экран в админке (.adm-live-shade) не должно тащить окно за полосу под собой.
   assert.match(admin, /html\.win-own \.adm-live-shade \{ -webkit-app-region: no-drag; \}/);
+});
+
+test("шапка на ПК без кнопки поиска: поиск — Ctrl+K и «/», на телефоне — лупа в шапке", () => {
+  // Решение владельца 30.11.2026 («уберём кнопку „Найти“ сверху, разгрузим интерфейс»): строки «Найти… Ctrl K» в шапке нет —
+  // ни в программе, ни в широком браузере. На телефоне клавиш нет — там поиск остаётся лупой рядом с шестерёнкой.
+  const rule = (sel: string) => { const m = ("\n" + css).split("\n" + sel + " {")[1]; return m ? m.slice(0, m.indexOf("}")) : ""; };
+  const head = app.slice(app.indexOf('<header className="top">'), app.indexOf("</header>"));
+  assert.doesNotMatch(head, /Найти…|<kbd>/);
+  assert.match(head, /<a className=\{`top-find \$\{tab === "search" \? "on" : ""\}`\} href="\/search" onClick=\{go\("\/search"\)\} aria-label="Поиск"><Icon name="search" \/><\/a>/);
+  assert.doesNotMatch(css, /\.top-find (span|kbd)|\.top-find:hover/);
+  assert.match(rule(".top-find, .top-gear"), /^ display: none; $/);
+  // Телефон (до 760 px): лупа и шестерёнка — одинаковые кнопки 36×36, лупа прижата вправо.
+  const phone = css.slice(css.indexOf("@media (max-width: 760px) {\n  .app {"));
+  assert.ok(phone.includes("  .top-find, .top-gear { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); }"));
+  assert.ok(phone.includes("  .top-find { margin-left: auto; }"));
+  assert.ok(phone.includes("  .top-find.on, .top-gear.on { color: var(--accent-ink); background: var(--accent-soft); }"));
+  // Шапка одной высоты с вкладками и без (под ряд вкладок 36 px): заголовок и вкладки не прыгают, кнопки окна той же высоты.
+  assert.match(rule(".top"), /min-height: 57px/);
+  // Клавиши и экран поиска на месте.
+  assert.match(app, /\(e\.ctrlKey \|\| e\.metaKey\) && e\.key\.toLowerCase\(\) === "k"\) \|\| \(e\.key === "\/"/);
+  assert.match(app, /tab === "search" \? <Search /);
+  assert.match(app, /const title = hub \? hub\.title : tab === "catalog" \? "Каталог" : "Поиск";/);
+  // Высоту кнопок окна программа берёт у самой шапки, а не у кнопки поиска.
+  assert.doesNotMatch(read("../src/winframe.ts"), /top-find/);
 });
 
 test("каркас: значок программы и перенос объявлений — только в новой программе", () => {
@@ -112,24 +132,22 @@ test("значок программы слева сверху — кнопка �
 });
 
 // Связка «сайт → кнопки окна» вживую: syncWinBar на поддельной странице. Что лежит сверху — тем и красятся кнопки.
-interface FakeEl { style: { backgroundColor: string; color: string }; box?: { top: number; height: number }; kids?: Record<string, FakeEl> }
+interface FakeEl { style: { backgroundColor: string; color: string }; clientHeight?: number }
 function fakePage(bridge: boolean) {
   const sent: unknown[] = [], page: Record<string, FakeEl | undefined> = {}, classes = new Set<string>(), watch: (() => void)[] = [];
   const el = (bg: string, color: string, extra: Partial<FakeEl> = {}): FakeEl => ({ style: { backgroundColor: bg, color }, ...extra });
-  const wrapKid = (e: FakeEl | undefined) => e && { getBoundingClientRect: () => e.box };
-  const wrap = (e: FakeEl | undefined) => e && { ...e, querySelector: (s: string) => wrapKid(e.kids?.[s]), getBoundingClientRect: () => e.box ?? { top: 0, height: 0 } };
   const body = el("rgb(21, 18, 31)", "rgb(236, 233, 245)");
   const g = globalThis as Record<string, unknown>;
   g.window = { maidDesktop: bridge ? { titleBar: async (l: unknown) => { sent.push(l); return l; } } : { widget: async () => ({}) } };
-  g.document = { body, documentElement: { classList: { add: (c: string) => classes.add(c) } }, querySelector: (s: string) => wrap(page[s]) ?? null };
+  g.document = { body, documentElement: { classList: { add: (c: string) => classes.add(c) } }, querySelector: (s: string) => page[s] ?? null };
   g.getComputedStyle = (e: FakeEl) => e.style;
   g.MutationObserver = class { constructor(cb: () => void) { watch.push(cb); } observe() {} };
   g.addEventListener = (_n: string, cb: () => void) => watch.push(cb);
   return { sent, page, el, classes, watch };
 }
 type Page = ReturnType<typeof fakePage>;
-const topBar = (p: Page, bg: string, color: string, tabs: boolean) => p.el(bg, color, { box: { top: 0, height: 57 },
-  kids: { ".top-find": p.el("", "", { box: { top: 11, height: 34 } }), ...(tabs ? { ".top-tabs": p.el("", "", { box: { top: 10, height: 36 } }) } : {}) } });
+// Шапка 57 px с нижней линией 1 px: кнопки окна — 56 px (clientHeight, без линии); с вкладками и без — одна высота (min-height).
+const topBar = (p: Page, bg: string, color: string) => p.el(bg, color, { clientHeight: 56 });
 
 test("syncWinBar: шапка раздела, смена темы, повтор без перемен, прозрачный фон, админка, вход", () => {
   const p = fakePage(true);
@@ -137,22 +155,22 @@ test("syncWinBar: шапка раздела, смена темы, повтор �
   assert.ok(p.classes.has("win-own"));
   assert.equal(p.watch.length, 2, "следит за темой и шириной окна");
   // Раздел с вкладками, тёмная тема: фон и текст шапки, высота — вся шапка.
-  p.page[".top"] = topBar(p, "rgb(21, 18, 31)", "rgb(236, 233, 245)", true);
+  p.page[".top"] = topBar(p, "rgb(21, 18, 31)", "rgb(236, 233, 245)");
   syncWinBar();
   assert.deepEqual(p.sent, [{ color: "#15121f", symbolColor: "#ece9f5", height: 56 }]);
   // Отрисовка без перемен — второй раз не шлём.
   syncWinBar(); syncWinBar();
   assert.equal(p.sent.length, 1);
   // Тема сменилась (data-theme) — наблюдатель зовёт сверку, кнопки перекрашиваются.
-  p.page[".top"] = topBar(p, "rgb(244, 243, 248)", "rgb(29, 24, 48)", true);
+  p.page[".top"] = topBar(p, "rgb(244, 243, 248)", "rgb(29, 24, 48)");
   p.watch[0]();
   assert.deepEqual(p.sent.at(-1), { color: "#f4f3f8", symbolColor: "#1d1830", height: 56 });
-  // Экран без вкладок (Поиск, Каталог) — та же шапка.
-  p.page[".top"] = topBar(p, "rgb(244, 243, 248)", "rgb(29, 24, 48)", false);
+  // Экран без вкладок (Поиск, Каталог, «Обзор») — та же шапка той же высоты.
+  p.page[".top"] = topBar(p, "rgb(244, 243, 248)", "rgb(29, 24, 48)");
   syncWinBar();
   assert.equal(p.sent.length, 2, "вид тот же — не шлём");
   // Фон шапки стал прозрачным — сказать нечего: мусор не шлём, прежний вид остаётся.
-  p.page[".top"] = topBar(p, "rgba(0, 0, 0, 0)", "rgb(29, 24, 48)", true);
+  p.page[".top"] = topBar(p, "rgba(0, 0, 0, 0)", "rgb(29, 24, 48)");
   syncWinBar();
   assert.equal(p.sent.length, 2);
   // Админка: шапки нет — узкая полоса в цвет админки, а не страницы.
@@ -169,7 +187,7 @@ test("syncWinBar: шапка раздела, смена темы, повтор �
 
 test("syncWinBar: в браузере и в прежней программе (моста titleBar нет) — ничего не делает", () => {
   const p = fakePage(false);
-  p.page[".top"] = topBar(p, "rgb(1, 2, 3)", "rgb(4, 5, 6)", true);
+  p.page[".top"] = topBar(p, "rgb(1, 2, 3)", "rgb(4, 5, 6)");
   initWinFrame();
   syncWinBar();
   assert.equal(p.classes.size, 0);
