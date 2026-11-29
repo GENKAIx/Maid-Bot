@@ -47,6 +47,7 @@ test("справа нет места — слева; главное окно в�
   const b = h.widget().getBounds(), a = h.screen.displays[0].workArea;
   assert.ok(panelLeft(h) >= a.x && panelLeft(h) + PANEL_W <= a.x + a.width, "панель по ширине на экране");
   assert.ok(b.y + PANEL_TOP - 131 >= a.y && b.y + b.height <= a.y + a.height, "голова горничной и низ панели на экране");
+  assert.ok(b.y + PANEL_TOP - 131 >= a.y + 32, "горничная ниже кнопок окна (32 px, пока сайт не сказал высоту шапки)");
 });
 
 test("виджет выключен: щелчок включает его (настройка и меню у часов — как после «Показать виджет») и ставит рядом", async (t) => {

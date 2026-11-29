@@ -20,6 +20,10 @@ if (code) {
   const LOOKS = [["развёрнут", { blockH: 380, head: 131 + 12, leftNeed: 272 }], ["развёрнут, вытянут на 200", { blockH: 580, head: 131 + 12, leftNeed: 272 }],
     ["развёрнут, большая горничная", { blockH: 380, head: 182, leftNeed: 272 }], ["свёрнут", { blockH: 68, head: 131, leftNeed: 0 }], ["свёрнут, высокая карточка", { blockH: 120, head: 131, leftNeed: 0 }]];
   const SCREENS = [["1920×1080 100%", 1920, 1040], ["1920×1080 125%", 1536, 824], ["1920×1080 150%", 1280, 680], ["1366×768 125%", 1093, 574], ["1280×720 150%", 853, 440], ["2560×1440", 2560, 1400]];
+  const BAR = 56; // высота кнопок окна — как шапка раздела
+  // Виджет (горничная + видимая часть) задевает кнопки главного окна: 138 px у его правого края, BAR от верха (на экране).
+  const onButtons = (p, o, m, a) => p.panelX < m.x + m.width && p.panelX + PANEL_W > m.x + m.width - 138
+    && p.top - o.head < Math.max(m.y, a.y) + BAR && p.top + o.blockH > m.y;
   const inside = (p, o, a) => p.panelX >= a.x && p.panelX + PANEL_W <= a.x + a.width && p.top >= a.y && p.top + o.blockH <= a.y + a.height;
 
   // 1. Обычный случай со снимка владельца: окно 1060×760 слева, справа свободно — панель справа вплотную, верх к верху.
@@ -43,7 +47,7 @@ if (code) {
   // 3. Перебор: экраны (масштаб Windows — просто экран меньше), виды виджета, места и размеры главного окна, в том числе
   //    развёрнутое на весь экран (границы на 8 px за краями). Видимая часть всегда целиком на экране главного окна.
   for (const [sn, sw, sh] of SCREENS) for (const [ln, look] of LOOKS) {
-    const a = area(0, 0, sw, sh), o = { panelW: PANEL_W, ...look };
+    const a = area(0, 0, sw, sh), o = { panelW: PANEL_W, bar: BAR, ...look };
     const mains = [{ x: -8, y: -8, width: sw + 16, height: sh + 16 }, { x: 0, y: 0, width: 640, height: 480 }, { x: sw - 640, y: sh - 480, width: 640, height: 480 },
       { x: Math.round(sw / 2) - 530, y: 20, width: 1060, height: 760 }, { x: 30, y: sh - 300, width: 700, height: 600 }, { x: sw - 200, y: -100, width: 900, height: 500 }];
     for (const m of mains) {
@@ -56,9 +60,22 @@ if (code) {
       const roomR = a.x + a.width - (m.x + m.width) >= PANEL_W + BESIDE_GAP, roomL = m.x - a.x >= PANEL_W + BESIDE_GAP + look.leftNeed;
       if (roomR) ok(p.side === "right" && p.panelX === m.x + m.width + BESIDE_GAP, `${tag}: справа есть место, а стоит ${p.side} ${p.panelX}`);
       else if (roomL) ok(p.side === "left" && p.panelX + PANEL_W === m.x - BESIDE_GAP, `${tag}: слева есть место, а стоит ${p.side} ${p.panelX}`);
-      // Верх к верху, если так помещается.
-      if (m.y >= a.y + look.head && m.y + look.blockH <= a.y + a.height - 8) ok(p.top === m.y, `${tag}: верх ${p.top}, а у окна ${m.y}`);
+      // Верх к верху, если так помещается (и виджет встал рядом, а не поверх окна).
+      if ((roomR || roomL) && m.y >= a.y + look.head && m.y + look.blockH <= a.y + a.height - 8) ok(p.top === m.y, `${tag}: верх ${p.top}, а у окна ${m.y}`);
+      // Поверх окна (места рядом нет) — не на его кнопках «свернуть / развернуть / закрыть»: горничная с панелью ниже них,
+      // если по высоте экрана так помещается.
+      if (Math.max(m.y, a.y) + BAR + look.head + look.blockH + 8 <= sh) ok(!onButtons(p, o, m, a), `${tag}: виджет на кнопках окна ${JSON.stringify({ x: p.panelX, y: p.top })}`);
     }
+  }
+  // 3а. Окно на весь экран, горничная справа: панель у правого края, но вся ниже кнопок окна (правый верхний угол 138×56).
+  {
+    const a = area(0, 0, 1920, 1040), o = { panelW: PANEL_W, bar: BAR, ...LOOKS[0][1] };
+    const p = besideMain({ x: -8, y: -8, width: 1936, height: 1056 }, [a], o);
+    ok(p.panelX === 1920 - PANEL_W && p.top === BAR + o.head, "окно на весь экран: у правого края, голова горничной под кнопками окна: " + JSON.stringify(p));
+    const low = besideMain({ x: 300, y: 300, width: 1300, height: 600 }, [a], o);
+    ok(low.top === 300 + BAR + o.head, "окно не у верха экрана: ниже его кнопок, а не кнопок экрана: " + JSON.stringify(low));
+    const tight = besideMain({ x: -8, y: -8, width: 869, height: 456 }, [area(0, 0, 853, 440)], o);
+    ok(tight.top === 440 - 8 - o.blockH, "экран ниже виджета: главное — остаться на экране: " + JSON.stringify(tight));
   }
   // 4. Несколько мониторов: считается экран, на котором главного окна больше; на соседний виджет не перескакивает.
   {

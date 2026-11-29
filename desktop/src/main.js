@@ -507,11 +507,15 @@ ipcMain.on("down-ready", placeDown);
 // app:widget-beside): виджет встаёт рядом с главным окном, как на снимке владельца 29.11.2026, — панель справа от окна, верх
 // к верху, горничная над ней. Место запоминается, как после перетаскивания (settleTo → rememberWidget).
 const BESIDE_GAP = 18; // зазор между главным окном и панелью
+const BAR_BUTTONS = 138; // ширина кнопок главного окна (три по 46 px)
 /** Где встать видимой части виджета (панель или свёрнутая карточка) рядом с главным окном. Чистая функция.
  *  main — границы главного окна; areas — рабочие области экранов (первая — основного);
- *  o — { panelW, blockH: высота видимой части, head: сколько над ней нужно горничной, leftNeed: место слева под выдвижные планы }.
+ *  o — { panelW, blockH: высота видимой части, head: сколько над ней нужно горничной, leftNeed: место слева под выдвижные планы,
+ *  bar: высота кнопок главного окна }.
  *  Экран — тот, на котором главного окна больше. Справа помещается — справа; иначе слева; иначе с той стороны, где места больше,
- *  прижавшись к краю экрана (поверх окна). По высоте — верх к верху окна, но целиком на экране. → { panelX, top, side, area }. */
+ *  прижавшись к краю экрана (поверх окна). По высоте — верх к верху окна, но целиком на экране; встал поверх кнопок окна
+ *  «свернуть / развернуть / закрыть» (BAR_BUTTONS px у его правого края) — ниже них вместе с горничной: виджет всегда поверх
+ *  окон и кнопки бы закрыл. → { panelX, top, side, area }. */
 function besideMain(main, areas, o) {
   const over = (a) => Math.max(0, Math.min(main.x + main.width, a.x + a.width) - Math.max(main.x, a.x))
     * Math.max(0, Math.min(main.y + main.height, a.y + a.height) - Math.max(main.y, a.y));
@@ -520,7 +524,10 @@ function besideMain(main, areas, o) {
   const right = main.x + main.width + BESIDE_GAP, left = main.x - BESIDE_GAP - o.panelW;
   const side = right <= maxL ? "right" : left >= minL ? "left" : area.x + area.width - (main.x + main.width) >= main.x - area.x ? "right" : "left";
   const panelX = Math.min(Math.max(side === "right" ? right : left, minL), maxL);
-  const top = Math.min(Math.max(main.y, area.y + o.head), area.y + area.height - 8 - o.blockH);
+  const low = area.y + area.height - 8 - o.blockH, barEnd = Math.max(main.y, area.y) + o.bar;
+  let top = Math.min(Math.max(main.y, area.y + o.head), low);
+  const onButtons = panelX < main.x + main.width && panelX + o.panelW > main.x + main.width - BAR_BUTTONS && top - o.head < barEnd && top + o.blockH > main.y;
+  if (onButtons) top = Math.min(barEnd + o.head, low);
   return { panelX, top, side, area };
 }
 /** Что сейчас видно у виджета — для besideMain: развёрнутая панель или свёрнутая карточка (её высота — без 76 px запаса снизу,
@@ -528,8 +535,9 @@ function besideMain(main, areas, o) {
 function besideOpts() {
   const panel = panelInWindow(WIDGET_H + extraH());
   const head = fold.head + PANEL_H + extraH() - 8 - panel;
-  return fold.folded ? { panelW: PANEL_W, blockH: fold.miniH - 76, head, leftNeed: 0 }
-    : { panelW: PANEL_W, blockH: panel, head, leftNeed: WIDGET_W - PANEL_W - CLOCK_LEFT };
+  const bar = barLast?.height ?? BAR_H;
+  return fold.folded ? { panelW: PANEL_W, blockH: fold.miniH - 76, head, leftNeed: 0, bar }
+    : { panelW: PANEL_W, blockH: panel, head, leftNeed: WIDGET_W - PANEL_W - CLOCK_LEFT, bar };
 }
 let besideWait = false; // виджет только что включён щелчком по значку: встанет рядом, когда его окно скажет, свёрнут ли он
 function placeBeside() {
