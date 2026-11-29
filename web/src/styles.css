@@ -968,7 +968,6 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .chart-bar.stack { display: flex; flex-direction: column-reverse; overflow: hidden; gap: 1px; }
 .chart-bar.stack i { display: block; width: 100%; min-height: 2px; transition: opacity .25s; }
 .chart-area.dim .chart-bar.stack i:not(.hl) { opacity: .18; }
-.chart-bar.future { min-height: 14px; border: 1px dashed var(--muted); border-bottom: 0; opacity: .45; animation: none; }
 .chart-avg { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--orange); pointer-events: none; z-index: 1; }
 .chart-avg span { position: absolute; right: 2px; bottom: 3px; font-size: 11px; color: var(--orange); background: var(--panel); padding: 0 4px; border-radius: 4px; }
 .chart-labels .mark { color: var(--text); font-weight: 600; overflow: visible; }

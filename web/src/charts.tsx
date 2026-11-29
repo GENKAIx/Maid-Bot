@@ -69,10 +69,10 @@ export function Bars({ bars, color = "var(--accent)", format = (v: number) => St
   );
 }
 
-/** Столбики из частей (расходы дня по категориям). future — день ещё не наступил: пустой пунктир высотой avg.
+/** Столбики из частей (расходы дня, недели или месяца по категориям).
  *  highlight — выбранная часть: остальные бледнеют. mark — подпись, которая видна всегда («сегодня, 18»). */
 export function StackedBars({ bars, format, height = 150, avg, highlight }: {
-  bars: { label: string; title?: string; mark?: boolean; future?: boolean; parts: { key: string; value: number; color: string }[] }[];
+  bars: { label: string; title?: string; mark?: boolean; parts: { key: string; value: number; color: string }[] }[];
   format: (v: number) => string; height?: number; avg?: { value: number; label: string }; highlight?: string | null;
 }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -95,18 +95,14 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
             key={i}
             className={`chart-col ${hover === i ? "on" : ""}`}
             style={{ width: `${w}%` }}
-            onMouseEnter={() => !b.future && setHover(i)}
-            onClick={() => !b.future && setHover(hover === i ? null : i)}
+            onMouseEnter={() => setHover(i)}
+            onClick={() => setHover(hover === i ? null : i)}
           >
-            {b.future && avg
-              ? <div className="chart-bar future" style={{ height: `${(avg.value / max) * 100}%` }} />
-              : (
-                <div className="chart-bar stack" style={{ height: `${(sum(b) / max) * 100}%`, animationDelay: `${i * 12}ms` }}>
-                  {b.parts.filter((p) => p.value).map((p) => (
-                    <i key={p.key} className={highlight === p.key ? "hl" : ""} style={{ flexGrow: p.value, background: p.color }} />
-                  ))}
-                </div>
-              )}
+            <div className="chart-bar stack" style={{ height: `${(sum(b) / max) * 100}%`, animationDelay: `${i * 12}ms` }}>
+              {b.parts.filter((p) => p.value).map((p) => (
+                <i key={p.key} className={highlight === p.key ? "hl" : ""} style={{ flexGrow: p.value, background: p.color }} />
+              ))}
+            </div>
           </div>
         ))}
         {hover !== null && bars[hover] && (

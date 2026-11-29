@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get } from "../api";
 import { appsWithoutGames, iconKey, prettyName, sumByApp } from "../appnames";
 import { Bars, DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
 import { Card, Empty, Spinner } from "../components";
 import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
-import { addDays, dur, humanDay, metricText, monthTitle, shortDay, todayKey } from "../format";
+import { addDays, dur, humanDay, metricText, shortDay, todayKey } from "../format";
 import { STAT_SECTIONS, statSection, type StatSection } from "../nav";
-import { STAT_DEFAULT, STAT_RANGES as RANGES, type Range } from "../pcday";
+import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, type Range, type StatBucket } from "../pcday";
 import { navigate } from "../router";
 import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
 import { sleepScorePairs, sleepScoreTakeaway } from "../sleepscore";
@@ -23,27 +23,6 @@ import { Money } from "./Money";
 const TAB_KEY = "maid.statTab";
 function savedTab(): string | null {
   try { return localStorage.getItem(TAB_KEY); } catch { return null; }
-}
-
-interface Bucket { key: string; label: string; title: string; days: string[] }
-
-function buckets(from: string, to: string, group: "day" | "week" | "month"): Bucket[] {
-  const out: Bucket[] = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) {
-    const key = group === "day" ? d : group === "month" ? d.slice(0, 7) : addDays(d, -((new Date(d).getDay() + 6) % 7));
-    let b = out[out.length - 1];
-    if (!b || b.key !== key) {
-      b = {
-        key,
-        label: group === "day" ? String(Number(d.slice(-2))) : group === "month" ? monthTitle(key).slice(0, 3) : shortDay(key),
-        title: group === "day" ? humanDay(d) : group === "month" ? monthTitle(key) : `неделя с ${shortDay(key)}`,
-        days: [],
-      };
-      out.push(b);
-    }
-    b.days.push(d);
-  }
-  return out;
 }
 
 export function Stats({ section, version }: { section?: string; version: number }) {
@@ -92,10 +71,21 @@ export function Stats({ section, version }: { section?: string; version: number 
     get<Record<string, string>>("/api/icons").then(setIcons).catch(() => setIcons({}));
   }, [version]);
 
+  // Строка разделов на телефоне листается: открытый раздел (например, «Деньги» по ссылке) — в видимую часть.
+  const row = useRef<HTMLDivElement>(null);
+  const shown = activity !== null;
+  useEffect(() => {
+    const r = row.current, b = r?.querySelector<HTMLElement>(".on");
+    if (!r || !b) return;
+    const rb = r.getBoundingClientRect(), bb = b.getBoundingClientRect();
+    if (bb.right > rb.right) r.scrollLeft += bb.right - rb.right;
+    else if (bb.left < rb.left) r.scrollLeft -= rb.left - bb.left;
+  }, [tab, shown]);
+
   if (error) return <Empty>Нет связи: {error}</Empty>;
   if (!activity) return <Spinner />;
 
-  const bs = buckets(from, end, r.group);
+  const bs = statBuckets(from, end, r.group);
   const avg = (vals: number[]) => (vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0);
   const byDay = (fn: (d: string) => number | null, how: "sum" | "avg") =>
     bs.map((b) => {
@@ -165,12 +155,13 @@ export function Stats({ section, version }: { section?: string; version: number 
         <span className="spacer" />
         <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(today); }} />
       </div>
-      <div className="stat-tabs" role="tablist">
+      <div className="stat-tabs" role="tablist" ref={row}>
         {STAT_SECTIONS.map((t) => (
           <button key={t.id} role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.title}</button>
         ))}
       </div>
 
+      {tab === "money" ? <Money range={range} end={end} version={version} /> : (
       <div className="cards">
         {tab === "pc" && (
         <Card title="Компьютер и игры" className="reveal wide" action={pcDays.length > 0 && !oneDay && <span className="muted small">{pcDays.length} дн. с данными</span>}>
@@ -224,9 +215,9 @@ export function Stats({ section, version }: { section?: string; version: number 
           </Card>
         )}
         </>)}
-        {tab === "money" && <Money version={version} />}
         {tab === "rating" && <DayRatings rows={facts} bars={rating} oneDay={oneDay} onPick={(d) => { setRange("day"); setEnd(d); }} />}
       </div>
+      )}
     </div>
   );
 }
@@ -246,7 +237,7 @@ function DayValue({ value, format, goal, color }: { value: number; format: (v: n
   );
 }
 
-function OtherMetrics({ metrics, bs, oneDay }: { metrics: MetricRow[]; bs: Bucket[]; oneDay: boolean }) {
+function OtherMetrics({ metrics, bs, oneDay }: { metrics: MetricRow[]; bs: StatBucket[]; oneDay: boolean }) {
   const keys = [...new Map(metrics.map((m) => [m.key, m])).values()];
   return (
     <div className="metric-grid">

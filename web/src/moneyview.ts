@@ -1,7 +1,9 @@
-import { daysInMonth } from "./format";
+import { addDays, daysInMonth } from "./format";
+import { statBuckets, STAT_RANGES, type Range } from "./pcday";
 import type { MoneyRow } from "./types";
 
-// Экран «Деньги» без React: цвет категории, прогноз до конца месяца, записи по дням (ревью 18.11.2026).
+// «Обзор → Деньги» без React: цвет категории, прогноз до конца месяца, записи по дням (ревью 18.11.2026); с 29.11.2026 —
+// общий период статистики: окно периода, столбики трат по дням / неделям / месяцам (statBuckets, как у остальных разделов).
 
 export const OTHER_COLOR = "#9aa0aa";
 
@@ -37,6 +39,43 @@ export function catColor(category: string) {
   let h = 0;
   for (const ch of k) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
   return SPARE[h % SPARE.length];
+}
+
+/** Окно периода статистики, кончающегося днём end: from–to; прогноз до конца месяца (month) — только у «Месяца», который
+ *  кончается сегодня; тогда грузить надо с начала месяца (load), даже если 30 дней назад — уже 2-е. */
+export function moneyWindow(range: Range, end: string, today: string) {
+  const r = STAT_RANGES.find((x) => x.id === range)!;
+  const from = addDays(end, -(r.days - 1));
+  const month = range === "month" && end === today ? today.slice(0, 7) : null;
+  const start = month ? `${month}-01` : from;
+  return { from, to: end, load: start < from ? start : from, month };
+}
+
+/** Расходы по категориям (catKey): [категория, сумма], крупные первыми. */
+export function catTotals(rows: MoneyRow[]): [string, number][] {
+  const cats = new Map<string, number>();
+  for (const r of rows) if (r.kind === "expense") cats.set(catKey(r.category), (cats.get(catKey(r.category)) ?? 0) + r.amount);
+  return [...cats.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+/** Столбики трат периода from–to: на день, неделю или месяц (statBuckets), каждый — из категорий (крупные первыми);
+ *  сегодняшний день подписан «сегодня, N». Доходы и траты вне периода не считаются. */
+export function spendBars(rows: MoneyRow[], from: string, to: string, group: "day" | "week" | "month", today: string) {
+  const spent = rows.filter((r) => r.kind === "expense" && r.day_key >= from && r.day_key <= to);
+  const order = catTotals(spent).map(([k]) => k);
+  return statBuckets(from, to, group).map((b) => {
+    const mine = spent.filter((r) => b.days.includes(r.day_key));
+    const mark = group === "day" && b.key === today;
+    return {
+      label: mark ? `сегодня, ${b.label}` : b.label, title: b.title, mark,
+      parts: order.map((key) => ({ key, color: catColor(key), value: mine.filter((r) => catKey(r.category) === key).reduce((s, r) => s + r.amount, 0) })),
+    };
+  });
+}
+
+/** Заголовок столбиков трат по группе периода. */
+export function spendTitle(group: "day" | "week" | "month") {
+  return group === "day" ? "Расходы по дням" : group === "week" ? "Расходы по неделям" : "Расходы по месяцам";
 }
 
 /** Прогноз расходов текущего месяца при нынешнем темпе; для прошлых и будущих месяцев — null. */
