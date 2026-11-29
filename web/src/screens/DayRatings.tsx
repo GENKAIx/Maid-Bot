@@ -7,7 +7,7 @@ import { humanDay } from "../format";
 // (dayrate.ts). Щелчок по дню — статистика этого дня.
 
 export function DayRatings({ rows, bars, oneDay, onPick }: {
-  rows: DayFacts[]; bars: { label: string; title: string; value: number }[]; oneDay: boolean; onPick: (day: string) => void;
+  rows: DayFacts[]; bars: { label: string; title: string; future?: boolean; value: number }[]; oneDay: boolean; onPick: (day: string) => void;
 }) {
   const rated = rows.filter((r) => r.rating !== undefined).map((r) => r.rating!);
   const avg = rated.length ? rated.reduce((s, v) => s + v, 0) / rated.length : 0;

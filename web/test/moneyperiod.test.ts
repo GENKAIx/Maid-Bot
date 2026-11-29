@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { catTotals, moneyWindow, signed, spendBars, spendTitle } from "../src/moneyview.ts";
+import { catTotals, moneyWindow, monthForecast, signed, spendBars, spendTitle } from "../src/moneyview.ts";
 import { statBuckets, STAT_RANGES } from "../src/pcday.ts";
 import { MoneyRecords } from "../src/screens/Money.tsx";
 import type { MoneyRow } from "../src/types.ts";
@@ -21,22 +21,28 @@ const TODAY = "2026-11-29";
 const sum = (b: { parts: { value: number }[] }) => b.parts.reduce((s, p) => s + p.value, 0);
 
 test("окно периода: от и до — как у статистики; день — один день", () => {
-  assert.deepEqual(win("day", "2026-11-29"), { from: "2026-11-29", to: "2026-11-29", month: null });
-  assert.deepEqual(win("week", "2026-11-29"), { from: "2026-11-23", to: "2026-11-29", month: null });
-  assert.equal(win("month", "2026-11-29").from, "2026-10-31");
+  assert.deepEqual(win("day", "2026-11-29"), { from: "2026-11-29", to: "2026-11-29", last: "2026-11-29", month: null });
+  assert.deepEqual(win("week", "2026-11-29"), { from: "2026-11-23", to: "2026-11-29", last: "2026-11-29", month: null });
+  // С 30.11.2026 «Месяц» — календарный: данные грузятся за весь месяц.
+  assert.deepEqual(win("month", "2026-11-29"), { from: "2026-11-01", to: "2026-11-30", last: "2026-11-29", month: "2026-11" });
   assert.equal(win("quarter", "2026-11-29").from, "2026-08-31");
   assert.equal(win("year", "2026-11-29").from, "2025-11-30");
 });
 
-test("прогноз до конца месяца — только когда окно и есть текущий месяц: с 1-го числа до сегодня", () => {
-  // «Месяц» — последние 30 дней: 31 октября – 29 ноября задевает октябрь, прогноз по ноябрю там был бы за другой отрезок.
-  assert.equal(win("month", "2026-11-29").month, null, "окно задевает прошлый месяц — без прогноза");
-  assert.equal(win("month", "2026-12-05").month, null);
-  assert.deepEqual(win("month", "2026-11-30"), { from: "2026-11-01", to: "2026-11-30", month: "2026-11" });
-  assert.equal(win("month", "2026-12-31").month, null, "31-е: окно со 2-го — не весь месяц");
-  assert.equal(win("month", "2026-11-30", "2026-12-01").month, null, "прошлый месяц целиком — без прогноза, он кончился");
+test("прогноз до конца месяца — у текущего календарного месяца всегда, у прошлого — нет (там итог)", () => {
+  assert.equal(win("month", "2026-11-29").month, "2026-11");
+  assert.equal(win("month", "2026-11-30").month, "2026-11", "последнее число");
+  assert.equal(win("month", "2026-12-01").month, "2026-12", "1-е число");
+  assert.equal(win("month", "2026-12-14").month, "2026-12", "середина месяца");
+  assert.equal(win("month", "2026-11-30", "2026-12-14").month, null, "прошлый месяц — без прогноза, он кончился");
+  assert.equal(win("month", "2025-12-31", "2026-12-14").month, null);
   assert.equal(win("week", "2026-11-29").month, null);
   assert.equal(win("year", "2026-11-29").month, null);
+  // Трат в месяце ещё нет — прогноз всё равно есть, ноль.
+  assert.deepEqual(monthForecast([], "2026-12", "2026-12-14"), { today: 14, perDay: 0, total: 0 });
+  const f = monthForecast([row("2026-12-01", 1400), row("2026-11-30", 999)], "2026-12", "2026-12-14")!;
+  assert.deepEqual([f.perDay, f.total], [100, 3100], "темп — по дням до сегодня, прогноз — на 31 день");
+  assert.equal(monthForecast([], "2026-11", "2026-12-14"), null, "прошлый месяц — без прогноза");
 });
 
 test("неделя и месяц — столбик на день, подпись — число дня, сегодня выделено; траты попадают в свой день через границу месяца", () => {
@@ -49,11 +55,13 @@ test("неделя и месяц — столбик на день, подпис�
   assert.deepEqual(week.map(sum), [100, 0, 0, 0, 0, 0, 75]);
   assert.deepEqual(week[6].parts.map((p) => p.key), ["продукты", "кафе"], "части — по категориям, крупные первыми");
   const m = win("month", "2026-11-29");
-  const month = spendBars([row("2026-10-31", 300), row("2026-11-01", 200), row("2026-10-30", 999)], m.from, m.to, "day", TODAY);
-  assert.equal(month.length, 30);
-  assert.equal(month[0].title, "31 октября, суббота");
-  assert.deepEqual([sum(month[0]), sum(month[1])], [300, 200]);
-  assert.equal(month.reduce((s, b) => s + sum(b), 0), 500, "трата до начала периода не считается");
+  const month = spendBars([row("2026-10-31", 300), row("2026-11-01", 200), row("2026-11-02", 50)], m.from, m.to, "day", TODAY, m.last);
+  assert.equal(month.length, 30, "весь ноябрь");
+  assert.equal(month[0].title, "1 ноября, воскресенье");
+  assert.deepEqual([sum(month[0]), sum(month[1])], [200, 50]);
+  assert.equal(month.reduce((s, b) => s + sum(b), 0), 250, "трата прошлого месяца не считается");
+  // Дни после сегодня — пустые будущие места.
+  assert.deepEqual(month.map((b) => b.future), [...Array(29).fill(false), true]);
 });
 
 test("3 месяца — по неделям с понедельника (в любом поясе), первая неделя неполная", () => {

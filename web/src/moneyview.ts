@@ -1,6 +1,6 @@
-import { addDays, daysInMonth } from "./format";
+import { daysInMonth } from "./format";
 import { daysText } from "./habitpanel";
-import { statBuckets, STAT_RANGES, type Range } from "./pcday";
+import { statBuckets, statWindow, type Range } from "./pcday";
 import type { MoneyRow } from "./types";
 
 // «Обзор → Деньги» без React: цвет категории, прогноз до конца месяца, записи по дням (ревью 18.11.2026); с 29.11.2026 —
@@ -42,14 +42,12 @@ export function catColor(category: string) {
   return SPARE[h % SPARE.length];
 }
 
-/** Окно периода статистики, кончающегося днём end: from–to; прогноз до конца месяца (month) — только когда окно и есть
- *  текущий календарный месяц, с 1-го числа до сегодня (ревью 30.11.2026: «Месяц» — последние 30 дней, и окно, задевающее
- *  прошлый месяц, давало прогноз и среднее за один отрезок, а итоги и столбики — за другой). */
+/** Окно периода статистики (statWindow): from–to, last; прогноз до конца месяца (month) — у «Месяца» текущего календарного
+ *  месяца всегда, у прошлого — нет (там итог). До 30.11.2026 «Месяц» был последними 30 днями, и прогноз появлялся,
+ *  только когда окно совпадало с текущим месяцем. */
 export function moneyWindow(range: Range, end: string, today: string) {
-  const r = STAT_RANGES.find((x) => x.id === range)!;
-  const from = addDays(end, -(r.days - 1));
-  const month = range === "month" && end === today && from === `${today.slice(0, 7)}-01` ? today.slice(0, 7) : null;
-  return { from, to: end, month };
+  const w = statWindow(range, end, today);
+  return { ...w, month: range === "month" && w.from.slice(0, 7) === today.slice(0, 7) ? today.slice(0, 7) : null };
 }
 
 /** Сумма со знаком для итога: «+1 500 ₽», «−2 808 ₽»; ноль — без знака. */
@@ -68,15 +66,15 @@ export function catTotals(rows: MoneyRow[]): [string, number][] {
  *  подпись — число дня, как у остальных разделов, сегодняшний выделен (mark; до 30.11.2026 было «сегодня, N» и вылезало
  *  за рамку). Деньги в столбике — сумма, поэтому у неполной
  *  крайней недели или месяца в подсказке — сколько в нём дней («Ноябрь 2025 · 1 день из 30»). Доходы и траты вне периода
- *  не считаются. */
-export function spendBars(rows: MoneyRow[], from: string, to: string, group: "day" | "week" | "month", today: string) {
+ *  не считаются; дни после last (у текущего месяца — после сегодня) — future: пустые места. */
+export function spendBars(rows: MoneyRow[], from: string, to: string, group: "day" | "week" | "month", today: string, last = to) {
   const spent = rows.filter((r) => r.kind === "expense" && r.day_key >= from && r.day_key <= to);
   const order = catTotals(spent).map(([k]) => k);
-  return statBuckets(from, to, group).map((b) => {
+  return statBuckets(from, to, group, last).map((b) => {
     const mine = spent.filter((r) => b.days.includes(r.day_key));
     const full = group === "week" ? 7 : group === "month" ? daysInMonth(b.key) : 1;
     return {
-      label: b.label, mark: group === "day" && b.key === today,
+      label: b.label, mark: group === "day" && b.key === today, future: b.future,
       title: b.days.length < full ? `${b.title} · ${daysText(b.days.length)} из ${full}` : b.title,
       parts: order.map((key) => ({ key, color: catColor(key), value: mine.filter((r) => catKey(r.category) === key).reduce((s, r) => s + r.amount, 0) })),
     };
@@ -88,11 +86,10 @@ export function spendTitle(group: "day" | "week" | "month") {
   return group === "day" ? "Расходы по дням" : group === "week" ? "Расходы по неделям" : "Расходы по месяцам";
 }
 
-/** Прогноз расходов текущего месяца при нынешнем темпе; для прошлых и будущих месяцев — null. */
+/** Прогноз расходов текущего месяца при нынешнем темпе (трат ещё нет — ноль); для прошлых и будущих месяцев — null. */
 export function monthForecast(rows: MoneyRow[], month: string, today: string) {
   if (today.slice(0, 7) !== month) return null;
   const spent = rows.filter((r) => r.kind === "expense" && r.day_key.startsWith(month)).reduce((s, r) => s + r.amount, 0);
-  if (!spent) return null;
   const day = Number(today.slice(8, 10));
   const perDay = spent / day;
   return { today: day, perDay, total: perDay * daysInMonth(month) };

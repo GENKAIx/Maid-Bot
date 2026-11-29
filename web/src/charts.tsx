@@ -29,6 +29,21 @@ export interface Bar {
   value: number;
   /** Подпись в подсказке (день или период). */
   title?: string;
+  /** День ещё не наступил (текущий «Месяц» после сегодня): бледное пустое место, без подсказки. */
+  future?: boolean;
+}
+
+/** Место столбика — одно на все столбиковые графики: наведение и щелчок показывают подсказку; будущий день — бледное
+ *  пустое место (chart-col future) без подсказки и без столбика. */
+function Col({ i, w, hover, setHover, future, children }: {
+  i: number; w: number; hover: number | null; setHover: (i: number | null) => void; future?: boolean; children: React.ReactNode;
+}) {
+  if (future) return <div className="chart-col future" style={{ width: `${w}%` }} onMouseEnter={() => setHover(null)}><div className="chart-slot" /></div>;
+  return (
+    <div className={`chart-col ${hover === i ? "on" : ""}`} style={{ width: `${w}%` }} onMouseEnter={() => setHover(i)} onClick={() => setHover(hover === i ? null : i)}>
+      {children}
+    </div>
+  );
 }
 
 export function Bars({ bars, color = "var(--accent)", format = (v: number) => String(v), height = 140, goal }: {
@@ -44,15 +59,9 @@ export function Bars({ bars, color = "var(--accent)", format = (v: number) => St
       <div ref={bt.area} className="chart-area" style={{ height }} onMouseLeave={() => setHover(null)}>
         {goal !== undefined && <div className="chart-goal" style={{ bottom: `${(goal / max) * 100}%` }} title={`цель ${format(goal)}`} />}
         {bars.map((b, i) => (
-          <div
-            key={i}
-            className={`chart-col ${hover === i ? "on" : ""}`}
-            style={{ width: `${w}%` }}
-            onMouseEnter={() => setHover(i)}
-            onClick={() => setHover(hover === i ? null : i)}
-          >
+          <Col key={i} i={i} w={w} hover={hover} setHover={setHover} future={b.future}>
             <div className="chart-bar" style={{ height: `${(b.value / max) * 100}%`, background: b.value ? color : "transparent", animationDelay: `${i * 12}ms` }} />
-          </div>
+          </Col>
         ))}
         {hover !== null && bars[hover] && (
           <div ref={bt.tip} className="chart-tip" style={bt.style}>
@@ -73,7 +82,7 @@ export function Bars({ bars, color = "var(--accent)", format = (v: number) => St
  *  highlight — выбранная часть: остальные бледнеют. mark — сегодняшний столбик: подпись видна всегда и выделена
  *  (класс bar-today: общий .mark — отметки привычек — сдвигал её влево и выпускал за рамку). */
 export function StackedBars({ bars, format, height = 150, avg, highlight }: {
-  bars: { label: string; title?: string; mark?: boolean; parts: { key: string; value: number; color: string }[] }[];
+  bars: { label: string; title?: string; mark?: boolean; future?: boolean; parts: { key: string; value: number; color: string }[] }[];
   format: (v: number) => string; height?: number; avg?: { value: number; label: string }; highlight?: string | null;
 }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -92,19 +101,13 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
       <div ref={bt.area} className={`chart-area ${highlight ? "dim" : ""}`} style={{ height }} onMouseLeave={() => setHover(null)}>
         {avg && <div className="chart-avg" style={{ bottom: `${(avg.value / max) * 100}%` }}><span>{avg.label}</span></div>}
         {bars.map((b, i) => (
-          <div
-            key={i}
-            className={`chart-col ${hover === i ? "on" : ""}`}
-            style={{ width: `${w}%` }}
-            onMouseEnter={() => setHover(i)}
-            onClick={() => setHover(hover === i ? null : i)}
-          >
+          <Col key={i} i={i} w={w} hover={hover} setHover={setHover} future={b.future}>
             <div className="chart-bar stack" style={{ height: `${(sum(b) / max) * 100}%`, animationDelay: `${i * 12}ms` }}>
               {b.parts.filter((p) => p.value).map((p) => (
                 <i key={p.key} className={highlight === p.key ? "hl" : ""} style={{ flexGrow: p.value, background: p.color }} />
               ))}
             </div>
-          </div>
+          </Col>
         ))}
         {hover !== null && bars[hover] && (
           <div ref={bt.tip} className="chart-tip" style={bt.style}>{tip(bars[hover])}</div>
@@ -121,7 +124,7 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
 
 /** Столбик в столбике: всё время (back) и часть его (front) снизу — время за ПК и игры в нём. */
 export function NestedBars({ bars, back, front, format, tip, height = 160, goal }: {
-  bars: { label: string; title?: string; back: number; front: number }[];
+  bars: { label: string; title?: string; future?: boolean; back: number; front: number }[];
   back: string; front: string; format: (v: number) => string;
   tip: (b: { back: number; front: number }) => string; height?: number; goal?: number;
 }) {
@@ -135,11 +138,11 @@ export function NestedBars({ bars, back, front, format, tip, height = 160, goal 
       <div ref={bt.area} className="chart-area" style={{ height }} onMouseLeave={() => setHover(null)}>
         {goal !== undefined && <div className="chart-goal" style={{ bottom: `${(goal / max) * 100}%` }} title={`цель ${format(goal)}`} />}
         {bars.map((b, i) => (
-          <div key={i} className={`chart-col ${hover === i ? "on" : ""}`} style={{ width: `${w}%` }} onMouseEnter={() => setHover(i)} onClick={() => setHover(hover === i ? null : i)}>
+          <Col key={i} i={i} w={w} hover={hover} setHover={setHover} future={b.future}>
             <div className="chart-bar nested" style={{ height: `${(Math.max(b.back, b.front) / max) * 100}%`, background: b.back ? back : "transparent", animationDelay: `${i * 12}ms` }}>
               {b.front > 0 && <i style={{ height: `${(b.front / Math.max(b.back, b.front)) * 100}%`, background: front }} />}
             </div>
-          </div>
+          </Col>
         ))}
         {hover !== null && bars[hover] && (
           <div ref={bt.tip} className="chart-tip" style={bt.style}>

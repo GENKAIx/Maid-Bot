@@ -946,6 +946,8 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .chart-area { position: relative; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
 .chart-col { height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; cursor: pointer; }
 .chart-col.on { background: var(--panel-2); border-radius: 6px 6px 0 0; }
+.chart-col.future { cursor: default; }
+.chart-slot { width: 100%; max-width: 28px; height: 6px; border-radius: 3px 3px 0 0; background: var(--line); opacity: .7; }
 .chart-bar { width: 100%; max-width: 28px; border-radius: 5px 5px 0 0; min-height: 0; animation: grow .6s cubic-bezier(.3,.7,.3,1) both; transform-origin: bottom; }
 @keyframes grow { from { transform: scaleY(0); } to { transform: none; } }
 .chart-goal { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--accent); opacity: .6; pointer-events: none; }

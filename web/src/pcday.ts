@@ -1,9 +1,10 @@
-import { addDays, humanDay, monthTitle, parts, shortDay } from "./format";
+import { addDays, addMonths, daysInMonth, humanDay, monthTitle, parts, shortDay } from "./format";
 
 // Статистика (Stats.tsx): периоды, столбики периода (statBuckets — и у «Денег», moneyview.ts) и круг суток «за ПК / из них игры / не за ПК».
 
 export type Range = "day" | "week" | "month" | "quarter" | "year";
-/** Периоды статистики; стрелки листают на длину периода. Открывается на STAT_DEFAULT. */
+/** Периоды статистики; стрелки листают на длину периода, «Месяц» — календарный, листается целыми месяцами (statStep).
+ *  days у «Месяца» не используется. Открывается на STAT_DEFAULT. */
 export const STAT_RANGES: { id: Range; title: string; days: number; group: "day" | "week" | "month" }[] = [
   { id: "day", title: "День", days: 1, group: "day" },
   { id: "week", title: "Неделя", days: 7, group: "day" },
@@ -15,12 +16,44 @@ export const STAT_RANGES: { id: Range; title: string; days: number; group: "day"
 /** С какого периода открывается статистика (до 17.11.2026 — «День»). */
 export const STAT_DEFAULT: Range = "month";
 
-/** Столбик периода: день, неделя (key — её понедельник) или месяц (key — «ГГГГ-ММ»); days — дни периода в нём. */
-export interface StatBucket { key: string; label: string; title: string; days: string[] }
+/** Окно периода по дню end («ГГГГ-ММ-ДД»): from–to — дни на оси, last — последний показанный день (дальше — будущее).
+ *  «Месяц» — календарный месяц дня end, с 1-го по последнее число; у текущего last — сегодня (с 30.11.2026; до того —
+ *  последние 30 дней, кончающиеся end). Остальные периоды кончаются днём end. */
+export function statWindow(range: Range, end: string, today: string) {
+  if (range === "month") {
+    const to = `${end.slice(0, 7)}-${daysInMonth(end.slice(0, 7))}`;
+    return { from: `${end.slice(0, 7)}-01`, to, last: to < today ? to : today };
+  }
+  const r = STAT_RANGES.find((x) => x.id === range)!;
+  return { from: addDays(end, -(r.days - 1)), to: end, last: end };
+}
+
+/** Последний день месяца month («ГГГГ-ММ»), но не позже сегодня — так хранится показанный «Месяц». */
+function monthEnd(month: string, today: string) {
+  const d = `${month}-${daysInMonth(month)}`;
+  return d < today ? d : today;
+}
+
+/** ‹ › (dir −1 / 1): «Месяц» — на календарный месяц, остальные — на длину периода. */
+export function statStep(range: Range, end: string, dir: -1 | 1, today: string) {
+  if (range === "month") return monthEnd(addMonths(end.slice(0, 7), dir), today);
+  return addDays(end, dir * STAT_RANGES.find((x) => x.id === range)!.days);
+}
+
+/** День end при переходе на период range: показанный день остаётся (не позже сегодня); в «Месяц» — месяц этого дня.
+ *  Из «Месяца» end — его последний показанный день, поэтому неделя — та, что им кончается. */
+export function statSwitch(range: Range, end: string, today: string) {
+  const d = end < today ? end : today;
+  return range === "month" ? monthEnd(d.slice(0, 7), today) : d;
+}
+
+/** Столбик периода: день, неделя (key — её понедельник) или месяц (key — «ГГГГ-ММ»); days — дни периода в нём;
+ *  future — все его дни позже last (у текущего «Месяца» — дни после сегодня): пустое место без данных. */
+export interface StatBucket { key: string; label: string; title: string; days: string[]; future: boolean }
 
 /** Дни с from по to (строки «ГГГГ-ММ-ДД», местный календарь) столбиками: по дням, неделям с понедельника или месяцам;
  *  крайние недели и месяцы бывают неполными. */
-export function statBuckets(from: string, to: string, group: "day" | "week" | "month"): StatBucket[] {
+export function statBuckets(from: string, to: string, group: "day" | "week" | "month", last = to): StatBucket[] {
   const out: StatBucket[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const key = group === "day" ? d : group === "month" ? d.slice(0, 7) : addDays(d, -((parts(d).date.getDay() + 6) % 7));
@@ -31,6 +64,7 @@ export function statBuckets(from: string, to: string, group: "day" | "week" | "m
         label: group === "day" ? String(Number(d.slice(-2))) : group === "month" ? monthTitle(key).slice(0, 3) : shortDay(key),
         title: group === "day" ? humanDay(d) : group === "month" ? monthTitle(key) : `неделя с ${shortDay(key)}`,
         days: [],
+        future: d > last,
       };
       out.push(b);
     }

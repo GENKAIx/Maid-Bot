@@ -5,9 +5,9 @@ import { Bars, DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
 import { Card, Empty, Spinner } from "../components";
 import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
-import { addDays, dur, humanDay, metricText, shortDay, todayKey } from "../format";
+import { dur, humanDay, metricText, monthTitle, shortDay, todayKey } from "../format";
 import { STAT_SECTIONS, statSection, type StatSection } from "../nav";
-import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, type Range, type StatBucket } from "../pcday";
+import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statStep, statSwitch, statWindow, type Range, type StatBucket } from "../pcday";
 import { navigate } from "../router";
 import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
 import { sleepScorePairs, sleepScoreTakeaway } from "../sleepscore";
@@ -16,7 +16,8 @@ import { DayRatings } from "./DayRatings";
 import { Money } from "./Money";
 
 // Статистика: компьютер, игры, шаги, сон, спорт — за один день (по умолчанию сегодня, любой день — из календаря у даты),
-// по дням (неделя, месяц), по неделям (3 месяца), по месяцам (год). Под периодом — одна строка разделов «Обзора»: Компьютер, Сон,
+// по дням (неделя, календарный месяц — с 30.11.2026), по неделям (3 месяца), по месяцам (год). У текущего месяца ось — весь
+// месяц, дни после сегодня — пустые места; средние и «дн. с данными» — только по дням до сегодня (statWindow, last). Под периодом — одна строка разделов «Обзора»: Компьютер, Сон,
 // Шаги и спорт, Оценка дня, Деньги (STAT_SECTIONS в nav.ts); раздел — в адресе /stats/<раздел>, последний открытый запоминается
 // в этом браузере (его открывает просто /stats).
 
@@ -43,26 +44,26 @@ export function Stats({ section, version }: { section?: string; version: number 
   const [error, setError] = useState("");
 
   const r = RANGES.find((x) => x.id === range)!;
-  const from = addDays(end, -(r.days - 1));
+  const { from, to, last } = statWindow(range, end, today);
   const oneDay = range === "day";
 
   useEffect(() => {
     let alive = true;
     setActivity(null);
     Promise.all([
-      get<ActivityRow[]>(`/api/activity?from=${from}&to=${end}`),
-      get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${end}`),
-      get<DiaryRow[]>(`/api/diary?section=sleep&from=${from}&to=${end}`),
+      get<ActivityRow[]>(`/api/activity?from=${from}&to=${to}`),
+      get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`),
+      get<DiaryRow[]>(`/api/diary?section=sleep&from=${from}&to=${to}`),
     ]).then(([a, m, s]) => {
       if (!alive) return;
       setActivity(a); setMetrics(m.rows); setSleepNotes(s);
     }).catch((e) => alive && setError((e as Error).message));
     return () => { alive = false; };
-  }, [from, end, version]);
+  }, [from, to, version]);
   // Сон исправили на шкале — перечитать только сон и показатели, без мигания всей страницы.
   const reloadSleep = () => Promise.all([
-    get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${end}`),
-    get<DiaryRow[]>(`/api/diary?section=sleep&from=${from}&to=${end}`),
+    get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`),
+    get<DiaryRow[]>(`/api/diary?section=sleep&from=${from}&to=${to}`),
   ]).then(([m, s]) => { setMetrics(m.rows); setSleepNotes(s); }).catch((e) => setError((e as Error).message));
   useEffect(() => {
     get<{ day: string; n: number }[]>("/api/diary/days").then(setNoteDays).catch(() => setNoteDays([]));
@@ -98,12 +99,13 @@ export function Stats({ section, version }: { section?: string; version: number 
   if (error) return <Empty>Нет связи: {error}</Empty>;
   if (!activity) return <Spinner />;
 
-  const bs = statBuckets(from, end, r.group);
+  const bs = statBuckets(from, to, r.group, last);
+  const allDays = bs.flatMap((b) => b.days).filter((d) => d <= last);
   const avg = (vals: number[]) => (vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0);
   const byDay = (fn: (d: string) => number | null, how: "sum" | "avg") =>
     bs.map((b) => {
       const vals = b.days.map(fn).filter((v): v is number => v !== null && v > 0);
-      return { label: b.label, title: b.title, value: how === "sum" ? vals.reduce((s, v) => s + v, 0) : avg(vals) };
+      return { label: b.label, title: b.title, future: b.future, value: how === "sum" ? vals.reduce((s, v) => s + v, 0) : avg(vals) };
     });
   const act = (d: string) => activity.filter((a) => a.day_key === d);
   const gamesSec = (d: string) => act(d).reduce((s, a) => s + a.games.reduce((x, g) => x + g.sec, 0), 0);
@@ -111,9 +113,9 @@ export function Stats({ section, version }: { section?: string; version: number 
   const pcBars = bs.map((b) => {
     const days = b.days.filter((d) => pcSec(d) > 0 || gamesSec(d) > 0);
     const k = r.group === "day" ? 1 : days.length || 1;
-    return { label: b.label, title: b.title, back: days.reduce((s, d) => s + pcSec(d), 0) / k, front: days.reduce((s, d) => s + gamesSec(d), 0) / k };
+    return { label: b.label, title: b.title, future: b.future, back: days.reduce((s, d) => s + pcSec(d), 0) / k, front: days.reduce((s, d) => s + gamesSec(d), 0) / k };
   });
-  const pcDays = bs.flatMap((b) => b.days).filter((d) => pcSec(d) > 0 || gamesSec(d) > 0);
+  const pcDays = allDays.filter((d) => pcSec(d) > 0 || gamesSec(d) > 0);
   const pcAvg = pcDays.length ? pcDays.reduce((s, d) => s + pcSec(d), 0) / pcDays.length : 0;
   const gameAvg = pcDays.length ? pcDays.reduce((s, d) => s + gamesSec(d), 0) / pcDays.length : 0;
   const pcShown = Math.min(86400, Math.max(pcAvg, gameAvg)); // за ПК не меньше игр (дни прежнего трекера) и не больше суток
@@ -129,7 +131,7 @@ export function Stats({ section, version }: { section?: string; version: number 
     return vals.length && !oneDay ? `среднее ${f(avg(vals))}` : "";
   };
   // Один день — одно крупное число вместо одного столбика.
-  const chart = (bars: { label: string; title?: string; value: number }[], color: string, format: (v: number) => string, goal?: number) =>
+  const chart = (bars: { label: string; title?: string; future?: boolean; value: number }[], color: string, format: (v: number) => string, goal?: number) =>
     oneDay ? <DayValue value={bars[0]?.value ?? 0} format={format} goal={goal} color={color} /> : <Bars bars={bars} color={color} format={format} goal={goal} />;
   const h = (v: number) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
   const n = (v: number) => Math.round(v).toLocaleString("ru-RU");
@@ -140,7 +142,6 @@ export function Stats({ section, version }: { section?: string; version: number 
   const sd = sleepDays(sleepNotes, metrics);
   const sleepTexts = new Map<string, string[]>();
   for (const n of sleepNotes) sleepTexts.set(n.day_key, [...(sleepTexts.get(n.day_key) ?? []), n.text]);
-  const allDays = bs.flatMap((b) => b.days);
   const sleepRows = (r.group === "day" ? allDays : allDays.filter((d) => sd.get(d)?.hours).slice(-31)).map((d) => sd.get(d) ?? { day: d });
   const slept = sleepRows.filter((d) => d.hours);
   const times = sleepAverages(slept);
@@ -154,7 +155,7 @@ export function Stats({ section, version }: { section?: string; version: number 
   return (
     <div className="screen">
       <div className="day-nav">
-        <button className="ghost" onClick={() => setEnd(addDays(end, -r.days))} aria-label="Назад">‹</button>
+        <button className="ghost" onClick={() => setEnd(statStep(range, end, -1, today))} aria-label="Назад">‹</button>
         {oneDay ? (
           <label className="date-pick" title="Выбрать день">
             <h2 className="screen-title">{end === today ? "Сегодня" : humanDay(end, end.slice(0, 4) !== today.slice(0, 4))}</h2>
@@ -162,11 +163,11 @@ export function Stats({ section, version }: { section?: string; version: number 
               onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* старый браузер — календарь откроется своим способом */ } }}
               onChange={(e) => e.target.value && setEnd(e.target.value > today ? today : e.target.value)} />
           </label>
-        ) : <h2 className="screen-title">{shortDay(from)} – {shortDay(end)}</h2>}
-        <button className="ghost" onClick={() => setEnd(addDays(end, r.days))} disabled={end >= today} aria-label="Вперёд">›</button>
+        ) : <h2 className="screen-title">{range === "month" ? monthTitle(from.slice(0, 7)) : `${shortDay(from)} – ${shortDay(end)}`}</h2>}
+        <button className="ghost" onClick={() => setEnd(statStep(range, end, 1, today))} disabled={end >= today} aria-label="Вперёд">›</button>
         {end !== today && <button className="link" onClick={() => setEnd(today)}>{oneDay ? "к сегодня" : "до сегодня"}</button>}
         <span className="spacer" />
-        <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(today); }} />
+        <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(statSwitch(v, end, today)); }} />
       </div>
       <div className={`stat-tabs ${more}`} role="tablist" ref={row} onScroll={edges}>
         {STAT_SECTIONS.map((t) => (
@@ -257,7 +258,7 @@ function OtherMetrics({ metrics, bs, oneDay }: { metrics: MetricRow[]; bs: StatB
       {keys.map((k) => {
         const bars = bs.map((b) => {
           const vals = b.days.map((d) => metrics.find((m) => m.key === k.key && m.day_key === d)?.value).filter((v): v is number => v !== undefined);
-          return { label: b.label, title: b.title, value: vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0 };
+          return { label: b.label, title: b.title, future: b.future, value: vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0 };
         });
         return (
           <div key={k.key}>

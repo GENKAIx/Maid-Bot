@@ -8,8 +8,8 @@ import { STAT_RANGES, type Range } from "../pcday";
 import type { MoneyRow } from "../types";
 
 // «Обзор → Деньги» — раздел статистики (Stats.tsx), с 29.11.2026 с общим периодом и общими ‹ ›: доходы и расходы по валютам,
-// расходы столбиками из категорий — по дням (неделя, месяц), по неделям (3 месяца), по месяцам (год), у дня столбиков нет;
-// прогноз до конца месяца — только когда окно «Месяца» и есть текущий месяц (с 1-го до сегодня); категории (щелчок — показать
+// расходы столбиками из категорий — по дням (неделя, календарный месяц), по неделям (3 месяца), по месяцам (год), у дня столбиков
+// нет; у текущего месяца — прогноз до конца месяца и линия среднего в день, у прошлого — итог (с 30.11.2026); категории (щелчок — показать
 // только её), записи по дням (у «Дня» — без строки дня: день — в заголовке периода). У категории везде один цвет (moneyview.ts).
 
 export function Money({ range, end, version }: { range: Range; end: string; version: number }) {
@@ -19,7 +19,7 @@ export function Money({ range, end, version }: { range: Range; end: string; vers
   const [pick, setPick] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  const { from, to, month } = moneyWindow(range, end, today);
+  const { from, to, last, month } = moneyWindow(range, end, today);
   const group = STAT_RANGES.find((r) => r.id === range)!.group;
 
   useEffect(() => {
@@ -49,7 +49,7 @@ export function Money({ range, end, version }: { range: Range; end: string; vers
   const shownExpense = sel ? cats.get(sel) ?? 0 : expense;
 
   const forecast = month ? monthForecast(rows.filter((r) => r.currency === c && (!sel || catKey(r.category) === sel)), month, today) : null;
-  const bars = range === "day" ? [] : spendBars(spent, from, to, group, today);
+  const bars = range === "day" ? [] : spendBars(spent, from, to, group, today, last);
 
   return (
     <>
