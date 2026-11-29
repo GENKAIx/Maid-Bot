@@ -7,7 +7,7 @@ import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
 import { dur, humanDay, metricText, monthTitle, shortDay, todayKey } from "../format";
 import { STAT_SECTIONS, statSection, type StatSection } from "../nav";
-import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statStep, statSwitch, statWindow, type Range, type StatBucket } from "../pcday";
+import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statStep, statSwitch, statWindow, type Range, type StatBucket } from "../pcday";
 import { navigate } from "../router";
 import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
 import { sleepScorePairs, sleepScoreTakeaway } from "../sleepscore";
@@ -100,18 +100,18 @@ export function Stats({ section, version }: { section?: string; version: number 
   if (!activity) return <Spinner />;
 
   const bs = statBuckets(from, to, r.group, last);
-  const allDays = bs.flatMap((b) => b.days).filter((d) => d <= last);
+  const allDays = statDays(bs, last);
   const avg = (vals: number[]) => (vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0);
   const byDay = (fn: (d: string) => number | null, how: "sum" | "avg") =>
     bs.map((b) => {
-      const vals = b.days.map(fn).filter((v): v is number => v !== null && v > 0);
+      const vals = statDays([b], last).map(fn).filter((v): v is number => v !== null && v > 0);
       return { label: b.label, title: b.title, future: b.future, value: how === "sum" ? vals.reduce((s, v) => s + v, 0) : avg(vals) };
     });
   const act = (d: string) => activity.filter((a) => a.day_key === d);
   const gamesSec = (d: string) => act(d).reduce((s, a) => s + a.games.reduce((x, g) => x + g.sec, 0), 0);
   const pcSec = (d: string) => act(d).reduce((s, a) => s + a.active_sec, 0);
   const pcBars = bs.map((b) => {
-    const days = b.days.filter((d) => pcSec(d) > 0 || gamesSec(d) > 0);
+    const days = statDays([b], last).filter((d) => pcSec(d) > 0 || gamesSec(d) > 0);
     const k = r.group === "day" ? 1 : days.length || 1;
     return { label: b.label, title: b.title, future: b.future, back: days.reduce((s, d) => s + pcSec(d), 0) / k, front: days.reduce((s, d) => s + gamesSec(d), 0) / k };
   });
@@ -155,7 +155,7 @@ export function Stats({ section, version }: { section?: string; version: number 
   return (
     <div className="screen">
       <div className="day-nav">
-        <button className="ghost" onClick={() => setEnd(statStep(range, end, -1, today))} aria-label="Назад">‹</button>
+        <button className="ghost" onClick={() => setEnd(statStep(range, last, -1, today))} aria-label="Назад">‹</button>
         {oneDay ? (
           <label className="date-pick" title="Выбрать день">
             <h2 className="screen-title">{end === today ? "Сегодня" : humanDay(end, end.slice(0, 4) !== today.slice(0, 4))}</h2>
@@ -164,10 +164,10 @@ export function Stats({ section, version }: { section?: string; version: number 
               onChange={(e) => e.target.value && setEnd(e.target.value > today ? today : e.target.value)} />
           </label>
         ) : <h2 className="screen-title">{range === "month" ? monthTitle(from.slice(0, 7)) : `${shortDay(from)} – ${shortDay(end)}`}</h2>}
-        <button className="ghost" onClick={() => setEnd(statStep(range, end, 1, today))} disabled={end >= today} aria-label="Вперёд">›</button>
-        {end !== today && <button className="link" onClick={() => setEnd(today)}>{oneDay ? "к сегодня" : "до сегодня"}</button>}
+        <button className="ghost" onClick={() => setEnd(statStep(range, last, 1, today))} disabled={last >= today} aria-label="Вперёд">›</button>
+        {last !== today && <button className="link" onClick={() => setEnd(today)}>{oneDay ? "к сегодня" : "до сегодня"}</button>}
         <span className="spacer" />
-        <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(statSwitch(v, end, today)); }} />
+        <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(statSwitch(range, v, last, today)); }} />
       </div>
       <div className={`stat-tabs ${more}`} role="tablist" ref={row} onScroll={edges}>
         {STAT_SECTIONS.map((t) => (
@@ -175,7 +175,7 @@ export function Stats({ section, version }: { section?: string; version: number 
         ))}
       </div>
 
-      {tab === "money" ? <Money range={range} end={end} version={version} /> : (
+      {tab === "money" ? <Money range={range} end={last} version={version} /> : (
       <div className="cards">
         {tab === "pc" && (
         <Card title="Компьютер и игры" className="reveal wide" action={pcDays.length > 0 && !oneDay && <span className="muted small">{pcDays.length} дн. с данными</span>}>

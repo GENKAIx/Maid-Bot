@@ -40,9 +40,11 @@ export function statStep(range: Range, end: string, dir: -1 | 1, today: string) 
   return addDays(end, dir * STAT_RANGES.find((x) => x.id === range)!.days);
 }
 
-/** День end при переходе на период range: показанный день остаётся (не позже сегодня); в «Месяц» — месяц этого дня.
- *  Из «Месяца» end — его последний показанный день, поэтому неделя — та, что им кончается. */
-export function statSwitch(range: Range, end: string, today: string) {
+/** День end после щелчка по периоду range (был prev; end — последний показанный день, last у statWindow): тот же период —
+ *  к сегодня, как до 30.11.2026; другой — показанный день остаётся (не позже сегодня); в «Месяц» — месяц этого дня;
+ *  из «Месяца» неделя — та, что кончается его последним показанным днём. */
+export function statSwitch(prev: Range, range: Range, end: string, today: string) {
+  if (prev === range) return today;
   const d = end < today ? end : today;
   return range === "month" ? monthEnd(d.slice(0, 7), today) : d;
 }
@@ -71,6 +73,20 @@ export function statBuckets(from: string, to: string, group: "day" | "week" | "m
     b.days.push(d);
   }
   return out;
+}
+
+/** Дни столбиков bs до last включительно: по ним средние, суммы, «N дн. с данными», сон и оценки — дни текущего месяца
+ *  после сегодня не считаются, даже если за них есть данные. У будущего столбика — пусто. */
+export function statDays(bs: StatBucket[], last: string) {
+  return bs.flatMap((b) => b.days).filter((d) => d <= last);
+}
+
+/** Подписи оси столбиков (одни на все графики, charts.tsx): обычные — с первого столбика через шаг (не больше 10);
+ *  mark — сегодняшний столбик (−1 — нет): его подпись видна всегда; при шаге больше 1 обычная вплотную к ней прячется,
+ *  кроме первой (подписан каждый столбик — видны все). */
+export function barLabels(labels: string[], mark: number) {
+  const step = Math.max(1, Math.ceil(labels.length / 10));
+  return labels.map((l, i) => (i === mark || (i % step === 0 && (step === 1 || i === 0 || Math.abs(i - mark) !== 1)) ? l : ""));
 }
 
 export const DAY_SEC = 86400;

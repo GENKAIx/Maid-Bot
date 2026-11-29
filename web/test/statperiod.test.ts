@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDays } from "../src/format.ts";
-import { statBuckets, statStep, statSwitch, statWindow, type Range } from "../src/pcday.ts";
+import { dayFacts } from "../src/dayrate.ts";
+import { barLabels, statBuckets, statDays, statStep, statSwitch, statWindow, type Range } from "../src/pcday.ts";
 
 // «Обзор»: с 30.11.2026 «Месяц» — календарный месяц (с 1-го по последнее число) во всех разделах, а не последние 30 дней.
 // ‹ › листают целыми месяцами; у текущего месяца ось — весь месяц, дни после сегодня — пустые (будущие) места; последний
@@ -56,17 +57,17 @@ test("остальные периоды — как были: окно конча
 
 test("смена периода держит место: в «Месяц» — месяц показанного дня, из «Месяца» — его последний показанный день", () => {
   // Неделя или день в прошлом месяце → этот месяц.
-  assert.equal(statSwitch("month", "2026-10-07", TODAY), "2026-10-31");
-  assert.equal(statSwitch("month", "2026-11-03", TODAY), "2026-11-30");
+  assert.equal(statSwitch("week", "month", "2026-10-07", TODAY), "2026-10-31");
+  assert.equal(statSwitch("week", "month", "2026-11-03", TODAY), "2026-11-30");
   // День в текущем месяце → текущий месяц, до сегодня.
-  assert.equal(statSwitch("month", "2026-12-03", TODAY), TODAY);
+  assert.equal(statSwitch("week", "month", "2026-12-03", TODAY), TODAY);
   // Из «Месяца» → неделя, кончающаяся последним показанным днём месяца.
-  assert.equal(statSwitch("week", "2026-10-31", TODAY), "2026-10-31");
-  assert.deepEqual(statWindow("week", statSwitch("week", "2026-10-31", TODAY), TODAY), { from: "2026-10-25", to: "2026-10-31", last: "2026-10-31" });
-  assert.equal(statSwitch("week", TODAY, TODAY), TODAY);
-  assert.equal(statSwitch("day", "2026-02-28", TODAY), "2026-02-28");
+  assert.equal(statSwitch("month", "week", "2026-10-31", TODAY), "2026-10-31");
+  assert.deepEqual(statWindow("week", statSwitch("month", "week", "2026-10-31", TODAY), TODAY), { from: "2026-10-25", to: "2026-10-31", last: "2026-10-31" });
+  assert.equal(statSwitch("month", "week", TODAY, TODAY), TODAY);
+  assert.equal(statSwitch("week", "day", "2026-02-28", TODAY), "2026-02-28");
   // Будущего дня не бывает.
-  assert.equal(statSwitch("day", "2026-12-20", TODAY), TODAY);
+  assert.equal(statSwitch("week", "day", "2026-12-20", TODAY), TODAY);
 });
 
 test("текущий месяц: ось — весь месяц, дни после сегодня — будущие места", () => {
@@ -81,4 +82,45 @@ test("текущий месяц: ось — весь месяц, дни посл
   const p = statWindow("month", "2026-11-30", TODAY);
   assert.ok(statBuckets(p.from, p.to, "day", p.last).every((x) => !x.future));
   assert.ok(statBuckets("2026-11-23", "2026-11-29", "day").every((x) => !x.future), "без last — будущих нет");
+});
+
+test("щелчок по уже выбранному периоду — к сегодня, как раньше", () => {
+  for (const r of ["day", "week", "month", "quarter", "year"] as Range[]) assert.equal(statSwitch(r, r, "2026-10-07", TODAY), TODAY, r);
+});
+
+test("через полночь внутри текущего месяца: последний показанный день — сегодня, › и «до сегодня» по нему", () => {
+  // Страница открыта 14.12, после полуночи end остался 14.12, а сегодня уже 15.12.
+  const w = statWindow("month", "2026-12-14", "2026-12-15");
+  assert.equal(w.last, "2026-12-15", "показан текущий месяц до сегодня: › выключена, «до сегодня» нет");
+  assert.equal(statStep("month", w.last, -1, "2026-12-15"), "2026-11-30");
+  assert.equal(statSwitch("month", "week", w.last, "2026-12-15"), "2026-12-15", "неделя — до сегодня, а не до вчера");
+  // Другие периоды: последний показанный день — сам end (вчера остаётся вчера).
+  assert.equal(statWindow("week", "2026-12-14", "2026-12-15").last, "2026-12-14");
+});
+
+test("дни периода — только до последнего показанного дня: будущее с данными не попадает в средние и оценки", () => {
+  const w = statWindow("month", TODAY, TODAY);
+  const bs = statBuckets(w.from, w.to, "day", w.last);
+  const days = statDays(bs, w.last);
+  assert.equal(days.length, 14);
+  assert.equal(days[days.length - 1], TODAY);
+  assert.deepEqual(statDays([bs[20]], w.last), [], "будущий столбик — без дней");
+  assert.deepEqual(statDays([bs[3]], w.last), ["2026-12-04"]);
+  // Строка показателей с будущей датой (например, после импорта) не попадает в «Оценку дня».
+  const metrics = [{ day_key: "2026-12-20", key: "rating_day", value: 9 }, { day_key: "2026-12-02", key: "rating_day", value: 6 }] as never[];
+  const facts = dayFacts(days, { activity: [], metrics, sleep: new Map(), notes: [] });
+  assert.deepEqual(facts.filter((f) => f.rating !== undefined).map((f) => f.day), ["2026-12-02"]);
+});
+
+test("подписи оси: обычный шаг всегда с первого дня, сегодняшний — всегда, соседняя с ним обычная прячется", () => {
+  const month = Array.from({ length: 31 }, (_, i) => String(i + 1));
+  const shown = (mark: number) => barLabels(month, mark).filter(Boolean);
+  assert.deepEqual(shown(-1), ["1", "5", "9", "13", "17", "21", "25", "29"], "без сегодня — как было");
+  assert.deepEqual(shown(2), ["1", "3", "5", "9", "13", "17", "21", "25", "29"], "3 декабря: «1» и «5» на месте");
+  assert.deepEqual(shown(13), ["1", "5", "9", "14", "17", "21", "25", "29"], "14 декабря: «13» вплотную к «14» — прячется");
+  assert.deepEqual(shown(1), ["1", "2", "5", "9", "13", "17", "21", "25", "29"], "2-е: первое число не прячется");
+  assert.deepEqual(shown(0), ["1", "5", "9", "13", "17", "21", "25", "29"], "1-е — сегодня");
+  assert.deepEqual(shown(30), ["1", "5", "9", "13", "17", "21", "25", "29", "31"], "31-е: «29» через день — не прячется");
+  const week = ["23", "24", "25", "26", "27", "28", "29"];
+  assert.deepEqual(barLabels(week, 6), week, "неделя — все подписи");
 });

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scoreNum } from "./dayscore";
 import { shortDay } from "./format";
-import { DAY_SEC, dayParts } from "./pcday";
+import { barLabels, DAY_SEC, dayParts } from "./pcday";
 import { hoursAxis, sleepHoursText, sleepScorePoints, sleepScoreSummary, sleepScoreTip, type SleepScorePair } from "./sleepscore";
 import { barTip, tipLeft, tipTop } from "./timechart";
 
@@ -52,7 +52,7 @@ export function Bars({ bars, color = "var(--accent)", format = (v: number) => St
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(goal ?? 0, ...bars.map((b) => b.value), 1);
   const w = 100 / bars.length;
-  const step = Math.max(1, Math.ceil(bars.length / 10));
+  const labels = barLabels(bars.map((b) => b.label), -1);
   const bt = useBarTip(hover, bars.length, hover !== null && bars[hover] ? bars[hover].value / max : 0);
   return (
     <div className="chart">
@@ -71,7 +71,7 @@ export function Bars({ bars, color = "var(--accent)", format = (v: number) => St
       </div>
       <div className="chart-labels">
         {bars.map((b, i) => (
-          <span key={i} style={{ width: `${w}%` }}>{i % step === 0 ? b.label : ""}</span>
+          <span key={i} style={{ width: `${w}%` }}>{labels[i]}</span>
         ))}
       </div>
     </div>
@@ -80,7 +80,8 @@ export function Bars({ bars, color = "var(--accent)", format = (v: number) => St
 
 /** Столбики из частей (расходы дня, недели или месяца по категориям).
  *  highlight — выбранная часть: остальные бледнеют. mark — сегодняшний столбик: подпись видна всегда и выделена
- *  (класс bar-today: общий .mark — отметки привычек — сдвигал её влево и выпускал за рамку). */
+ *  (класс bar-today: общий .mark — отметки привычек — сдвигал её влево и выпускал за рамку); подписи оси — barLabels.
+ *  avg — линия среднего; у самого верха поля (выше 80 %) подпись — под линией, а не над ней, вплотную к заголовку. */
 export function StackedBars({ bars, format, height = 150, avg, highlight }: {
   bars: { label: string; title?: string; mark?: boolean; future?: boolean; parts: { key: string; value: number; color: string }[] }[];
   format: (v: number) => string; height?: number; avg?: { value: number; label: string }; highlight?: string | null;
@@ -89,7 +90,7 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
   const sum = (b: (typeof bars)[number]) => b.parts.reduce((s, p) => s + p.value, 0);
   const max = Math.max(avg?.value ?? 0, ...bars.map(sum), 1);
   const w = 100 / bars.length;
-  const step = Math.max(1, Math.ceil(bars.length / 10));
+  const labels = barLabels(bars.map((b) => b.label), bars.findIndex((b) => b.mark));
   const tip = (b: (typeof bars)[number]) => {
     const ps = b.parts.filter((p) => p.value && (!highlight || p.key === highlight)).sort((a, z) => z.value - a.value);
     const total = ps.reduce((s, p) => s + p.value, 0);
@@ -99,7 +100,7 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
   return (
     <div className="chart">
       <div ref={bt.area} className={`chart-area ${highlight ? "dim" : ""}`} style={{ height }} onMouseLeave={() => setHover(null)}>
-        {avg && <div className="chart-avg" style={{ bottom: `${(avg.value / max) * 100}%` }}><span>{avg.label}</span></div>}
+        {avg && <div className={`chart-avg${avg.value / max > 0.8 ? " under" : ""}`} style={{ bottom: `${(avg.value / max) * 100}%` }}><span>{avg.label}</span></div>}
         {bars.map((b, i) => (
           <Col key={i} i={i} w={w} hover={hover} setHover={setHover} future={b.future}>
             <div className="chart-bar stack" style={{ height: `${(sum(b) / max) * 100}%`, animationDelay: `${i * 12}ms` }}>
@@ -115,7 +116,7 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
       </div>
       <div className="chart-labels">
         {bars.map((b, i) => (
-          <span key={i} className={b.mark ? "bar-today" : ""} style={{ width: `${w}%` }}>{b.mark || (i % step === 0 && !bars.slice(i + 1, i + step).some((x) => x.mark) && !bars.slice(Math.max(0, i - 2), i).some((x) => x.mark)) ? b.label : ""}</span>
+          <span key={i} className={b.mark ? "bar-today" : ""} style={{ width: `${w}%` }}>{labels[i]}</span>
         ))}
       </div>
     </div>
@@ -131,7 +132,7 @@ export function NestedBars({ bars, back, front, format, tip, height = 160, goal 
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(goal ?? 0, ...bars.map((b) => Math.max(b.back, b.front)), 1);
   const w = 100 / bars.length;
-  const step = Math.max(1, Math.ceil(bars.length / 10));
+  const labels = barLabels(bars.map((b) => b.label), -1);
   const bt = useBarTip(hover, bars.length, hover !== null && bars[hover] ? Math.max(bars[hover].back, bars[hover].front) / max : 0);
   return (
     <div className="chart">
@@ -152,7 +153,7 @@ export function NestedBars({ bars, back, front, format, tip, height = 160, goal 
       </div>
       <div className="chart-labels">
         {bars.map((b, i) => (
-          <span key={i} style={{ width: `${w}%` }}>{i % step === 0 ? b.label : ""}</span>
+          <span key={i} style={{ width: `${w}%` }}>{labels[i]}</span>
         ))}
       </div>
     </div>
