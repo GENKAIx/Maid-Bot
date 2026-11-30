@@ -40,6 +40,8 @@
   --score-high2: #1d7f50; --score-high2-ink: #fff;
   /* Привычки (28.11.2026): сделано — зелёный, пропуск — красная штриховка, как было; золото — огонёк серии от 100 дней. */
   --habit-done: var(--green); --habit-skip: var(--red); --habit-gold: #a87a00;
+  /* Сущность «сон» (ДИЗАЙН.md глава 2): только заливка данных и метки сна, кнопки им не красить. */
+  --c-sleep: #6250d6;
   color-scheme: light;
   font-family: "Onest Variable", "Segoe UI", -apple-system, system-ui, sans-serif;
 }
@@ -76,6 +78,7 @@
   --score-high1: #26784f; --score-high1-ink: #fff;
   --score-high2: #5fd69a; --score-high2-ink: #1d1830;
   --habit-done: var(--green); --habit-skip: var(--red); --habit-gold: #f2c14e;
+  --c-sleep: #9085e9;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -1783,3 +1786,59 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
   .wp-aside { grid-column: 1; grid-row: 1; position: static; max-width: 560px; }
   .wp-main { grid-row: 2; }
 }
+
+/* «День Рины» (RinaDay.tsx, 30.11.2026, макет v6 «d-persona»): шесть времён Рины метками на шкале суток от 04:00. */
+.rina-day .card-head { align-items: flex-start; flex-wrap: wrap; }
+.rd-help { margin: -4px 0 6px; }
+.rd-quiet { display: flex; align-items: center; gap: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 7px 12px; text-align: left; min-height: 44px; color: var(--text); }
+.rd-quiet b { font-size: 13px; display: block; }
+.rd-quiet small { color: var(--muted); font-size: 12px; }
+.rd-tg { width: 36px; height: 20px; border-radius: 99px; background: var(--ring-bg); position: relative; flex: none; transition: background .25s ease; }
+.rd-tg::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--panel); box-shadow: var(--shadow); transition: transform .25s ease; }
+.rd-quiet[aria-pressed="true"] .rd-tg { background: var(--c-sleep); }
+.rd-quiet[aria-pressed="true"] .rd-tg::after { transform: translateX(16px); }
+.rd-scroll { overflow-x: auto; padding-bottom: 4px; margin: 0 -4px; }
+.rd-tl { position: relative; min-width: 620px; padding: 132px 20px 0; }
+.rd-track { position: relative; height: 14px; border-radius: 99px; background: var(--ring-bg); touch-action: none; }
+.rd-night { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--c-sleep) 45%, transparent); transition: opacity .3s ease; }
+.rd-intro .rd-night { transition: opacity .3s ease, width .9s cubic-bezier(.3, .7, .3, 1); }
+.rd-night:first-child { border-radius: 99px 0 0 99px; }
+.rd-night:not(:first-child) { border-radius: 0 99px 99px 0; }
+.rd-off .rd-night { opacity: .25; }
+.rd-nlab { position: absolute; right: 34px; top: 20px; font-size: 11px; color: var(--muted); }
+.rd-ticks { position: relative; height: 34px; }
+.rd-ticks span { position: absolute; top: 6px; transform: translateX(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rd-ticks span::before { content: ""; display: block; width: 1px; height: 5px; margin: 0 auto 2px; background: var(--line); }
+.rd-h { position: absolute; bottom: 0; width: 0; height: 0; z-index: 1; outline: none; }
+.rd-intro .rd-h { transition: left .9s cubic-bezier(.3, .7, .3, 1); }
+.rd-h.on { z-index: 3; }
+.rd-knob { position: absolute; left: -15px; top: -22px; width: 30px; height: 30px; border-radius: 50%; background: var(--panel); border: 2.5px solid var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 12px; color: var(--text); cursor: grab; touch-action: none; box-shadow: 0 3px 8px rgba(0, 0, 0, .18); transition: transform .15s ease; }
+.rd-knob::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+.rd-h.sleep .rd-knob { border-color: var(--c-sleep); }
+.rd-h.auto .rd-knob { border-style: dashed; }
+.rd-h.on .rd-knob { background: var(--accent-fill); color: #fff; transform: scale(1.12); }
+.rd-h.sleep.on .rd-knob { background: var(--c-sleep); }
+.rd-h:focus-visible .rd-knob { outline: 2px solid var(--accent); outline-offset: 3px; }
+.rd-stem { position: absolute; left: -1px; width: 2px; bottom: 9px; background: var(--line); }
+.rd-tag { position: absolute; transform: translateX(-50%); background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px 8px; white-space: nowrap; font-size: 11.5px; color: var(--muted); line-height: 1.25; cursor: grab; touch-action: none; }
+.rd-tag b { display: block; font-size: 13.5px; color: var(--text); font-variant-numeric: tabular-nums; }
+.rd-tag.l { transform: none; left: -12px; }
+.rd-tag.r { transform: translateX(-100%); left: 12px; }
+.rd-h.on .rd-tag { border-color: var(--accent); }
+.rd-h.on .rd-stem { background: var(--accent); }
+.rd-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 8px; margin-top: 4px; }
+.rd-li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 12px; padding: 6px 6px 6px 10px; transition: border-color .2s ease; }
+.rd-li.on { border-color: var(--accent); }
+.rd-li i { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 11px; font-style: normal; }
+.rd-li.sleep i { border-color: var(--c-sleep); }
+.rd-li.rd-extra i { border-style: dashed; border-color: var(--line); color: var(--muted); }
+.rd-li > span { min-width: 0; font-size: 13px; font-weight: 600; }
+.rd-li > span small, .rd-li .rd-auto { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.rd-li .rd-auto { padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.rd-li b { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; min-width: 46px; text-align: right; }
+.rd-st { width: 36px; height: 36px; padding: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-size: 17px; line-height: 1; color: var(--text); }
+.rd-st:hover:not(:disabled) { border-color: var(--accent); }
+.rd-st:disabled { opacity: .4; cursor: default; }
+.rina-day > p.muted { margin: 10px 0 0; }
+@media (max-width: 760px) { .rd-st { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .rd-intro .rd-h, .rd-intro .rd-night { transition: none; } }

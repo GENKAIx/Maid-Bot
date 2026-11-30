@@ -12,6 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 const { WIDGET_FEATURES, TOUR_STEP_IDS, REACT_MOODS } = require("../src/usage.js");
 
 let bad = 0, n = 0;
@@ -56,7 +57,7 @@ function tourWorld() {
     },
   };
   vm.createContext(ctx);
-  vm.runInContext(`${tourSrc}\nthis.steps = TOUR_STEPS; this.endTour = endTour;`, ctx);
+  vm.runInContext(`${rinaSrc}${tourSrc}\nthis.steps = TOUR_STEPS; this.endTour = endTour;`, ctx);
   return { ctx, tracks, timers, handlers, bubble: () => last };
 }
 const press = (w, label) => {

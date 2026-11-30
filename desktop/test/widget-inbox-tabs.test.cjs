@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -49,7 +50,7 @@ const ctx = vm.createContext({
   matchMedia: () => ({ matches: false }), setTimeout: (f, ms) => timers.push({ f, ms }),
   Date, JSON, Math, Set, Map, Number, String, console,
 });
-vm.runInContext(src + "\n;globalThis.t = { inboxAdd, inboxTidy, groupItems, openGroup, tailsOf, ibDay, ibPlanKey, get inbox() { return inbox; } };", ctx);
+vm.runInContext(rinaSrc + src + "\n;globalThis.t = { inboxAdd, inboxTidy, groupItems, openGroup, tailsOf, ibDay, ibPlanKey, get inbox() { return inbox; } };", ctx);
 const t = ctx.t;
 const at = (d, h) => new Date(`${d}T${String(h).padStart(2, "0")}:00:00`).getTime();
 const add = (id, text, when, extra = {}) => { t.inboxAdd({ id, text, emotion: "neutral", buttons: [], kind: "plan", ...extra }); t.inbox.at(-1).at = when; };
@@ -215,7 +216,10 @@ const poll = wsrc.match(/\nasync function pollNotices\(\) \{[^]*?\n\}\r?\n/);
 check(Boolean(poll), "в widget.js нет pollNotices");
 let feed = [];
 ctx.maid.api = async () => feed;
-vm.runInContext(`let lastNotice = 1, napping = false, missed = [], unheardAt = 0; const NOTICE_MOOD = {};${poll?.[0] ?? ""};globalThis.t2 = { pollNotices, get missed() { return missed; }, set napping(v) { napping = v; } };`, ctx);
+// Поза письма — по набору Рины (NOTICE_EV, noticeMood; rinaSrc уже в ctx).
+const noticeSrc = wsrc.match(/\nconst NOTICE_EV = [^]*?\);\r?\n/)?.[0] ?? "";
+check(Boolean(noticeSrc), "в widget.js нет NOTICE_EV / noticeMood");
+vm.runInContext(`let lastNotice = 1, napping = false, missed = [], unheardAt = 0;${noticeSrc}${poll?.[0] ?? ""};globalThis.t2 = { pollNotices, get missed() { return missed; }, set napping(v) { napping = v; } };`, ctx);
 const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня сделали? (серия 3 🔥)", emotion: "neutral", kind: "habit", buttons: [{ text: "Да", data: `habit:9:${day}:done` }] });
 (async () => {
   ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "none" }];

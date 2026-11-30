@@ -40,8 +40,8 @@ function pet() {
   if (Date.now() < sulkUntil) {
     clearTimeout(sulkTimer);
     sulkUntil = 0;
-    quip(line("forgive"), "bow", 3500);
+    quipEv(line("forgive"), "poke_forgive", 3500);
     return;
   }
-  quip(line("pet"), "shy", 4000);
+  quipEv(line("pet"), "poke_pet", 4000); // поза и секунды — poke_pet в наборе Рины
 }

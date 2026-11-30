@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -114,7 +115,7 @@ function stand(fail = false) {
     xpUndo: (k, s = -1) => log.xp.push(`undo${s}${k}`), xpSent: () => {}, react: (x) => log.reacts.push(x), answeredInList: () => {},
     play: () => {}, say: (t) => log.says.push(t), errText: (e) => e.message, load: () => log.loads++, render: () => log.renders++ };
   vm.createContext(sx);
-  vm.runInContext(`${helpers}\n${stepSrc}\nthis.stepHabit = stepHabit; this.HABIT_TICK = HABIT_TICK; this.habitHold = habitHold; this.habitPending = habitPending;`, sx);
+  vm.runInContext(`${rinaSrc}${helpers}\n${stepSrc}\nthis.stepHabit = stepHabit; this.HABIT_TICK = HABIT_TICK; this.habitHold = habitHold; this.habitPending = habitPending;`, sx);
   return sx;
 }
 (async () => {
@@ -207,7 +208,7 @@ function stand(fail = false) {
         popTone: (x) => log.tones.push(x), react: (x) => log.reacts.push(x), say: () => {},
         maid: { api: async () => reply, changed: () => {} } };
       vm.createContext(bx);
-      await vm.runInContext(`${helpers}\n(async () => { ${bub} })()`, bx);
+      await vm.runInContext(`${rinaSrc}${helpers}\n(async () => { ${bub} })()`, bx);
       return log;
     };
     try {

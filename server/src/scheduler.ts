@@ -16,6 +16,7 @@ import { findPatterns, patternText, traitButtons } from "./profile.ts";
 import { prompt } from "./prompts.ts";
 import { extendSeries } from "./repeat.ts";
 import { addDays, dayKey, durationHuman, humanDay, timeOf, zonedToUtc } from "./time.ts";
+import { quietEnd, quietNow } from "./you.ts";
 
 /** Слова горничной в вечернем итоге — не длиннее (знаков); длиннее в полтора раза — обрезаем по слову. */
 export const EVENING_MAX = 300;
@@ -205,6 +206,9 @@ export async function habitAnswered(store: Store, buttons: Button[] | undefined)
   return (await store.marksOf(h.user_id, m[2], m[2])).some((x) => x.habit_id === h.id && markClosed(x));
 }
 
+/** Вид напоминания для письма, придержанного тихими часами до подъёма (Scheduler.say); после двоеточия — вид письма (notices.ts). */
+export const QUIET_REF = "quiet:";
+
 /** Окно, в котором ещё не поздно прислать дайджест после простоя сервера. */
 const LATE_MIN = 180;
 /** Напоминание о привычке позже часа уже не шлём. */
@@ -272,7 +276,9 @@ export class Scheduler {
         if (!stale) for (const x of others) await this.store.markReminder(x.id, "cancelled");
         // Отложенный «Позже» вопрос: кнопки — по часам отправки (сервер мог опоздать, и 15 минут до полуночи уже не успеть).
         if (!stale && r.ref_kind === "habit" && day) buttons = habitButtons(r.ref_id, day, snoozeOptions(u, day, now).steps.length > 0);
-        if (!stale) await this.safeSend(u, r.text, "neutral", buttons, reminderKind(buttons));
+        // Письмо, придержанное тихими часами (say), идёт со своим видом для «Истории».
+        const kind = r.ref_kind.startsWith(QUIET_REF) ? ((r.ref_kind.slice(QUIET_REF.length) || reminderKind(buttons)) as NoticeKind) : reminderKind(buttons);
+        if (!stale) await this.safeSend(u, r.text, "neutral", buttons, kind);
         await this.store.markReminder(r.id, stale ? "cancelled" : "sent");
       }
       const idleSince = new Date(now.getTime() - TEST_AI_IDLE_HOURS * 3600_000).toISOString();
@@ -304,6 +310,8 @@ export class Scheduler {
 
   /** «Предупредить о дожде за час» (weather_rain): раз в день, если дождь начнётся в ближайший час и план на улице под него попадает. */
   private async rain(u: User, now: Date) {
+    // Ночью (тихие часы) — нет: к подъёму предупреждение «за час» уже не про то.
+    if (quietNow(u, now)) return;
     const text = await rainSoon(this.store, u, now).catch(() => null);
     if (text && (await this.store.once(`rain:${u.id}:${dayKey(now, u.tz)}`))) await this.safeSend(u, text, "neutral", undefined, "other");
   }
@@ -327,7 +335,7 @@ export class Scheduler {
         if (await this.snoozedPast(u, d.habit.id, today, t, !last)) continue;
         if (!(await this.store.once(`habit:${d.habit.id}:${today}:${t}`))) continue;
         const later = snoozeOptions(u, today, now).steps.length > 0;
-        await this.safeSend(u, habitQuestion(d.habit.title, d.streak), "neutral", habitButtons(d.habit.id, today, later), "habit");
+        await this.say(u, now, habitQuestion(d.habit.title, d.streak), "neutral", habitButtons(d.habit.id, today, later), "habit");
       }
     }
   }
@@ -345,10 +353,10 @@ export class Scheduler {
     const today = dayKey(now, u.tz);
     const s = this.store;
     if (this.due(u, u.morning_time, now) && (await s.once(`morning:${u.id}:${today}`))) {
-      await this.safeSend(u, await morningText(s, this.llmOf(u, now), u, today), "happy", undefined, "morning");
+      await this.say(u, now, await morningText(s, this.llmOf(u, now), u, today), "happy", undefined, "morning");
       for (const d of upcomingDates(await s.activeDates(u.id), today, 7)) {
         if ([7, 1, 0].includes(d.inDays) && (await s.once(`date:${d.row.id}:${d.on}:${d.inDays}`))) {
-          await this.safeSend(u, `🎂 ${dateLine(d)}`, d.inDays === 0 ? "happy" : "neutral", undefined, "date");
+          await this.say(u, now, `🎂 ${dateLine(d)}`, d.inDays === 0 ? "happy" : "neutral", undefined, "date");
         }
       }
     }
@@ -356,7 +364,7 @@ export class Scheduler {
       const tomorrow = addDays(today, 1);
       const evs = await s.eventsBetween(u.id, tomorrow, tomorrow);
       if (evs.length) {
-        await this.safeSend(u, tomorrowText(evs, tomorrow, persona(u.persona, u).tomorrow), "neutral", undefined, "tomorrow");
+        await this.say(u, now, tomorrowText(evs, tomorrow, persona(u.persona, u).tomorrow), "neutral", undefined, "tomorrow");
       }
     }
     if (this.due(u, u.evening_time, now) && (await s.once(`evening:${u.id}:${today}`))) {
@@ -364,12 +372,12 @@ export class Scheduler {
       // вместо вопроса его оценка и без кнопок.
       const summary = await this.eveningText(u, today, now);
       const rated = await dayRating(s, u.id, today);
-      if (rated === undefined) await this.safeSend(u, `${summary}\n\n${persona(u.persona, u).rate}`, "proud", rateButtons(today), "evening");
-      else await this.safeSend(u, `${summary}\n\n⭐ Оценка дня: ${rated}/10`, "proud", undefined, "evening");
+      if (rated === undefined) await this.say(u, now, `${summary}\n\n${persona(u.persona, u).rate}`, "proud", rateButtons(today), "evening");
+      else await this.say(u, now, `${summary}\n\n⭐ Оценка дня: ${rated}/10`, "proud", undefined, "evening");
       // В воскресенье вечером — мягко о задачах, от которых сбежали за неделю.
       if (new Date(`${today}T12:00:00Z`).getUTCDay() === 0 && (await s.once(`escapes:${u.id}:${today}`))) {
         const text = escapesText(await s.allTasks(u.id), today, u.tz);
-        if (text) await this.safeSend(u, text, "worried", undefined, "note");
+        if (text) await this.say(u, now, text, "worried", undefined, "note");
       }
     }
     // Привычки вчерашнего дня, на которые так и не ответили, — минус (без сообщения: попросив горничную, его ещё можно исправить задним числом).
@@ -382,7 +390,7 @@ export class Scheduler {
     const llm = this.llmOf(u, now);
     if (llm && this.due(u, "13:00", now) && (await s.once(`patterns:${u.id}:${today}`))) {
       try {
-        for (const t of await findPatterns(s, llm, u, today)) await this.safeSend(u, patternText(t, esc), "worried", traitButtons(t.id), "note");
+        for (const t of await findPatterns(s, llm, u, today)) await this.say(u, now, patternText(t, esc), "worried", traitButtons(t.id), "note");
       } catch (err) { console.error("[patterns]", u.id, err); }
     }
     // Повторяющиеся планы: раз в день разложить серии дальше.
@@ -454,6 +462,17 @@ export class Scheduler {
       return short;
     }
   }
+
+  /** Письмо планировщика с учётом тихих часов (решение 29, users.quiet_hours): ночью, от отбоя до подъёма, оно не уходит, а ждёт
+   *  подъёма — напоминанием QUIET_REF+вид на час подъёма (у вопроса про привычку за прошедший день оно там же снимется: tick, stale).
+   *  Напоминания о планах со временем и отложенное самим человеком («Через 30 мин», «Позже») идут через tick и молчанию не подчиняются. */
+  private async say(u: User, now: Date, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) {
+    if (!quietNow(u, now)) return this.safeSend(u, text, emotion, buttons, kind);
+    // ref_id — свой номер письма (секунды и счётчик в пределах INTEGER Postgres): ключ (вид, номер, срок) не сливает два письма.
+    const ref = (Math.floor(now.getTime() / 1000) % 1_000_000) * 1000 + (this.held++ % 1000);
+    await this.store.addReminder(u.id, QUIET_REF + (kind ?? ""), ref, quietEnd(u, now), text, buttons?.length ? JSON.stringify(buttons) : "");
+  }
+  private held = 0;
 
   private async safeSend(u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) {
     // Замороженному аккаунту (admin-account.ts) горничная не пишет: ни напоминаний, ни утра, ни итога дня.

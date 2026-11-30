@@ -19,8 +19,9 @@ check(/(\.bubble-actions|:is\(\.bubble-actions, \.mini-stars\))\.rated \.rate-st
 check(/\.rate-fly \{[^}]*position: fixed;[^}]*pointer-events: none;/.test(css), "летящие звёзды перехватывают клики или не поверх окна");
 check(/prefers-reduced-motion: reduce/.test(rate), "анимация оценки не учитывает «меньше движения»");
 
-// Настроение горничной по ступеням.
-const mood = vm.runInNewContext(rate.match(/const rateMood = [^\n]+/)[0] + "\n;rateMood");
+// Настроение горничной по ступеням: ступень → событие rate_* набора Рины (rateEv, 30.11.2026), поза — из набора по умолчанию.
+const { rinaSrc } = require("./rina-env.cjs");
+const mood = vm.runInNewContext(rinaSrc + rate.match(/const rateEv = [^\n]+/)[0] + "\n;(v) => rinaPose(rateEv(v))");
 const want = { 1: "sad", 3: "sad", 4: "bow", 6: "bow", 7: "happy", 8: "happy", 9: "proud", 10: "excited" };
 for (const [v, m] of Object.entries(want)) check(mood(Number(v)) === m, `оценка ${v}: настроение ${mood(Number(v))}, ждали ${m}`);
 const moods = eval(widget.match(/const MOODS = (\[[^\]]+\])/)[1]);
@@ -48,7 +49,7 @@ async function run(v) {
     },
     innerWidth: 400, innerHeight: 500, Math, Promise,
   });
-  await vm.runInContext(rate + `\n;rateShow(${v})`, ctx);
+  await vm.runInContext(rinaSrc + rate + `\n;rateShow(${v})`, ctx);
   return { lit: stars.filter((s) => s.cls.has("on")).length, rated: acts.cls.has("rated"), flown: flown.length, reacted };
 }
 (async () => {

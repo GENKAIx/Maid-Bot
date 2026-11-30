@@ -9,7 +9,8 @@
 // Летящие звёзды — копии поверх окна (position: fixed), клики сквозь них проходят. Грузится до widget.js.
 
 const RATE_STEP = 75; // пауза между зажигающимися звёздами, мс
-const rateMood = (v) => (v <= 3 ? "sad" : v <= 6 ? "bow" : v <= 8 ? "happy" : v === 9 ? "proud" : "excited");
+// Оценка → событие набора Рины (позы по умолчанию: 1–3 sad, 4–6 bow, 7–8 happy, 9 proud, 10 excited; 5 с).
+const rateEv = (v) => (v <= 3 ? "rate_1_3" : v <= 6 ? "rate_4_6" : v <= 8 ? "rate_7_8" : v === 9 ? "rate_9" : "rate_10");
 const rateWait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Копия звезды поверх окна на месте rect; дальше её двигает анимация. */
@@ -33,7 +34,7 @@ function rateFly(el, frames, opts) {
  *  когда всё долетело. */
 async function rateShow(v, row = $("#bubbleActions")) {
   const stars = [...row.querySelectorAll(".rate-star")].slice(0, v);
-  react(rateMood(v), 5000);
+  reactEv(rateEv(v));
   if (!stars.length) return;
   row.classList.add("rated"); // наведение больше не перекрашивает ряд, повторный щелчок не пройдёт
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {

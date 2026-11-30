@@ -69,7 +69,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(common.slice(common.indexOf("const MONTHS"), common.indexOf("function dur(")), ctx); // MONTHS, WD, humanDay — как в окне
-vm.runInContext(`${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
+vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
   this.consts = { WX_FX_MS, WX_FX_FADE };`, ctx);
 const { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw } = ctx.fns;
 

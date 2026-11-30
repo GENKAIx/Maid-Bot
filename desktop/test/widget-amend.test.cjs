@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -193,7 +194,7 @@ try {
 const flush = () => new Promise((r) => setImmediate(r));
 (async () => {
   try {
-    vm.runInContext(`${amend}\nthis.__run = () => amendRun;`, page);
+    vm.runInContext(`${rinaSrc}${amend}\nthis.__run = () => amendRun;`, page);
     const box = els["#bubbleAmend"], input = els["#amendInput"], err = els["#amendErr"], bubble = els["#bubble"];
     const ev = { kind: "event", title: "Стоматолог", detail: "21 ноября, Сб 15:00", ref: { tbl: "events", id: 501 } };
 

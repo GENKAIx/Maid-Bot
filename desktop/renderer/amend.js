@@ -320,10 +320,15 @@ function amendShow(run, was, merged, r) {
     if (document.activeElement === amendInput) amendInput.blur();
   }
 
-  // Горничная: поправила — пишет (только планы — «Есть!»), иначе по эмоции ответа; держится, пока висит облачко.
+  // Горничная: поправила — пишет (только планы — «Есть!»), иначе по эмоции ответа; держится, пока висит облачко. Позы — из
+  // набора Рины (amend_plans, amend_write, reply_<эмоция>); выключенное событие — поза не меняется. Тихо, как и раньше.
   const moved = merged.filter((c) => c.changed);
-  react(moved.length ? (moved.every((c) => c.kind === "event") ? "salute" : "write") : EMOTION_MOOD[r.emotion] ?? "neutral", 30 * 60_000, true);
-  moodOfBubble = true;
+  const emo = Object.hasOwn(EMOTION_MOOD, r.emotion ?? "") ? r.emotion : "neutral";
+  const pose = rinaPose(moved.length ? (moved.every((c) => c.kind === "event") ? "amend_plans" : "amend_write") : `reply_${emo}`);
+  if (pose) {
+    react(pose, 30 * 60_000, true);
+    moodOfBubble = true;
+  }
 
   // Время жизни — заново: не меньше 12 с, плюс время на чтение; у «Оставить» облачко держит она.
   if (autoBtn) {

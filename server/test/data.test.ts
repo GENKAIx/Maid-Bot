@@ -250,7 +250,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await store.driver.exec("ALTER TABLE users DROP COLUMN maid_hair; ALTER TABLE users DROP COLUMN maid_eyes;" +
       " ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
     await store.kvSet("schema_version", "18");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -265,7 +265,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.deepEqual([u.address, u.city, u.wake, u.bed, u.ask], ["master", "", 7, "auto", ""]);
     await store.driver.exec("ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
     await store.kvSet("schema_version", "19");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -468,3 +468,36 @@ test("/api/today: done_today — задачи, закрытые сегодня �
   const j = await todayJson(store, u, new Date("2026-11-10T09:00:00.000Z"));
   assert.deepEqual(j.done_today.map((t) => [t.id, t.title]), [[a, "Сегодня"]]);
 });
+
+// «Редактор Рины» (шаг 43, rina.ts): версии набора и общий черновик — на обеих базах.
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: набор Рины — версии MAX+1 без тел в списке, поиск по hash, черновик по rev`, async () => {
+    const store = await open();
+    try {
+      assert.equal(await store.rinaLatest(), undefined);
+      assert.deepEqual(await store.rinaVersions(), []);
+      assert.equal(await store.rinaVersionByHash("h1"), undefined);
+      const v1 = await store.addRinaVersion({ body: '{"a":1}', hash: "h1", at: "2026-11-30T10:00:00.000Z", by: 7, reason: "первая", source: "publish", from_version: null });
+      const v2 = await store.addRinaVersion({ body: '{"a":2}', hash: "h2", at: "2026-11-30T11:00:00.000Z", by: 7, reason: "вторая", source: "publish", from_version: null });
+      const v3 = await store.addRinaVersion({ body: '{"a":1}', hash: "h1", at: "2026-11-30T12:00:00.000Z", by: 7, reason: "назад", source: "restore", from_version: 1 });
+      assert.deepEqual([v1, v2, v3], [1, 2, 3]);
+      const list = await store.rinaVersions();
+      assert.deepEqual(list.map((v) => [v.version, v.source, v.from_version, v.reason]), [[3, "restore", 1, "назад"], [2, "publish", null, "вторая"], [1, "publish", null, "первая"]]);
+      assert.ok(list.every((v) => !("body" in v)), "в списке нет тел");
+      assert.deepEqual([(await store.rinaLatest())?.version, (await store.rinaLatest())?.body], [3, '{"a":1}']);
+      assert.equal((await store.rinaVersion(2))?.body, '{"a":2}');
+      assert.equal(await store.rinaVersion(9), undefined);
+      assert.equal(await store.rinaVersionByHash("h1"), 3, "самая новая с этим hash");
+
+      assert.equal(await store.rinaDraft(), undefined);
+      await store.createRinaDraft('{"d":1}', 3, "2026-11-30T12:00:00.000Z", 7);
+      await store.createRinaDraft('{"d":"другой"}', 0, "2026-11-30T12:00:00.000Z", 8);
+      assert.deepEqual(await store.rinaDraft(), { body: '{"d":1}', base_version: 3, rev: 1, updated_at: "2026-11-30T12:00:00.000Z", updated_by: 7 }, "второй create не трогает");
+      assert.equal(await store.saveRinaDraft('{"d":2}', 3, 1, "2026-11-30T12:01:00.000Z", 8), 2);
+      assert.equal(await store.saveRinaDraft('{"d":3}', 3, 1, "2026-11-30T12:02:00.000Z", 8), null, "чужой rev");
+      assert.deepEqual([(await store.rinaDraft())?.body, (await store.rinaDraft())?.rev, (await store.rinaDraft())?.updated_by], ['{"d":2}', 2, 8]);
+    } finally {
+      await store.close();
+    }
+  });
+}

@@ -12,7 +12,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const src = read("desktop/renderer/habitparty.js");
 const widget = read("desktop/renderer/widget.js");
 const html = read("desktop/renderer/widget.html");
-const lines = read("desktop/renderer/lines.js");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины: позы праздников и реплики (rina-default.js, rinaset.js)
 const css = read("desktop/renderer/style.css");
 
 const store = {};
@@ -23,7 +23,7 @@ const ctx = vm.createContext({
   matchMedia: () => ({ matches: false }), setTimeout: () => 0,
   collapsed: false, napping: false,
 });
-vm.runInContext(src + "\nthis.api = { hpSync, flameHtml, flameTagHtml, flameRowClass, hpAge, hpDays, get party() { return hpParty; }, clear() { hpParty = null; }, hpRoll, hpMark };", ctx);
+vm.runInContext(rinaSrc + src + "\nthis.api = { hpSync, flameHtml, flameTagHtml, flameRowClass, hpAge, hpDays, get party() { return hpParty; }, clear() { hpParty = null; }, hpRoll, hpMark };", ctx);
 const x = ctx.api;
 const day = "2026-11-20";
 const today = (habits, d = day) => ({ day: d, habits });
@@ -245,7 +245,7 @@ check(/hpSync\(data\)/.test(widget.match(/async function load\(\)[^]*?\n\}/)?.[0
 check(/hpAfterRender\(\)/.test(widget) && /: flameHtml\(h\)/.test(widget) && /flameTagHtml\(h\)/.test(widget) && /flameRowClass\(h\)/.test(widget), "render: огонёк, ярлык, блик и праздник после перерисовки");
 check(!/class="muted">🔥/.test(widget), "старого серого «🔥N» больше нет — одна версия огонька");
 check(html.indexOf('src="habitparty.js"') > html.indexOf('src="course.js"') && html.indexOf('src="habitparty.js"') < html.indexOf('src="widget.js"'), "habitparty.js подключён после course.js и до widget.js");
-for (const k of ["habitsAll", "habitsSalute", "flame7", "flame30", "flame100"]) check(lines.includes(`  ${k}: [`), `реплики ${k} в lines.js`);
+for (const k of ["habitsAll", "habitsSalute", "flame7", "flame30", "flame100"]) check(vm.runInContext(`RINA.phrases.${k}?.length`, ctx) > 0, `реплики ${k} в наборе Рины`);
 check(/function hpSound[^]*?if \(cfg\.mute\) return/.test(src), "звуки праздника молчат при «Звуки выключены»");
 check(/if \(collapsed \|\| napping\) return/.test(src), "свёрнута или спит — без праздника");
 check(/prefers-reduced-motion: reduce[^}]*\.w \.flame\.flare em/.test(css) && /function hpDots[^]*?if \(hpStill\(\)\) return/.test(src), "«уменьшить движение»: без вспышек и частиц");

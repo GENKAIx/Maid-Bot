@@ -630,7 +630,7 @@ async function copyTask(t, day) {
   const where = humanDay(day);
   try {
     const r = await maid.api("POST", `/api/tasks/${t.id}/copy`, { date: day });
-    if (r.duplicate) return say(`На ${where} «${t.title}» уже есть.`, { ms: 4000, mood: "think" });
+    if (r.duplicate) return say(`На ${where} «${t.title}» уже есть.`, { ms: 4000, mood: rinaMood("task_copy_dupe") });
     popTone(2);
     say(`Скопировала задачу «${t.title}» на ${where} ✓`, { ms: 4000 });
     maid.changed();
@@ -1847,7 +1847,7 @@ async function copyPlan(e, day) {
   const where = humanDay(day);
   try {
     const r = await maid.api("POST", `/api/events/${e.id}/copy`, { date: day });
-    if (r.duplicate) return say(`На ${where} «${e.title}» уже есть.`, { ms: 4000, mood: "think" });
+    if (r.duplicate) return say(`На ${where} «${e.title}» уже есть.`, { ms: 4000, mood: rinaMood("plan_copy_dupe") });
     quietPlans.add(r.id); // остаёмся на дне, откуда тянули
     popTone(2);
     sayUnlessClash({ ...e, id: r.id }, day, `Скопировала «${e.title}» на ${where} ✓`);
@@ -2033,7 +2033,7 @@ async function sayUnlessClash(e, day, ok) {
     }
   }
   const hit = me && others.filter((x) => { const s = spanOf(x); return s.start < me.end && me.start < s.end; });
-  if (!hit?.length) return say(ok, { ms: 5000, mood: "write", emotion: "happy" });
+  if (!hit?.length) return say(ok, { ms: 5000, mood: rinaMood("plan_made"), emotion: "happy" });
   const len = minutesOf(e.end_time) > me.start ? minutesOf(e.end_time) - me.start : 0;
   const slot = freeSlot(others.map(spanOf), me.start, len);
   const with_ = hit.map((x) => `«${x.title}» ${x.end_time ? `${x.time}–${x.end_time}` : `в ${x.time}`}`).join(" и ");
@@ -2042,7 +2042,7 @@ async function sayUnlessClash(e, day, ok) {
   say(`${ok.replace(/ ✓$/, "")}, но это время занято: ${with_}.${where}`, {
     ms: 0,
     emotion: "worried",
-    mood: "think",
+    mood: rinaMood("plan_clash"),
     buttons: slot === null ? [] : [
       { text: `⏩ На ${hhmm(slot)}`, run: () => retimePlan({ ...e, date_iso: day }, slot, len ? slot + len : null, null) },
       { text: "Оставить так", run: () => {} },
@@ -2379,7 +2379,7 @@ async function repeatPlan(e, sp, time) {
     maid.changed();
     if (!sp) {
       popTone(-1, { soft: true });
-      return say(`«${e.title}» больше не повторяется${r.removed ? ` — убрала ${r.removed} ${plural(r.removed, "будущий", "будущих", "будущих")}` : ""}.`, { ms: 5000, mood: "write" });
+      return say(`«${e.title}» больше не повторяется${r.removed ? ` — убрала ${r.removed} ${plural(r.removed, "будущий", "будущих", "будущих")}` : ""}.`, { ms: 5000, mood: rinaMood("plan_repeat_off") });
     }
     showSeriesMade(e, sp, at, r);
   } catch (err) {
@@ -2393,7 +2393,7 @@ function showSeriesMade(e, sp, at, r) {
   const total = all.length;
   const limit = 24;
   const tail = r.endless ? "дальше — сама, без конца" : `${shortDay(all[0])} — ${shortDay(all.at(-1))}`;
-  say(`Готово! «${e.title}» — ${howOften(sp, e.date_iso)}${at ? ` в ${at}` : ""} 🔁`, { ms: 10000, mood: "write", emotion: "happy" });
+  say(`Готово! «${e.title}» — ${howOften(sp, e.date_iso)}${at ? ` в ${at}` : ""} 🔁`, { ms: 10000, mood: rinaMood("plan_repeat"), emotion: "happy" });
   $("#bubbleCards").innerHTML = `<div class="course rp-made${total > 14 ? " dense" : ""}">
     <div class="c-head"><span class="c-ico">📅</span><span class="c-title">${r.endless ? `${total} ${plural(total, "занятие", "занятия", "занятий")} на 8 недель` : `${total} ${plural(total, "раз", "раза", "раз")}`}</span>
       <span class="c-score">${r.endless ? "∞" : `<b>0</b> / ${total}`}</span></div>

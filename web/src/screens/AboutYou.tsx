@@ -1,3 +1,4 @@
+import { YOU_CHANGED } from "./RinaDay";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { get, post } from "../api";
 import { Card, Empty, Spinner } from "../components";
@@ -174,7 +175,11 @@ export function AboutYou({ onChanged }: { onChanged?: () => void }) {
   const [height, setHeight] = useState("");
 
   useEffect(() => {
-    get<You>("/api/you").then((v) => { setYou(v); setName(v.name); setHeight(v.height ? String(v.height) : ""); }).catch((e) => setError((e as Error).message));
+    const load = () => get<You>("/api/you").then((v) => { setYou(v); setName(v.name); setHeight(v.height ? String(v.height) : ""); }).catch((e) => setError((e as Error).message));
+    void load();
+    // Подъём и отбой поменяли на шкале «День Рины» (RinaDay.tsx) на этом же экране — перечитать.
+    window.addEventListener(YOU_CHANGED, load);
+    return () => window.removeEventListener(YOU_CHANGED, load);
   }, []);
   // «Сохранено.» гаснет само, ошибка висит до следующей правки.
   useEffect(() => {
@@ -195,6 +200,7 @@ export function AboutYou({ onChanged }: { onChanged?: () => void }) {
         setHeight(v.height ? String(v.height) : "");
         setNote({ text: typeof said === "function" ? said(v) : said });
         onChanged?.();
+        if ("wake" in patch || "bed" in patch) window.dispatchEvent(new Event(YOU_CHANGED));
       } catch (e) {
         setNote({ text: (e as Error).message, bad: true });
       }

@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -13,7 +14,7 @@ const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
 
 const ctx = { localStorage: { getItem: () => null, setItem() {} }, Math, Date, JSON, WORDFX_OWN: "\u2063" };
 vm.createContext(ctx);
-vm.runInContext(`${lines}\nthis.L = LINES; this.set = setLineCall; this.callIn = lineCallIn; this.item = lineItem;`, ctx);
+vm.runInContext(`${rinaSrc}${lines}\nthis.L = LINES; this.set = setLineCall; this.callIn = lineCallIn; this.item = lineItem;`, ctx);
 
 check(ctx.callIn("Доброе утро, хозяин!") === "Доброе утро, хозяин!", "по умолчанию — «хозяин»");
 ctx.set("хозяйка");

@@ -231,7 +231,7 @@ function ibShown(n) {
 }
 function openNotice(n, extra = []) {
   const own = startButtons(n);
-  say(ibShown(n), { buttons: [...own, ...extra], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? "remind" : null });
+  say(ibShown(n), { buttons: [...own, ...extra], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
 }
 /** Первая строка письма без разметки — для списка. */
 function ibLine(text) {

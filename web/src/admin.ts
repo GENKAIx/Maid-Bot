@@ -18,11 +18,15 @@
 // Промпты (27.11.2026): тексты для ИИ, которые владелец правит без выкладки, — версии и откат (server/src/prompts.ts; screens/AdminPrompts.tsx).
 // Тестовые аккаунты (27.11.2026): аккаунты без Telegram для проверки программы на ПК — создать, войти в программе, сбросить к чистому
 // (server/src/admin-tests.ts; screens/AdminTests.tsx).
+// Редактор Рины (30.11.2026): реакции, позы и фразы Рины программы на ПК — общий черновик на сервере, публикация версией, история
+// и возврат (server/src/rina.ts; screens/AdminRina.tsx, без React — web/src/rina.ts).
 // stage — с какого этапа раздел живой (ADMIN_LIVE_STAGE и меньше — живой, больше — «появится на этапе N»).
+
+import type { RinaBody, RinaDefaults, RinaProblem } from "./rina";
 
 export const ADMIN_LIVE_STAGE = 5;
 
-export type AdminSectionId = "overview" | "analytics" | "users" | "account" | "payments" | "tariffs" | "caps" | "promo" | "prognosis" | "spend" | "audience" | "quality" | "features" | "switches" | "showcase" | "tickets" | "news" | "health" | "alerts" | "releases" | "crashes" | "backups" | "log" | "prompts" | "tests";
+export type AdminSectionId = "overview" | "analytics" | "users" | "account" | "payments" | "tariffs" | "caps" | "promo" | "prognosis" | "spend" | "audience" | "quality" | "features" | "switches" | "showcase" | "tickets" | "news" | "health" | "alerts" | "releases" | "crashes" | "backups" | "log" | "prompts" | "rina" | "tests";
 
 // Меню по категориям (24.11.2026): group — заголовок категории (ADMIN_GROUPS, по порядку), icon — имя в icons.tsx.
 export const ADMIN_GROUPS = ["Обзор", "Люди и деньги", "ИИ", "Промпты", "Продукт", "Связь с людьми", "Система"] as const;
@@ -49,6 +53,8 @@ export const ADMIN_SECTIONS: { id: AdminSectionId; title: string; stage: number;
   { id: "quality", title: "Качество разбора", stage: 1, group: "ИИ", icon: "adm-check" },
   // Промпты: своя категория сразу после «ИИ» — тексты, которые получает модель; список по разделам и карточка /admin/prompts/<id>.
   { id: "prompts", title: "Промпты", stage: 0, group: "Промпты", icon: "adm-prompt" },
+  // Редактор Рины (30.11.2026): второй пункт «Промптов» — реплики и позы Рины в программе на ПК; /admin/rina/<вкладка>.
+  { id: "rina", title: "Редактор Рины", stage: 0, group: "Промпты", icon: "adm-rina" },
   { id: "features", title: "Использование функций", stage: 3, group: "Продукт", icon: "adm-spark" },
   { id: "switches", title: "Переключатели", stage: 0, group: "Продукт", icon: "adm-toggle" },
   { id: "showcase", title: "Витрина", stage: 4, group: "Продукт", icon: "adm-grid" },
@@ -115,6 +121,8 @@ export const ADMIN_ACTIONS: Record<string, string> = {
   announce_off: "выключил объявление",
   prompt_save: "изменил промпт",
   prompt_select: "выбрал версию промпта",
+  rina_publish: "опубликовал набор Рины",
+  rina_restore: "вернул версию Рины в черновик",
   preview: "открыл живой показ виджета (витрина)",
   openrouter_refresh: "обновил счёт OpenRouter",
   test_create: "создал тестовый аккаунт",
@@ -998,3 +1006,22 @@ export function promptIdOf(path: string): string | null {
   const m = /^\/admin\/prompts\/([a-z][a-z0-9._-]{1,60})\/?$/.exec(path);
   return m ? m[1] : null;
 }
+
+// ——— Редактор Рины (GET /api/admin/rina, PUT …/draft, POST …/publish и …/restore, GET …/versions/<n>; типы — копия server/src/rina.ts).
+// Фразы Рины (тела наборов) — четвёртое исключение из правила «в админке без текстов»: это тексты владельца для программы, а не
+// данные людей; в журнал админа текст фраз не пишется (detail — только «v<N>»).
+export interface RinaVersionRow { version: number; at: string; reason: string; source: string; from_version: number | null }
+export interface RinaDraftInfo { body: RinaBody; rev: number; base_version: number; updated_at: string }
+export interface RinaAdminData {
+  draft: RinaDraftInfo;
+  /** null — не публиковали ни разу: действует версия 0 «как в коде». */
+  published: { version: number; tag: string; at: string } | null;
+  /** Новые сверху, без тел. */
+  versions: RinaVersionRow[];
+  defaults: RinaDefaults;
+  problems: RinaProblem[];
+  /** Черновик отличается от действующей версии. */
+  differs: boolean;
+}
+export interface RinaDraftSaved { rev: number; problems: RinaProblem[]; differs: boolean }
+export interface RinaVersionBody { version: number; body: RinaBody }

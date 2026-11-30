@@ -811,6 +811,37 @@ ALTER TABLE habit_marks ADD COLUMN count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE habit_marks ADD COLUMN stamps TEXT NOT NULL DEFAULT '[]';
 UPDATE habit_marks SET count = 1, stamps = '["' || at || '"]' WHERE status = 'done';
 `,
+  // Шаг 43: «Редактор Рины» (30.11.2026, rina.ts). rina_versions — опубликованные наборы реакций и фраз программы на ПК (1, 2, …;
+  // действующая — наибольший номер, нет ни одной — версия 0 «как в коде», desktop/renderer/rina-default.js, в базе не хранится).
+  // body — полный набор JSON { v, events, phrases }, hash — sha256(body); source 'publish' | 'restore' (возврат версии from_version
+  // через черновик). rina_draft — один общий черновик (id 'main'): rev растёт с каждой записью (чужой rev — 409). Столбца user_id нет:
+  // автор — created_by / updated_by (не данные людей).
+  `
+CREATE TABLE IF NOT EXISTS rina_versions (
+  id {pk},
+  version INTEGER NOT NULL UNIQUE,
+  body TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'publish',
+  from_version INTEGER
+);
+CREATE TABLE IF NOT EXISTS rina_draft (
+  id TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  base_version INTEGER NOT NULL,
+  rev INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  updated_by INTEGER NOT NULL DEFAULT 0
+);
+`,
+  // Шаг 44: тихие часы (30.11.2026, решение 29; you.ts quietNow, scheduler.ts say). 1 — между отбоем и подъёмом из «О вас»
+  // планировщик шлёт только напоминания о планах со временем и то, что человек сам отложил; остальное ждёт подъёма. По умолчанию — да.
+  `
+ALTER TABLE users ADD COLUMN quiet_hours INTEGER NOT NULL DEFAULT 1;
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -936,6 +967,8 @@ export interface User {
   ask: string;
   /** «Предупредить о дожде за час» (weather.ts rainSoon): 1 — да. */
   weather_rain: number;
+  /** Тихие часы (шаг 44, you.ts quietNow): 1 — ночью, от отбоя до подъёма, планировщик молчит (кроме планов со временем). */
+  quiet_hours: number;
   /** Платный доступ (шаг 27, access.ts): '' | friend | trial | paid | free. */
   plan: string;
   /** Конец пробы или оплаченного месяца (ISO); null — нет срока. */
@@ -1231,7 +1264,7 @@ export const ACCOUNT_TABLES = [
 export const ACCOUNT_DETACH_TABLES = ["payments", "billing_events", "llm_usage", "llm_calls"] as const;
 /** user_id здесь — админ, сделавший действие (не тот, о ком оно); админа удалить нельзя — строки не трогаются. Строки журнала админа
  *  про удалённого («#N …» в detail) тоже остаются: там только номер. Список — ровно таблицы со столбцом user_id (account-delete.test
- *  сверяет со схемой). prompt_versions / prompt_active (шаг 40) сюда не входят: у них нет user_id, автор — created_by / updated_by
+ *  сверяет со схемой). prompt_versions / prompt_active (шаг 40) и rina_versions / rina_draft (шаг 43) сюда не входят: у них нет user_id, автор — created_by / updated_by
  *  (как updated_by у feature_switches), удаление аккаунта их и так не трогает. */
 export const ACCOUNT_ACTOR_TABLES = ["admin_log", "tariff_history"] as const;
 /** Ключи kv с номером человека: ровно «<префикс>:<id>» и «<префикс>:<id>:…». series:<id>:<день> — раскладка серий человека, а
@@ -1248,7 +1281,7 @@ export const USERS_GONE_KEY = "users:gone_max";
 export const USER_RESET = {
   name: "", persona: "strict", morning_time: "09:00", tomorrow_time: "20:00", evening_time: "22:00", event_lead_min: 60, game_alerts: 1,
   game_first_min: 120, game_every_min: 120, event_reminders: "", habit_first: "12:00", habit_last: "23:00", maid_hair: "red", maid_eyes: "violet",
-  address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0,
+  address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1,
 } as const satisfies Partial<Record<keyof User, string | number>>;
 export const USER_KEEP = [
   "id", "login", "password_hash", "chat_id", "tz", "created_at", "plan", "access_until", "tg_user_id", "sub_charge_id", "sub_canceled",
@@ -3170,6 +3203,65 @@ export class Store {
     );
   }
 
+  // --- «Редактор Рины» (шаг 43, rina.ts) ---
+
+  /** Опубликованные версии набора Рины без тел, новые сверху. */
+  async rinaVersions(): Promise<RinaVersionInfo[]> {
+    const rows = await this.all<Record<string, unknown>>(
+      "SELECT version, hash, created_at, created_by, reason, source, from_version FROM rina_versions ORDER BY version DESC",
+    );
+    return rows.map(toRinaVersionInfo);
+  }
+  /** Версия с телом; нет — undefined. */
+  async rinaVersion(version: number): Promise<RinaVersionRow | undefined> {
+    const r = await this.get<Record<string, unknown>>("SELECT * FROM rina_versions WHERE version = ?", version);
+    return r ? { ...toRinaVersionInfo(r), body: String(r.body) } : undefined;
+  }
+  /** Действующая версия — с наибольшим номером; ни одной — undefined (действует «как в коде», v0). */
+  async rinaLatest(): Promise<RinaVersionRow | undefined> {
+    const r = await this.get<Record<string, unknown>>("SELECT * FROM rina_versions ORDER BY version DESC LIMIT 1");
+    return r ? { ...toRinaVersionInfo(r), body: String(r.body) } : undefined;
+  }
+  /** Самая новая версия с таким hash тела (откуда взят черновик при возврате); нет — undefined. */
+  async rinaVersionByHash(hash: string): Promise<number | undefined> {
+    const r = await this.get<Record<string, unknown>>("SELECT MAX(version) AS v FROM rina_versions WHERE hash = ?", hash);
+    return r?.v == null ? undefined : Number(r.v);
+  }
+  /** Новая версия одним разом: номер — наибольший + 1. Номер новой версии; гонка двух копий сервера — нарушение UNIQUE. */
+  async addRinaVersion(v: { body: string; hash: string; at: string; by: number; reason: string; source: "publish" | "restore"; from_version: number | null }): Promise<number> {
+    return this.driver.tx(async () => {
+      const top = await this.get<Record<string, unknown>>("SELECT MAX(version) AS v FROM rina_versions");
+      const n = Number(top?.v ?? 0) + 1;
+      await this.run(
+        "INSERT INTO rina_versions (version, body, hash, created_at, created_by, reason, source, from_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        n, v.body, v.hash, v.at, v.by, v.reason.slice(0, 300), v.source, v.from_version,
+      );
+      return n;
+    });
+  }
+  /** Общий черновик; нет — undefined. */
+  async rinaDraft(): Promise<RinaDraftRow | undefined> {
+    const r = await this.get<Record<string, unknown>>("SELECT * FROM rina_draft WHERE id = 'main'");
+    return r
+      ? { body: String(r.body), base_version: Number(r.base_version), rev: Number(r.rev), updated_at: String(r.updated_at), updated_by: Number(r.updated_by ?? 0) }
+      : undefined;
+  }
+  /** Создать черновик (rev 1), если его ещё нет; есть — не трогает. */
+  async createRinaDraft(body: string, baseVersion: number, at: string, by: number): Promise<void> {
+    await this.run(
+      "INSERT INTO rina_draft (id, body, base_version, rev, updated_at, updated_by) VALUES ('main', ?, ?, 1, ?, ?) ON CONFLICT (id) DO NOTHING",
+      body, baseVersion, at, by,
+    );
+  }
+  /** Записать черновик, если его rev всё ещё rev (иначе его успели изменить — null). Новый rev. */
+  async saveRinaDraft(body: string, baseVersion: number, rev: number, at: string, by: number): Promise<number | null> {
+    const n = await this.run(
+      "UPDATE rina_draft SET body = ?, base_version = ?, rev = rev + 1, updated_at = ?, updated_by = ? WHERE id = 'main' AND rev = ?",
+      body, baseVersion, at, by, rev,
+    );
+    return n ? rev + 1 : null;
+  }
+
   /** Промокоды (promo.ts), новые сверху. */
   async promoCodes(limit = 200): Promise<PromoRow[]> {
     return (await this.all<Record<string, unknown>>("SELECT * FROM promo_codes ORDER BY id DESC LIMIT ?", limit)).map(toPromo);
@@ -3310,6 +3402,18 @@ function toPromptVersion(r: Row): PromptVersionRow {
   return {
     prompt_id: String(r.prompt_id), version: Number(r.version), body: String(r.body), created_at: String(r.created_at),
     created_by: Number(r.created_by ?? 0), reason: String(r.reason ?? ""),
+  };
+}
+/** Опубликованная версия набора Рины (шаг 43) без тела. */
+export interface RinaVersionInfo { version: number; hash: string; created_at: string; created_by: number; reason: string; source: string; from_version: number | null }
+/** Версия набора Рины с телом (JSON { v, events, phrases }). */
+export interface RinaVersionRow extends RinaVersionInfo { body: string }
+/** Общий черновик набора Рины (rina_draft, id 'main'). */
+export interface RinaDraftRow { body: string; base_version: number; rev: number; updated_at: string; updated_by: number }
+function toRinaVersionInfo(r: Row): RinaVersionInfo {
+  return {
+    version: Number(r.version), hash: String(r.hash), created_at: String(r.created_at), created_by: Number(r.created_by ?? 0),
+    reason: String(r.reason ?? ""), source: String(r.source ?? "publish"), from_version: r.from_version == null ? null : Number(r.from_version),
   };
 }
 export interface PromoRow { id: number; code: string; days: number; max_uses: number; used: number; ends_at: string | null; enabled: number; created_at: string; created_by: number }

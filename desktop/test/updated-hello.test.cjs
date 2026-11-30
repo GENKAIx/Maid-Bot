@@ -14,6 +14,7 @@ const main = fs.readFileSync(path.join(root, "src", "main.js"), "utf8");
 const preload = fs.readFileSync(path.join(root, "src", "preload.js"), "utf8");
 const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
 const lines = fs.readFileSync(path.join(root, "renderer", "lines.js"), "utf8");
+const { rinaSrc } = require("./rina-env.cjs"); // фразы — из набора Рины (rina-default.js, rinaset.js)
 
 const src = main.match(/\nfunction updatedFrom\([^]*?\n\}\r?\n/)?.[0];
 check(src, "в main.js нет updatedFrom");
@@ -35,7 +36,7 @@ check(/"updated"/.test(preload.match(/on: \(channel, fn\)[^]*?\]/)?.[0] ?? ""), 
 check(/maid\.on\("updated"/.test(widget) && /line\("updated"/.test(widget), "виджет не говорит про обновление");
 const ctxL = { localStorage: { getItem: () => null, setItem() {} }, Math, Date, JSON };
 vm.createContext(ctxL);
-vm.runInContext(`${lines}\nthis.L = LINES;`, ctxL);
+vm.runInContext(`${rinaSrc}${lines}\nthis.L = LINES;`, ctxL);
 const v = ctxL.L.updated ?? [];
 check(v.length >= 3 && v.every((x) => x.t.includes("{v}")), `вариантов «обновилась» мало или без номера версии: ${v.length}`);
 console.log(`${n - bad}/${n}`);

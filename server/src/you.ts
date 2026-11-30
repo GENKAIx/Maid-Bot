@@ -3,7 +3,7 @@ import { config } from "./config.ts";
 import type { Store, User } from "./db.ts";
 import { profileInfo, saveProfile, type ProfileInfo } from "./profile.ts";
 import { prompt } from "./prompts.ts";
-import { dayKey } from "./time.ts";
+import { addDays, dayKey, timeOf as timeOfDay, zonedToUtc } from "./time.ts";
 
 // «Персонализация → О вас» (20.11.2026): что горничной знать о человеке — обращение, город (с часовым поясом), подъём, отбой;
 // день рождения и рост — из профиля (profile.ts), здесь они только правятся. Каждое поле что-то включает, ни одно не обязательно.
@@ -34,6 +34,20 @@ export function bedOk(v: string): boolean {
   if (v === "auto") return true;
   const min = minutesOf(v);
   return min !== null && (min >= 18 * 60 || min < 4 * 60);
+}
+
+/** Тихие часы (решение 29, users.quiet_hours): сейчас ночь человека — от своего отбоя до подъёма. Отбой «auto» сервер не знает
+ *  (его узнаёт виджет на ПК), поэтому тогда тихих часов нет. */
+export function quietNow(u: Pick<User, "quiet_hours" | "bed" | "wake" | "tz">, now: Date): boolean {
+  if (!u.quiet_hours || u.bed === "auto") return false;
+  const bed = minutesOf(u.bed), wake = wakeMinOf(u), m = minutesOf(timeOfDay(now, u.tz));
+  if (bed === null || m === null) return false;
+  return bed > wake ? m >= bed || m < wake : m >= bed && m < wake;
+}
+/** Конец тихих часов — ближайший подъём после now (в поясе человека). */
+export function quietEnd(u: Pick<User, "wake" | "tz">, now: Date): Date {
+  const today = dayKey(now, u.tz), wake = wakeMinOf(u), m = minutesOf(timeOfDay(now, u.tz)) ?? 0;
+  return zonedToUtc(m < wake ? today : addDays(today, 1), hhmm(wake), u.tz);
 }
 
 /** Выбранный город: название, регион и страна (чтобы не спутать Кировск и Киров), координаты, часовой пояс города. */

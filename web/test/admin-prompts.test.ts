@@ -18,7 +18,7 @@ test("промпты: раздел в категории «Промпты» ср
   assert.equal(s.icon, "adm-prompt");
   assert.ok(s.stage <= ADMIN_LIVE_STAGE);
   assert.equal(ADMIN_GROUPS.indexOf("Промпты"), ADMIN_GROUPS.indexOf("ИИ") + 1);
-  assert.deepEqual(adminNavGroups().find((g) => g.group === "Промпты")!.items.map((x) => x.id), ["prompts"]);
+  assert.deepEqual(adminNavGroups().find((g) => g.group === "Промпты")!.items.map((x) => x.id), ["prompts", "rina"], "второй пункт — «Редактор Рины» (30.11.2026)");
   assert.equal(ADMIN_ACTIONS.prompt_save, "изменил промпт");
   assert.equal(ADMIN_ACTIONS.prompt_select, "выбрал версию промпта");
 });

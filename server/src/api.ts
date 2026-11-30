@@ -46,6 +46,7 @@ import { acceptCrashes, adminCrashes, CRASH_MAX_ITEMS, noteDesktopDay } from "./
 import { changeRelease, editNotes, notesFile, ReleaseError, releasesView, servedYml, ymlVersion } from "./releases.ts";
 import { setSwitch, SwitchError, switchesView, switchOffText, switchOn } from "./switches.ts";
 import { promptCard, PromptError, promptsView, savePrompt, selectPrompt } from "./prompts.ts";
+import { publishRina, restoreRina, RINA_BODY_MAX, RinaError, rinaPublic, rinaTag, rinaVersionView, rinaView, saveRinaDraft } from "./rina.ts";
 import { createPromo, PromoError, promoView, redeemPromo, togglePromo } from "./promo.ts";
 import { createTicket, SupportError, supportOf, ticketAction, ticketCard, ticketsView } from "./support.ts";
 import { AnnounceError, announcementsView, createAnnouncement, deliverToWidget, siteAnnouncements, toggleAnnouncement } from "./announce.ts";
@@ -108,7 +109,7 @@ async function guardAsync<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Ошибки этапа 6 (переключатели, промокоды, обращения, объявления) и промптов — в ответ с их кодом. */
+/** Ошибки этапа 6 (переключатели, промокоды, обращения, объявления), промптов и «Редактора Рины» — в ответ с их кодом. */
 async function stage6<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -116,6 +117,7 @@ async function stage6<T>(fn: () => Promise<T>): Promise<T> {
     if (e instanceof SwitchError || e instanceof PromoError || e instanceof SupportError || e instanceof AnnounceError || e instanceof PromptError) {
       throw new HttpError(e.status, e.message);
     }
+    if (e instanceof RinaError) throw new HttpError(e.status, e.message, e.extra);
     throw e;
   }
 }
@@ -178,6 +180,8 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
   return {
     ...(await dayJson(store, u, today)),
     persona: u.persona,
+    // Тег действующего набора Рины (rina.ts «<версия>:<hash>»): поменялся — программа на ПК берёт набор с GET /api/rina.
+    rina: rinaTag(),
     // «Перекрасить Рину»: в каком цвете виджет ПК показывает её анимации (desktop/renderer/look.js) — с каждым опросом.
     maid_hair: u.maid_hair,
     maid_eyes: u.maid_eyes,
@@ -607,6 +611,23 @@ export function createApi(deps: ApiDeps) {
         return stage6(() => (pr[2] === "save" ? savePrompt(store, u.id, b) : selectPrompt(store, u.id, b)));
       }
     }
+    // «Редактор Рины» (rina.ts): один общий черновик набора реакций и фраз программы на ПК (нет — создаётся из действующей версии),
+    // публикация — новая версия с причиной в журнал (без текстов фраз), возврат версии — её тело в черновик.
+    if (m === "GET" && p === "/api/admin/rina") return stage6(() => rinaView(store, u.id));
+    if (m === "PUT" && p === "/api/admin/rina/draft") {
+      const b = await readJson(req, RINA_BODY_MAX + 10_000);
+      return stage6(() => saveRinaDraft(store, u.id, b));
+    }
+    if (m === "POST" && p === "/api/admin/rina/publish") {
+      const b = await readJson(req, 10_000);
+      return stage6(() => publishRina(store, u.id, b));
+    }
+    if (m === "POST" && p === "/api/admin/rina/restore") {
+      const b = await readJson(req, 10_000);
+      return stage6(() => restoreRina(store, u.id, b));
+    }
+    const rv = /^\/api\/admin\/rina\/versions\/(\d{1,10})$/.exec(p);
+    if (m === "GET" && rv) return stage6(() => rinaVersionView(store, Number(rv[1])));
     throw new HttpError(404, "нет такого адреса");
   }
 
@@ -849,6 +870,8 @@ export function createApi(deps: ApiDeps) {
         maid_eyes: z.enum(MAID_EYES, { message: "нет такого цвета" }).optional(),
         // «Предупредить о дожде за час» (weather.ts rainSoon).
         weather_rain: z.coerce.number().int().min(0).max(1).optional(),
+        // Тихие часы (решение 29, you.ts quietNow): ночью, от отбоя до подъёма из «О вас», Рина молчит, кроме планов со временем.
+        quiet_hours: z.coerce.number().int().min(0).max(1).optional(),
       }), await readJson(req));
       if (b.event_reminders !== undefined) b.event_reminders = remindText(b.event_reminders);
       if ((b.habit_last ?? u.habit_last) <= (b.habit_first ?? u.habit_first)) throw new HttpError(400, "второй вопрос про привычки — позже первого");
@@ -953,6 +976,19 @@ export function createApi(deps: ApiDeps) {
       return historyOf(store, u.id, { kinds, before: Number.isFinite(before) ? before : 0, limit: Number.isFinite(limit) ? limit : 50 });
     }
     if (m === "GET" && p === "/api/today") return todayJson(store, u);
+    // Действующий набор Рины (rina.ts) для программы на ПК: тег — в ETag, совпал с If-None-Match — 304 без тела.
+    if (m === "GET" && p === "/api/rina") {
+      const r = rinaPublic();
+      const etag = `"${r.tag}"`;
+      const head = { "Content-Type": "application/json; charset=utf-8", ETag: etag, "Cache-Control": "no-cache" };
+      const inm = req.headers["if-none-match"];
+      if (inm && inm.split(",").some((x) => x.trim().replace(/^W\//, "") === etag)) {
+        res.writeHead(304, head).end();
+        return undefined;
+      }
+      res.writeHead(200, head).end(JSON.stringify(r));
+      return undefined;
+    }
     // Погода утром (weather.ts): фраза «погода + одно дело», значок и температура, части дня, задетый план. Нет города или
     // прогноза — { weather: null }: утро как раньше.
     if (m === "GET" && p === "/api/weather") return { weather: await weatherFor(store, u) };

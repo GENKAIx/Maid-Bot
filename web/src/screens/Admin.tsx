@@ -20,6 +20,8 @@ const AdminShowcase = lazy(() => import("./AdminShowcase").then((m) => ({ defaul
 const AdminAnalytics = lazy(() => import("./AdminAnalytics").then((m) => ({ default: m.AdminAnalytics })));
 // Промпты — тоже свой кусок: длинные тексты и правка грузятся, только когда раздел открыли (screens/AdminPrompts.tsx).
 const AdminPrompts = lazy(() => import("./AdminPrompts").then((m) => ({ default: m.AdminPrompts })));
+// Редактор Рины — свой кусок: набор реакций и фраз с правкой грузится, только когда раздел открыли (screens/AdminRina.tsx).
+const AdminRina = lazy(() => import("./AdminRina").then((m) => ({ default: m.AdminRina })));
 
 // Админка (/admin) — отдельным куском (lazy в App.tsx), всегда тёмная, без меню сайта. Доступ решает сервер (admin.ts):
 // не админу /api/admin/* отвечает 404 — здесь это «Нет такой страницы»; админу сначала нужен код из Telegram (на час,
@@ -149,6 +151,7 @@ function Shell({ section, until, onOut }: { section: string; until: string; onOu
           : section === "tickets" ? <AdminTickets />
           : section === "news" ? <AdminNews />
           : section === "prompts" ? <Suspense fallback={<span className="adm-muted">Загрузка…</span>}><AdminPrompts /></Suspense>
+          : section === "rina" ? <Suspense fallback={<span className="adm-muted">Загрузка…</span>}><AdminRina /></Suspense>
           : section === "spend" ? <AdminSpend />
           : section === "audience" ? <AdminAudience />
           : section === "quality" ? <AdminQuality />

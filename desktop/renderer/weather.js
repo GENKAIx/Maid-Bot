@@ -68,7 +68,7 @@ function wxGreetDue(now = new Date()) {
 function wxButtons() {
   if (!wxNow?.move || !wxNow.plan) return [];
   const plan = wxNow.plan;
-  return [{ text: "Перенести на завтра", run: () => wxMove(plan) }, { text: "Оставить", run: () => react("thumbsup", 2500) }];
+  return [{ text: "Перенести на завтра", run: () => wxMove(plan) }, { text: "Оставить", run: () => reactEv("weather_keep") }];
 }
 
 // Сказать утреннюю фразу (один раз в день). Облачко уже занято — подождём следующего случая. true — сказала.
@@ -89,7 +89,7 @@ function wxSay(w, buttons = []) {
 async function wxMove(plan) {
   try {
     await maid.api("POST", "/api/weather/move", { eventId: plan.id });
-    react("done", 2500);
+    reactEv("weather_move");
     say(`«${plan.title}» — на завтра${plan.time ? `, в ${plan.time}` : ""}.`, { ms: 10000, buttons: [{ text: "↩ Отменить", run: () => wxBack(plan) }] });
   } catch (e) {
     play("oops");

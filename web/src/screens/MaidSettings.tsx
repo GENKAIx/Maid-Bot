@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { get, post } from "../api";
 import { Card, Empty, NoteBar, Spinner, useNote } from "../components";
+import { RinaDay } from "./RinaDay";
 
 // Часть «Рина» экрана «Персонализация» (Persona.tsx; 19–20.11.2026 — вкладка «Настроек», до того — «Горничная»): как и когда горничная с вами общается — характер, внешность (цвет волос и глаз), время сообщений, напоминания о планах, игры.
 // Техническое (тема, push, расход модели, вход) — в «Настройках». Кто она — карточка RINA в server/src/personas.ts.
@@ -9,6 +10,7 @@ interface Me {
   persona: string;
   morning_time: string; tomorrow_time: string; evening_time: string; habit_first: string; habit_last: string; event_lead_min: number; event_reminders: string;
   game_alerts: number; game_first_min: number; game_every_min: number;
+  quiet_hours?: number; // тихие часы (решение 29); нет у старого сервера — считаем включёнными
   maid_hair?: string; maid_eyes?: string; // нет у сервера без «Перекрасить Рину» — тогда свои цвета
 }
 interface PersonaInfo { id: string; name: string; samples: string[] }
@@ -234,17 +236,8 @@ export function MaidSettings() {
           </p>
         </Card>
 
-        <Card title="Когда писать" className="reveal">
-          <div className="form">
-            <label>Утренний список {field("morning_time", "time")}</label>
-            <label>Что завтра {field("tomorrow_time", "time")}</label>
-            <label>Вечерний итог {field("evening_time", "time", { min: "12:00", max: "23:59" })}</label>
-            <p className="muted small">Итог — за этот день, поэтому его время — до полуночи, с 12:00 до 23:59 (например 23:55).</p>
-            <label>Привычки: первый вопрос {field("habit_first", "time")}</label>
-            <label>Привычки: ещё раз, если не ответили {field("habit_last", "time")}</label>
-            <p className="muted small">Так горничная спрашивает про привычки без своего времени, а второй вопрос приходит всем неотмеченным. Не ответили до 00:00 — день с минусом. Второй вопрос — позже первого.</p>
-          </div>
-        </Card>
+        {/* «Когда писать» с 30.11.2026 — шкала «День Рины» (RinaDay.tsx): шесть времён, второй вопрос о привычках и тихие часы. */}
+        <RinaDay me={me} onMe={(fresh) => setMe((m) => m && { ...m, ...fresh })} />
 
         <Card title="Когда напоминать о событиях" className="reveal">
           <EventReminders me={me} busy={saving} onSave={(event_reminders) => save({ event_reminders })} />

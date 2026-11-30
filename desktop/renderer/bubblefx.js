@@ -287,7 +287,7 @@ const BUBBLEFX_KINDS = {
             wordfxJolt(4);
             run.later(900, () => {
               m.classList.remove("bfx-pale");
-              react("worried", 4500, true);
+              reactEv("misc_fall");
               f.style.transformOrigin = "";
               anim([{ transform: "translateY(118%)" }, { transform: "translateY(36%)" }], { duration: 560, easing: "cubic-bezier(.2,.8,.3,1)" });
               run.later(1250, () => {

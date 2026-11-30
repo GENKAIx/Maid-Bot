@@ -9,7 +9,10 @@ let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
-const widget = read("widget.js"), album = read("album.js"), html = read("widget.html"), lines = read("lines.js");
+const widget = read("widget.js"), album = read("album.js"), html = read("widget.html");
+// Позы пасхалок и реплики — из набора Рины (rina-default.js, rinaset.js; 30.11.2026).
+const { rinaSrc } = require("./rina-env.cjs");
+const rina = vm.runInNewContext(rinaSrc + "\n;RINA");
 
 // Скрипт подключён до widget.js: showMood зовёт albumSee при первой же анимации.
 check(html.indexOf('src="album.js"') > 0 && html.indexOf('src="album.js"') < html.indexOf('src="widget.js"'), "album.js не подключён до widget.js");
@@ -47,7 +50,7 @@ vm.runInContext(album + "\n;globalThis.t = { albumSee, albumFlush };", ctx);
 
   // Слова-пасхалки: своя анимация, но не поверх записи; старые правила сильнее.
   const src = widget.match(/const LEWD = [^\n]+/)[0] + "\n" + widget.match(/const UNSAY = [^\n]+/)[0] + "\n" + widget.match(/const EGG_PRAISE[\s\S]*?\nfunction heardMood[\s\S]*?\n\}/)[0];
-  const heard = vm.runInNewContext(src + "\n;heardMood");
+  const heard = vm.runInNewContext(rinaSrc + src + "\n;heardMood");
   const none = { changes: [] };
   for (const [text, want] of [["чай?", "tea"], ["Может, чаю?", "tea"], ["попьём чаю", "tea"], ["спокойной ночи", "bedtime"], ["Доброй ночи!", "bedtime"],
     ["ты молодец", "shy"], ["Вы умница", "shy"], ["только между нами", "shh"], ["это наш секрет", "shh"], ["секретарь звонил", null], ["спасибо", "smitten"], ["купить чай", null], ["случай?", null], ["забудь", "forget"]]) {
@@ -61,8 +64,8 @@ vm.runInContext(album + "\n;globalThis.t = { albumSee, albumFlush };", ctx);
   // Погладить: зажатие на горничной, перетаскивание и щелчок после него — не считаются.
   check(/petTimer = setTimeout\(\(\) => \{ if \(!dragMoved\) pet\(\); \}, PET_HOLD\)/.test(widget), "зажатие на горничной не гладит (или гладит при перетаскивании)");
   check(/if \(Date\.now\(\) - pettedAt < 400\) return;/.test(widget), "щелчок после «погладить» считается тычком");
-  check(/sulkUntil = 0;\s*quip\(line\("forgive"\)/.test(album), "погладить обиженную — не прощает");
-  check(/\n  pet: \[/.test(lines) && (lines.match(/\n  pet: \[([\s\S]*?)\],\n/)[1].match(/\{ t:/g) ?? []).length >= 6, "мало реплик на «погладить»");
+  check(/sulkUntil = 0;\s*quipEv\(line\("forgive"\)/.test(album), "погладить обиженную — не прощает");
+  check((rina.phrases.pet ?? []).length >= 6, "мало реплик на «погладить»");
 
   console.log(`${n - bad}/${n}`);
   process.exit(bad ? 1 : 0);

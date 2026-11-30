@@ -38,10 +38,10 @@ function askTail(t) {
         if (c === "move") return pick();
         if (c === "done") {
           popTone(3);
-          settle({ status: "done" }, `Отлично, отметила «${t.title}» ✓`, "done", "happy");
+          settle({ status: "done" }, `Отлично, отметила «${t.title}» ✓`, rinaMood("task_tail_done"), "happy");
         } else {
           popTone(-5, { vol: 0.2, soft: true });
-          settle({ status: "failed" }, `Хорошо, не будем. Закрыла «${t.title}».`, "neutral");
+          settle({ status: "failed" }, `Хорошо, не будем. Закрыла «${t.title}».`, rinaMood("task_tail_failed"));
         }
       };
     });
@@ -49,7 +49,7 @@ function askTail(t) {
 
   const pick = () => {
     popTone(1);
-    say(`Давай выберем дату для «${t.title}» 📅`, { ms: 0, mood: "think" });
+    say(`Давай выберем дату для «${t.title}» 📅`, { ms: 0, mood: rinaMood("task_tail_pick") });
     $("#bubble").dataset.ask = `t:${t.id}`;
     const days = Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => dayAfter(data.day, i));
     $("#bubbleCards").innerHTML = `<div class="tail-days">${days.map((day, i) => {
@@ -67,7 +67,7 @@ function askTail(t) {
       btn.onclick = () => {
         const day = btn.dataset.day;
         popTone(2);
-        settle({ due_date: day }, `Перенесла «${t.title}» на ${day === data.day ? "сегодня" : humanDay(day)}.`, "write", "happy");
+        settle({ due_date: day }, `Перенесла «${t.title}» на ${day === data.day ? "сегодня" : humanDay(day)}.`, rinaMood("task_tail_moved"), "happy");
       };
     });
   };

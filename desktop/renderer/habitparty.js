@@ -155,7 +155,7 @@ function hpPlay(p) {
 
 // --- рубеж серии: искры у огонька, колокольчики, поза и облачко (если это не часть большого праздника) ---
 const HP_BELLS = { 7: [1175, 1760], 30: [1175, 1480, 1760], 100: [1175, 1480, 1760, 2349] };
-const HP_MARK_POSE = { 7: "streak", 30: "proud", 100: "bow" };
+// Поза рубежа — событие набора Рины party_flame7 / 30 / 100 (по умолчанию streak / proud / bow, 4,5 с).
 function hpMarkFx(marks, alone) {
   const top = Math.max(...marks.map((h) => h.streak));
   hpSound((s) => {
@@ -173,8 +173,8 @@ function hpMarkFx(marks, alone) {
     }
   }
   if (!alone) return;
-  react(HP_MARK_POSE[top], 4500);
-  if ($("#bubble").classList.contains("hidden")) say(line(`flame${top}`), { ms: 6000, mood: HP_MARK_POSE[top] });
+  const pose = reactEv(`party_flame${top}`);
+  if ($("#bubble").classList.contains("hidden")) say(line(`flame${top}`), { ms: 6000, mood: pose ?? false });
 }
 
 // --- «Волна по отметкам» ---
@@ -195,8 +195,8 @@ function hpWave(n) {
     hpAgain(ul, "hp-party");
     cheer();
     if (!still) hpConfetti(ul, 26);
-    react("happy", 5000);
-    if ($("#bubble").classList.contains("hidden")) say(line("habitsAll", { n }), { ms: 6000, mood: "happy" });
+    const pose = reactEv("party_wave");
+    if ($("#bubble").classList.contains("hidden")) say(line("habitsAll", { n }), { ms: 6000, mood: pose ?? false });
   }, rows.length * 125 + 380);
 }
 
@@ -206,7 +206,7 @@ function hpSalute(top) {
   const marks = [...$("#body").querySelectorAll(".habit-list li.habit .mark")];
   if (!$("#face")) return hpWave(marks.length);
   hpSaluteFrom(marks, () => {
-    if ($("#bubble").classList.contains("hidden")) say(line(top ? "habitsSalute" : "habitsAll", { n: top, what: HP_TIERS[top] ?? "" }), { ms: 7000, mood: "excited" });
+    if ($("#bubble").classList.contains("hidden")) say(line(top ? "habitsSalute" : "habitsAll", { n: top, what: HP_TIERS[top] ?? "" }), { ms: 7000, mood: rinaMood("party_salute_say") });
   });
 }
 // Курс пройден (course.js celebrate, после волны по дням): салют от дней курса — один и тот же на курс любой длины.
@@ -215,7 +215,7 @@ function hpCourseSalute(el) {
   const pick = pips.length <= 8 ? pips : Array.from({ length: 8 }, (_, i) => pips[Math.round((i * (pips.length - 1)) / 7)]);
   el.classList.add("party");
   setTimeout(() => el.classList.remove("party"), 700);
-  hpSaluteFrom(pick, () => say(line("courseDone"), { emotion: "proud", ms: 7000, mood: "bow" }));
+  hpSaluteFrom(pick, () => say(line("courseDone"), { emotion: "proud", ms: 7000, mood: rinaMood("party_course_say") }));
 }
 // Куда летят кометы и где рвутся залпы: слева от Рины на высоте её головы (макет ревью: точка слева от фигурки, на 0,8 её ширины
 // от края), не на самой фигурке. И при «горничной слева» — тоже слева: справа от неё до края окна всего 124 px, залпы вставали
@@ -247,7 +247,7 @@ function hpSaluteFrom(from, done) {
     if (!still && to && m.offsetParent) for (let k = 0; k < 3; k++) hpComet(m, to, cols[(i + k) % 3], i * 80 + k * 50, 560 + Math.random() * 140);
   });
   setTimeout(() => {
-    react("excited", 6000);
+    reactEv("party_salute");
     hpAgain($("#w"), "hp-lit");
     if (to) {
       const shots = [[0, 0, 0], [300, 46, -14], [580, -34, 18]];

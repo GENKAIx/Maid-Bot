@@ -21,6 +21,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext([
+  require("./rina-env.cjs").rinaSrc, // поза вопроса — событие bg_you_ask набора Рины
   "function afterBedtime() { return night; }",
   pick(/\nconst YOU_ASK_AFTER = .*/, "YOU_ASK_AFTER"),
   pick(/\nconst youAskBoot = .*/, "youAskBoot"),

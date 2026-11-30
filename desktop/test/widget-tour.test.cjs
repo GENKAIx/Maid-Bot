@@ -30,15 +30,18 @@ check(Boolean(block), "в tour.js нет TOUR_STEPS");
 const ctx = {};
 vm.createContext(ctx);
 try {
-  vm.runInContext(`${block?.[0] ?? "const TOUR_STEPS = [];"}\nthis.steps = TOUR_STEPS;`, ctx);
+  // С 30.11.2026 поза шага — событие tour_<id> набора Рины (rina-default.js, rinaset.js), не поле mood.
+  vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${block?.[0] ?? "const TOUR_STEPS = [];"}\nthis.steps = TOUR_STEPS; this.pose = (id) => rinaPose("tour_" + id);`, ctx);
 } catch (e) {
   check(false, `TOUR_STEPS не разбирается: ${e.message}`);
 }
 const steps = ctx.steps ?? [];
 check(steps.length >= 10, `шагов мало: ${steps.length}`);
+check(/mood: rinaMood\(`tour_\$\{s\.id\}`\)/.test(tour), "поза шага экскурсии — не из набора Рины (tour_<id>)");
 for (const s of steps) {
-  check(s.id && s.text && s.mood, `шаг без id, текста или эмоции: ${JSON.stringify(s)}`);
-  if (s.mood) check(fs.existsSync(path.join(dir, "assets", "maid", `${s.mood}.webp`)), `${s.id}: нет анимации ${s.mood}`);
+  const mood = ctx.pose?.(s.id);
+  check(s.id && s.text && mood, `шаг без id, текста или эмоции (события tour_${s.id}): ${JSON.stringify(s)}`);
+  if (mood) check(fs.existsSync(path.join(dir, "assets", "maid", `${mood}.webp`)), `${s.id}: нет анимации ${mood}`);
   for (const t of [s.target ?? []].flat()) check(new RegExp(`id="${t.replace(/^#/, "")}"`).test(html), `${s.id}: в widget.html нет ${t}`);
 }
 const targets = new Set(steps.flatMap((s) => [s.target ?? []].flat()));

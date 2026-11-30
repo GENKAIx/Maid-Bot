@@ -24,6 +24,7 @@ import { installLogRedaction } from "./log-redact.ts";
 import { loadTariffs, watchTariffs } from "./tariffs.ts";
 import { loadSwitches, watchSwitches } from "./switches.ts";
 import { loadPrompts, watchPrompts } from "./prompts.ts";
+import { loadRina, rinaDefaults, watchRina } from "./rina.ts";
 import { noteBotUpdate, noteLlmCall, ServerMeter } from "./server-metrics.ts";
 import { OpenRouterBill } from "./openrouter-bill.ts";
 
@@ -45,6 +46,11 @@ watchSwitches(store);
 // Промпты (prompts.ts): действующие версии из базы при запуске и раз в минуту — админка правит тексты для ИИ без выкладки.
 await loadPrompts(store);
 watchPrompts(store);
+// «Редактор Рины» (rina.ts): набор «как в коде» из desktop/renderer/rina-default.js (нет файла — падаем при запуске, а не на первом
+// опросе), действующая версия из базы при запуске и раз в минуту — тег уходит программе на ПК в /api/today.
+rinaDefaults();
+await loadRina(store);
+watchRina(store);
 const pipeline = new Pipeline(store, callLlm, config.publicUrl);
 if (drawReady()) pipeline.draw = callDraw;
 // Платный доступ (access.ts): одна проверка перед ИИ — в конвейере (сообщения, поправки, повтор), планировщике, боте и API.

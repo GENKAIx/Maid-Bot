@@ -7,7 +7,8 @@
 // с последнего тычка — каждый тычок во время обиды отодвигает прощение (sulkFor), но не дальше двух минут с её начала.
 // Реакция зависит от того, чем она занята (pokeBusy: только что разбудили, думает, пьёт чай, убирается, ночь после отбоя —
 // на первый тычок серии) и куда попали (pokeZone: чепчик, бант, щёки, грудь — три раза из четырёх, иначе обычная реплика).
-// Фразы — в lines.js (line / lineItem): много вариантов, без повторов.
+// Фразы — в lines.js (line / lineItem): много вариантов, без повторов. Позы, секунды, звук и шанс «вы закончили?» —
+// события poke_* набора Рины (rinaset.js); у обычного тычка поза — из самой фразы (поле m).
 const POKE_HOLD = 8000; // поза после тычка держится дольше облачка
 const POKE_SULK = 30_000;
 const POKE_SULK_MAX = 120_000;
@@ -31,6 +32,19 @@ function quip(text, moodName, ms = 3200, hold = ms + 300) {
     b.dataset.quip = "1";
   }
   react(moodName, hold);
+}
+// То же для события набора Рины (poke_*): поза, сколько держится (секунды шага) и звук — из набора; облачко — с той же
+// позой. Выключено — реплика без своей позы, Рина остаётся в основе.
+function quipEv(text, ev, ms = 3200) {
+  const b = $("#bubble");
+  const on = rinaOn(ev);
+  const n = on ? rinaPick(ev) : false;
+  if (on && rinaFile(ev)) { play(rinaFile(ev)); moodSoundAt = Date.now(); } // звук-файл — до облачка, как раньше (oops перед «Всё, я обиделась»)
+  if (b.classList.contains("hidden") || b.dataset.quip) {
+    say(text, { ms, mood: n, quiet: !!on && on.sound !== "auto" });
+    b.dataset.quip = "1";
+  }
+  if (on) reactEv(ev, { pose: n, file: false });
 }
 // Зоны по кадру фигурки 400×427, в долях ширины и высоты: [зона, x0, y0, x1, y1]. Позы немного разные — зоны с запасом;
 // бант — и на шее, и в волосах справа. Мимо зон (волосы, глаза, руки) — обычный тычок.
@@ -63,7 +77,7 @@ function sulkFor(now) {
   clearTimeout(sulkTimer);
   sulkTimer = setTimeout(() => {
     sulkUntil = 0;
-    quip(line("forgive"), "bow", 3500);
+    quipEv(line("forgive"), "poke_forgive", 3500);
   }, Math.max(0, sulkUntil - now));
 }
 function poke(zone = "") {
@@ -72,7 +86,7 @@ function poke(zone = "") {
   if (now < sulkUntil) {
     sulkFor(now);
     boop("huff");
-    quip(line("sulk"), "pout", 2600);
+    quipEv(line("sulk"), "poke_sulk", 2600);
     return;
   }
   pokes = now - lastPoke < 4000 ? pokes + 1 : 1;
@@ -83,20 +97,19 @@ function poke(zone = "") {
     sulkFrom = now;
     sulkFor(now);
     boop("huff");
-    play("oops");
-    quip(line("sulkStart"), "angry", 4000);
+    quipEv(line("sulkStart"), "poke_sulk_start", 4000); // по умолчанию — со звуком oops
     return;
   }
   boop("boop");
   if (pokes >= 7) {
     popTone(-4, { vol: 0.18, soft: true });
-    quip(line(`annoyed${pokes}`), "worried", 3200, POKE_HOLD);
+    quipEv(line(`annoyed${pokes}`), "poke_annoyed", 3200);
     return;
   }
   // 4–6-й тычок подряд — через раз смотрит пустым взглядом: «вы закончили?».
-  if (pokes >= 4 && Math.random() < 0.5) {
+  if (pokes >= 4 && rinaRoll("poke_more")) {
     popTone(-2, { vol: 0.18, soft: true });
-    quip(line("pokeMore"), "deadpan", 3400, POKE_HOLD);
+    quipEv(line("pokeMore"), "poke_more", 3400);
     return;
   }
   // Первый тычок серии — по тому, чем занята (ночью — через раз, чтобы не одно и то же); иначе — по месту, куда попали.

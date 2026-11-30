@@ -945,7 +945,7 @@ if (x) {
   let L = null;
   try {
     const lctx = vm.createContext({ WORDFX_OWN: OWN, localStorage: { getItem: () => null, setItem() {} } });
-    vm.runInContext(`${lines}\nthis.api = { LINES, lineItem, line };`, lctx);
+    vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${lines}\nthis.api = { LINES, lineItem, line };`, lctx); // фразы — набор Рины
     L = lctx.api;
   } catch (e) {
     check(false, `lines.js не разобрался: ${e?.message ?? e}`);
@@ -959,9 +959,11 @@ if (x) {
     }
   }
   check(texts.length > 50, `lines.js: реплик в LINES ${texts.length}`);
-  // каждая строка файла со скобкой «[крик]…» — это текст реплики из LINES (кроме кода lineItem), так что ничего не пропущено
+  // каждая скобка «[крик]…» в записи фраз — это текст реплики из LINES, так что ничего не пропущено. С 30.11.2026 фразы записаны
+  // в rina-default.js (раздел "phrases"), LINES — это RINA.phrases.
   {
-    const body = lines.slice(0, lines.search(/\r?\nconst LINES_KEY/));
+    const def = read("rina-default.js");
+    const body = def.slice(def.indexOf('\n  "phrases": {'), def.indexOf('\n  "meta": {'));
     const inFile = count(body, /\[\/\]/g), inLines = texts.reduce((s, { v }) => s + count(v.t, /\[\/\]/g), 0);
     same(inLines, inFile, "lines.js: «[/]» в текстах LINES и в записи LINES в файле");
   }

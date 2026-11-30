@@ -61,7 +61,7 @@ function noteWakes(awake, later) {
   clearTimeout(wakeTimer);
   wakeTimer = setTimeout(render, WAKE_SHOW + 50); // блик кончился — строка становится обычной
   popTone(6);
-  react("surprised", 4000);
+  reactEv("task_woke");
   say(woke.length > 1
     ? `Проснулись задачи: ${woke.map((t) => `«${t.title}»`).join(", ")} — срок уже близко ⏰`
     : `Вспомнила про «${woke[0].title}» — ${dueWhen(woke[0].due_date)} ⏰`, { ms: 8000 });
@@ -107,7 +107,8 @@ const MOODS = ["idle", "think", "sleep", "happy", "proud", "angry", "sad", "worr
   "smitten", "giggle", "refuse", "smug", "gasp", "excited", "forget",
   "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout", "shy", "shh", "bedtime", "blush", "snooze"];
 for (const n of MOODS) new Image().src = `../assets/maid/${n}.webp`;
-// Эмоция ответа сервера → анимация.
+// Эмоция ответа сервера → анимация: здесь — какие эмоции знает виджет и их позы «как в коде» (для реестра «Витрины»);
+// в работе поза берётся из набора Рины — событие reply_<эмоция> (rinaset.js, rina-default.js), незнакомая эмоция — reply_neutral.
 const EMOTION_MOOD = { neutral: "neutral", happy: "happy", proud: "proud", angry: "angry", sad: "sad", worried: "worried",
   surprised: "surprised", thinking: "think", sleepy: "sleep", stern: "refuse", teasing: "smug", awkward: "forget", deadpan: "deadpan" };
 let mood = "";
@@ -121,15 +122,15 @@ let thinkPick = "think";
 let napPick = "sleep";
 function baseMood() {
   if (state === "think") return thinkPick;
-  if (!online) return "offline";
+  if (!online) return basePick("base_offline", "offline");
   // Есть просроченные задачи — недовольна, но сон важнее (fun.js, dueMood).
   const due = typeof dueMood !== "undefined" ? dueMood : "";
   if (state === "sleep") return napPick;
   // Обиделась на тычки — дуется, пока не простит (fun.js, sulkFor).
-  if (typeof sulkUntil !== "undefined" && Date.now() < sulkUntil) return "pout";
-  if (due) return due;
+  if (typeof sulkUntil !== "undefined" && Date.now() < sulkUntil) return basePick("base_pout", "pout");
+  if (due) return basePick("base_due", due);
   // День не задался (просрочено, не отмечено) — грустно метёт (fun.js, dayMood).
-  return typeof dayMood !== "undefined" && dayMood === "bad" ? "clean" : "idle";
+  return typeof dayMood !== "undefined" && dayMood === "bad" ? basePick("base_bad_day", "clean") : basePick("base_idle", "idle");
 }
 function showMood(n) {
   if (!MOODS.includes(n)) return;
@@ -271,8 +272,9 @@ function settle() {
 function setState(s) {
   state = s;
   // Думает — сразу, поверх любой реакции.
-  if (s === "think") { clearTimeout(moodTimer); moodUntil = 0; thinkPick = Math.random() < 0.5 ? "think" : "think2"; }
-  if (s === "sleep") napPick = Math.random() < 0.5 ? "sleep" : "snooze";
+  // Какая картинка — из набора Рины (base_think, base_sleep; по умолчанию 50/50).
+  if (s === "think") { clearTimeout(moodTimer); moodUntil = 0; thinkPick = rinaPick("base_think") ?? (Math.random() < 0.5 ? "think" : "think2"); }
+  if (s === "sleep") napPick = rinaPick("base_sleep") ?? (Math.random() < 0.5 ? "sleep" : "snooze");
   settle();
 }
 // --- сон: спит, когда человека нет за ПК, а не по часам ---
@@ -373,17 +375,17 @@ function wakeUp() {
   setState("idle");
   if (napFolded && collapsed) foldAnimated(false);
   napFolded = false;
-  // Потягивается: удивилась — и машет.
-  react("surprised", 1300);
+  // Потягивается: удивилась — и машет (sleep_wake — цепочка из двух шагов). Облачко — когда кончился первый шаг.
+  const quiet = () => napping || (pokedAwake && !news.length);
+  reactEv("sleep_wake", { stop: quiet });
   setTimeout(() => {
-    if (napping || (pokedAwake && !news.length)) return;
-    react("hello", 4500);
+    if (quiet()) return;
     if (!news.length && wxGreet()) return; // первый подъём за день — погода вместо «С возвращением» (weather.js)
     if (!cfg.napRecap || (away < 2 * 60_000 && !news.length)) return;
     const lines = news.slice(-4).map((n) => `• ${ibShown(n).split("\n")[0].replace(/<[^>]+>/g, "")}`);
     const more = news.length > 4 ? `\n…и ещё ${news.length - 4} — в ящике у головы.` : news.length ? "\nВсё это — в ящике у головы." : "";
-    say(news.length ? `${line("backNews")}\n${lines.join("\n")}${more}` : line("back"), { ms: news.length ? 20000 : 4000, emotion: "happy", sound: news.length ? "ding" : null, mood: news.length ? "letter" : null });
-  }, 1300);
+    say(news.length ? `${line("backNews")}\n${lines.join("\n")}${more}` : line("back"), { ms: news.length ? 20000 : 4000, emotion: "happy", sound: news.length ? "ding" : null, mood: news.length ? rinaMood("sleep_back_news") : null });
+  }, rinaStepMs("sleep_wake", 0) || 1300);
 }
 async function watchAway() {
   let idle;
@@ -411,7 +413,7 @@ function youAskTick(now = Date.now()) {
   if (!a || youAsked || napping || touring || state !== "idle" || !online || now < moodUntil || afterBedtime()) return false;
   if (now - youAskBoot < YOU_ASK_AFTER || !$("#bubble").classList.contains("hidden")) return false;
   youAsked = a.field;
-  say(a.text, { buttons: a.buttons, ms: 30000, mood: "listen" });
+  say(a.text, { buttons: a.buttons, ms: 30000, mood: rinaMood("bg_you_ask") });
   maid.api("POST", "/api/you/ask", { field: a.field }).catch(() => {});
   return true;
 }
@@ -423,19 +425,17 @@ setInterval(() => {
   else if (youAskTick()) return;
   // После отбоя — не суетится: без чая, уборки и радостей; изредка показывает на подушку — «марш спать».
   else if (afterBedtime()) {
-    if (state === "idle" && online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && Math.random() < 0.05) react("bedtime", 6000, true);
+    if (state === "idle" && online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_bedtime")) reactEv("bg_bedtime");
   }
   // Изредка, пока ничего не происходит, — занимается своим: чай (утром чаще), уборка, поклон. Всё это — молча: событий нет.
-  else if (state === "idle" && online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && Math.random() < 0.1) {
-    const h = new Date().getHours();
-    const pick = h < 11 && Math.random() < 0.5 ? "tea" : ["tea", "clean", "clean", "bow"][Math.floor(Math.random() * 4)];
-    react(pick, 6000, true);
-  }
+  // Шансы, позы и секунды — из набора Рины (bg_*; утром до 11 ч поза — по bg_chores_morning, бросок — тот же bg_chores).
+  else if (state === "idle" && online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_chores"))
+    reactEv(new Date().getHours() < 11 && RINA.events.bg_chores_morning?.on ? "bg_chores_morning" : "bg_chores");
   // День идёт хорошо — радуется чаще, сама по себе.
-  else if (state === "idle" && online && dayMood === "good" && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && Math.random() < 0.25)
-    react(["happy", "proud", "giggle", "bow", "excited"][Math.floor(Math.random() * 5)], 5000, true);
+  else if (state === "idle" && online && dayMood === "good" && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_good_day"))
+    reactEv("bg_good_day");
   // Не задался — изредка вздыхает.
-  else if (state === "idle" && online && dayMood === "bad" && Date.now() > moodUntil && Math.random() < 0.12) react("sad", 5000, true);
+  else if (state === "idle" && online && dayMood === "bad" && Date.now() > moodUntil && rinaRoll("bg_bad_day")) reactEv("bg_bad_day");
 }, 30_000);
 
 // --- облачко ---
@@ -471,7 +471,7 @@ function bubbleCard(c) {
   el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${c.detail ? `<span class="card-detail">${esc(c.detail)}</span>` : ""}</span>`;
   return el;
 }
-function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
+function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
   // Спит — молчит (её будит человек; ответы и уведомления сначала будят — см. wakeUp, pollNotices). Идёт экскурсия — говорит
   // только она (tour); уведомления при этом всё равно ложатся в ящик.
   if (napping || (touring && !tour)) return;
@@ -597,7 +597,7 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
         try {
           const r = await maid.api("POST", "/api/undo", { messageId: undo });
           play("send");
-          say(r.text, { ms: 6000, mood: "gasp" });
+          say(r.text, { ms: 6000, mood: rinaMood("reply_undo") });
           maid.changed();
         } catch (e) {
           play("oops");
@@ -619,9 +619,9 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
           // только если ответ говорит, что норма набрана (status «done» или count >= need). Обычная привычка — как раньше.
           const multi = m[3] === "done" && habitNeed(data?.habits?.find((v) => v.id === Number(m[1]))) > 1;
           if (multi) popTone(1, { vol: 0.18, soft: true });
-          else if (m[3] === "done") { popTone(3); react("streak", 4000); } else if (m[3] === "skipped") { popTone(-5, { vol: 0.2, soft: true }); react("sad", 3500); }
+          else if (m[3] === "done") { popTone(3); reactEv("habit_bubble_done"); } else if (m[3] === "skipped") { popTone(-5, { vol: 0.2, soft: true }); reactEv("habit_bubble_skip"); }
           const r = await maid.api("POST", `/api/habits/${m[1]}/mark`, { status: m[3], day: m[2] });
-          if (multi && (r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need))) { popTone(3); react("streak", 4000); }
+          if (multi && (r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need))) { popTone(3); reactEv("habit_bubble_done"); }
           say(r.text, { ms: 5000 });
           maid.changed();
         } else if ((m = x.data.match(/^trait:(\d+):(yes|no)$/))) {
@@ -632,7 +632,7 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
         } else if (/^you:\w+:\w+$/.test(x.data)) {
           // Вопрос Рины о вас и «Записать в профиль?» (you.ts youButton): ответ — её словами; «Не скажу» / «Нет» — без радости.
           const r = await maid.api("POST", "/api/you/button", { data: x.data });
-          say(r.text, { ms: 5000, mood: /:(never|no|later)$/.test(x.data) ? "bow" : "happy" });
+          say(r.text, { ms: 5000, mood: rinaMood(/:(never|no|later)$/.test(x.data) ? "bg_you_answer_no" : "bg_you_answer") });
           maid.changed();
         } else if ((m = x.data.match(/^rate:(\d{4}-\d{2}-\d{2}):(\d+)$/))) {
           // Оценка дня под вечерним итогом (звёзды, 1–10): звёзды зажигаются по одной и по ступени оценки осыпаются,
@@ -640,7 +640,7 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
           const shown = rateShow(Number(m[2]));
           const r = await maid.api("POST", "/api/rate", { day: m[1], value: Number(m[2]) });
           await shown;
-          say(r.text, { ms: 5000, mood: rateMood(Number(m[2])) });
+          say(r.text, { ms: 5000, mood: rinaMood(rateEv(Number(m[2]))) });
           maid.changed();
         } else hideBubble();
       } catch (e) {
@@ -672,12 +672,16 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
   if (text !== "…") {
     const marked = changes.some((c) => c.kind === "mark" || c.kind === "habit");
     // Записала только планы — «Есть!»; спокойный ответ списком (три строки с точками и больше) — читает свиток.
-    const calm = EMOTION_MOOD[emotion] ?? "neutral";
-    const pick = as ?? (marked ? "done" : changes.length ? (changes.every((c) => c.kind === "event") ? "salute" : "write")
-      : calm === "neutral" && listy(text) ? "list" : calm);
+    // Позы — из набора Рины (reply_*: rinaset.js); выключенное событие — облачко без своей позы. mood: false — без позы
+    // вовсе (тычок с выключенным событием); quiet — без звука позы (у события звук «без звука» или файл).
+    const emo = Object.hasOwn(EMOTION_MOOD, emotion) ? emotion : "neutral";
+    const pick = as === false ? null : as ?? (marked ? rinaPose("reply_marked") : changes.length ? rinaPose(changes.every((c) => c.kind === "event") ? "reply_plans" : "reply_write")
+      : emo === "neutral" && listy(text) ? rinaPose("reply_list") : rinaPose("reply_" + emo));
     // Эмоция держится, пока висит облачко (уходит в hideBubble); «стираю память» — свой один показ.
-    react(pick, pick === "forget" ? 0 : 30 * 60_000);
-    moodOfBubble = pick !== "forget";
+    if (pick) {
+      react(pick, pick === "forget" ? 0 : 30 * 60_000, quiet);
+      moodOfBubble = pick !== "forget";
+    }
     // «Стираю память»: облачко с ответом — когда сойдёт засветка (щелчок + ~0,9 с), а не одновременно со вспышкой.
     if (pick === "forget") {
       b.classList.add("after-flash");
@@ -1095,7 +1099,7 @@ function startProposal(p) {
       const r = await maid.api("POST", `/api/proposals/${p.id}`, { action, picked: action === "decline" ? undefined : choice });
       if (action === "decline" && quiet) return;
       if (r.done && action !== "decline") {
-        say(r.text, { changes: r.changes ?? [], ms: 6000, sound: "ding", mood: "done" });
+        say(r.text, { changes: r.changes ?? [], ms: 6000, sound: "ding", mood: rinaMood("reply_proposal_yes") });
         maid.changed();
       } else say(r.text, { ms: 4000 });
     } catch (e) {
@@ -1263,8 +1267,7 @@ async function pump() {
       // Связи нет — дальше по очереди тоже не пройдёт: все ждущие остаются на этом компьютере.
       for (const x of outbox) if (x === m || x.state === "wait") x.state = x.auto ? "later" : "failed";
       hideBubble();
-      play("oops");
-      react("sad", 3500);
+      reactEv("net_lost"); // по умолчанию — звук oops и грусть 3,5 с
       next = false;
     } else if (payNeed(e)) {
       // Пробная неделя или подписка кончились: облачко с кнопкой оплаты. Текст сервер записал заметкой — из очереди убрать;
@@ -1472,7 +1475,7 @@ $("#chatHist").addEventListener("click", async (e) => {
     try { localStorage.setItem(HIST_KEY, JSON.stringify(chatLog)); } catch {}
     drawHistory();
     play("send");
-    say(r.text, { ms: 6000, mood: "gasp" });
+    say(r.text, { ms: 6000, mood: rinaMood("reply_undo") });
     maid.changed();
   } catch (err) {
     b.disabled = false;
@@ -1509,7 +1512,7 @@ async function attachFiles(files) {
   try {
     const shrunk = await Promise.all(files.slice(0, room).map((f) => shrinkImage(f)));
     setPictures([...pictures, ...shrunk]);
-    react("surprised", 2500);
+    reactEv("net_pics");
     if (files.length > room) say(`Взяла ${room}, больше ${PICS_MAX} за раз нельзя.`, { emotion: "worried", ms: 4000 });
   } catch { say("Не получилось открыть картинку.", { emotion: "worried", ms: 5000, sound: "oops" }); }
 }
@@ -1561,20 +1564,21 @@ const EGG_PRAISE = /(?<![а-яё])((ты|вы) (у меня )?(такая )?(м�
 const EGG_SECRET = /(?<![а-яё])(никому не (говори|рассказывай)|(это|наш|мой|большой) секрет(?!ар)|по секрету|между нами|наша (маленькая )?тайна)/i;
 const EGG_NIGHT = /(?<![а-яё])(спокойной ночи|доброй ночи|сладких снов|я спать)(?![а-яё])/i;
 const EGG_TEA = /(?<![а-яё])(ча[йю]\s*\?|по чаю|попь[её]м чаю|выпьем чаю|чайку)/i;
+// Поза — из набора Рины (words_*); выключенная пасхалка — undefined: облачко берёт позу как обычно (по записи или эмоции).
 function heardMood(text, r) {
-  if (r?.emotion === "awkward") return "forget";
+  if (r?.emotion === "awkward") return rinaPose("words_awkward");
   // Снова те же грабли, о которых она предупреждала (эмоция сервера deadpan) — пустой взгляд; сильнее записи.
-  if (r?.emotion === "deadpan") return "deadpan";
+  if (r?.emotion === "deadpan") return rinaPose("words_deadpan");
   if (!text) return null;
-  if (UNSAY.test(text)) return "forget";
-  if (LEWD.test(text)) return "smug";
-  if (EGG_SECRET.test(text)) return "shh";
+  if (UNSAY.test(text)) return rinaPose("words_forget");
+  if (LEWD.test(text)) return rinaPose("words_lewd");
+  if (EGG_SECRET.test(text)) return rinaPose("words_secret");
   if (r.changes?.length) return null;
-  if (/спасиб|благодар/i.test(text)) return "smitten";
+  if (/спасиб|благодар/i.test(text)) return rinaPose("words_thanks");
   // Слова-пасхалки: каждая показывает свою анимацию (и открывает её карточку в альбоме).
-  if (EGG_PRAISE.test(text)) return "shy";
-  if (EGG_NIGHT.test(text)) return "bedtime";
-  if (EGG_TEA.test(text)) return "tea";
+  if (EGG_PRAISE.test(text)) return rinaPose("words_praise");
+  if (EGG_NIGHT.test(text)) return rinaPose("words_night");
+  if (EGG_TEA.test(text)) return rinaPose("words_tea");
   return null;
 }
 
@@ -1790,13 +1794,13 @@ $("#next").addEventListener("click", async (ev) => {
   const e = id && [...data.events, ...data.upcoming].find((x) => x.id === id); // плашка бывает и планом следующего дня
   if (!e) return;
   if (act.dataset.act === "snooze") {
-    react("bow", 2000);
+    reactEv("plan_snooze");
     return quench(e, Date.now() + HEAT_SNOOZE * 60000);
   }
   quench(e);
   try {
     await maid.api("POST", `/api/events/${e.id}`, { status: "done" });
-    react("happy", 1800);
+    reactEv("plan_done");
     load();
   } catch (err) {
     say(`Не вышло: ${String(err?.message ?? err)}`, { emotion: "worried", ms: 6000 });
@@ -1874,7 +1878,7 @@ function render() {
       const was = heatSeen.get(h.id);
       heatSeen.set(h.id, heat?.level ?? null);
       // Загорелось на глазах (а не после перезапуска посреди огня) — горничная волнуется.
-      if (heat?.level === "burn" && was === "smolder" && !napping) react("worried", 4000);
+      if (heat?.level === "burn" && was === "smolder" && !napping) reactEv("plan_burn");
       if (heat?.level === "soon" && was !== "soon") heroFlash.set(h.id, { kind: "soon", at: Date.now() });
       const flash = heroFlash.get(h.id);
       const flashing = flash && Date.now() - flash.at < HERO_FLASH ? ` ${flash.kind}` : "";
@@ -1981,7 +1985,7 @@ function render() {
   const left = todo.length + (sec.tasks ? awake.filter((t) => !doneNow.has(t.id)).length : 0) - gone;
   const doneCount = daily.filter((h) => h.status).length + (sec.tasks ? recentDone().length : 0) + gone;
   const allDone = hiding && !left && doneCount > 0;
-  if (allDone && lastLeft > 0) { react("excited", 5000); allDoneAt = Date.now(); }
+  if (allDone && lastLeft > 0) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }
   lastLeft = left;
   renderMini(tasks.filter((t) => !doneNow.has(t.id)), todo, left, doneCount);
   const bump = Date.now() - bumpAt < 600 ? " bump" : "";
@@ -2237,13 +2241,12 @@ function toggleShowDone() {
   if (showDoneUntil) showDoneTimer = setTimeout(render, DONE_PEEK + 30);
   render();
 }
-// Отмечена задача: чаще галочка, иногда — палец вверх.
-const doneMood = () => (Math.random() < 0.35 ? "thumbsup" : "done");
+// Отмечена задача: чаще галочка, иногда — палец вверх (task_done в наборе Рины).
 function startLeave(key, mark) {
   popTone(4);
   burst(mark);
   xpGain(mark, key[0] === "t" ? "task" : "habit");
-  react(doneMood(), 4000);
+  reactEv("task_done");
   leavingRows.set(key, { at: Date.now(), pausedAt: 0, armed: false, fly: false, title: mark.nextElementSibling?.textContent ?? "" });
   render();
   rowCountdown(key);
@@ -2437,8 +2440,8 @@ function backOnline() {
   const waiting = outbox.some((x) => x.state === "later");
   if (waiting) retryOutbox(null);
   if (Date.now() - offlineSince >= OFFLINE_SAY_MS && $("#bubble").classList.contains("hidden"))
-    say(waiting ? "Связь вернулась — отправляю то, что ждало." : BACK_LINES[Math.floor(Math.random() * BACK_LINES.length)], { ms: 4500, mood: "wrench" });
-  else react("wrench", 4000);
+    say(waiting ? "Связь вернулась — отправляю то, что ждало." : BACK_LINES[Math.floor(Math.random() * BACK_LINES.length)], { ms: 4500, mood: rinaMood("net_back") });
+  else reactEv("net_back_short");
 }
 async function load() {
   const seq = ++loadSeq;
@@ -2447,6 +2450,7 @@ async function load() {
     if (seq < loadApplied) return;
     loadApplied = seq;
     loadFail = "";
+    rinaSync(fresh?.rina); // тег набора Рины другой — взять новый набор (rinaset.js); старый сервер без поля — ничего
     const json = JSON.stringify(fresh);
     data = fresh;
     syncMarks(); // день сервера и часы идут — «через 2 часа», «завтра» в метке не устаревают (перерисовка — только если поменялись)
@@ -2481,14 +2485,17 @@ async function load() {
 
 // Ответ списком: три и больше строк, начинающихся с точки, тире или номера.
 const listy = (text) => (String(text).match(/^\s*(?:[•\-–—]|\d+[.)])\s/gm) ?? []).length >= 3;
-// Вид письма с сервера → анимация: утренний план и «завтра» — свиток, вечерний итог — отчёт.
-const NOTICE_MOOD = { morning: "list", tomorrow: "list", evening: "analysis" };
+// Вид письма с сервера → анимация (набор Рины): утренний план и «завтра» — свиток, вечерний итог — отчёт; с кнопками —
+// колокольчик, про игры (🎮) — отказ. Выключенное событие — облачко без своей позы.
+const NOTICE_EV = { morning: "notice_morning", tomorrow: "notice_tomorrow", evening: "notice_evening" };
+const noticeMood = (n, buttons) => (Object.hasOwn(NOTICE_EV, n.kind) ? rinaMood(NOTICE_EV[n.kind])
+  : buttons.length ? rinaMood("notice_buttons") : /🎮/.test(n.text) ? rinaMood("notice_game") : null);
 
 // Напоминание «⏰ Пора: …» (план начинается) — своя кнопка «Окей»: облачко висит, пока не ответят, и всё это время
 // горничная звонит в колокольчик (настроение «remind»). Остальным — кнопки с сервера.
 function startButtons(n) {
   if (n.buttons?.length || !/^⏰ Пора:/.test(n.text)) return n.buttons ?? [];
-  return [{ text: "👌 Окей", run: () => { react("salute", 2500); ackStarted(n.text); } }];
+  return [{ text: "👌 Окей", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }];
 }
 
 // Лента уведомлений: что ушло в Telegram — показать и здесь, с кнопками.
@@ -2510,7 +2517,7 @@ async function pollNotices() {
       if (napping) { missed.push(n); continue; }
       unheardAt = Date.now();
       const buttons = startButtons(n);
-      say(ibShown(n), { buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: NOTICE_MOOD[n.kind] ?? (buttons.length ? "remind" : /🎮/.test(n.text) ? "refuse" : null), notice: n.id });
+      say(ibShown(n), { buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
     }
   } catch {
     /* нет связи — молчим */
@@ -2822,7 +2829,7 @@ $("#miniExtra").addEventListener("click", async (ev) => {
     const r = await maid.api("POST", "/api/rate", { day, value: v });
     await shown;
     miniRated = { day, v };
-    say(r.text, { ms: 5000, mood: rateMood(v), stay: true });
+    say(r.text, { ms: 5000, mood: rinaMood(rateEv(v)), stay: true });
     maid.changed();
   } catch (e) {
     await shown;
@@ -3392,7 +3399,7 @@ maid.on("opacity", (o) => { cfg.opacity = o; applyCfg(); });
 // Состояние обновления программы — значок-шестерёнка, когда вышла новая версия (inbox.js).
 maid.on("update", inboxUpdate);
 // Программа обновилась (main.js, updatedFrom): сказать об этом один раз, когда виджет огляделся.
-maid.on("updated", (u) => setTimeout(() => say(line("updated", { v: u.to }), { ms: 8000, mood: "wrench", emotion: "happy" }), 2500));
+maid.on("updated", (u) => setTimeout(() => say(line("updated", { v: u.to }), { ms: 8000, mood: rinaMood("misc_updated"), emotion: "happy" }), 2500));
 
 // Окно сквозное везде, кроме панели, облачка и фигурки: main.js следит за курсором по этим прямоугольникам
 // (forward-события мыши у «сквозного» окна на Windows ненадёжны, поэтому опрос курсора).
@@ -3564,7 +3571,7 @@ async function unmarkHabitDay(h) {
 async function markHabitDay(h, status) {
   try {
     await maid.api("POST", `/api/habits/${h.id}/mark`, { status });
-    if (status === "done") { popTone(2); react("streak", 4000); } else popTone(-3, { vol: 0.15, soft: true });
+    if (status === "done") { popTone(2); reactEv("habit_done"); } else popTone(-3, { vol: 0.15, soft: true });
     maid.changed();
   } catch (err) {
     play("oops");
@@ -3610,7 +3617,7 @@ async function stepHabit(h, step, mark) {
     if (mark?.isConnected) burst(mark);
     xpGain(mark?.isConnected ? mark : null, "habit");
     xpBack = () => xpUndo("habit");
-    react("streak", 4000);
+    reactEv("habit_done");
     habitDoneAt.set(id, Date.now());
     answeredInList(`h:${id}`);
   } else if (wasDone) {
@@ -3720,7 +3727,7 @@ $("#body").addEventListener("click", async (e) => {
       popTone(4);
       burst(e.target);
       if (!again) { xpGain(e.target, "task"); xpBack = () => xpUndo("task"); }
-      react(doneMood(), 4000);
+      reactEv("task_done");
       const li = e.target.closest("li");
       // Название — из данных, не из строки: последним в строке бывает метка срока («сегодня», «завтра»).
       keepDone(Number(id), data.tasks.find((t) => t.id === Number(id))?.title ?? li.querySelector(".check + span").textContent);
@@ -3739,7 +3746,7 @@ $("#body").addEventListener("click", async (e) => {
       e.target.classList.add("pressed");
       // Сняли галочку — день снова пустой, а не пропуск: можно сделать позже; крестик ставит полночь, если так и не сделали.
       if (was) { popTone(-5, { vol: 0.2, soft: true }); xpTake("habit"); xpBack = () => xpUndo("habit", 1); }
-      else { popTone(2); burst(e.target); xpGain(e.target, "habit"); xpBack = () => xpUndo("habit"); react("streak", 4000); habitDoneAt.set(Number(habit), Date.now()); answeredInList(`h:${habit}`); }
+      else { popTone(2); burst(e.target); xpGain(e.target, "habit"); xpBack = () => xpUndo("habit"); reactEv("habit_done"); habitDoneAt.set(Number(habit), Date.now()); answeredInList(`h:${habit}`); }
       await maid.api("POST", was ? `/api/habits/${habit}/unmark` : `/api/habits/${habit}/mark`, was ? {} : { status: "done" });
       xpSent();
       maid.changed();
@@ -3773,7 +3780,7 @@ async function reopenTask(id) {
 
 setCollapsed(Boolean(localStorage.getItem("maid.collapsed")));
 setState("idle");
-if (!afterBedtime()) react("hello", 4500);
+if (!afterBedtime()) reactEv("sleep_start");
 setInterval(render, 15_000);
 // Что записано из Telegram или с телефона — появляется здесь через несколько секунд.
 setInterval(load, 5_000);

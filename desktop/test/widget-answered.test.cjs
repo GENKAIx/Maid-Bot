@@ -6,6 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -20,7 +21,7 @@ for (const f of ["bubbleAsk", "answeredInList", "askSettled"]) check(fn(f), `в 
 // Варианты реплики: не меньше шести.
 const ctxL = { localStorage: { getItem: () => null, setItem() {} }, Math, Date, JSON };
 vm.createContext(ctxL);
-vm.runInContext(`${lines}\nthis.L = LINES;`, ctxL);
+vm.runInContext(`${rinaSrc}${lines}\nthis.L = LINES;`, ctxL);
 check((ctxL.L.answered ?? []).length >= 6, `вариантов реплики «ответили в списке» мало: ${(ctxL.L.answered ?? []).length}`);
 
 // Поддельное облачко и данные дня.

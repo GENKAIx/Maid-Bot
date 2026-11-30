@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -32,7 +33,7 @@ const ctx = {
 ctx.Date = { now: () => ctx.now };
 vm.createContext(ctx);
 try {
-  vm.runInContext(`${line("const OFFLINE_SAY_MS")}\n${line("const BACK_LINES")}\n${line("const errText")}\n${fn("backOnline")}
+  vm.runInContext(`${rinaSrc}${line("const OFFLINE_SAY_MS")}\n${line("const BACK_LINES")}\n${line("const errText")}\n${fn("backOnline")}
     this.errText = errText; this.backOnline = backOnline; this.OFFLINE_SAY_MS = OFFLINE_SAY_MS;
     Object.defineProperty(this, "st", { get: () => ({ online, napping, offlineSince, outbox }), set: (v) => ({ online, napping, offlineSince, outbox } = { online, napping, offlineSince, outbox, ...v }) });`, ctx);
   const raw = (m) => ({ message: `Error invoking remote method 'api': Error: ${m}` });
