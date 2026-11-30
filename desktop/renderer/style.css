@@ -1625,6 +1625,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
   display: flex; flex-direction: column; gap: 6px; overflow: hidden; transform-origin: right bottom;
   transition: opacity .35s, transform .35s cubic-bezier(.3, 1.3, .5, 1); }
 .lp.hidden { opacity: 0; transform: translateX(18px) scale(.92); pointer-events: none; }
+.lp.at-top { bottom: auto; transform-origin: right top; }
 .stage.folded .lp { right: 8px; bottom: 84px; width: 324px; padding: 8px 12px 9px; border-radius: 18px; gap: 4px; cursor: pointer; transform-origin: 50% 0;
   transition: opacity .3s, transform .45s cubic-bezier(.3, 1.2, .5, 1); }
 .stage.folded .lp.hidden { transform: translateY(-16px) scaleY(.88); }

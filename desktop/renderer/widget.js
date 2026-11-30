@@ -1030,6 +1030,13 @@ function runType(tw, emotion) {
   };
   run.timer = setInterval(tick, 16);
 }
+// Сначала Рина договаривает, потом выезжает левая панель (решение владельца 01.12.2026): два движения сразу спорили за взгляд.
+// Печати нет (выключена, «меньше движения») — сразу. Печать оборвали новым ответом — панели старого ответа нет.
+function afterTyping(fn) {
+  if (!typing) return fn();
+  const then = typing.then;
+  typing.then = () => { then?.(); fn(); };
+}
 function stopType() {
   typeTimers.forEach(clearTimeout);
   typeTimers = [];
@@ -1262,7 +1269,7 @@ async function pump() {
     remember(m.body.text || r.heard || m.label, r);
     say(r.text, { emotion: r.emotion, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, ms: 16000, sound: r.changes?.length ? "ding" : null, heard: r.heard, mood: heardMood(m.body?.text ?? r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)], stay: m.mini && collapsed, drawing: r.drawing });
     if (r.weather) wxFx(r.weather); // ответ на «какая погода?» — сцена погоды (weather.js)
-    lpOpen(r); // график записанного или ответа — в левой панели / ящике под карточкой (leftpanel.js)
+    afterTyping(() => lpOpen(r)); // график записанного или ответа — в левой панели / ящике под карточкой (leftpanel.js), когда облачко допечатано
     maid.changed();
   } catch (e) {
     if (offline(e)) {
@@ -3403,7 +3410,7 @@ maid.on("reply", (r) => {
   if (wakeUp() || remember(r.heard ?? "", r)) return;
   say(r.text, { emotion: r.emotion, ms: 12000, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, sound: r.changes?.length ? "ding" : null, mood: heardMood(r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)] });
   if (r.weather) wxFx(r.weather); // ответ из быстрой записи на «какая погода?» — сцена погоды (weather.js)
-  lpOpen(r);
+  afterTyping(() => lpOpen(r));
 });
 maid.on("opacity", (o) => { cfg.opacity = o; applyCfg(); });
 // Состояние обновления программы — значок-шестерёнка, когда вышла новая версия (inbox.js).

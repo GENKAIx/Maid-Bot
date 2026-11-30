@@ -185,10 +185,15 @@ function lpQueueH(box) {
   lp.queueH = hi;
   box.style.minHeight = `${hi}px`;
 }
-/** Высота — по содержимому (шапка, график, числа ≈ 300 px), низом вровень с карточкой; не выше окна. */
+/** Высота — по содержимому (шапка, график, числа ≈ 300 px), верхом вровень с карточкой (решение владельца 01.12.2026); не ниже окна. */
 function lpSize() {
   const box = lpBox();
-  box.style.maxHeight = lp.folded ? box.style.maxHeight : `${box.parentElement.clientHeight - 16}px`;
+  box.classList.toggle("at-top", !lp.folded);
+  if (lp.folded) return void (box.style.top = "");
+  const st = box.parentElement.getBoundingClientRect(), w = $("#w").getBoundingClientRect();
+  const top = Math.max(8, w.top - st.top);
+  box.style.top = `${top}px`;
+  box.style.maxHeight = `${st.height - top - 8}px`;
 }
 /** Полоска внизу: сколько осталось до возврата (12 с) — только на последнем шаге, открытом само. Без движения — рывками раз в секунду. */
 function lpBar() {
@@ -373,6 +378,9 @@ document.addEventListener("keydown", (e) => {
 // Взялись за саму панель виджета — она ваша: «✕ свернёт обратно» больше не действует, разворот запоминается.
 $("#w").addEventListener("pointerdown", () => { if (lpFoldBack) { lpFoldBack = false; saveFold(); } });
 new ResizeObserver(() => { if (lp?.folded) syncDrawer(); }).observe(lpBoxEl);
+// Карточка выросла или сжалась (настройки, лента, другой размер) — панель держится её верха.
+new ResizeObserver(() => { if (lp && !lp.folded) lpSize(); }).observe($("#w"));
+addEventListener("resize", () => { if (lp && !lp.folded) lpSize(); });
 // Запись пришла, пока виджет сворачивался (.fold-anim — панели нет, мерка 0): свёртка кончилась — перемерить очередь и поднять карточку.
 let lpFoldAnim = false;
 new MutationObserver(() => {

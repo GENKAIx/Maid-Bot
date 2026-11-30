@@ -97,6 +97,9 @@ check(/\$\("#w"\)\.addEventListener\("pointerdown", \(\) => \{ if \(lpFoldBack\)
 check(/if \(lp\.manual\) return lpBar\(\);/.test(panel) && /lp\.manual = true;\n  lpBox\(\)\.classList\.add\("manual"\);/.test(panel), "щелчок внутри — таймера нет");
 check(/lp\.left = lp\.folded \? LP_FOLD_LEAVE : Math\.max\(lp\.left, LP_AFTER_HOVER\)/.test(panel), "курсор ушёл: ящик — ровно 2 с, панель — не меньше 4 с");
 check(/e\.key === "Escape"/.test(panel), "Esc закрывает");
+// Решения владельца 01.12.2026: верхом вровень с карточкой; выезжает, когда облачко допечатано.
+check(/const top = Math\.max\(8, w\.top - st\.top\);/.test(panel) && /\.lp\.at-top \{ bottom: auto;/.test(css) && /\.observe\(\$\("#w"\)\)/.test(panel), "панель — верхом вровень с карточкой и следует за ней");
+check((widget.match(/afterTyping\(\(\) => lpOpen\(r\)\)/g) ?? []).length === 2 && /function afterTyping\(fn\) \{\n  if \(!typing\) return fn\(\);/.test(widget), "панель выезжает после печати облачка");
 // Без движения: панель без сдвигов, анимации внутри выключены, полоска — рывками раз в секунду.
 check(/@media \(prefers-reduced-motion: reduce\) \{\n  \.lp, \.lp\.hidden \{ transition: opacity \.2s; transform: none; \}\n  \.lp \*, \.lp \*::before, \.lp \*::after \{ animation: none !important; transition: none !important; \}/.test(css), "меньше движения — CSS");
 check(/Math\.ceil\(lp\.left \/ 1000\) \* 1000/.test(panel) && /setInterval\(lpLoop, lpStill\(\) \? 1000 : 100\)/.test(panel), "меньше движения — полоска рывками раз в секунду");
