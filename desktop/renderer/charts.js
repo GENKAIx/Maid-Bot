@@ -150,7 +150,7 @@ const LP_NIGHT0 = 18; // ночи — в часах от 18:00 накануне 
 // на шкале всех 24 часов (от 18:00 накануне до 18:00), время сверху; у каждой полосы время цифрами по бокам — «1:10 ▬▬ 8:30».
 // Ночь без времени в записи — чёрточка (часы — в подсказке), время не выдумывается.
 // Запись: сегодняшняя полоса вытягивается вправо от отбоя; ответ — полосы встают по очереди.
-// В ящике свёрнутого виджета (mini) — одна сегодняшняя ночь на тех же 24 часах, время по бокам полосы.
+// В ящике свёрнутого виджета (mini) — одна сегодняшняя ночь на тех же 24 часах, время по бокам полосы, без отметок шкалы.
 const LP_DAY_TICKS = [0, 6, 12, 18, 24]; // от 18:00: 18:00, 0:00, 6:00, 12:00, 18:00
 function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
   if (mini) return lpNightMini(ch, { w, h: h || 46 });
@@ -186,22 +186,17 @@ function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
   out.push("</svg>");
   return out.join("");
 }
-/** Ящик: сегодняшняя ночь на шкале 24 часов, время по бокам полосы, подписи шкалы снизу. Нет времени сегодня — пусто. */
+/** Ящик: сегодняшняя ночь на шкале 24 часов — полоса на тонкой дорожке и время по бокам («1:10 ▬ 8:30»), без отметок шкалы
+ *  (решение владельца 01.12.2026: в узком ящике они только мешали). Нет времени сегодня — пусто. */
 function lpNightMini(ch, { w, h }) {
   const t = ch.points.find((p) => p.day === ch.today && p.a != null && p.b != null);
   if (!t) return "";
   const x = (v) => 1 + (v / 24) * (w - 2);
-  const by = 15, bh = 9;
+  const bh = 10, by = Math.round((h - bh) / 2);
   const out = [`<svg class="lp-chart lp-nights lp-mini" viewBox="0 0 ${w} ${h}" role="img">`];
   out.push(`<rect class="lp-track" x="1" y="${by + bh / 2 - 1}" width="${w - 2}" height="2" rx="1"/>`);
-  for (const k of LP_DAY_TICKS) {
-    const tx = x(k).toFixed(1);
-    // Подписаны только 0:00, 6:00 и 12:00 — 18:00 по краям в узкий ящик не помещались.
-    out.push(`<line class="lp-grid" x1="${tx}" x2="${tx}" y1="${by + 1}" y2="${by + bh - 1}"/>${k > 0 && k < 24 ? `<text class="lp-tick" x="${tx}" y="${h - 2}" text-anchor="middle">${lpClock(k + LP_NIGHT0)}</text>` : ""}`);
-  }
   const x1 = x(t.a), x2 = Math.max(x1 + 2, x(t.b));
   out.push(`<rect class="lp-night today${ch.todayFrom != null ? " grow" : " rise"}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="0"/>`);
-  // Время по бокам полосы, как в раскрытой панели.
   out.push(`<text class="lp-val today" x="${Math.max(22, x1 - 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="end">${lpClock(t.a + LP_NIGHT0)}</text><text class="lp-val today" x="${Math.min(w - 22, x2 + 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="start">${lpClock(t.b + LP_NIGHT0)}</text>`);
   out.push("</svg>");
   return out.join("");

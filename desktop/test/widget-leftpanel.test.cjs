@@ -87,7 +87,7 @@ check(/6 ч 40 мин, время не записано/.test(ns) && !/class="lp
 check(/text-anchor="end">1:10<\/text><text class="lp-ntime today"[^>]*text-anchor="start">8:30</.test(ns) && /text-anchor="end">0:30</.test(ns), "время цифрами по бокам каждой полосы");
 check((ns.match(/class="lp-tick"/g) ?? []).length === 5 && /text-anchor="start">18:00</.test(ns) && /text-anchor="end">18:00</.test(ns) && /<line class="lp-grid" x1="([\d.]+)" x2="\1"/.test(ns), "шкала — все 24 часа (18:00 … 18:00), сверху");
 const mini = a.lpNightsSvg(nights, { w: 150, mini: true });
-check(/class="lp-night today grow"/.test(mini) && />1:10</.test(mini) && />8:30</.test(mini) && !/обычно/.test(mini) && (mini.match(/class="lp-tick"/g) ?? []).length === 3 && /lp-mini/.test(mini), "ящик: сегодняшняя ночь на 24 часах, время по бокам, без «обычно»");
+check(/class="lp-night today grow"/.test(mini) && />1:10</.test(mini) && />8:30</.test(mini) && !/обычно/.test(mini) && !/class="lp-tick"|class="lp-grid"/.test(mini) && /lp-mini/.test(mini), "ящик: сегодняшняя ночь на 24 часах, время по бокам, без «обычно» и без отметок шкалы");
 check(!/style=/.test(ns + mini), "без style=");
 check(/\.lp-cgraph\.wide \{ width: 160px; \}/.test(css) && /w: night \? 160 : 150/.test(panel) && /\.lp-cnum b \{[^}]*white-space: nowrap;/.test(css), "ящик сна: график шире, число не переносится (цифры не слипаются)");
 check((a.lpChartSvg({ ...nights, todayFrom: undefined }).match(/class="lp-night[^"]*rise/g) ?? []).length === 2, "ответ: полосы встают по очереди");
