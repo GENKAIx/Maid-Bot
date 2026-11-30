@@ -6,7 +6,7 @@ export const REGISTRY: Registry = {
   "anims": [
     {"id":"idle","name":"Ждёт","group":"base","emotions":[],"frames":36,"ms":3000,"w":180,"h":192,"bytes":290000,"desk":{"frames":72,"w":400,"h":427}},
     {"id":"think","name":"Думает","group":"base","emotions":["thinking"],"frames":36,"ms":3000,"w":180,"h":192,"bytes":306496,"desk":{"frames":72,"w":400,"h":427}},
-    {"id":"sleep","name":"Спит","group":"base","emotions":["sleepy"],"frames":36,"ms":2998,"w":180,"h":192,"bytes":310188,"desk":{"frames":72,"w":400,"h":427}},
+    {"id":"sleep","name":"Спит","group":"base","emotions":["sleepy"],"frames":58,"ms":4814,"w":180,"h":192,"bytes":559384,"desk":{"frames":116,"w":400,"h":427}},
     {"id":"offline","name":"Нет связи","group":"base","emotions":[],"frames":36,"ms":3000,"w":180,"h":192,"bytes":299828,"desk":{"frames":72,"w":400,"h":427}},
     {"id":"remind","name":"Колокольчик","group":"event","emotions":[],"frames":36,"ms":2998,"w":180,"h":192,"bytes":338204,"desk":{"frames":72,"w":400,"h":427}},
     {"id":"angry","name":"Недовольна","group":"event","due":true,"emotions":["angry"],"frames":36,"ms":2998,"w":180,"h":192,"bytes":339416,"desk":{"frames":72,"w":400,"h":427}},

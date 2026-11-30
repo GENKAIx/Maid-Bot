@@ -1,6 +1,6 @@
 {
  "about": "Пишет tools/maid-look/make_masks.py, руками не править: sha256 исходной анимации (src) и её маски (keep) и LOOK_VERSION из desktop/renderer/look.js, для которой маски сделаны.",
- "version": 3,
+ "version": 4,
  "files": {
   "analysis.webp": {
    "src": "8ccdbd61da386634cc9ff5deb83c57d659695008b151458f002be0b53ea8ccd1",
@@ -123,8 +123,8 @@
    "keep": "84404bb624fcf7672f7d13bc6d207a6ed15813fafa2faa4ce45673ec344ba079"
   },
   "sleep.webp": {
-   "src": "45a7fd5d753972bbb196bda4f2fe5a7f66054e85af38d7043f68e656872ada35",
-   "keep": "64aca7ac3cfe1f2497fb7b87af9187719dfe263a172be93a52e4c402b23e361b"
+   "src": "9480b4a94b03bb8dd6cf2831ac86ba34c301bdc1cd5dbd70379d2f67ea9fc723",
+   "keep": "2a6dd1cc7c604249f73f205684b664bf1025239977a916a15681d1244b54e1c1"
   },
   "smitten.webp": {
    "src": "cab52b551d5147717acdb58aa5fc98bf07a88fbc941b3bf93832e819aaeca849",
