@@ -193,6 +193,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown))::after { height: 30px; }
 .stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)) .plan-clock { bottom: 38px; }
 .stage.folded.down::after { display: none; }
+/* Щелчок по значку в главном окне: содержимое спрятано, пока окно переезжает к главному (widget.js beside-hide, besideEnter). */
+.stage.beside-hide { opacity: 0; }
 .mini-ask input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); color: var(--text); font: inherit; font-size: 13.5px; }
 .mini-ask input:focus { outline: none; border-color: var(--accent); }
 .mini-mic { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; flex: none; }

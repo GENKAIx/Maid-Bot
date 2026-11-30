@@ -572,6 +572,7 @@ function placeDown() {
   pendingDown = null;
   rememberWidget();
   widget.webContents.send("down-shown");
+  besideIn(); // щелчок по значку сменил режим «вниз» — выезжать, когда карточка переставлена
 }
 ipcMain.on("down-ready", placeDown);
 
@@ -579,6 +580,9 @@ ipcMain.on("down-ready", placeDown);
 // Щелчок по значку программы слева сверху в главном окне (сайт: App.tsx .rail-widget → preload-app.js widgetBeside →
 // app:widget-beside): виджет встаёт рядом с главным окном, как на снимке владельца 29.11.2026, — панель справа от окна, верх
 // к верху, горничная над ней. Место запоминается, как после перетаскивания (settleTo → rememberWidget).
+// Появление (вариант 2 владельца, 30.11.2026): окно сначала прячет содержимое (beside-hide → beside-hidden), потом встаёт на место,
+// и только тогда — beside-in: панель выезжает из-за края главного окна, следом снизу поднимается горничная (widget.js besideEnter).
+// Так виджет не мелькает ни на старом месте, ни на новом до выезда.
 const BESIDE_GAP = 18; // зазор между главным окном и панелью
 const BAR_BUTTONS = 138; // ширина кнопок главного окна (три по 46 px)
 /** Где встать видимой части виджета (панель или свёрнутая карточка) рядом с главным окном. Чистая функция.
@@ -622,8 +626,38 @@ function placeBeside() {
   // (то же правило, что после перетаскивания, — wantDown). Развёрнутая панель стоит одинаково в обоих режимах.
   const down = fold.folded ? wantDown(p.top + fold.miniH, panel, p.area) : Boolean(settings.widget.down);
   const blockTop = fold.folded && !down ? h - 8 - o.blockH : h - 8 - panel; // верх видимой части в окне виджета
+  besideNext = { p, main: mainWin.getBounds(), down, b: { x: p.panelX - (WIDGET_W - PANEL_W), y: p.top - blockTop, width: WIDGET_W, height: h } };
+  widget.webContents.send("beside-hide");
+  clearTimeout(besideTimer);
+  besideTimer = setTimeout(besideGo, 400); // окно не ответило — всё равно поставить
+}
+let besideNext = null; // куда встать, когда окно спрячет содержимое
+let besideShow = null; // окно встало — осталось сказать ему «выезжай»
+let besideTimer = null;
+/** Содержимое спрятано (или окно не ответило за 400 мс): показать окно, поставить на место и, если режим «вниз» не меняется, выезжать. */
+function besideGo() {
+  clearTimeout(besideTimer);
+  const n = besideNext;
+  besideNext = null;
+  if (!n || !widget || widget.isDestroyed()) return;
   reviveWidget("рядом с главным окном");
-  settleTo({ x: p.panelX - (WIDGET_W - PANEL_W), y: p.top - blockTop, width: WIDGET_W, height: h }, down);
+  settleTo(n.b, n.down);
+  besideShow = n;
+  if (!pendingDown) besideIn();
+}
+ipcMain.on("beside-hidden", besideGo);
+/** Окно на месте — сказать, откуда выезжать: from — с какой стороны панели край, edge — его x в окне виджета. Рядом с окном — край
+ *  главного окна (виджет справа — выезжает из-за его правого края); поверх окна (места рядом нет, окно во весь экран) спрятаться
+ *  не за что — из-за края экрана, к которому виджет прижат. */
+function besideIn() {
+  const n = besideShow;
+  besideShow = null;
+  if (!n || !widget || widget.isDestroyed()) return;
+  const m = n.main, w = widget.getBounds(), right = n.p.side === "right";
+  const over = n.p.panelX < m.x + m.width && n.p.panelX + PANEL_W > m.x;
+  const from = over ? n.p.side : right ? "left" : "right";
+  const edge = over ? (right ? n.p.area.x + n.p.area.width : n.p.area.x) : right ? m.x + m.width : m.x;
+  widget.webContents.send("beside-in", { from, edge: edge - w.x });
 }
 // --- конец: виджет рядом с главным окном ---
 function followCursor() {
@@ -746,7 +780,9 @@ function createWidget() {
   // Прозрачность — только у панели (в renderer); сама фигурка всегда непрозрачная.
   widget.loadFile(page("widget.html"));
   setGrab(false);
-  widget.once("ready-to-show", () => widget.showInactive());
+  // Включён щелчком по значку (ждёт отчёта окна — besideWait, или уже прячет содержимое — besideNext) — не показывать на прежнем
+  // месте: покажет besideGo, уже рядом с главным окном.
+  widget.once("ready-to-show", () => besideWait || besideNext || widget.showInactive());
   widget.on("moved", rememberWidget);
   widget.on("focus", () => flog("win-focus"));
   widget.on("blur", () => flog("win-blur"));

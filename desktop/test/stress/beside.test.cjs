@@ -15,7 +15,10 @@ async function start(t, opts = {}) {
   h.mainWin().setBounds(opts.main ?? { x: 200, y: 180, width: 1060, height: 760 });
   return h;
 }
-const beside = (h) => h.invoke("app:widget-beside", [], h.mainWin(), SERVER + "/settings/widget");
+// Щелчок по значку: main просит окно спрятать содержимое (beside-hide), окно отвечает beside-hidden — тогда окно встаёт на место.
+const ask = (h) => h.invoke("app:widget-beside", [], h.mainWin(), SERVER + "/settings/widget");
+const beside = async (h) => { const r = await ask(h); h.send("beside-hidden"); return r; };
+const sentTo = (h, channel) => h.sent.filter((s) => s.win === "widget" && s.channel === channel);
 const panelLeft = (h) => h.widget().getBounds().x + WIDGET_W - PANEL_W;
 
 test("виджет на экране, развёрнут: панель встаёт справа от главного окна, верх к верху, место запоминается", async (t) => {
@@ -58,8 +61,10 @@ test("виджет выключен: щелчок включает его (на�
   assert.equal(h.peek("settings.widget.show"), true);
   assert.equal(h.disk().widget.show, true);
   assert.ok(h.menus.at(-1).some((m) => m.label === "Скрыть виджет"), "меню у часов знает, что виджет показан");
-  // Окно загрузилось и сказало, что развёрнуто, — встаёт рядом.
+  // Окно загрузилось и сказало, что развёрнуто, — прячет содержимое и встаёт рядом.
   h.send("widget-fold", [false, 144, 131]);
+  assert.equal(sentTo(h, "beside-hide").length, 1, "сначала окну сказано спрятать содержимое");
+  h.send("beside-hidden");
   assert.equal(panelLeft(h), 200 + 1060 + GAP);
   assert.equal(h.widget().getBounds().y + PANEL_TOP, 180);
   // Следующие сообщения окна место уже не трогают.
@@ -99,4 +104,57 @@ test("два монитора: главное окно на втором — в�
   assert.equal(panelLeft(h), 2000 + 1060 + GAP);
   assert.equal(h.widget().getBounds().y + PANEL_TOP, 160);
   assert.equal(h.peek("settings.widget.display"), 2);
+});
+
+test("выезд: сначала содержимое спрятано, потом окно на месте, потом beside-in с краем главного окна", async (t) => {
+  const h = await start(t);
+  h.send("widget-fold", [false, 144, 131]);
+  const before = h.widget().getBounds();
+  await ask(h);
+  assert.equal(sentTo(h, "beside-hide").length, 1, "окну сказано спрятать содержимое");
+  assert.deepEqual(h.widget().getBounds(), before, "пока содержимое видно, окно не двигается");
+  assert.equal(sentTo(h, "beside-in").length, 0);
+  h.send("beside-hidden");
+  const b = h.widget().getBounds();
+  assert.equal(panelLeft(h), 200 + 1060 + GAP);
+  assert.deepEqual(sentTo(h, "beside-in").at(-1).args, [{ from: "left", edge: 200 + 1060 - b.x }], "справа от окна — выезжает из-за его правого края");
+  // Уже стоит рядом — щелчок всё равно повторяет выезд.
+  await beside(h);
+  assert.deepEqual(h.widget().getBounds(), b);
+  assert.equal(sentTo(h, "beside-in").length, 2, "повторный щелчок — снова выезд");
+  // Слева от окна — из-за его левого края.
+  h.mainWin().setBounds({ x: 820, y: 200, width: 1060, height: 700 });
+  await beside(h);
+  assert.deepEqual(sentTo(h, "beside-in").at(-1).args, [{ from: "right", edge: 820 - h.widget().getBounds().x }]);
+  // Окно во весь экран: за окно не спрятаться — из-за края экрана, к которому виджет прижат.
+  h.mainWin().setBounds({ x: -8, y: -8, width: 1936, height: 1056 });
+  await beside(h);
+  const a = h.screen.displays[0].workArea;
+  assert.deepEqual(sentTo(h, "beside-in").at(-1).args, [{ from: "right", edge: a.x + a.width - h.widget().getBounds().x }]);
+});
+
+test("окно не ответило — через 400 мс всё равно встаёт и выезжает", async (t) => {
+  const h = await start(t);
+  h.send("widget-fold", [false, 144, 131]);
+  await ask(h);
+  await h.wait(450);
+  assert.equal(panelLeft(h), 200 + 1060 + GAP);
+  assert.equal(sentTo(h, "beside-in").length, 1);
+  h.send("beside-hidden"); // запоздалый ответ — второго хода нет
+  assert.equal(sentTo(h, "beside-in").length, 1);
+});
+
+test("свёрнутый у верха окна, режим «вниз» сменился: выезд — только после того, как карточка переставлена", async (t) => {
+  const h = await start(t);
+  h.send("widget-fold", [true, 144, 131]);
+  await h.wait(350);
+  h.send("down-ready");
+  await beside(h);
+  assert.deepEqual(sentTo(h, "down").at(-1).args, [true]);
+  assert.equal(sentTo(h, "beside-in").length, 0, "карточка ещё не переставлена — выезжать рано");
+  h.send("down-ready");
+  const b = h.widget().getBounds();
+  assert.deepEqual(sentTo(h, "beside-in").at(-1).args, [{ from: "left", edge: 200 + 1060 - b.x }]);
+  const i = h.sent.findIndex((s) => s.channel === "beside-in"), d = h.sent.findLastIndex((s) => s.channel === "down-shown");
+  assert.ok(d >= 0 && d < i, "сначала down-shown, потом beside-in");
 });

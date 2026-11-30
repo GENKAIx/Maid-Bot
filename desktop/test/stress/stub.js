@@ -63,6 +63,7 @@
     memFlash: (x, y) => send("mem-flash", x, y),
     memFlashPrep: () => send("mem-flash-prep"),
     downReady: () => send("down-ready"),
+    besideHidden: () => send("beside-hidden"),
     on: (channel, fn) => (subs[channel] ??= []).push(fn),
   };
 })();

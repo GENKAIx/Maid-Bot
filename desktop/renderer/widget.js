@@ -3010,6 +3010,7 @@ maid.on("down-shown", () => requestAnimationFrame(() => {
 let folding = null;
 function foldAnimated(on) {
   if (on === collapsed) return;
+  besideRun?.(); // свернули посреди выезда к главному окну — выезд останавливается, дальше обычная свёртка
   // Свернули — облачко закрывается (24.11.2026: оставалось висеть у карточки). Непрочитанное остаётся в значках.
   if (on && !$("#bubble").classList.contains("hidden")) hideBubble();
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setCollapsed(on);
@@ -3135,6 +3136,85 @@ function dust(x, y) {
       { transform: `translate(calc(-50% + ${dx}px), calc(-50% - ${8 + Math.random() * 18}px)) scale(${s})`, opacity: 0 },
     ], { duration: 520 + Math.random() * 260, easing: "cubic-bezier(.2, .8, .4, 1)" }).onfinish = () => p.remove();
   }
+}
+
+// --- появление рядом с главным окном ---
+// Щелчок по значку программы в главном окне (main.js placeBeside; вариант 2 владельца, 30.11.2026). main сначала просит спрятать
+// содержимое (beside-hide): виден — гаснет за 120 мс, окно ещё не показано — сразу; ответ beside-hidden. Окно встаёт на место
+// спрятанным, и main шлёт beside-in { from, edge }: панель (свёрнутый — карточка) выезжает из-за края главного окна (edge — его x
+// в окне виджета, from — с какой стороны панели он), срезанная по этому краю, будто лежала за окном; следом снизу из-за панели
+// целиком поднимается горничная — тот же подскок, что при разворачивании, и мягко садится; облачко, значки оповещений и
+// «Планы на день» проявляются после посадки. Всего ~0,75 с, только transform, clip-path и прозрачность.
+// «Эффекты: тихо» или «меньше движения» — просто проявление за 180 мс.
+let besideRun = null; // остановить идущий выезд
+/** Выезд из-за края: tx0 — начальный сдвиг (панель целиком за краем), cut(tx) — срез панели при сдвиге tx (в её координатах),
+ *  чтобы ни в один миг она не заходила за край; по другим сторонам срез с запасом 40 px под тень. left/right — панель на месте. */
+function besideSlide(from, edge, left, right) {
+  const tx0 = from === "left" ? edge - right : edge - left;
+  const cut = (tx) => (from === "left" ? `inset(-40px -40px -40px ${edge - left - tx}px)` : `inset(-40px ${right + tx - edge}px -40px -40px)`);
+  return { tx0, cut };
+}
+maid.on("beside-hide", () => {
+  besideRun?.();
+  const st = $("#stage");
+  const seen = !document.hidden && !st.classList.contains("beside-hide");
+  st.classList.add("beside-hide");
+  let told = false;
+  const tell = () => { if (!told) { told = true; maid.besideHidden(); } };
+  if (!seen) return void tell();
+  // Погасло — ответ, когда пустой кадр уже на экране (два кадра; окно без отрисовки — через 100 мс).
+  st.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-in" }).onfinish = () => {
+    requestAnimationFrame(() => requestAnimationFrame(tell));
+    setTimeout(tell, 100);
+  };
+});
+maid.on("beside-in", besideEnter);
+function besideEnter(o) {
+  besideRun?.();
+  folding?.();
+  const st = $("#stage");
+  const anims = [];
+  const run = (el, kf, opt) => {
+    const a = el.animate(kf, opt);
+    anims.push(a);
+    return a;
+  };
+  const stop = () => {
+    anims.forEach((a) => a.cancel());
+    if (besideRun === stop) besideRun = null;
+  };
+  besideRun = stop;
+  if (cfg.fx === "quiet" || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    run(st, [{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+    st.classList.remove("beside-hide");
+    return void setTimeout(() => besideRun === stop && stop(), 400);
+  }
+  const SLIDE = 380, RISE_AT = 260, RISE = 480; // мс: панель выезжает; горничная — следом, с небольшим нахлёстом
+  const panel = collapsed ? $("#mini") : $("#w");
+  const r = panel.getBoundingClientRect();
+  const s = besideSlide(o?.from === "right" ? "right" : "left", Number(o?.edge) || 0, r.left, r.right);
+  run(panel, [{ transform: `translateX(${s.tx0}px)`, clipPath: s.cut(s.tx0) }, { transform: "none", clipPath: s.cut(0) }],
+    { duration: SLIDE, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  const maidEl = $("#maid");
+  let landed = SLIDE;
+  if (maidEl.offsetParent) {
+    // Горничная начинает целиком за верхом панели (карточки) и поднимается: срез идёт по той же линии, где её низ прячется на месте.
+    const m = maidEl.getBoundingClientRect();
+    const hid = Math.max(0, m.bottom - r.top);
+    const dy = Math.ceil(m.height - hid) + 2;
+    const at = (ty, more = "") => ({ transform: `translateY(${ty}px)${more}`, clipPath: `inset(-400px -400px ${Math.max(0, hid + ty)}px -400px)` });
+    maidEl.style.transformOrigin = "50% 100%";
+    run(maidEl, [
+      { ...at(dy), offset: 0, easing: "cubic-bezier(.2, .75, .35, 1)" },
+      { ...at(-12, " scale(.98, 1.03)"), offset: 0.62, easing: "cubic-bezier(.45, 0, .35, 1)" },
+      { ...at(0), offset: 1 },
+    ], { duration: RISE, delay: RISE_AT, fill: "backwards" });
+    landed = RISE_AT + RISE;
+  }
+  // Облачко и остальное над панелью — после посадки (от прозрачного к своему обычному виду).
+  for (const el of [$("#bubble"), $("#inbox"), $("#courses"), $("#planClock")]) run(el, [{ opacity: 0, offset: 0 }], { duration: 200, delay: landed, fill: "backwards" });
+  st.classList.remove("beside-hide"); // в том же кадре, что начался выезд: на месте виджет не мелькает
+  setTimeout(() => besideRun === stop && stop(), landed + 400);
 }
 
 // --- настройки виджета ---

@@ -45,6 +45,8 @@ contextBridge.exposeInMainWorld("maid", {
   memFlashPrep: () => ipcRenderer.send("mem-flash-prep"),
   /** Окно применило режим «вниз» (и спрятано) — main может сдвинуть его. */
   downReady: () => ipcRenderer.send("down-ready"),
+  /** Щелчок по значку в главном окне: содержимое спрятано (beside-hide) — main может ставить окно рядом и звать beside-in. */
+  besideHidden: () => ipcRenderer.send("beside-hidden"),
   /** Скачать и поставить новую версию программы (значок-шестерёнка в виджете); состояние приходит событием "update". */
   installUpdate: () => ipcRenderer.send("update-install"),
   /** Счётчик фичи для админки (main.js → usage.js): только имя из белого списка, без данных. */
@@ -59,6 +61,6 @@ contextBridge.exposeInMainWorld("maid", {
     keep: (set) => ipcRenderer.invoke("look:keep", set),
   },
   on: (channel, fn) => {
-    if (["grab", "changed", "tracker", "quick-open", "thinking", "reply", "opacity", "down", "down-shown", "prefs", "tour", "update", "updated"].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
+    if (["grab", "changed", "tracker", "quick-open", "thinking", "reply", "opacity", "down", "down-shown", "beside-hide", "beside-in", "prefs", "tour", "update", "updated"].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

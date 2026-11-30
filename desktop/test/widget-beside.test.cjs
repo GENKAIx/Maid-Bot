@@ -99,7 +99,9 @@ ok(/if \(!fromApp\(e\)\) return null;/.test(h), "app:widget-beside: сторож
 ok(/toggleWidget\(true\)/.test(h) && /placeBeside\(\)/.test(h), "app:widget-beside: toggleWidget(true) и placeBeside()");
 const pb = cut(main, "function placeBeside", "\n}\n");
 ok(/besideMain\(mainWin\.getBounds\(\), screen\.getAllDisplays\(\)\.map\(\(d\) => d\.workArea\), o\)/.test(pb), "placeBeside: границы главного окна и рабочие области экранов");
-ok(/reviveWidget\(/.test(pb) && /settleTo\(/.test(pb), "placeBeside: показать поверх окон и поставить с запоминанием (settleTo → rememberWidget)");
+// Окно ставится, когда оно спрятало содержимое (besideGo, после beside-hidden): появление — widget-beside-in.test.cjs.
+const bg = cut(main, "function besideGo", "\n}\n");
+ok(/reviveWidget\(/.test(bg) && /settleTo\(/.test(bg), "besideGo: показать поверх окон и поставить с запоминанием (settleTo → rememberWidget)");
 ok(/widgetBeside: \(\) => ipcRenderer\.invoke\("app:widget-beside"\)/.test(preload), "preload-app.js: widgetBeside → app:widget-beside");
 
 console.log(`${n - bad}/${n}`);

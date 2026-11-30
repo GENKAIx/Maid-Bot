@@ -13,7 +13,7 @@ check(src, "нет foldAnimated");
 const calls = [];
 let hidden = false;
 const ctx = {
-  collapsed: false, folding: null,
+  collapsed: false, folding: null, besideRun: null, // besideRun — идущий выезд к главному окну (besideEnter)
   $: (q) => (q === "#bubble" ? { classList: { contains: (c) => c === "hidden" && hidden } } : null),
   hideBubble: () => { calls.push("hide"); hidden = true; },
   setCollapsed: (on) => { calls.push(`collapse:${on}`); ctx.collapsed = on; },
