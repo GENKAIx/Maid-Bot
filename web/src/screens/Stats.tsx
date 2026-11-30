@@ -1,17 +1,18 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { get } from "../api";
 import { iconKey, prettyName, statApps } from "../appnames";
-import { Bars, DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
+import { DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
 import { Card, Empty, Spinner } from "../components";
 import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
-import { dur, humanDay, metricText, monthTitle, shortDay, todayKey } from "../format";
+import { dur, humanDay, monthTitle, shortDay, todayKey } from "../format";
 import { statSection } from "../nav";
-import { metricBars, STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statRows, statStep, statSwitch, statWindow, type Range, type StatBucket } from "../pcday";
+import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statStep, statSwitch, statWindow, type Range } from "../pcday";
 import { navigate } from "../router";
 import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
 import { sleepScorePairs, sleepScoreTakeaway } from "../sleepscore";
 import type { ActivityRow, DiaryRow, MetricRow } from "../types";
+import { BodyCards } from "./BodyCards";
 import { DayRatings } from "./DayRatings";
 import { Money } from "./Money";
 
@@ -62,6 +63,8 @@ export function Stats({ section, version }: { section?: string; version: number 
     }).catch((e) => alive && setError((e as Error).message));
     return () => { alive = false; };
   }, [from, to, version]);
+  // Вес или шаги записали «+» (или отменили) — перечитать только показатели.
+  const reloadMetrics = () => get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`).then((m) => setMetrics(m.rows)).catch((e) => setError((e as Error).message));
   // Сон исправили на шкале — перечитать только сон и показатели, без мигания всей страницы.
   const reloadSleep = () => Promise.all([
     get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`),
@@ -99,23 +102,9 @@ export function Stats({ section, version }: { section?: string; version: number 
   const pcShown = Math.min(86400, Math.max(pcAvg, gameAvg)); // за ПК не меньше игр (дни прежнего трекера) и не больше суток
   const pct = (v: number, of: number) => `${Math.round((v / of) * 100)}%`;
   const metric = (key: string, how: "sum" | "avg") => byDay((d) => metrics.find((m) => m.key === key && m.day_key === d)?.value ?? null, how);
-  const steps = metric("steps", r.group === "day" ? "sum" : "avg");
-  const sport = metric("sport_min", r.group === "day" ? "sum" : "avg");
-  const weight = metric("weight", "avg");
-  const has = (b: { value: number }[]) => b.some((x) => x.value > 0);
-  const perDay = r.group !== "day" ? " в среднем за день" : "";
-  const sumText = (b: { value: number }[], f: (v: number) => string) => {
-    const vals = b.filter((x) => x.value > 0).map((x) => x.value);
-    return vals.length && !oneDay ? `среднее ${f(avg(vals))}` : "";
-  };
-  // Один день — одно крупное число вместо одного столбика.
-  const chart = (bars: { label: string; title?: string; future?: boolean; value: number }[], color: string, format: (v: number) => string, goal?: number) =>
-    oneDay ? <DayValue value={bars[0]?.value ?? 0} format={format} goal={goal} color={color} /> : <Bars bars={bars} color={color} format={format} goal={goal} />;
   const h = (v: number) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
-  const n = (v: number) => Math.round(v).toLocaleString("ru-RU");
 
   const { apps: topApps, games: topGames } = statApps(activity, last);
-  const otherMetrics = statRows(metrics, last).filter((m) => !["steps", "sleep_hours", "sport_min", "weight", "rating_day"].includes(m.key));
 
   const sd = sleepDays(sleepNotes, metrics);
   const sleepTexts = new Map<string, string[]>();
@@ -184,61 +173,10 @@ export function Stats({ section, version }: { section?: string; version: number 
           <p className={`small ss-takeaway${sleepTakeaway ? "" : " muted"}`}>{sleepTakeaway ?? "Мало дней, где есть и сон, и оценка"}</p>
         </Card>
         )}
-        {tab === "body" && (<>
-        <Card title={`Шаги${perDay}`} className="reveal" action={<span className="muted small">{sumText(steps, n)}</span>}>
-          {has(steps) ? chart(steps, "var(--green)", n, 10000) : <Empty>Шагов нет — подключите Быструю команду на айфоне</Empty>}
-        </Card>
-        <Card title={`Спорт${perDay}`} className="reveal" action={<span className="muted small">{sumText(sport, (v) => `${n(v)} мин`)}</span>}>
-          {has(sport) ? chart(sport, "var(--orange)", (v) => `${n(v)} мин`, 30) : <Empty>Спорта не записано</Empty>}
-        </Card>
-        {has(weight) && (
-          <Card title="Вес" className="reveal" action={<span className="muted small">{sumText(weight, (v) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} кг`)}</span>}>
-            {chart(weight, "var(--accent)", (v) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} кг`)}
-          </Card>
-        )}
-        {otherMetrics.length > 0 && (
-          <Card title="Другие показатели" className="reveal wide">
-            <OtherMetrics metrics={otherMetrics} bs={bs} last={last} oneDay={oneDay} />
-          </Card>
-        )}
-        </>)}
+        {tab === "body" && <BodyCards metrics={metrics} bs={bs} last={last} range={range} onChanged={reloadMetrics} />}
         {tab === "rating" && <DayRatings rows={facts} bars={rating} oneDay={oneDay} onPick={(d) => { setRange("day"); setEnd(d); }} />}
       </div>
       )}
-    </div>
-  );
-}
-
-/** Значение за один день: крупное число; у шагов и спорта — полоска до цели. */
-function DayValue({ value, format, goal, color }: { value: number; format: (v: number) => string; goal?: number; color: string }) {
-  return (
-    <div className="day-value">
-      <b>{format(value)}</b>
-      {goal !== undefined && (
-        <>
-          <span className="day-goal"><i style={{ width: `${Math.min(100, (value / goal) * 100)}%`, background: color }} /></span>
-          <span className="muted small">{value >= goal ? "цель выполнена" : `цель ${format(goal)}`}</span>
-        </>
-      )}
-    </div>
-  );
-}
-
-function OtherMetrics({ metrics, bs, last, oneDay }: { metrics: MetricRow[]; bs: StatBucket[]; last: string; oneDay: boolean }) {
-  const keys = [...new Map(metrics.map((m) => [m.key, m])).values()];
-  return (
-    <div className="metric-grid">
-      {keys.map((k) => {
-        const bars = metricBars(metrics, k.key, bs, last);
-        return (
-          <div key={k.key}>
-            <h4 className="sub">{k.label} <span className="muted">{k.unit}</span></h4>
-            {oneDay
-              ? <div className="day-value"><b>{bars[0]?.value ? metricText({ value: Math.round(bars[0].value * 10) / 10, unit: k.unit }) : "—"}</b></div>
-              : <Bars bars={bars} height={80} format={(v) => metricText({ value: Math.round(v * 10) / 10, unit: k.unit })} />}
-          </div>
-        );
-      })}
     </div>
   );
 }

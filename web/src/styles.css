@@ -1842,3 +1842,44 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .rina-day > p.muted { margin: 10px 0 0; }
 @media (max-width: 760px) { .rd-st { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .rd-intro .rd-h, .rd-intro .rd-night { transition: none; } }
+/* «Обзор → Шаги и спорт»: плитки «Вес» и «Шаги» (screens/BodyCards.tsx, макет v6 «d-body», 30.11.2026). */
+.bc-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .bc-grid { grid-template-columns: minmax(0, 1fr); } }
+.bc-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bc-plus { width: 36px; height: 36px; padding: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 21px; line-height: 1; display: grid; place-items: center; transition: transform .25s cubic-bezier(.2, .8, .2, 1), background .2s; position: relative; }
+.bc-plus::before { content: ""; position: absolute; inset: -4px; }
+.bc-plus:hover { border-color: var(--accent); }
+.bc-plus[aria-expanded="true"] { transform: rotate(45deg); background: var(--accent-soft); color: var(--accent); }
+.bc-hero { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.bc-big { font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.bc-sub { font-size: 12.5px; margin: 2px 0 0; }
+.bc-goal { background: none; border: 0; border-bottom: 1px dashed var(--muted); border-radius: 0; padding: 0 1px; min-height: 0; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; position: relative; }
+.bc-goal::after { content: " ✎"; color: var(--muted); font-weight: 400; font-size: .9em; }
+.bc-goal::before { content: ""; position: absolute; inset: -12px -6px; }
+.bc-goal:hover { border-bottom-color: var(--accent); color: var(--accent); background: none; }
+.bc-goal-in { width: 96px; padding: 2px 8px; font-size: 16px; display: inline-block; }
+.bc-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px; border-radius: 12px; background: var(--panel-2); margin-top: 10px; animation: bc-in .3s cubic-bezier(.2, .8, .2, 1); }
+.bc-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.bc-form input { width: 120px; font-size: 16px; }
+.bc-form button { min-height: 40px; }
+.bc-err { width: 100%; margin: 0; color: var(--red); font-size: 12.5px; }
+.bc-note { grid-column: 1 / -1; }
+.bc-day-goal { margin-top: 10px; }
+@keyframes bc-in { from { opacity: 0; transform: translateY(-4px); } }
+.bc-line { position: relative; margin-top: 10px; touch-action: pan-y; border-radius: 8px; min-height: 156px; }
+.bc-line svg { display: block; overflow: visible; }
+.bc-grid-l { stroke: var(--line); stroke-width: 1; }
+.bc-t { fill: var(--muted); font-size: 11px; }
+.bc-tv { fill: var(--text); font-size: 11.5px; font-weight: 700; }
+.bc-goal-l { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.bc-area { fill: color-mix(in srgb, var(--accent) 12%, transparent); animation: bc-fade .8s ease both; }
+.bc-path { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1; animation: bc-draw .9s cubic-bezier(.2, .8, .2, 1) both; }
+.bc-dot { fill: var(--panel); stroke: var(--accent); stroke-width: 1.8; }
+.bc-dot-last { fill: var(--accent); stroke: var(--panel); stroke-width: 2.5; }
+.bc-guide { stroke: var(--muted); stroke-dasharray: 2 3; }
+.bc-line > .bc-tip { top: -6px; transform: translate(-50%, -100%); z-index: 2; }
+@keyframes bc-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes bc-fade { from { opacity: 0; } }
+.chart-goal.labeled span { position: absolute; left: 2px; bottom: 2px; font-size: 11px; color: var(--muted); background: var(--panel); padding: 0 3px; border-radius: 4px; }
+.chart-goal.labeled { opacity: 1; border-top-color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .bc-path, .bc-area, .bc-form { animation: none; } .bc-plus { transition: none; } }

@@ -842,6 +842,11 @@ CREATE TABLE IF NOT EXISTS rina_draft (
   `
 ALTER TABLE users ADD COLUMN quiet_hours INTEGER NOT NULL DEFAULT 1;
 `,
+  // Шаг 45: цели тела (30.11.2026, «Обзор → Шаги и вес»): шагов в день (было зашито 10 000) и вес; вес без цели — NULL.
+  `
+ALTER TABLE users ADD COLUMN steps_goal INTEGER NOT NULL DEFAULT 10000;
+ALTER TABLE users ADD COLUMN weight_goal {real};
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -969,6 +974,10 @@ export interface User {
   weather_rain: number;
   /** Тихие часы (шаг 44, you.ts quietNow): 1 — ночью, от отбоя до подъёма, планировщик молчит (кроме планов со временем). */
   quiet_hours: number;
+  /** Цель шагов в день (шаг 45, «Обзор → Шаги и вес»). */
+  steps_goal: number;
+  /** Цель по весу, кг (шаг 45); null — не задана. */
+  weight_goal: number | null;
   /** Платный доступ (шаг 27, access.ts): '' | friend | trial | paid | free. */
   plan: string;
   /** Конец пробы или оплаченного месяца (ISO); null — нет срока. */
@@ -1281,8 +1290,8 @@ export const USERS_GONE_KEY = "users:gone_max";
 export const USER_RESET = {
   name: "", persona: "strict", morning_time: "09:00", tomorrow_time: "20:00", evening_time: "22:00", event_lead_min: 60, game_alerts: 1,
   game_first_min: 120, game_every_min: 120, event_reminders: "", habit_first: "12:00", habit_last: "23:00", maid_hair: "red", maid_eyes: "violet",
-  address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1,
-} as const satisfies Partial<Record<keyof User, string | number>>;
+  address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1, steps_goal: 10000, weight_goal: null,
+} as const satisfies Partial<Record<keyof User, string | number | null>>;
 export const USER_KEEP = [
   "id", "login", "password_hash", "chat_id", "tz", "created_at", "plan", "access_until", "tg_user_id", "sub_charge_id", "sub_canceled",
   "trial_len_days", "frozen_at", "is_test",

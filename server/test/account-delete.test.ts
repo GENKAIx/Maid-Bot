@@ -277,7 +277,7 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       assert.deepEqual(userCols, [...Object.keys(USER_RESET), ...USER_KEEP].sort(), "новый столбец users — решите в db.ts (USER_RESET или USER_KEEP), что с ним при сбросе");
       if (s.store.driver.dialect === "sqlite") {
         const dflt = new Map((await s.store.driver.all<{ name: string; dflt_value: string | null }>("SELECT name, dflt_value FROM pragma_table_info('users')")).map((c) => [c.name, c.dflt_value]));
-        for (const [k, v] of Object.entries(USER_RESET)) assert.equal(dflt.get(k), typeof v === "number" ? String(v) : `'${v}'`, `USER_RESET.${k} — как DEFAULT в схеме`);
+        for (const [k, v] of Object.entries(USER_RESET)) assert.equal(dflt.get(k), v === null ? null : typeof v === "number" ? String(v) : `'${v}'`, `USER_RESET.${k} — как DEFAULT в схеме`);
       }
       const t = await s.store.createUser({ login: "test-wipe01", passwordHash: "x", tz: TZ, chatId: null, plan: "friend", isTest: true });
       await s.store.updateUser(t.id, { name: "Тестер", persona: "kind", maid_hair: "black", wake: 9, weather_rain: 1 });

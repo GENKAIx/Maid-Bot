@@ -872,6 +872,9 @@ export function createApi(deps: ApiDeps) {
         weather_rain: z.coerce.number().int().min(0).max(1).optional(),
         // Тихие часы (решение 29, you.ts quietNow): ночью, от отбоя до подъёма из «О вас», Рина молчит, кроме планов со временем.
         quiet_hours: z.coerce.number().int().min(0).max(1).optional(),
+        // Цели тела (шаг 45, «Обзор → Шаги и вес»): шагов в день и вес (null — убрать цель).
+        steps_goal: z.coerce.number().int().min(1000).max(100_000).optional(),
+        weight_goal: z.number().min(20).max(400).transform((v) => Math.round(v * 10) / 10).nullable().optional(),
       }), await readJson(req));
       if (b.event_reminders !== undefined) b.event_reminders = remindText(b.event_reminders);
       if ((b.habit_last ?? u.habit_last) <= (b.habit_first ?? u.habit_first)) throw new HttpError(400, "второй вопрос про привычки — позже первого");
@@ -1578,6 +1581,28 @@ export function createApi(deps: ApiDeps) {
         keys: await store.metricKeys(u.id),
         rows: await store.metricsRange(u.id, q("from") ?? addDays(today, -30), q("to") ?? today, q("key")),
       };
+    }
+    // Вес и шаги за день с сайта («+» в «Обзоре → Шаги и вес»): одно значение на день — прежние за этот день (с айфона, из сообщения)
+    // уходят в удалённые, вместо них одна запись. «Отменить» (POST /api/undo, номер в undo) возвращает прежние и убирает новую.
+    if (m === "POST" && p === "/api/metrics/day") {
+      const b = parseBody(z.object({
+        key: z.enum(["weight", "steps"]),
+        value: z.number(),
+        day: z.string().refine((d) => isDayKey(d) && d <= today, "день — не позже сегодня").optional(),
+      }).refine((x) => (x.key === "weight" ? x.value >= 20 && x.value <= 400 : Number.isInteger(x.value) && x.value >= 0 && x.value <= 200_000),
+        "вес — от 20 до 400 кг, шаги — целое от 0 до 200 000"), await readJson(req));
+      const day = b.day ?? today;
+      const value = b.key === "weight" ? Math.round(b.value * 10) / 10 : b.value;
+      const what = b.key === "weight" ? `Вес ${String(value).replace(".", ",")} кг` : `Шаги ${value.toLocaleString("ru-RU")}`;
+      const undo = await pipeline.manual(u, `${what}, ${shortDay(day)}`, async (log) => {
+        for (const x of await store.metricsRange(u.id, day, day, b.key)) { await log("metrics", x.id, { deleted: 0 }); await store.setMetricDeleted(x.id, true); }
+        const id = await store.addMetric({
+          user_id: u.id, day_key: day, key: b.key, label: b.key === "weight" ? "Вес" : "Шаги", value, unit: b.key === "weight" ? "кг" : "",
+          note: "", source: "manual", message_id: null,
+        });
+        await log("metrics", id, undefined);
+      });
+      return { day, key: b.key, value, undo };
     }
     // Шаги с айфона (Быстрые команды): {steps, day?}. Одно значение на день — повтор заменяет.
     if (m === "POST" && p === "/api/steps") {

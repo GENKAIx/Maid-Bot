@@ -46,26 +46,34 @@ function Col({ i, w, hover, setHover, future, children }: {
   );
 }
 
-export function Bars({ bars, color = "var(--accent)", format = (v: number) => String(v), height = 140, goal }: {
-  bars: Bar[]; color?: string; format?: (v: number) => string; height?: number; goal?: number;
+/** Столбики по дням или периодам. goal — пунктир на этой высоте. aim — goal это цель (шаги): у пунктира подпись «цель …»,
+ *  столбик ниже цели бледнее, в подсказке «✓ цель есть» или «до цели …» (30.11.2026, макет v6 «d-body»). */
+export function Bars({ bars, color = "var(--accent)", format = (v: number) => String(v), height = 140, goal, aim = false }: {
+  bars: Bar[]; color?: string; format?: (v: number) => string; height?: number; goal?: number; aim?: boolean;
 }) {
+  const target = aim ? goal : undefined;
   const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(goal ?? 0, ...bars.map((b) => b.value), 1);
+  // У цели запас сверху: подпись «цель …» над пунктиром не вылезает из поля.
+  const max = Math.max(goal ?? 0, ...bars.map((b) => b.value), 1) * (target !== undefined ? 1.15 : 1);
   const w = 100 / bars.length;
   const labels = barLabels(bars.map((b) => b.label), -1);
   const bt = useBarTip(hover, bars.length, hover !== null && bars[hover] ? bars[hover].value / max : 0);
   return (
     <div className="chart">
       <div ref={bt.area} className="chart-area" style={{ height }} onMouseLeave={() => setHover(null)}>
-        {goal !== undefined && <div className="chart-goal" style={{ bottom: `${(goal / max) * 100}%` }} title={`цель ${format(goal)}`} />}
+        {goal !== undefined && <div className={`chart-goal${target !== undefined ? " labeled" : ""}`} style={{ bottom: `${(goal / max) * 100}%` }}>{target !== undefined && <span>цель {format(target)}</span>}</div>}
         {bars.map((b, i) => (
           <Col key={i} i={i} w={w} hover={hover} setHover={setHover} future={b.future}>
-            <div className="chart-bar" style={{ height: `${(b.value / max) * 100}%`, background: b.value ? color : "transparent", animationDelay: `${i * 12}ms` }} />
+            <div className="chart-bar" style={{
+              height: `${(b.value / max) * 100}%`, animationDelay: `${i * 12}ms`,
+              background: !b.value ? "transparent" : target !== undefined && b.value < target ? `color-mix(in srgb, ${color} 40%, transparent)` : color,
+            }} />
           </Col>
         ))}
         {hover !== null && bars[hover] && (
           <div ref={bt.tip} className="chart-tip" style={bt.style}>
             <b>{format(bars[hover].value)}</b> · {bars[hover].title ?? bars[hover].label}
+            {target !== undefined && `\n${bars[hover].value >= target ? "✓ цель есть" : `до цели ${format(target - bars[hover].value)}`}`}
           </div>
         )}
       </div>
