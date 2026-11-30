@@ -634,21 +634,24 @@ function placeBeside() {
 let besideNext = null; // куда встать, когда окно спрячет содержимое
 let besideShow = null; // окно встало — осталось сказать ему «выезжай»
 let besideTimer = null;
-/** Содержимое спрятано (или окно не ответило за 400 мс): показать окно, поставить на место и, если режим «вниз» не меняется, выезжать. */
+/** Содержимое спрятано (или окно не ответило за 400 мс): поставить окно на место, показать и, если режим «вниз» не меняется,
+ *  выезжать. Сначала место, потом показ: окно, ещё не показанное или свёрнутое системой, появляется (и разворачивается) уже рядом
+ *  с главным окном, а не на прежнем месте. */
 function besideGo() {
   clearTimeout(besideTimer);
   const n = besideNext;
   besideNext = null;
   if (!n || !widget || widget.isDestroyed()) return;
-  reviveWidget("рядом с главным окном");
   settleTo(n.b, n.down);
+  reviveWidget("рядом с главным окном");
   besideShow = n;
   if (!pendingDown) besideIn();
 }
 ipcMain.on("beside-hidden", besideGo);
 /** Окно на месте — сказать, откуда выезжать: from — с какой стороны панели край, edge — его x в окне виджета. Рядом с окном — край
  *  главного окна (виджет справа — выезжает из-за его правого края); поверх окна (места рядом нет, окно во весь экран) спрятаться
- *  не за что — из-за края экрана, к которому виджет прижат. */
+ *  не за что — из-за внешнего края самой панели (у окна во весь экран это край экрана; слева панель стоит в 272 px от края экрана
+ *  под «Планы» — выезд на ширину панели, а не через пол-экрана). */
 function besideIn() {
   const n = besideShow;
   besideShow = null;
@@ -656,7 +659,7 @@ function besideIn() {
   const m = n.main, w = widget.getBounds(), right = n.p.side === "right";
   const over = n.p.panelX < m.x + m.width && n.p.panelX + PANEL_W > m.x;
   const from = over ? n.p.side : right ? "left" : "right";
-  const edge = over ? (right ? n.p.area.x + n.p.area.width : n.p.area.x) : right ? m.x + m.width : m.x;
+  const edge = over ? (right ? n.p.panelX + PANEL_W : n.p.panelX) : right ? m.x + m.width : m.x;
   widget.webContents.send("beside-in", { from, edge: edge - w.x });
 }
 // --- конец: виджет рядом с главным окном ---
@@ -786,7 +789,13 @@ function createWidget() {
   widget.on("moved", rememberWidget);
   widget.on("focus", () => flog("win-focus"));
   widget.on("blur", () => flog("win-blur"));
-  widget.on("closed", () => (widget = null));
+  widget.on("closed", () => {
+    widget = null;
+    // Закрыли посреди хода к главному окну — его флажки и таймер не должны достаться следующему окну, включённому обычным путём.
+    besideWait = false;
+    besideNext = besideShow = null;
+    clearTimeout(besideTimer);
+  });
   // Страница виджета упала или зависла — окно оставалось пустым и прозрачным, будто виджет пропал. Загружаем заново.
   widget.webContents.on("render-process-gone", (_e, d) => {
     maidLog("страница виджета упала:", d.reason, d.exitCode);

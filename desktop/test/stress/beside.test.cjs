@@ -158,3 +158,66 @@ test("свёрнутый у верха окна, режим «вниз» сме�
   const i = h.sent.findIndex((s) => s.channel === "beside-in"), d = h.sent.findLastIndex((s) => s.channel === "down-shown");
   assert.ok(d >= 0 && d < i, "сначала down-shown, потом beside-in");
 });
+
+test("выключенный виджет: окно не видно, пока содержимое не спрятано, и показывается уже на новом месте", async (t) => {
+  const h = await start(t, { widget: { show: false } });
+  await ask(h);
+  const w = h.widget();
+  w.emit("ready-to-show"); // страница нарисовала первый кадр — на прежнем месте окно не показывается
+  assert.equal(w.isVisible(), false, "после ready-to-show окно ещё не видно");
+  h.send("widget-fold", [false, 144, 131]);
+  assert.equal(w.isVisible(), false, "после widget-fold (содержимое ещё прячется) окно не видно");
+  const from = w.calls.length;
+  h.send("beside-hidden");
+  assert.equal(w.isVisible(), true, "содержимое спрятано — окно показано");
+  const calls = w.calls.slice(from);
+  assert.ok(calls.indexOf("setBounds") >= 0 && calls.indexOf("setBounds") < calls.indexOf("showInactive"), `сначала на место, потом показать: ${calls}`);
+  assert.equal(panelLeft(h), 200 + 1060 + GAP);
+});
+
+test("свёрнутое системой окно виджета: сначала встаёт на новое место, потом разворачивается", async (t) => {
+  const h = await start(t);
+  h.send("widget-fold", [false, 144, 131]);
+  const w = h.widget();
+  w.minimized = true;
+  w.visible = false;
+  const from = w.calls.length;
+  await beside(h);
+  const calls = w.calls.slice(from);
+  assert.ok(calls.indexOf("setBounds") >= 0 && calls.indexOf("setBounds") < calls.indexOf("showInactive"), `сначала на место, потом показать: ${calls}`);
+  assert.equal(w.isMinimized(), false);
+  assert.equal(panelLeft(h), 200 + 1060 + GAP);
+});
+
+test("закрыли окно виджета, пока он шёл к главному окну: включённый потом из меню — обычный показ на своём месте", async (t) => {
+  const h = await start(t, { widget: { show: false } });
+  await ask(h); // выключенный — ждёт отчёта окна (besideWait)
+  h.peek("toggleWidget(false)");
+  h.peek("toggleWidget(true)");
+  const w = h.widget(), place = w.getBounds();
+  w.emit("ready-to-show");
+  assert.equal(w.isVisible(), true, "включённый из меню показывается сразу");
+  h.send("widget-fold", [false, 144, 131]);
+  assert.equal(sentTo(h, "beside-hide").length, 0, "к главному окну не идёт");
+  assert.deepEqual(w.getBounds(), place);
+  // То же, если окно закрыли, пока оно прятало содержимое (besideNext и таймер на 400 мс).
+  await ask(h);
+  h.peek("toggleWidget(false)");
+  h.peek("toggleWidget(true)");
+  const w2 = h.widget(), place2 = w2.getBounds();
+  w2.emit("ready-to-show");
+  assert.equal(w2.isVisible(), true);
+  await h.wait(450);
+  assert.deepEqual(w2.getBounds(), place2, "таймер прежнего хода окно не двигает");
+  assert.equal(sentTo(h, "beside-in").length, 0);
+});
+
+test("поверх окна, прижат не к краю экрана: панель выезжает от своего края, а не через пол-экрана", async (t) => {
+  // Слева места больше, но панель не помещается ни с одной стороны: слева она стоит на 272 px от края экрана (место под «Планы»).
+  const h = await start(t, { main: { x: 300, y: 180, width: 1500, height: 700 } });
+  h.send("widget-fold", [false, 144, 131]);
+  await beside(h);
+  const x = h.widget().getBounds().x;
+  assert.equal(panelLeft(h), 272, "панель прижата к месту под «Планы»");
+  assert.deepEqual(sentTo(h, "beside-in").at(-1).args, [{ from: "left", edge: panelLeft(h) - x }], "край — левый край самой панели");
+});

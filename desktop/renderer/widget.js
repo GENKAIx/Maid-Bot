@@ -3147,7 +3147,7 @@ function dust(x, y) {
 // спрятанным, и main шлёт beside-in { from, edge }: панель (свёрнутый — карточка) выезжает из-за края главного окна (edge — его x
 // в окне виджета, from — с какой стороны панели он), срезанная по этому краю, будто лежала за окном; следом снизу из-за панели
 // целиком поднимается горничная — тот же подскок, что при разворачивании, и мягко садится; облачко, значки оповещений и
-// «Планы на день» проявляются после посадки. Всего ~0,75 с, только transform, clip-path и прозрачность.
+// «Планы на день» проявляются к посадке. Всего ~0,73 с, только transform, clip-path и прозрачность.
 // «Эффекты: тихо» или «меньше движения» — просто проявление за 180 мс.
 let besideRun = null; // остановить идущий выезд
 /** Выезд из-за края: tx0 — начальный сдвиг (панель целиком за краем), cut(tx) — срез панели при сдвиге tx (в её координатах),
@@ -3158,18 +3158,22 @@ function besideSlide(from, edge, left, right) {
   return { tx0, cut };
 }
 maid.on("beside-hide", () => {
-  besideRun?.();
   const st = $("#stage");
-  const seen = !document.hidden && !st.classList.contains("beside-hide");
+  // Щёлкнули снова посреди выезда (двойной щелчок): сначала спрятать, потом остановить выезд, — иначе в этот кадр панель, Рина
+  // и облачко встали бы на место целиком. Гаснуть тогда нечему — без угасания.
+  const seen = !besideRun && !document.hidden && !st.classList.contains("beside-hide");
   st.classList.add("beside-hide");
+  besideRun?.();
   let told = false;
   const tell = () => { if (!told) { told = true; maid.besideHidden(); } };
-  if (!seen) return void tell();
-  // Погасло — ответ, когда пустой кадр уже на экране (два кадра; окно без отрисовки — через 100 мс).
-  st.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-in" }).onfinish = () => {
+  // Ответ — когда пустой кадр уже на экране (два кадра; окно без отрисовки — через 100 мс): и без угасания, чтобы окно не встало
+  // на новое место (не показалось, не развернулось) с прежним кадром.
+  const after = () => {
     requestAnimationFrame(() => requestAnimationFrame(tell));
     setTimeout(tell, 100);
   };
+  if (!seen) return void after();
+  st.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-in" }).onfinish = after;
 });
 maid.on("beside-in", besideEnter);
 function besideEnter(o) {
@@ -3192,7 +3196,9 @@ function besideEnter(o) {
     st.classList.remove("beside-hide");
     return void setTimeout(() => besideRun === stop && stop(), 400);
   }
-  const SLIDE = 380, RISE_AT = 260, RISE = 480; // мс: панель выезжает; горничная — следом, с небольшим нахлёстом
+  // мс: панель выезжает; горничная — следом, пока панель ещё доезжает (её кривая почти вся проходит за первые 160 мс — позже
+  // был бы провал, когда ничего не движется); облачко и значки — за FADE мс, начиная чуть до посадки (последние px подскока).
+  const SLIDE = 380, RISE_AT = 170, RISE = 480, FADE = 140, FADE_EARLY = 60;
   const panel = collapsed ? $("#mini") : $("#w");
   const r = panel.getBoundingClientRect();
   const s = besideSlide(o?.from === "right" ? "right" : "left", Number(o?.edge) || 0, r.left, r.right);
@@ -3214,10 +3220,11 @@ function besideEnter(o) {
     ], { duration: RISE, delay: RISE_AT, fill: "backwards" });
     landed = RISE_AT + RISE;
   }
-  // Облачко и остальное над панелью — после посадки (от прозрачного к своему обычному виду).
-  for (const el of [$("#bubble"), $("#inbox"), $("#courses"), $("#planClock")]) run(el, [{ opacity: 0, offset: 0 }], { duration: 200, delay: landed, fill: "backwards" });
+  // Облачко и остальное над панелью — после посадки (от прозрачного к своему обычному виду); всё вместе ~0,73 с.
+  const fadeAt = Math.max(SLIDE, landed - FADE_EARLY);
+  for (const el of [$("#bubble"), $("#inbox"), $("#courses"), $("#planClock")]) run(el, [{ opacity: 0, offset: 0 }], { duration: FADE, delay: fadeAt, fill: "backwards" });
   st.classList.remove("beside-hide"); // в том же кадре, что начался выезд: на месте виджет не мелькает
-  setTimeout(() => besideRun === stop && stop(), landed + 400);
+  setTimeout(() => besideRun === stop && stop(), fadeAt + FADE + 100); // всё доехало и проявилось — выезд кончился
 }
 
 // --- настройки виджета ---

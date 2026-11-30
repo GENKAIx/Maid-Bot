@@ -53,6 +53,9 @@ ok(/setTimeout\(besideGo, 400\)/.test(pb), "placeBeside: окно не отве�
 ok(/ipcMain\.on\("beside-hidden", besideGo\)/.test(main), "main.js: beside-hidden → besideGo");
 const go = cut(main, "function besideGo", "\n}\n");
 ok(/reviveWidget\(/.test(go) && /settleTo\(/.test(go) && /besideIn\(\)/.test(go), "besideGo: показать, поставить, выезжать");
+ok(go.indexOf("settleTo(") >= 0 && go.indexOf("settleTo(") < go.indexOf("reviveWidget("), "besideGo: сначала на место, потом показать (не показанное и свёрнутое — не на прежнем месте)");
+const closed = cut(main, 'widget.on("closed"', "});");
+ok(["besideWait = false", "besideNext = besideShow = null", "clearTimeout(besideTimer)"].every((x) => closed.includes(x)), "createWidget: окно закрыли — флажки хода к главному окну сброшены");
 ok(/if \(!pendingDown\) besideIn\(\)/.test(go), "besideGo: при смене режима «вниз» выезд — после placeDown");
 ok(/besideIn\(\)/.test(cut(main, "function placeDown", "\n}\n")), "placeDown: выезд после перестановки карточки");
 const bi = cut(main, "function besideIn", "\n}\n");
@@ -71,9 +74,18 @@ ok(/cfg\.fx === "quiet" \|\| matchMedia\("\(prefers-reduced-motion: reduce\)"\)\
 ok(/collapsed \? \$\("#mini"\) : \$\("#w"\)/.test(enter), "besideEnter: свёрнутый — выезжает карточка");
 ok(/besideSlide\(/.test(enter) && /clipPath/.test(enter) && /translateX/.test(enter), "besideEnter: панель едет и срезана по краю");
 ok(/translateY/.test(enter) && /scale\(\.98, 1\.03\)/.test(enter), "besideEnter: Рина поднимается с тем же подскоком, что при разворачивании");
-ok(/#bubble/.test(enter) || /bubble/.test(enter), "besideEnter: облачко ждёт посадки");
+ok(/fadeAt = Math\.max\(SLIDE, landed - FADE_EARLY\)/.test(enter) && /\[\$\("#bubble"\)[^\n]*delay: fadeAt/.test(enter), "besideEnter: облачко и значки проявляются к посадке Рины");
+const nums = Object.fromEntries([...enter.matchAll(/\b(SLIDE|RISE_AT|RISE|FADE|FADE_EARLY) = (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+ok(nums.RISE_AT <= 180, `besideEnter: Рина поднимается, пока панель ещё доезжает (RISE_AT ${nums.RISE_AT})`);
+const total = Math.max(nums.SLIDE, nums.RISE_AT + nums.RISE - nums.FADE_EARLY) + nums.FADE;
+ok(total >= 500 && total <= 800, `besideEnter: всё появление 0,5–0,8 с (${total} мс)`);
 ok(/classList\.remove\("beside-hide"\)/.test(enter), "besideEnter: содержимое открывается в том же кадре, что начинается выезд");
 ok(/\.stage\.beside-hide \{ opacity: 0; \}/.test(css), "style.css: .stage.beside-hide");
+// Щелчок посреди выезда: сначала спрятать (класс), потом остановить выезд — иначе кадр, где всё на месте целиком; ответ — после кадра.
+const hide = cut(widget, 'maid.on("beside-hide"', "\n});\n");
+ok(hide && hide.indexOf('classList.add("beside-hide")') >= 0 && hide.indexOf('classList.add("beside-hide")') < hide.indexOf("besideRun?.()"), "beside-hide: сначала спрятать, потом остановить выезд");
+ok(/const seen = !besideRun &&/.test(hide), "beside-hide: посреди выезда — без угасания");
+ok(/if \(!seen\) return void after\(\)/.test(hide) && /requestAnimationFrame\(\(\) => requestAnimationFrame\(tell\)\)/.test(hide), "beside-hide: и без угасания ответ — после нарисованного кадра");
 ok(/besideRun\?\.\(\)/.test(widget.match(/\nfunction foldAnimated\([^]*?\n\}\r?\n/)?.[0] ?? ""), "foldAnimated: свёртка посреди выезда его останавливает");
 
 console.log(`${n - bad}/${n}`);
