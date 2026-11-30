@@ -79,6 +79,8 @@
         <!-- Готовые фразы над пустой строкой в фокусе (hints.js): вопрос уходит сразу, заготовка встаёт в строку. -->
         <div class="hints hidden" id="chatHints" aria-label="Что можно сказать горничной"></div>
         <!-- Метки, пока пишешь (marks.js): какой день, время, сумма поняла строка — до Enter, без модели. -->
+        <!-- Не та раскладка (layout.js): «[jxe» → «хочу…» — плашка с русским текстом, щелчок заменяет строку. Тогда меток нет. -->
+        <div class="layout-fix hidden" id="chatLayout"></div>
         <div class="draft-marks hidden" id="chatMarks"></div>
         <div class="pics hidden" id="chatPics" title="Картинки уйдут вместе с сообщением"></div>
         <div class="rec-bar" aria-live="polite">
@@ -120,6 +122,7 @@
   <canvas class="veil" id="veil" aria-hidden="true"></canvas>
   <script src="inbox.js"></script>
   <script src="marks.js"></script>
+  <script src="layout.js"></script>
   <script src="amend.js"></script>
   <script src="look.js"></script>
   <script src="maidlook.js"></script>

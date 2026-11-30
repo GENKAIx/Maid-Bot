@@ -1597,7 +1597,13 @@ function micCheck() {
 // Кнопка справа: пусто — микрофон; есть текст или картинки, или идёт запись — превращается в «отправить».
 // Метки над строкой, пока пишешь (marks.js): какой день, время и сумму поняла строка. День — сервера (data.day), время — на часах.
 // Прячутся при записи голоса и открытой истории (style.css). На свёрнутой карточке меток нет: там им нет места.
+// Строка набрана не в той раскладке (layout.js) — вместо меток плашка с русским текстом; щелчок заменяет строку (Ctrl+Z — назад).
 function syncMarks() {
+  if (typeof layoutShow === "function" && layoutShow($("#chatLayout"), chatInput, () => fitChat())) {
+    $("#chatMarks").classList.add("hidden");
+    $("#chatMarks").dataset.key = "";
+    return;
+  }
   if (typeof draftMarksShow !== "function") return;
   draftMarksShow($("#chatMarks"), chatInput.value, data?.day ? { ...draftNow(), today: data.day } : draftNow());
 }

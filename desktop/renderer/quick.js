@@ -5,12 +5,19 @@ let last = null;
 maid.on("quick-open", () => { t.value = ""; out.textContent = ""; attach(null); syncMarks(); t.focus(); });
 // Метки (marks.js): пока пишешь — какой день, время и сумму поняла строка, на месте строки ответа; стёрли текст — снова ответ.
 // День — на часах компьютера: у окна быстрой записи нет данных дня с сервера.
+// Набрано не в той раскладке (layout.js) — на этом месте плашка с русским текстом, щелчок заменяет строку; меток тогда нет.
 function syncMarks() {
+  if (layoutShow($("#layout"), t, () => t.focus())) {
+    $("#marks").classList.add("hidden");
+    $("#marks").dataset.key = "";
+    return out.classList.add("hidden");
+  }
   out.classList.toggle("hidden", draftMarksShow($("#marks"), t.value, draftNow()));
 }
 // Свежая строка ответа («…», ответ, ошибка, «картинка приложена») важнее меток: пока её не сменил ввод, меток нет.
 function showOut() {
   $("#marks").classList.add("hidden");
+  $("#layout").classList.add("hidden");
   out.classList.remove("hidden");
 }
 t.addEventListener("input", syncMarks);

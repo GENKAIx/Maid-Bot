@@ -383,6 +383,20 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .dmark.bad { border-color: rgba(240, 100, 100, .55); background: rgba(240, 100, 100, .16); color: #ffb3b3; }
 .q .draft-marks { margin-top: 8px; max-height: 24px; }
 @media (prefers-reduced-motion: reduce) { .dmark { animation: none; } }
+/* Не та раскладка (layout.js): одна плашка над строкой вместо меток — «РУ хочу посмотреть аниме», щелчок заменяет текст строки.
+   Акцент виджета (действие), одна строка, длинное — многоточием; в быстрой записи — на месте строки ответа. */
+.layout-fix { flex: 0 0 100%; min-width: 0; display: flex; }
+.layout-fix.hidden, .recording > .layout-fix, #w.hist-open .layout-fix { display: none; }
+.q .layout-fix { margin-top: 8px; }
+.layout-fix button.lfix { flex: 0 1 auto; min-width: 0; max-width: 100%; width: auto; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px;
+  border-radius: 13px; border: 1px solid rgba(183, 156, 255, .55); background: rgba(183, 156, 255, .16); color: #f1eef8; font: inherit;
+  font-size: 12.5px; font-weight: 600; cursor: pointer; animation: hintsIn .16s ease-out both; }
+.layout-fix button.lfix:hover { border-color: var(--accent); background: rgba(183, 156, 255, .28); color: #fff; }
+.layout-fix button.lfix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.layout-fix .lfix svg { flex: none; color: var(--accent); }
+.layout-fix .lfix-k { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--accent); }
+.layout-fix .lfix-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .layout-fix button.lfix { animation: none; } }
 .chat .outbox { display: flex; flex-direction: column; gap: 4px; }
 .chat .ob-row { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 4px 3px 10px; border-radius: 10px; background: rgba(183, 156, 255, .12); font-size: 12.5px; }
 .chat .ob-row.later { background: rgba(255, 255, 255, .06); color: var(--muted); }
