@@ -18,7 +18,7 @@ const head = panel.slice(0, panel.indexOf("// --- вид ---"));
 const ctx = { matchMedia: () => ({ matches: false }), performance, requestAnimationFrame: () => 0 };
 vm.createContext(ctx);
 try {
-  vm.runInContext(`${pick(common, /\nconst esc = .*/, "esc")}\n${charts}\n${head}\nthis.api = { lpFmt, lpPeriod, lpClock, lpNightsSvg, lpChartSvg, lpBarsSvg, lpLineSvg, lpDotsSvg, lpChartLabel, lpStepMs, lpHoldMs, lpFinalMs, lpStepsOf, LP_MODES, LP_QUEUE, LP_SHOWN };`, ctx);
+  vm.runInContext(`${pick(common, /\nconst esc = .*/, "esc")}\n${charts}\n${head}\nthis.api = { lpFmt, lpPeriod, lpClock, lpNightsSvg, lpNightLine, lpChartSvg, lpBarsSvg, lpLineSvg, lpDotsSvg, lpChartLabel, lpStepMs, lpHoldMs, lpFinalMs, lpStepsOf, LP_MODES, LP_QUEUE, LP_SHOWN };`, ctx);
 } catch (e) {
   check(false, `код не разобрался: ${e?.message ?? e}`);
 }
@@ -77,16 +77,20 @@ check(!/class="([^"]* )?mini[ "]/.test(a.lpBarsSvg(ch, { mini: true }) + a.lpLin
   "у мини-графика нет класса mini (это свёрнутая карточка — ящик раздувался)");
 check(/сегодня 7 ч 20 мин/.test(a.lpChartLabel({ title: "Сон · 7 дней", chart: ch })), "текст графика для диктора");
 
-// Полосы ночей (решение владельца 01.12.2026): полоса от отбоя до подъёма, ночь без времени — чёрточка, подписана только сегодняшняя.
+// Полосы ночей (решения владельца 01.12.2026): день — строка, полоса от отбоя до подъёма, шкала сверху; ночь без времени — чёрточка.
 check(a.lpClock(1 + 10 / 60) === "1:10" && a.lpClock(23.999) === "0:00" && a.lpClock(8.25) === "8:15", "время суток");
 const nights = { type: "nights", fmt: "hm", today: "2026-11-30", todayFrom: 0, better: "up",
   points: [{ day: "2026-11-28", v: 420, a: 6.5, b: 13.5 }, { day: "2026-11-29", v: 400 }, { day: "2026-11-30", v: 440, a: 7.17, b: 14.5 }] };
 const ns = a.lpChartSvg(nights);
 check(/class="lp-night today grow"/.test(ns) && (ns.match(/class="lp-night/g) ?? []).length === 2, "полосы: сегодня вытягивается, ночь без времени — без полосы");
-check(/6 ч 40 мин, время не записано/.test(ns) && /1:10–8:30/.test(ns) && (ns.match(/class="lp-val/g) ?? []).length === 1, "без времени — в подсказке часы; подписана только сегодняшняя ночь");
-check(/class="lp-tick"[^>]*>0:00</.test(ns) && !/style=/.test(ns), "ось времени, без style=");
+check(/6 ч 40 мин, время не записано/.test(ns) && !/class="lp-val/.test(ns), "без времени — в подсказке часы; время сегодняшней ночи — не на графике");
+check(/class="lp-tick" x="[\d.]+" y="9" text-anchor="middle">0:00</.test(ns) && /<line class="lp-grid" x1="([\d.]+)" x2="\1"/.test(ns), "шкала времени сверху, линии сетки вертикальные");
+check(a.lpNightLine(nights, { bed: 1 + 5 / 60, wake: 8.25 }) === "Сегодня <b>1:10–8:30</b> · обычно ~1:05–8:15" && a.lpNightLine({ ...nights, points: nights.points.slice(0, 2) }, { bed: 1, wake: 8 }) === "Обычно ~1:00–8:00", "строка под графиком");
+const mini = a.lpNightsSvg(nights, { w: 150, mini: true, usual: { bed: 1 + 5 / 60, wake: 8.25 } });
+check(/class="lp-usual"/.test(mini) && /class="lp-night today grow"/.test(mini) && />1:10</.test(mini) && />8:30</.test(mini) && /обычно 1:05–8:15/.test(mini) && /lp-mini/.test(mini), "ящик: сегодняшняя ночь со временем на концах поверх обычной");
+check(!/style=/.test(ns + mini), "без style=");
 check((a.lpChartSvg({ ...nights, todayFrom: undefined }).match(/class="lp-night[^"]*rise/g) ?? []).length === 2, "ответ: полосы встают по очереди");
-check(/Ложусь ~\$\{lpClock\(p\.times\.bed\)\} · Встаю ~\$\{lpClock\(p\.times\.wake\)\}/.test(panel), "строка «Ложусь ~ · Встаю ~»");
+check(/lpNightLine\(p\.chart, p\.times\)/.test(panel) && /usual: p\.times/.test(panel), "строка и ящик берут обычное время из times");
 
 // Разметка и подключение.
 const order = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
