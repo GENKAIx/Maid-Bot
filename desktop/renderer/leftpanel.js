@@ -47,17 +47,20 @@ function lpHoldMs(p, still) {
 function lpFinalMs(p, folded, still) {
   return folded ? lpHoldMs(p, still) : LP_SHOWN;
 }
-// Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи; 2 — вес, траты, привычка после записи.
+// Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи; 2 — вес, траты, привычка после записи;
+// 3 — ответы на вопрос (шаги, сон, игры, задачи); 4 — очередь «несколько дел» (Вариант А), план — шагом только в ней.
 // Ключ — p.key; у привычки — «habit», у ответа на вопрос — «answer:» + ключ. Очередь «несколько дел» (panels) — LP_QUEUE.
-const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks"]);
-const LP_QUEUE = false;
+const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks", "plans"]);
+const LP_QUEUE = true;
 const lpModeKey = (p) => (p.answer ? "answer:" : "") + (p.mode === "habit" ? "habit" : p.key);
 /** Шаги из ответа сервера: panels (очередь) или panel; не больше LP_MAX, невключённые режимы — мимо. */
 function lpStepsOf(r) {
   const many = Array.isArray(r?.panels);
   if (many && !LP_QUEUE) return [];
   const list = many ? r.panels : r?.panel ? [r.panel] : [];
-  return list.filter((p) => p && typeof p.key === "string" && LP_MODES.has(lpModeKey(p))).slice(0, LP_MAX);
+  const steps = list.filter((p) => p && typeof p.key === "string" && LP_MODES.has(lpModeKey(p))).slice(0, LP_MAX);
+  // Один план без других дел — не режим: «Планы» выезжают сами, как раньше.
+  return steps.length === 1 && steps[0].mode === "plans" ? [] : steps;
 }
 
 // --- вид ---
@@ -68,7 +71,7 @@ function lpStepsHtml() {
 }
 function lpHeadHtml(p, folded) {
   const full = p.full ? `<button type="button" class="lp-btn lp-full" title="Открыть полностью · ${esc(p.full.label)}" aria-label="Открыть полностью: ${esc(p.full.label)}">${LP_ICON_FULL}</button>` : "";
-  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(p.title)}</b>${lpStepsHtml()}`
+  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(lp?.steps.length > 1 ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
     + (folded ? "" : `<button type="button" class="lp-plans hidden" title="Показать «Планы дня»">Планы изменились</button>${full}<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}</button>`)
     + "</div>";
 }
@@ -138,7 +141,7 @@ function lpDraw(dir = 0) {
   fresh.innerHTML = lpHeadHtml(p, folded);
   const nh = fresh.firstElementChild;
   if (head) head.replaceWith(nh); else box.prepend(nh);
-  if (dir && oldTitle !== p.title) nh.querySelector(".lp-title").classList.add("swap");
+  if (dir && oldTitle !== nh.querySelector(".lp-title").textContent) nh.querySelector(".lp-title").classList.add("swap");
   if (lp.plansDay && !folded) nh.querySelector(".lp-plans")?.classList.remove("hidden");
   const pages = box.querySelector(".lp-pages");
   if (old && dir && !lpStill()) {
@@ -147,6 +150,7 @@ function lpDraw(dir = 0) {
   } else old?.remove();
   pages.append(page);
   lpStyle(box);
+  lpQueueH(box);
   lpSize();
   // Числа бегут после выезда (0,45 с); без движения — сразу итог (lpCount).
   const delay = lpStill() ? 0 : dir ? 520 : 450;
@@ -159,6 +163,27 @@ function lpDraw(dir = 0) {
   if (tv && p.chart?.todayFrom != null) setTimeout(() => lpCount(tv, p.chart.todayFrom, Number(tv.dataset.count), p.chart.fmt), delay);
   lpChips();
   lpBar();
+}
+/** Очередь в ящике — одной высоты, по самому высокому шагу (ревью: ящик не прыгает между шагами). Меряется один раз, вне экрана. */
+function lpQueueH(box) {
+  if (!lp.folded || lp.steps.length < 2) return void (box.style.minHeight = "");
+  if (lp.queueH) return;
+  const probe = document.createElement("div");
+  probe.className = "lp folded-box lp-probe";
+  probe.setAttribute("aria-hidden", "true");
+  box.parentElement.append(probe);
+  const at = lp.i;
+  let hi = 0;
+  for (let k = 0; k < lp.steps.length; k++) {
+    lp.i = k;
+    probe.innerHTML = `${lpHeadHtml(lp.steps[k], true)}<div class="lp-pages"><div class="lp-page">${lpPageHtml(lp.steps[k], true)}</div></div>`;
+    lpStyle(probe);
+    hi = Math.max(hi, probe.offsetHeight);
+  }
+  lp.i = at;
+  probe.remove();
+  lp.queueH = hi;
+  box.style.minHeight = `${hi}px`;
 }
 /** Высота — по содержимому (шапка, график, числа ≈ 300 px), низом вровень с карточкой; не выше окна. */
 function lpSize() {
@@ -348,3 +373,14 @@ document.addEventListener("keydown", (e) => {
 // Взялись за саму панель виджета — она ваша: «✕ свернёт обратно» больше не действует, разворот запоминается.
 $("#w").addEventListener("pointerdown", () => { if (lpFoldBack) { lpFoldBack = false; saveFold(); } });
 new ResizeObserver(() => { if (lp?.folded) syncDrawer(); }).observe(lpBoxEl);
+// Запись пришла, пока виджет сворачивался (.fold-anim — панели нет, мерка 0): свёртка кончилась — перемерить очередь и поднять карточку.
+let lpFoldAnim = false;
+new MutationObserver(() => {
+  const now = $("#stage").classList.contains("fold-anim");
+  if (lpFoldAnim && !now && lp?.folded) {
+    lp.queueH = 0;
+    lpQueueH(lpBox());
+    syncDrawer();
+  }
+  lpFoldAnim = now;
+}).observe($("#stage"), { attributes: true, attributeFilter: ["class"] });

@@ -50,6 +50,14 @@ check(a.lpStepsOf({ panel: { mode: "habit", key: "habit:7" } }).length === 1, "�
 check(["answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks"].every((k) => a.LP_MODES.has(k)), "режимы ответа включены");
 check(a.lpStepsOf({ panel: { mode: "activity", key: "games", answer: true } }).length === 1 && a.lpStepsOf({ panel: { mode: "metric", key: "metric:steps" } }).length === 0, "игры — ответом; шаги после записи — без панели");
 check(/querySelectorAll\("\[data-count\]\[data-from\]"\)/.test(panel), "подпись столбика не попадает в общий счёт чисел (было «—» в ответе)");
+// Пачка 4: очередь «несколько дел» (Вариант А).
+check(a.LP_QUEUE === true && a.LP_MODES.has("plans"), "очередь включена, план — её шаг");
+const q = a.lpStepsOf({ panels: [{ mode: "plans", key: "plans" }, sleep, { mode: "money", key: "money" }, { mode: "weird", key: "weird" }, { mode: "habit", key: "habit:1" }, { mode: "money", key: "money" }] });
+check(q.length === 4 && q[0].key === "plans" && q[3].mode === "habit", "очередь: по порядку, незнакомое мимо, не больше четырёх");
+check(a.lpStepsOf({ panels: [{ mode: "plans", key: "plans" }, { mode: "weird", key: "weird" }] }).length === 0, "остался один план — не режим: «Планы» выезжают сами");
+check(/function lpQueueH\(box\)/.test(panel) && /box\.style\.minHeight = `\$\{hi\}px`/.test(panel) && /\.lp\.lp-probe \{ visibility: hidden;/.test(css), "ящик очереди — одной высоты по самому высокому шагу");
+check(/attributeFilter: \["class"\]/.test(panel) && /lp\.queueH = 0;\n    lpQueueH\(lpBox\(\)\);\n    syncDrawer\(\);/.test(panel), "запись во время свёртки — перемерить ящик по её концу");
+check(/p\.title\.split\(" · "\)\[0\]/.test(panel), "в очереди название без « · 7 дней»");
 const wl = a.lpLineSvg({ type: "line", fmt: "kg", today: "2026-11-30", better: "down", points: [{ day: "2026-11-29", v: 72.4 }, { day: "2026-11-30", v: 71.8 }] });
 check(/text-anchor="end"/.test(wl), "подпись веса — левее точки, не на линии");
 

@@ -1630,6 +1630,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .stage.folded .lp.hidden { transform: translateY(-16px) scaleY(.88); }
 .stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)) .lp { bottom: 38px; }
 .stage.fold-anim .lp { display: none; }
+.lp.lp-probe { visibility: hidden; pointer-events: none; transition: none; }
 .lp-head { display: flex; align-items: center; gap: 7px; min-height: 26px; flex: none; }
 .stage.folded .lp-head { min-height: 18px; }
 .lp-mdot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--mc, var(--accent)); transition: background .3s; }
