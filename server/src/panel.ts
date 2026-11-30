@@ -1,7 +1,7 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
 import { habitStats } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
-import { NIGHT_START, nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
+import { nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
 import { addDays, dayKey } from "./time.ts";
 
 // Контекстная левая панель виджета (ревью docs/review/ревью-левой-панели-v3-2026-11-30.html, решения владельца 30.11.2026):
@@ -47,8 +47,6 @@ export interface Panel {
   empty?: string;
   /** Строка под графиком: категории трат за сегодня («Кафе 350 ₽»). */
   cats?: { name: string; v: number }[];
-  /** Полосы ночей: обычное время отбоя и подъёма за эти дни (часы суток 0..24) — строка «Ложусь ~0:40 · Встаю ~8:10». */
-  times?: { bed: number; wake: number };
   /** Огонёк серии привычки: было → стало. */
   streak?: { from: number; to: number; best: number };
   /** ⤢ «Открыть полностью»: раздел сайта (в программе на ПК — главное окно). */
@@ -140,10 +138,11 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
   } else {
     const all = have.map((p) => p.v!);
     numbers.push({ label: "В среднем", v: round(avg(all), view.fmt), fmt: view.fmt });
-    if (todayV != null && others.length) {
+    // Сон — без «К обычному» (решение владельца 01.12.2026: непонятно, что значит «+9 мин»).
+    if (todayV != null && others.length && key !== "sleep_hours") {
       const d = todayV - avg(others);
       numbers.push({ label: "К обычному", v: round(d, view.fmt), fmt: view.fmt, sign: true, delta: deltaOf(d, better) });
-    } else if (!answer) numbers.push({ label: "Лучший", v: Math.max(...all), fmt: view.fmt });
+    } else if (!answer && key !== "sleep_hours") numbers.push({ label: "Лучший", v: Math.max(...all), fmt: view.fmt });
     if (answer) numbers.push({ label: "Всего", v: round(all.reduce((a, b) => a + b, 0), view.fmt), fmt: view.fmt });
   }
   // Сон: где в записях есть время отбоя и подъёма — полосы ночей (после записи — если оно есть у сегодняшней ночи,
@@ -152,10 +151,8 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
     const nights = await sleepNights(s, u, from, today, now);
     const known = points.filter((p) => nights.has(p.day));
     if (answer ? known.length >= FEW : nights.has(today)) {
-      const spans = [...nights.values()];
-      const mean = (i: 0 | 1) => (avg(spans.map((x) => x[i])) + NIGHT_START) % 24;
       return {
-        ...base, numbers, times: { bed: (Math.round(mean(0) * 12) / 12) % 24, wake: (Math.round(mean(1) * 12) / 12) % 24 }, // «около» — до 5 минут
+        ...base, numbers,
         chart: {
           type: "nights", fmt: view.fmt, today, better, ...(answer ? {} : { todayFrom: val(before.get(today)) ?? 0 }),
           points: points.map((p) => { const x = nights.get(p.day); return x ? { ...p, a: x[0], b: x[1] } : p; }),

@@ -38,9 +38,7 @@ test("сон записан — панель «Сон · 7 дней»: мину�
   assert.equal(p.chart?.points[0].v, null, "в день без записи — пусто, не ноль");
   assert.equal(p.chart?.todayFrom, 0, "до записи сегодня сна не было");
   assert.deepEqual(p.chart?.goal, { v: 480, label: "норма 8 ч" });
-  const usual = p.numbers.find((n) => n.label === "К обычному")!;
-  assert.equal(usual.v, 20);
-  assert.equal(usual.delta, "good");
+  assert.deepEqual(p.numbers.map((n) => n.label), ["В среднем"], "у сна нет «К обычному» (решение владельца 01.12.2026)");
   assert.equal(p.full.href, "/stats/sleep");
   assert.equal(p.compact.hold_ms, 2000);
   assert.equal(p.change?.label, "Сон");
@@ -55,7 +53,7 @@ test("время сна из записи: «лёг в 1:10, встал в 8:30�
   assert.equal(nightSpan({ hours: 7 }), null, "только часы — времени нет, не выдумываем");
 });
 
-test("сон со временем — полосы ночей: a/b у дней с временем, «ложусь / встаю» около, ночь без времени — без полосы", async () => {
+test("сон со временем — полосы ночей: a/b у дней с временем, ночь без времени — без полосы", async () => {
   const { store, u, pipe } = await setup([{ metrics: [{ key: "sleep_hours", label: "Сон", value: 7.3333, unit: "ч" }], diary: [{ section: "sleep", text: "лёг в 1:10, встал в 8:30" }], summary: "s" }]);
   for (let i = 1; i <= 5; i++) await sleep(store, u.id, addDays(DAY, -i), 7);
   await store.addDiary(u.id, addDays(DAY, -1), "sleep", "лёг в 0:50, встал в 7:50", null);
@@ -67,8 +65,7 @@ test("сон со временем — полосы ночей: a/b у дней 
   assert.deepEqual([today.a, today.b, today.v], [7.17, 14.5, 440], "1:10 → 7,17 ч от 18:00");
   assert.equal(ch.points[3].a, undefined, "ночь без времени — без полосы");
   assert.equal(ch.todayFrom, 0, "запись: сегодняшняя полоса вытягивается");
-  assert.deepEqual(r.panel!.times, { bed: 1, wake: 8 + 5 / 60 }, "около — до 5 минут");
-  assert.ok(r.panel!.numbers.some((n) => n.label === "К обычному"));
+  assert.ok(!r.panel!.numbers.some((n) => n.label === "К обычному"), "без «К обычному»");
 });
 
 test("сон без времени сегодня — столбики часов; ответ — полосы, если время есть хотя бы у трёх ночей", async () => {

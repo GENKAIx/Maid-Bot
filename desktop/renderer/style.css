@@ -1683,18 +1683,18 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 @keyframes lpRise { from { transform: scaleY(0); } }
 @keyframes lpGrow { from { transform: scaleY(var(--from, 0)); } }
 .lp-none { fill: rgba(255, 255, 255, .14); }
-/* Полосы ночей (сон): день — строка, шкала времени сверху, полоса — от отбоя до подъёма; вытягивается вправо от отбоя. */
+/* Полосы ночей (сон): день — строка, шкала 24 часов сверху, полоса — от отбоя до подъёма, время по бокам; вытягивается вправо. */
 .lp-grid { stroke: rgba(255, 255, 255, .07); }
 .lp-tick { fill: var(--muted); }
 .lp-night { fill: rgba(255, 255, 255, .2); transform-box: fill-box; transform-origin: 0 50%; outline: none; }
-.lp-usual { fill: rgba(255, 255, 255, .1); }
+.lp-track { fill: rgba(255, 255, 255, .1); }
+.lp-ntime { fill: var(--muted); font-size: 8.5px !important; }
+.lp-ntime.today { fill: var(--text); font-weight: 700; }
 .lp-night.today { fill: var(--accent); }
 .lp-night:focus-visible { stroke: var(--text); stroke-width: 1.5; }
 .lp-night.rise { animation: lpRiseX .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.4s + var(--i) * 45ms); }
 .lp-night.grow { animation: lpRiseX .7s cubic-bezier(.3, 1.2, .5, 1) .45s both; }
 @keyframes lpRiseX { from { transform: scaleX(0); } }
-.lp-times { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.lp-times b { color: var(--text); font-weight: 650; }
 .lp-path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: lpDraw .8s cubic-bezier(.2, .8, .2, 1) .35s both; }
 .lp-path.fresh { animation-duration: .55s; animation-delay: .45s; }
 .lp-line:has(.lp-path.fresh) .lp-path:not(.fresh) { animation: none; }

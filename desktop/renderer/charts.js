@@ -146,74 +146,63 @@ function lpClock(h) {
 }
 const LP_NIGHT0 = 18; // ночи — в часах от 18:00 накануне (сервер: sleeptime.ts NIGHT_START)
 
-// Полосы ночей (сон, решения владельца 01.12.2026): день — строка, ночь — горизонтальная полоса от отбоя (a) до подъёма (b),
-// шкала времени сверху. Ночь без времени в записи — чёрточка в начале строки (часы — в подсказке), время не выдумывается.
-// Запись: сегодняшняя полоса вытягивается вправо от отбоя; ответ — полосы встают по очереди. Время сегодняшней ночи — строкой
-// под графиком (lpNightLine), не на нём: справа от полосы оно не помещалось.
-// В ящике свёрнутого виджета (mini) — одна сегодняшняя ночь со временем на концах поверх обычной (usual — «Ложусь / Встаю»).
-function lpNightsSvg(ch, { w = 254, h = 0, mini = false, usual = null } = {}) {
-  if (mini) return lpNightMini(ch, { w, h: h || 46, usual });
+// Полосы ночей (сон, решения владельца 01.12.2026): день — строка, ночь — горизонтальная полоса от отбоя (a) до подъёма (b)
+// на шкале всех 24 часов (от 18:00 накануне до 18:00), время сверху; у каждой полосы время цифрами по бокам — «1:10 ▬▬ 8:30».
+// Ночь без времени в записи — чёрточка (часы — в подсказке), время не выдумывается.
+// Запись: сегодняшняя полоса вытягивается вправо от отбоя; ответ — полосы встают по очереди.
+// В ящике свёрнутого виджета (mini) — одна сегодняшняя ночь на тех же 24 часах, время по бокам полосы.
+const LP_DAY_TICKS = [0, 6, 12, 18, 24]; // от 18:00: 18:00, 0:00, 6:00, 12:00, 18:00
+function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
+  if (mini) return lpNightMini(ch, { w, h: h || 46 });
   const pts = ch.points;
-  const known = pts.filter((p) => p.a != null && p.b != null);
-  const left = 26, right = 4, head = 13, row = 16;
-  let lo = Math.floor(Math.min(...known.map((p) => p.a))), hi = Math.ceil(Math.max(...known.map((p) => p.b)));
-  if (!known.length) { lo = 5; hi = 14; }
-  while (hi - lo < 6) { if (lo > 0) lo--; if (hi - lo < 6 && hi < 24) hi++; }
-  const x = (t) => left + ((t - lo) / (hi - lo)) * (w - left - right);
+  const left = 24, right = 4, head = 13, row = 16;
+  const x = (t) => left + (t / 24) * (w - left - right);
   const H = head + pts.length * row + 2;
   const record = ch.todayFrom != null;
   const out = [`<svg class="lp-chart lp-nights" viewBox="0 0 ${w} ${H}" role="img">`];
-  const step = hi - lo <= 8 ? 2 : 3;
-  for (let t = lo; t <= hi; t++) {
-    if ((t + LP_NIGHT0) % step) continue;
+  for (const t of LP_DAY_TICKS) {
     const tx = x(t).toFixed(1);
-    out.push(`<line class="lp-grid" x1="${tx}" x2="${tx}" y1="${head}" y2="${H - 1}"/><text class="lp-tick" x="${tx}" y="9" text-anchor="middle">${lpClock(t + LP_NIGHT0)}</text>`);
+    const anchor = t === 0 ? "start" : t === 24 ? "end" : "middle";
+    out.push(`<line class="lp-grid" x1="${tx}" x2="${tx}" y1="${head}" y2="${H - 1}"/><text class="lp-tick" x="${tx}" y="9" text-anchor="${anchor}">${lpClock(t + LP_NIGHT0)}</text>`);
   }
   pts.forEach((p, i) => {
-    const y0 = head + i * row, bh = row - 5, by = y0 + 3;
+    const by = head + i * row + 3, bh = row - 6;
+    const ty = (by + bh - 1).toFixed(1);
     const today = p.day === ch.today;
-    out.push(`<text class="lp-wd${today ? " today" : ""}" x="0" y="${(by + bh - 1).toFixed(1)}">${today ? "сег" : lpWeekday(p.day)}</text>`);
+    out.push(`<text class="lp-wd${today ? " today" : ""}" x="0" y="${ty}">${today ? "сег" : lpWeekday(p.day)}</text>`);
     if (p.a == null || p.b == null) {
       const what = p.v == null ? "нет записи" : `${lpFmt(p.v, ch.fmt)}, время не записано`;
       out.push(`<rect class="lp-none" x="${left}" y="${(by + bh / 2 - 1).toFixed(1)}" width="10" height="2" rx="1"><title>${esc(lpDayName(p.day))}: ${esc(what)}</title></rect>`);
       return;
     }
     const x1 = x(p.a), x2 = Math.max(x1 + 2, x(p.b));
-    const range = `${lpClock(p.a + LP_NIGHT0)}–${lpClock(p.b + LP_NIGHT0)}`;
+    const bed = lpClock(p.a + LP_NIGHT0), wake = lpClock(p.b + LP_NIGHT0);
     const cls = ["lp-night", today ? "today" : "", today && record ? "grow" : "", !record ? "rise" : ""].filter(Boolean).join(" ");
-    out.push(`<rect class="${cls}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="${i}" tabindex="0"><title>${esc(lpDayName(p.day))}: ${range}${p.v != null ? `, ${esc(lpFmt(p.v, ch.fmt))}` : ""}</title></rect>`);
+    out.push(`<rect class="${cls}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="${i}" tabindex="0"><title>${esc(lpDayName(p.day))}: ${bed}–${wake}${p.v != null ? `, ${esc(lpFmt(p.v, ch.fmt))}` : ""}</title></rect>`);
+    // Время по бокам полосы: отбой — слева, подъём — справа (у края шкалы — внутрь, чтобы не вылезало).
+    const tl = Math.max(left + 22, x1 - 3), tr = Math.min(w - 22, x2 + 3);
+    out.push(`<text class="lp-ntime${today ? " today" : ""}" x="${tl.toFixed(1)}" y="${ty}" text-anchor="end">${bed}</text><text class="lp-ntime${today ? " today" : ""}" x="${tr.toFixed(1)}" y="${ty}" text-anchor="start">${wake}</text>`);
   });
   out.push("</svg>");
   return out.join("");
 }
-/** Строка под полосами: «Сегодня 1:10–8:30 · обычно ~1:05–8:15» (обычно — среднее за эти дни, до 5 минут). */
-function lpNightLine(ch, usual) {
+/** Ящик: сегодняшняя ночь на шкале 24 часов, время по бокам полосы, подписи шкалы снизу. Нет времени сегодня — пусто. */
+function lpNightMini(ch, { w, h }) {
   const t = ch.points.find((p) => p.day === ch.today && p.a != null && p.b != null);
-  const parts = [];
-  if (t) parts.push(`Сегодня <b>${lpClock(t.a + LP_NIGHT0)}–${lpClock(t.b + LP_NIGHT0)}</b>`);
-  if (usual) parts.push(`${t ? "обычно" : "Обычно"} ~${lpClock(usual.bed)}–${lpClock(usual.wake)}`);
-  return parts.join(" · ");
-}
-/** Ящик: сегодняшняя ночь (акцент) поверх обычной (светлая подложка), время на концах, шкала снизу. Нет времени сегодня — обычная. */
-function lpNightMini(ch, { w, h, usual }) {
-  const t = ch.points.find((p) => p.day === ch.today && p.a != null && p.b != null);
-  const off = (v) => (v - LP_NIGHT0 + 24) % 24;
-  const u = usual ? [off(usual.bed), off(usual.wake) <= off(usual.bed) ? off(usual.wake) + 24 : off(usual.wake)] : null;
-  const ends = [t?.a, t?.b, u?.[0], u?.[1]].filter((v) => v != null);
-  if (!ends.length) return "";
-  let lo = Math.floor(Math.min(...ends)) - 1, hi = Math.ceil(Math.max(...ends)) + 1;
-  lo = Math.max(0, lo); hi = Math.min(24, hi);
-  const x = (v) => 2 + ((v - lo) / (hi - lo)) * (w - 4);
-  const by = 15, bh = 10;
+  if (!t) return "";
+  const x = (v) => 1 + (v / 24) * (w - 2);
+  const by = 15, bh = 9;
   const out = [`<svg class="lp-chart lp-nights lp-mini" viewBox="0 0 ${w} ${h}" role="img">`];
-  out.push(`<line class="lp-axis" x1="0" x2="${w}" y1="${by + bh / 2}" y2="${by + bh / 2}"/>`);
-  if (u) out.push(`<rect class="lp-usual" x="${x(u[0]).toFixed(1)}" y="${by - 2}" width="${(x(u[1]) - x(u[0])).toFixed(1)}" height="${bh + 4}" rx="${(bh + 4) / 2}"><title>Обычно: ${lpClock(usual.bed)}–${lpClock(usual.wake)}</title></rect>`);
-  if (t) {
-    const x1 = x(t.a), x2 = Math.max(x1 + 2, x(t.b));
-    out.push(`<rect class="lp-night today${ch.todayFrom != null ? " grow" : " rise"}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="0"/>`);
-    out.push(`<text class="lp-val today" x="${x1.toFixed(1)}" y="${by - 5}" text-anchor="start">${lpClock(t.a + LP_NIGHT0)}</text><text class="lp-val today" x="${x2.toFixed(1)}" y="${by - 5}" text-anchor="end">${lpClock(t.b + LP_NIGHT0)}</text>`);
+  out.push(`<rect class="lp-track" x="1" y="${by + bh / 2 - 1}" width="${w - 2}" height="2" rx="1"/>`);
+  for (const k of LP_DAY_TICKS) {
+    const tx = x(k).toFixed(1);
+    // Подписаны только 0:00, 6:00 и 12:00 — 18:00 по краям в узкий ящик не помещались.
+    out.push(`<line class="lp-grid" x1="${tx}" x2="${tx}" y1="${by + 1}" y2="${by + bh - 1}"/>${k > 0 && k < 24 ? `<text class="lp-tick" x="${tx}" y="${h - 2}" text-anchor="middle">${lpClock(k + LP_NIGHT0)}</text>` : ""}`);
   }
-  if (u) out.push(`<text class="lp-tick" x="${x(u[0]).toFixed(1)}" y="${h - 2}" text-anchor="start">обычно ${lpClock(usual.bed)}–${lpClock(usual.wake)}</text>`);
+  const x1 = x(t.a), x2 = Math.max(x1 + 2, x(t.b));
+  out.push(`<rect class="lp-night today${ch.todayFrom != null ? " grow" : " rise"}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="0"/>`);
+  // Время по бокам полосы, как в раскрытой панели.
+  out.push(`<text class="lp-val today" x="${Math.max(20, x1 - 3).toFixed(1)}" y="${by + bh - 1}" text-anchor="end">${lpClock(t.a + LP_NIGHT0)}</text><text class="lp-val today" x="${Math.min(w - 20, x2 + 3).toFixed(1)}" y="${by + bh - 1}" text-anchor="start">${lpClock(t.b + LP_NIGHT0)}</text>`);
   out.push("</svg>");
   return out.join("");
 }
@@ -226,7 +215,7 @@ function lpChartLabel(p) {
   const today = ch.points.find((x) => x.day === ch.today && x.v != null);
   if (ch.type === "nights") {
     const t = ch.points.find((x) => x.day === ch.today && x.a != null);
-    return `${p.title}: ${t ? `сегодня с ${lpClock(t.a + LP_NIGHT0)} до ${lpClock(t.b + LP_NIGHT0)}` : "сегодня времени нет"}${p.times ? `, обычно ложусь около ${lpClock(p.times.bed)}, встаю около ${lpClock(p.times.wake)}` : ""}`;
+    return `${p.title}: ${t ? `сегодня с ${lpClock(t.a + LP_NIGHT0)} до ${lpClock(t.b + LP_NIGHT0)}` : "сегодня времени нет"}`;
   }
   if (ch.type === "dots") return `${p.title}: сделано ${known.filter((x) => x.v).length} из ${known.length} дней`;
   const best = known.reduce((b, x) => (b && b.v >= x.v ? b : x), null);
