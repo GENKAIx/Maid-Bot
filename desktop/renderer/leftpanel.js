@@ -115,10 +115,11 @@ function lpPageHtml(p, folded) {
   let graph;
   if (p.empty) graph = `<div class="lp-empty">${esc(p.empty)}</div>`;
   else if (p.few || !p.chart) graph = main ? `<div class="lp-few"><b data-count="${main.v}" data-from="${main.from}" data-fmt="${main.fmt}"><span>${esc(lpFmt(main.from, main.fmt))}</span></b>${p.few ? `<span>${esc(p.few)}</span>` : ""}</div>` : "";
-  else graph = lpChartSvg(p.chart, { h: p.chart.type === "dots" ? 44 : 118 });
+  else graph = lpChartSvg(p.chart, { h: p.chart.type === "dots" ? 44 : p.chart.type === "nights" ? 132 : 118 });
+  const times = p.times && p.chart?.type === "nights" && !p.few && !p.empty ? `<div class="lp-times">Ложусь ~${lpClock(p.times.bed)} · Встаю ~${lpClock(p.times.wake)}</div>` : "";
   const streak = p.streak ? `<div class="lp-streak">${LP_FLAME}<b data-count="${p.streak.to}" data-from="${p.streak.from}" data-fmt="int"><span>${p.streak.from}</span></b><span>подряд</span></div>` : "";
   const cats = p.cats?.length ? `<div class="lp-cats">${p.cats.map((c) => `<span>${esc(c.name)} <b>${esc(lpFmt(c.v, "rub"))}</b></span>`).join("")}</div>` : "";
-  return `<div class="lp-period">${esc(lpPeriod(p.period.from, p.period.to))}</div>${streak}<div class="lp-graph" role="img" aria-label="${esc(lpChartLabel(p))}">${graph}</div>${cats}${p.few || p.empty ? "" : lpNumsHtml(p)}`;
+  return `<div class="lp-period">${esc(lpPeriod(p.period.from, p.period.to))}</div>${streak}<div class="lp-graph" role="img" aria-label="${esc(lpChartLabel(p))}">${graph}</div>${times}${cats}${p.few || p.empty ? "" : lpNumsHtml(p)}`;
 }
 function lpBox() { return $("#modePanel"); }
 /** Нарисовать текущий шаг. dir: 1 — вперёд, -1 — назад, 0 — первый показ (без смены окна). */

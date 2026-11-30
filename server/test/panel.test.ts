@@ -4,6 +4,7 @@ import { Store } from "../src/db.ts";
 import type { ChatMessage, LlmCall } from "../src/llm.ts";
 import { askTopic, fewText, gamesPanel, metricPanel, moneyPanel, tasksPanel } from "../src/panel.ts";
 import { Pipeline } from "../src/pipeline.ts";
+import { nightSpan, parseSleep } from "../src/sleeptime.ts";
 import { addDays, zonedToUtc } from "../src/time.ts";
 
 // Контекстная левая панель виджета (panel.ts): поле panel / panels в ответе. Без сети: модель подменяется.
@@ -43,6 +44,44 @@ test("сон записан — панель «Сон · 7 дней»: мину�
   assert.equal(p.full.href, "/stats/sleep");
   assert.equal(p.compact.hold_ms, 2000);
   assert.equal(p.change?.label, "Сон");
+});
+
+test("время сна из записи: «лёг в 1:10, встал в 8:30», «с 23 до 7», только подъём и часы", () => {
+  assert.deepEqual(parseSleep("лёг в 1:10, встал в 8:30"), { bed: 1 + 10 / 60, wake: 8.5 });
+  assert.deepEqual(parseSleep("спал с 23 до 7"), { bed: 23, wake: 7 });
+  assert.deepEqual(parseSleep("спал 7 часов"), {});
+  assert.deepEqual(nightSpan({ bed: 23, wake: 7 }), [5, 13], "от 18:00: 23:00 → 5, 7:00 → 13");
+  assert.deepEqual(nightSpan({ wake: 9, hours: 8 }), [7, 15], "только подъём — от часов назад");
+  assert.equal(nightSpan({ hours: 7 }), null, "только часы — времени нет, не выдумываем");
+});
+
+test("сон со временем — полосы ночей: a/b у дней с временем, «ложусь / встаю» около, ночь без времени — без полосы", async () => {
+  const { store, u, pipe } = await setup([{ metrics: [{ key: "sleep_hours", label: "Сон", value: 7.3333, unit: "ч" }], diary: [{ section: "sleep", text: "лёг в 1:10, встал в 8:30" }], summary: "s" }]);
+  for (let i = 1; i <= 5; i++) await sleep(store, u.id, addDays(DAY, -i), 7);
+  await store.addDiary(u.id, addDays(DAY, -1), "sleep", "лёг в 0:50, встал в 7:50", null);
+  await store.addDiary(u.id, addDays(DAY, -2), "sleep", "уснул в 1:00, проснулся в 8:00", null);
+  const r = await pipe.handle({ user: u, source: "telegram", sourceId: "n1", text: "лёг в 1:10, встал в 8:30", at: AT });
+  const ch = r.panel!.chart!;
+  assert.equal(ch.type, "nights");
+  const today = ch.points.at(-1)!;
+  assert.deepEqual([today.a, today.b, today.v], [7.17, 14.5, 440], "1:10 → 7,17 ч от 18:00");
+  assert.equal(ch.points[3].a, undefined, "ночь без времени — без полосы");
+  assert.equal(ch.todayFrom, 0, "запись: сегодняшняя полоса вытягивается");
+  assert.deepEqual(r.panel!.times, { bed: 1, wake: 8 + 5 / 60 }, "около — до 5 минут");
+  assert.ok(r.panel!.numbers.some((n) => n.label === "К обычному"));
+});
+
+test("сон без времени сегодня — столбики часов; ответ — полосы, если время есть хотя бы у трёх ночей", async () => {
+  const { store, u } = await setup();
+  for (let i = 0; i <= 5; i++) await sleep(store, u.id, addDays(DAY, -i), 7);
+  for (const d of [-1, -2, -3]) await store.addDiary(u.id, addDays(DAY, d), "sleep", "лёг в 0:30, встал в 7:30", null);
+  assert.equal((await metricPanel(store, u, "sleep_hours", DAY)).chart?.type, "bars", "у сегодняшней ночи времени нет");
+  const ans = await metricPanel(store, u, "sleep_hours", DAY, [], true);
+  assert.equal(ans.chart?.type, "nights");
+  assert.equal(ans.chart?.todayFrom, undefined, "ответ: полосы встают по очереди");
+  await store.addDiary(u.id, addDays(DAY, -4), "sleep", "просто устал", null);
+  const two = await (async () => { const x = await setup(); for (let i = 0; i <= 5; i++) await sleep(x.store, x.u.id, addDays(DAY, -i), 7); await x.store.addDiary(x.u.id, DAY, "sleep", "лёг в 1, встал в 8", null); return metricPanel(x.store, x.u, "sleep_hours", DAY, [], true); })();
+  assert.equal(two.chart?.type, "bars", "в ответе одной ночи со временем мало");
 });
 
 test("меньше трёх дней — одно число и «ещё N дня — и покажу 7 дней»", async () => {

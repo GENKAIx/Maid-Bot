@@ -134,7 +134,59 @@ function lpDotsSvg(ch, { w = 254, h = 40, mini = false } = {}) {
 }
 
 function lpChartSvg(ch, opt) {
-  return ch.type === "line" ? lpLineSvg(ch, opt) : ch.type === "dots" ? lpDotsSvg(ch, opt) : lpBarsSvg(ch, opt);
+  return ch.type === "line" ? lpLineSvg(ch, opt) : ch.type === "dots" ? lpDotsSvg(ch, opt) : ch.type === "nights" ? lpNightsSvg(ch, opt) : lpBarsSvg(ch, opt);
+}
+
+/** Час суток (0..24, дробный) — «0:40», «23:05». */
+function lpClock(h) {
+  const v = ((h % 24) + 24) % 24;
+  let H = Math.floor(v), M = Math.round((v - H) * 60);
+  if (M === 60) { H = (H + 1) % 24; M = 0; }
+  return `${H}:${String(M).padStart(2, "0")}`;
+}
+const LP_NIGHT0 = 18; // ночи — в часах от 18:00 накануне (сервер: sleeptime.ts NIGHT_START)
+
+// Полосы ночей (сон, решение владельца 01.12.2026): у каждого дня полоса от отбоя (a) до подъёма (b) на оси времени сверху вниз —
+// длина полосы и есть сон. Ночь без времени в записи — чёрточка внизу (часы — в подсказке), время не выдумывается.
+// Запись: сегодняшняя полоса вытягивается вниз от отбоя; ответ — полосы встают по очереди. Подписана только сегодняшняя ночь.
+function lpNightsSvg(ch, { w = 254, h = 132, mini = false } = {}) {
+  const pts = ch.points;
+  const known = pts.filter((p) => p.a != null && p.b != null);
+  const left = mini ? 0 : 30, top = mini ? 3 : 14, axis = mini ? h - 3 : h - 16;
+  let lo = Math.floor(Math.min(...known.map((p) => p.a))), hi = Math.ceil(Math.max(...known.map((p) => p.b)));
+  if (!known.length) { lo = 5; hi = 14; }
+  while (hi - lo < 6) { if (lo > 0) lo--; if (hi - lo < 6 && hi < 24) hi++; }
+  const y = (t) => top + ((t - lo) / (hi - lo)) * (axis - top);
+  const n = pts.length;
+  const slot = (w - left) / n;
+  const bw = Math.min(mini ? 9 : 20, slot * 0.6);
+  const record = ch.todayFrom != null;
+  const out = [`<svg class="lp-chart lp-nights${mini ? " lp-mini" : ""}" viewBox="0 0 ${w} ${h}" role="img">`];
+  if (!mini) {
+    const step = hi - lo <= 8 ? 2 : 3;
+    for (let t = lo; t <= hi; t++) {
+      if ((t + LP_NIGHT0) % step) continue;
+      out.push(`<line class="lp-grid" x1="${left}" x2="${w}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="lp-tick" x="0" y="${(y(t) + 3).toFixed(1)}">${lpClock(t + LP_NIGHT0)}</text>`);
+    }
+  }
+  pts.forEach((p, i) => {
+    const x = left + i * slot + (slot - bw) / 2;
+    const cx = x + bw / 2;
+    const today = p.day === ch.today;
+    if (p.a == null || p.b == null) {
+      const what = p.v == null ? "нет записи" : `${lpFmt(p.v, ch.fmt)}, время не записано`;
+      out.push(`<rect class="lp-none" x="${x}" y="${axis - 2}" width="${bw}" height="2" rx="1"><title>${esc(lpDayName(p.day))}: ${esc(what)}</title></rect>`);
+    } else {
+      const y1 = y(p.a), y2 = Math.max(y1 + 2, y(p.b));
+      const range = `${lpClock(p.a + LP_NIGHT0)}–${lpClock(p.b + LP_NIGHT0)}`;
+      const cls = ["lp-night", today ? "today" : "", today && record ? "grow" : "", !record ? "rise" : ""].filter(Boolean).join(" ");
+      out.push(`<rect class="${cls}" x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${(y2 - y1).toFixed(1)}" rx="${mini ? 2 : 4}" data-i="${i}" tabindex="${mini ? -1 : 0}"><title>${esc(lpDayName(p.day))}: ${range}${p.v != null ? `, ${esc(lpFmt(p.v, ch.fmt))}` : ""}</title></rect>`);
+      if (!mini && today) out.push(`<text class="lp-val today" x="${Math.min(w - 2, cx + bw / 2 + 2).toFixed(1)}" y="${Math.max(9, y1 - 4).toFixed(1)}" text-anchor="end">${range}</text>`);
+    }
+    if (!mini) out.push(`<text class="lp-wd${today ? " today" : ""}" x="${cx.toFixed(1)}" y="${h - 3}" text-anchor="middle">${today ? "сег" : lpWeekday(p.day)}</text>`);
+  });
+  out.push("</svg>");
+  return out.join("");
 }
 
 /** Текст графика для экранного диктора: «Сон за 7 дней: сегодня 7 ч 20 мин, лучший — пт, 27 ноября». */
@@ -143,6 +195,10 @@ function lpChartLabel(p) {
   if (!ch) return p.title;
   const known = ch.points.filter((x) => x.v != null);
   const today = ch.points.find((x) => x.day === ch.today && x.v != null);
+  if (ch.type === "nights") {
+    const t = ch.points.find((x) => x.day === ch.today && x.a != null);
+    return `${p.title}: ${t ? `сегодня с ${lpClock(t.a + LP_NIGHT0)} до ${lpClock(t.b + LP_NIGHT0)}` : "сегодня времени нет"}${p.times ? `, обычно ложусь около ${lpClock(p.times.bed)}, встаю около ${lpClock(p.times.wake)}` : ""}`;
+  }
   if (ch.type === "dots") return `${p.title}: сделано ${known.filter((x) => x.v).length} из ${known.length} дней`;
   const best = known.reduce((b, x) => (b && b.v >= x.v ? b : x), null);
   return `${p.title}: ${today ? `сегодня ${lpFmt(today.v, ch.fmt)}` : "сегодня записи нет"}${best && ch.type === "bars" ? `, больше всего — ${lpDayName(best.day)}` : ""}`;

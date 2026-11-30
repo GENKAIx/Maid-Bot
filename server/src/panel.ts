@@ -1,6 +1,7 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
 import { habitStats } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
+import { NIGHT_START, nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
 import { addDays, dayKey } from "./time.ts";
 
 // Контекстная левая панель виджета (ревью docs/review/ревью-левой-панели-v3-2026-11-30.html, решения владельца 30.11.2026):
@@ -11,10 +12,12 @@ import { addDays, dayKey } from "./time.ts";
 
 /** Формат числа на клиенте: hm — минуты «7 ч 20 мин», int — целое с пробелами, rub — «2 288 ₽», kg — «71,8 кг», x10 — «7/10», dec — «1,5 л». */
 export type PanelFmt = "hm" | "int" | "rub" | "kg" | "x10" | "dec";
-export interface PanelPoint { day: string; v: number | null }
+/** a, b — ночь сна (только «полосы ночей»): отбой и подъём в часах от 18:00 накануне (0..24). Нет — времени в записи нет. */
+export interface PanelPoint { day: string; v: number | null; a?: number; b?: number }
 export interface PanelChart {
-  /** bars — столбики по дням, line — линия (вес), dots — точки привычки (v: 1 сделано, 0 нет, null — не по расписанию). */
-  type: "bars" | "line" | "dots";
+  /** bars — столбики по дням, line — линия (вес), dots — точки привычки (v: 1 сделано, 0 нет, null — не по расписанию),
+   *  nights — полосы ночей сна от отбоя до подъёма на оси времени (решение владельца 01.12.2026). */
+  type: "bars" | "line" | "dots" | "nights";
   fmt: PanelFmt;
   points: PanelPoint[];
   today: string;
@@ -44,6 +47,8 @@ export interface Panel {
   empty?: string;
   /** Строка под графиком: категории трат за сегодня («Кафе 350 ₽»). */
   cats?: { name: string; v: number }[];
+  /** Полосы ночей: обычное время отбоя и подъёма за эти дни (часы суток 0..24) — строка «Ложусь ~0:40 · Встаю ~8:10». */
+  times?: { bed: number; wake: number };
   /** Огонёк серии привычки: было → стало. */
   streak?: { from: number; to: number; best: number };
   /** ⤢ «Открыть полностью»: раздел сайта (в программе на ПК — главное окно). */
@@ -141,10 +146,47 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
     } else if (!answer) numbers.push({ label: "Лучший", v: Math.max(...all), fmt: view.fmt });
     if (answer) numbers.push({ label: "Всего", v: round(all.reduce((a, b) => a + b, 0), view.fmt), fmt: view.fmt });
   }
+  // Сон: где в записях есть время отбоя и подъёма — полосы ночей (после записи — если оно есть у сегодняшней ночи,
+  // в ответе — хотя бы у трёх ночей); иначе — столбики часов, как раньше.
+  if (key === "sleep_hours") {
+    const nights = await sleepNights(s, u, from, today, now);
+    const known = points.filter((p) => nights.has(p.day));
+    if (answer ? known.length >= FEW : nights.has(today)) {
+      const spans = [...nights.values()];
+      const mean = (i: 0 | 1) => (avg(spans.map((x) => x[i])) + NIGHT_START) % 24;
+      return {
+        ...base, numbers, times: { bed: (Math.round(mean(0) * 12) / 12) % 24, wake: (Math.round(mean(1) * 12) / 12) % 24 }, // «около» — до 5 минут
+        chart: {
+          type: "nights", fmt: view.fmt, today, better, ...(answer ? {} : { todayFrom: val(before.get(today)) ?? 0 }),
+          points: points.map((p) => { const x = nights.get(p.day); return x ? { ...p, a: x[0], b: x[1] } : p; }),
+        },
+      };
+    }
+  }
   return {
     ...base, numbers,
     chart: { type: line ? "line" : "bars", fmt: view.fmt, points, today, ...(answer ? {} : { todayFrom: val(before.get(today)) ?? 0 }), ...(goal ? { goal } : {}), better, ...(key === "steps" ? { partial: true } : {}) },
   };
+}
+
+/** Ночи за дни from..today: день → [отбой, подъём] от 18:00 (sleeptime.ts). Время — из записей «сон» дневника, часы — из них же
+ *  или из показателя sleep_hours (hours — день → часы); ночь без времени в записи в ряд не попадает. */
+async function sleepNights(s: Store, u: User, from: string, today: string, hours: Map<string, number>): Promise<Map<string, [number, number]>> {
+  const days = new Map<string, SleepTime>();
+  for (const r of await s.diaryRange(u.id, from, today)) {
+    if (r.section !== "sleep") continue;
+    const p = parseSleep(r.text);
+    const d = days.get(r.day_key) ?? {};
+    d.bed ??= p.bed;
+    d.wake ??= p.wake;
+    days.set(r.day_key, d);
+  }
+  const out = new Map<string, [number, number]>();
+  for (const [day, d] of days) {
+    const span = nightSpan({ ...d, hours: hours.get(day) });
+    if (span) out.set(day, [Math.round(span[0] * 100) / 100, Math.round(span[1] * 100) / 100]);
+  }
+  return out;
 }
 
 /** Траты за 7 дней (расходы в рублях; другие валюты в график не идут). fresh — только что записанные строки. */
