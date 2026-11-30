@@ -99,7 +99,7 @@ test("push: подписка, кнопка без входа отмечает п
     await snooze(store, u, "🔁 Витамины — вчерашний вопрос", habitButtons(hid, yesterday), 1, new Date(ref));
     await sch.tick(now);
     assert.equal(sent.length, 0);
-    const old = await (store as any).all("SELECT status FROM reminders WHERE ref_kind = 'snooze' AND ref_id = ?", ref);
+    const old = await (store as any).all("SELECT status FROM reminders WHERE ref_kind = 'snooze' AND text = ?", "🔁 Витамины — вчерашний вопрос");
     assert.deepEqual(old.map((r: { status: string }) => r.status), ["cancelled"]);
 
     // Кнопка второго шага «Позже» (s<мин>) через push: тот же ответ, что в Telegram; t<ЧЧММ> с неверным временем — 400.

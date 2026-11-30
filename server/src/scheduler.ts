@@ -190,9 +190,16 @@ export async function planEventReminders(store: Store, u: User, e: EventRow, now
 }
 
 /** Отложить уведомление: то же самое через N минут (кнопка «Через 30 мин» в push). */
+let letters = 0;
+/** Свой номер письма для reminders.ref_id (у «Через 30 мин» и писем, ждущих конца тихих часов, своей записи нет): секунды и
+ *  счётчик — в пределах INTEGER Postgres (до 999 999 999). Время в миллисекундах туда не влезает (ошибка на Render). */
+export function letterRef(now: Date): number {
+  return (Math.floor(now.getTime() / 1000) % 1_000_000) * 1000 + (letters++ % 1000);
+}
+
 export async function snooze(store: Store, u: User, text: string, buttons: Button[], minutes: number, now = new Date()) {
   const due = new Date(now.getTime() + minutes * 60_000);
-  await store.addReminder(u.id, "snooze", now.getTime(), due, text, buttons.length ? JSON.stringify(buttons) : "");
+  await store.addReminder(u.id, "snooze", letterRef(now), due, text, buttons.length ? JSON.stringify(buttons) : "");
 }
 
 /** У напоминания кнопки вопроса про привычку (habit:ID:день:…), а на этот день она уже отмечена, привычки больше нет,
@@ -468,11 +475,9 @@ export class Scheduler {
    *  Напоминания о планах со временем и отложенное самим человеком («Через 30 мин», «Позже») идут через tick и молчанию не подчиняются. */
   private async say(u: User, now: Date, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) {
     if (!quietNow(u, now)) return this.safeSend(u, text, emotion, buttons, kind);
-    // ref_id — свой номер письма (секунды и счётчик в пределах INTEGER Postgres): ключ (вид, номер, срок) не сливает два письма.
-    const ref = (Math.floor(now.getTime() / 1000) % 1_000_000) * 1000 + (this.held++ % 1000);
-    await this.store.addReminder(u.id, QUIET_REF + (kind ?? ""), ref, quietEnd(u, now), text, buttons?.length ? JSON.stringify(buttons) : "");
+    // ref_id — свой номер письма (letterRef): ключ (вид, номер, срок) не сливает два письма.
+    await this.store.addReminder(u.id, QUIET_REF + (kind ?? ""), letterRef(now), quietEnd(u, now), text, buttons?.length ? JSON.stringify(buttons) : "");
   }
-  private held = 0;
 
   private async safeSend(u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) {
     // Замороженному аккаунту (admin-account.ts) горничная не пишет: ни напоминаний, ни утра, ни итога дня.
