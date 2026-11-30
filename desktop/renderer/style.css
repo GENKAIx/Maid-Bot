@@ -1775,6 +1775,9 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-cnum small { font-size: 11px; color: var(--muted); }
 .lp-cgraph { flex: none; width: 150px; }
 .lp-cgraph.wide { width: 160px; }
+.lp-cside { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-right: 2px; }
+.lp-cside small { font-size: 11px; color: var(--muted); }
+.lp-cside b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lp-cgraph svg { display: block; width: 100%; height: auto; overflow: visible; }
 .lp-tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); white-space: nowrap; }
 .stage.folded .lp-plist { max-height: 96px; }

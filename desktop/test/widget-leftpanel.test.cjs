@@ -114,6 +114,8 @@ check(/if \(lp\.manual\) return lpBar\(\);/.test(panel) && /lp\.manual = true;\n
 check(/lp\.left = lp\.folded \? LP_FOLD_LEAVE : Math\.max\(lp\.left, LP_AFTER_HOVER\)/.test(panel), "курсор ушёл: ящик — ровно 2 с, панель — не меньше 4 с");
 check(/e\.key === "Escape"/.test(panel), "Esc закрывает");
 // Решения владельца 01.12.2026: верхом вровень с карточкой; выезжает, когда облачко допечатано.
+// Траты в ящике (решение владельца 01.12.2026): «Траты сегодня», сумма за сегодня, справа «за 7 дней» словами — без столбиков.
+check(panel.includes('folded && p.mode === "money" ? "Траты сегодня"') && panel.includes('<div class="lp-cside"><small>за 7 дней</small>') && panel.includes('${side || (graph ?') && /\.lp-cside \{/.test(css), "ящик трат: сегодня крупно, за 7 дней справа");
 check(/const top = Math\.max\(8, w\.top - st\.top\);/.test(panel) && /\.lp\.at-top \{ bottom: auto;/.test(css) && /\.observe\(\$\("#w"\)\)/.test(panel), "панель — верхом вровень с карточкой и следует за ней");
 check((widget.match(/afterTyping\(\(\) => \{ lpOpen\(r\); sleepAskMount\(r\); \}\)/g) ?? []).length === 2 && /function afterTyping\(fn\) \{\n  if \(!typing\) return fn\(\);/.test(widget), "панель выезжает после печати облачка");
 // Без движения: панель без сдвигов, анимации внутри выключены, полоска — рывками раз в секунду.

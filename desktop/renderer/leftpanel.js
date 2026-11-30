@@ -72,7 +72,7 @@ function lpStepsHtml() {
 // Название коротко, без « · 7 дней»: в очереди (период — строкой ниже) и в ящике сна — там одна сегодняшняя ночь, не 7 дней.
 function lpHeadHtml(p, folded) {
   const full = p.full ? `<button type="button" class="lp-btn lp-full" title="Открыть полностью · ${esc(p.full.label)}" aria-label="Открыть полностью: ${esc(p.full.label)}">${LP_ICON_FULL}</button>` : "";
-  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(lp?.steps.length > 1 || (folded && p.chart?.type === "nights") ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
+  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(folded && p.mode === "money" ? "Траты сегодня" : lp?.steps.length > 1 || (folded && p.chart?.type === "nights") ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
     + (folded ? "" : `<button type="button" class="lp-plans hidden" title="Показать «Планы дня»">Планы изменились</button>${full}<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}</button>`)
     + "</div>";
 }
@@ -113,7 +113,11 @@ function lpPageHtml(p, folded) {
     const night = p.chart?.type === "nights";
     const graph = p.chart && !p.few && !p.empty ? lpChartSvg({ ...p.chart, points: p.chart.type === "line" ? p.chart.points : p.chart.points.slice(-(p.chart.type === "dots" ? 14 : 7)) }, { w: night ? 160 : 150, h: p.chart.type === "dots" ? 26 : 46, mini: true }) : "";
     if (p.empty) return `<div class="lp-crow"><span class="lp-empty">${esc(p.empty)}</span></div>`;
-    return `<div class="lp-crow"><div class="lp-cnum">${main ? `<b class="${main.streak ? "streak" : ""}" data-count="${main.v}" data-from="${main.from}" data-fmt="${main.fmt}">${main.streak ? LP_FLAME : ""}<span>${esc(lpFmt(main.from, main.fmt))}</span></b>` : ""}${tag}${p.few ? `<small>${esc(p.few)}</small>` : ""}</div>${graph ? `<div class="lp-cgraph${night ? " wide" : ""}">${graph}</div>` : ""}</div>`;
+    // Траты в ящике (решение владельца 01.12.2026): столбики без подписей были непонятны — крупно сумма за сегодня
+    // («Траты сегодня» в шапке) с записанной тратой, справа словами — за 7 дней.
+    const week = p.mode === "money" && !p.few ? p.numbers.find((n) => n.label === "За 7 дней") : null;
+    const side = week ? `<div class="lp-cside"><small>за 7 дней</small><b>${esc(lpFmt(week.v, week.fmt))}</b></div>` : "";
+    return `<div class="lp-crow"><div class="lp-cnum">${main ? `<b class="${main.streak ? "streak" : ""}" data-count="${main.v}" data-from="${main.from}" data-fmt="${main.fmt}">${main.streak ? LP_FLAME : ""}<span>${esc(lpFmt(main.from, main.fmt))}</span></b>` : ""}${tag}${p.few ? `<small>${esc(p.few)}</small>` : ""}</div>${side || (graph ? `<div class="lp-cgraph${night ? " wide" : ""}">${graph}</div>` : "")}</div>`;
   }
   let graph;
   if (p.empty) graph = `<div class="lp-empty">${esc(p.empty)}</div>`;
