@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { get } from "../api";
 import { iconKey, prettyName, statApps } from "../appnames";
 import { Bars, DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
@@ -6,7 +6,7 @@ import { Card, Empty, Spinner } from "../components";
 import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
 import { dur, humanDay, metricText, monthTitle, shortDay, todayKey } from "../format";
-import { STAT_SECTIONS, statSection, type StatSection } from "../nav";
+import { statSection } from "../nav";
 import { metricBars, STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statRows, statStep, statSwitch, statWindow, type Range, type StatBucket } from "../pcday";
 import { navigate } from "../router";
 import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
@@ -17,9 +17,9 @@ import { Money } from "./Money";
 
 // Статистика: компьютер, игры, шаги, сон, спорт — за один день (по умолчанию сегодня, любой день — из календаря у даты),
 // по дням (неделя, календарный месяц — с 30.11.2026), по неделям (3 месяца), по месяцам (год). У текущего месяца ось — весь
-// месяц, дни после сегодня — пустые места; все числа, списки и графики — только по дням до сегодня (statWindow, last; statDays и statRows). Под периодом — одна строка разделов «Обзора»: Компьютер, Сон,
-// Шаги и спорт, Оценка дня, Деньги (STAT_SECTIONS в nav.ts); раздел — в адресе /stats/<раздел>, последний открытый запоминается
-// в этом браузере (его открывает просто /stats).
+// месяц, дни после сегодня — пустые места; все числа, списки и графики — только по дням до сегодня (statWindow, last; statDays и statRows). Разделы «Обзора» — Компьютер, Сон,
+// Шаги и спорт, Оценка дня, Деньги (STAT_SECTIONS в nav.ts) — вкладки шапки (с 30.11.2026); раздел — в адресе /stats/<раздел>,
+// последний открытый запоминается в этом браузере (просто /stats сразу переводит на него). Период при смене раздела держится.
 
 const TAB_KEY = "maid.statTab";
 function savedTab(): string | null {
@@ -35,8 +35,10 @@ export function Stats({ section, version }: { section?: string; version: number 
   const [sleepNotes, setSleepNotes] = useState<DiaryRow[]>([]);
   const [noteDays, setNoteDays] = useState<{ day: string; n: number }[]>([]);
   const tab = statSection(section, savedTab());
-  // Переход между разделами не копит историю браузера, как вкладки в шапке.
-  const setTab = (t: StatSection) => navigate(`/stats/${t}`, true);
+  // Голый /stats (меню «Обзор») — на запомненный раздел, до отрисовки: вкладка в шапке подсвечивается по адресу. Без истории браузера.
+  useLayoutEffect(() => {
+    if (section !== tab) navigate(`/stats/${tab}`, true);
+  }, [section, tab]);
   useEffect(() => {
     try { localStorage.setItem(TAB_KEY, tab); } catch { /* приватный режим — раздел не запомнится */ }
   }, [tab]);
@@ -71,30 +73,6 @@ export function Stats({ section, version }: { section?: string; version: number 
   useEffect(() => {
     get<Record<string, string>>("/api/icons").then(setIcons).catch(() => setIcons({}));
   }, [version]);
-
-  // Строка разделов на телефоне листается: открытый раздел (например, «Деньги» по ссылке) — в видимую часть; у края, за которым
-  // есть ещё разделы, строка затухает (more-l, more-r) — видно, что её можно листать (ревью 30.11.2026).
-  const row = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState("");
-  const edges = () => {
-    const r = row.current;
-    if (!r) return;
-    const m = [r.scrollLeft > 1 && "more-l", r.scrollLeft + r.clientWidth < r.scrollWidth - 1 && "more-r"].filter(Boolean).join(" ");
-    setMore((v) => (v === m ? v : m));
-  };
-  const shown = activity !== null;
-  useEffect(() => {
-    const r = row.current, b = r?.querySelector<HTMLElement>(".on");
-    if (!r || !b) return;
-    const rb = r.getBoundingClientRect(), bb = b.getBoundingClientRect();
-    if (bb.right > rb.right) r.scrollLeft += bb.right - rb.right;
-    else if (bb.left < rb.left) r.scrollLeft -= rb.left - bb.left;
-    edges();
-  }, [tab, shown]);
-  useEffect(() => {
-    addEventListener("resize", edges);
-    return () => removeEventListener("resize", edges);
-  }, []);
 
   if (error) return <Empty>Нет связи: {error}</Empty>;
   if (!activity) return <Spinner />;
@@ -168,11 +146,6 @@ export function Stats({ section, version }: { section?: string; version: number 
         {last !== today && <button className="link" onClick={() => setEnd(today)}>{oneDay ? "к сегодня" : "до сегодня"}</button>}
         <span className="spacer" />
         <Segment value={range} options={RANGES.map((x) => ({ id: x.id, title: x.title }))} onChange={(v) => { setRange(v); setEnd(statSwitch(range, v, last, today)); }} />
-      </div>
-      <div className={`stat-tabs ${more}`} role="tablist" ref={row} onScroll={edges}>
-        {STAT_SECTIONS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={t.id === tab} className={t.id === tab ? "on" : ""} onClick={() => setTab(t.id)}>{t.title}</button>
-        ))}
       </div>
 
       {tab === "money" ? <Money range={range} end={last} version={version} /> : (

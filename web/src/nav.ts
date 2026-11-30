@@ -1,8 +1,8 @@
 // Экраны сайта, разделы меню и вкладки разделов без React (App.tsx, screens/SettingsTabs.tsx).
 // 27.11.2026 (дизайн v2, docs/design): вместо 15 пунктов меню и шторки «Ещё» — пять разделов (Сегодня, Планы, Дневник, Обзор,
 // Рина) и Настройки; экраны стали вкладками своего раздела. Адреса экранов прежние. Поиск — Ctrl+K и «/» (с 30.11.2026 кнопки в шапке на ПК нет, на телефоне — лупа).
-// 29.11.2026: у «Обзора» вкладок в шапке нет — на экране одна строка разделов статистики (STAT_SECTIONS, адрес /stats/<раздел>),
-// «Деньги» — её последний раздел (/stats/money, прежний /money переводит туда); «Здоровье» — вкладка «Дневника» (адрес /health).
+// 29.11.2026: «Деньги» — последний раздел «Обзора» (/stats/money, прежний /money переводит туда); «Здоровье» — вкладка «Дневника» (адрес /health).
+// 30.11.2026: разделы «Обзора» (STAT_SECTIONS, адрес /stats/<раздел>) — вкладки шапки, как у «Планов»; строки разделов на экране нет.
 
 export type NavTab = { id: string; path: string; title: string; icon: string };
 
@@ -31,7 +31,7 @@ export type HubTab = { key: string; path: string; title: string };
 export type Hub = { id: HubId; title: string; icon: string; path: string; tabs: HubTab[] };
 
 /** Разделы меню: пять главных (слева на ПК, внизу на телефоне) и Настройки (внизу меню на ПК, шестерёнка в шапке на телефоне).
- *  У «Сегодня» и «Обзора» вкладок нет (у «Обзора» разделы — строкой на экране, STAT_SECTIONS). «Виджет» — только в программе на ПК (desk). */
+ *  У «Сегодня» вкладок нет; у «Обзора» вкладки — его разделы (STAT_SECTIONS). «Виджет» — только в программе на ПК (desk). */
 export function hubs(desk: boolean): Hub[] {
   return [
     { id: "today", title: "Сегодня", icon: "today", path: "/", tabs: [] },
@@ -46,7 +46,7 @@ export function hubs(desk: boolean): Hub[] {
       { key: "history", path: "/history", title: "История" },
       { key: "health", path: "/health", title: "Здоровье" },
     ] },
-    { id: "stats", title: "Обзор", icon: "stats", path: "/stats", tabs: [] },
+    { id: "stats", title: "Обзор", icon: "stats", path: "/stats", tabs: STAT_SECTIONS.map((t) => ({ key: `stats/${t.id}`, path: `/stats/${t.id}`, title: t.title })) },
     { id: "rina", title: "Рина", icon: "rina", path: "/persona", tabs: [
       { key: "persona", path: "/persona", title: "Персонализация" },
       { key: "profile", path: "/profile", title: "Профиль" },
@@ -64,14 +64,15 @@ export function hubs(desk: boolean): Hub[] {
 export function whereAmI(path: string, desk: boolean): { hub: HubId | null; tab: string | null } {
   const [, a = "", b] = path.split("/");
   if (a === "search" || a === "catalog") return { hub: null, tab: null };
-  if (a === "stats") return { hub: "stats", tab: "stats" };
+  // Голый /stats экран сразу переводит на запомненный раздел (Stats.tsx); до этого подсвечен раздел из адреса или первый.
+  if (a === "stats") return { hub: "stats", tab: `stats/${statSection(b, null)}` };
   if (a === "plans") return { hub: "plans", tab: b === "dates" ? "plans/dates" : "plans" };
   if (a === "settings") return { hub: "settings", tab: `settings/${settingsTab(b || undefined, desk)}` };
   for (const h of hubs(desk)) if (h.tabs.some((t) => t.key === a)) return { hub: h.id, tab: a };
   return { hub: "today", tab: null };
 }
 
-/** Разделы «Обзора» — одна строка на экране статистики (screens/Stats.tsx), под общим периодом; адрес — /stats/<id>. */
+/** Разделы «Обзора» — вкладки шапки (hubs), экран — screens/Stats.tsx с общим периодом; адрес — /stats/<id>. */
 export const STAT_SECTIONS = [
   { id: "pc", title: "Компьютер" },
   { id: "sleep", title: "Сон" },

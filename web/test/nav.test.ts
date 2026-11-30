@@ -4,16 +4,17 @@ import { hubs, NAV_TABS, navCount, oldPath, settingsTab, settingsTabs, STAT_SECT
 
 // Меню сайта (web/src/App.tsx). 27.11.2026 (дизайн v2): пять разделов (Сегодня, Планы, Дневник, Обзор, Рина) и Настройки,
 // экраны — вкладки своего раздела; шторки «Ещё» нет. Поиск — Ctrl+K и «/» (на телефоне — лупа в шапке), Каталог — ссылкой внизу «Возможностей».
-// 29.11.2026: у «Обзора» вкладок в шапке нет — одна строка разделов статистики, «Деньги» — её раздел (/stats/money);
-// «Здоровье» — четвёртая вкладка «Дневника» (адрес прежний, /health).
+// 29.11.2026: «Деньги» — раздел статистики (/stats/money); «Здоровье» — четвёртая вкладка «Дневника» (адрес прежний, /health).
+// 30.11.2026: разделы «Обзора» — вкладки шапки, как у «Планов»; строки разделов на экране нет.
 
-test("разделы меню: пять главных и Настройки, у «Сегодня» и «Обзора» вкладок нет", () => {
+test("разделы меню: пять главных и Настройки, у «Сегодня» вкладок нет, у «Обзора» — его разделы", () => {
   assert.deepEqual(hubs(false).map((h) => h.title), ["Сегодня", "Планы", "Дневник", "Обзор", "Рина", "Настройки"]);
   assert.deepEqual(hubs(false)[0].tabs, []);
   const tabs = (id: string, desk = false) => hubs(desk).find((h) => h.id === id)!.tabs.map((t) => t.title);
   assert.deepEqual(tabs("plans"), ["Неделя", "Привычки", "Даты"]);
   assert.deepEqual(tabs("diary"), ["Дни", "Заметки", "История", "Здоровье"]);
-  assert.deepEqual(tabs("stats"), []);
+  assert.deepEqual(tabs("stats"), ["Компьютер", "Сон", "Шаги и спорт", "Оценка дня", "Деньги"]);
+  assert.deepEqual(hubs(false).find((h) => h.id === "stats")!.tabs.map((t) => t.path), ["/stats/pc", "/stats/sleep", "/stats/body", "/stats/rating", "/stats/money"]);
   assert.equal(hubs(false).find((h) => h.id === "stats")!.path, "/stats");
   assert.deepEqual(tabs("rina"), ["Персонализация", "Профиль", "Альбом", "Возможности"]);
   assert.deepEqual(tabs("settings", true), ["Виджет", "Программа", "Корзина"]);
@@ -44,9 +45,10 @@ test("где я: раздел и вкладка по адресу", () => {
   assert.deepEqual(at("/diary/2026-11-08"), { hub: "diary", tab: "diary" });
   assert.deepEqual(at("/notes"), { hub: "diary", tab: "notes" });
   assert.deepEqual(at("/history/tasks"), { hub: "diary", tab: "history" });
-  assert.deepEqual(at("/stats"), { hub: "stats", tab: "stats" });
-  assert.deepEqual(at("/stats/money"), { hub: "stats", tab: "stats" });
-  assert.deepEqual(at("/stats/sleep"), { hub: "stats", tab: "stats" });
+  assert.deepEqual(at("/stats"), { hub: "stats", tab: "stats/pc" }, "голый /stats экран переводит на запомненный раздел");
+  assert.deepEqual(at("/stats/money"), { hub: "stats", tab: "stats/money" });
+  assert.deepEqual(at("/stats/sleep"), { hub: "stats", tab: "stats/sleep" });
+  assert.deepEqual(at("/stats/непонятно"), { hub: "stats", tab: "stats/pc" });
   assert.deepEqual(at("/health"), { hub: "diary", tab: "health" });
   assert.deepEqual(at("/persona"), { hub: "rina", tab: "persona" });
   assert.deepEqual(at("/features"), { hub: "rina", tab: "features" });
@@ -82,7 +84,7 @@ test("вкладка по адресу: без вкладки и с незнак
   assert.equal(settingsTab("persona", true), "widget");
 });
 
-test("разделы статистики: одна строка, «Деньги» — последней; раздел — из адреса, без него — запомненный, иначе первый", () => {
+test("разделы статистики: «Деньги» — последней; раздел — из адреса, без него — запомненный, иначе первый", () => {
   assert.deepEqual(STAT_SECTIONS.map((t) => t.title), ["Компьютер", "Сон", "Шаги и спорт", "Оценка дня", "Деньги"]);
   assert.deepEqual(STAT_SECTIONS.map((t) => t.id), ["pc", "sleep", "body", "rating", "money"]);
   assert.equal(statSection("money", "sleep"), "money");

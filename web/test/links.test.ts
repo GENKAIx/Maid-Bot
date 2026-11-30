@@ -45,6 +45,6 @@ test("виджет: карточка денег — «Обзор → Деньг�
   const widget = read("desktop/renderer/widget.js");
   assert.match(widget, /money: "\/stats\/money"/);
   assert.match(widget, /\? "\/health" : `\/diary\//);
-  assert.deepEqual(whereAmI("/stats/money", true), { hub: "stats", tab: "stats" });
+  assert.deepEqual(whereAmI("/stats/money", true), { hub: "stats", tab: "stats/money" });
   assert.deepEqual(whereAmI("/health", true), { hub: "diary", tab: "health" });
 });
