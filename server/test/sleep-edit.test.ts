@@ -38,6 +38,7 @@ test("сон: добавить, исправить, удалить; чужой �
     const r = await call("/api/sleep", { day, bed: "1:30", wake: "10:00", note: "просыпался ночью" }, token);
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.equal(r.json.hours, 8.5);
+    assert.equal(r.json.panel?.key, "metric:sleep_hours", "сон недели заново — виджету (вопрос о времени в облачке)");
     assert.deepEqual(await sleepOf(u.id, day), ["лёг в 1:30, встал в 10:00. просыпался ночью"]);
     assert.deepEqual(await hoursOf(u.id, day), [8.5]);
     // Повторная правка — снова одна запись, а не две.

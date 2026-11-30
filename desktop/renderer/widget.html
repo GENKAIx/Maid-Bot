@@ -20,6 +20,16 @@
           <label class="amend-line"><span class="amend-pen" aria-hidden="true">✎</span><input id="amendInput" type="text" maxlength="500" placeholder="поправить этот ответ…" aria-label="Поправить этот ответ" title="Enter — отправить поправку, Esc — стереть"><span class="amend-spin" aria-hidden="true"></span></label>
           <div class="amend-err" id="amendErr" role="alert"></div>
         </form>
+        <!-- Время сна (sleepask.js): записали сон одними часами — во сколько лёг и встал; «Пропустить» — оставить пустым. -->
+        <form class="sleep-ask hidden" id="sleepAsk" autocomplete="off">
+          <div class="sa-q">Во сколько лёг и встал? <span class="sa-len" id="saLen" title="Сколько спал"></span></div>
+          <div class="sa-row">
+            <label class="sa-t">лёг <input id="saBed" type="time" step="300" required aria-label="Лёг в"></label>
+            <label class="sa-t">встал <input id="saWake" type="time" step="300" required aria-label="Встал в"></label>
+          </div>
+          <div class="sa-btns"><button type="submit" class="sa-save">Записать</button><button type="button" class="ghost" id="saSkip">Пропустить</button><span class="amend-spin" aria-hidden="true"></span></div>
+          <div class="amend-err" id="saErr" role="alert"></div>
+        </form>
         <div class="bubble-actions" id="bubbleActions"></div>
       </div>
       <!-- Оповещения (inbox.js) — до четырёх значков в ряд над левым краем панели. -->
@@ -128,6 +138,7 @@
   <script src="marks.js"></script>
   <script src="layout.js"></script>
   <script src="amend.js"></script>
+  <script src="sleepask.js"></script>
   <script src="look.js"></script>
   <script src="maidlook.js"></script>
   <script src="xp.js"></script>

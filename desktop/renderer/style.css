@@ -332,6 +332,26 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .amend-spin { display: none; flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid rgba(107, 63, 212, .18); border-top-color: #6b3fd4; animation: obSpin .8s linear infinite; }
 .amend.busy .amend-spin { display: inline-block; }
 .amend-err { margin-top: 3px; font-size: 11.5px; line-height: 1.3; color: #c0364f; }
+/* Время сна (sleepask.js): записали сон одними часами — «лёг [00:30] встал [07:30] = 7 ч», «Записать» / «Пропустить».
+   Поля — как выбор времени у «Позже» привычки (.snooze-time); шаг 5 минут, стрелки ↑↓ меняют часы и минуты. */
+.bubble > .sleep-ask { flex: none; }
+.sleep-ask { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(107, 63, 212, .14); font-size: 12px; color: #6f6a82; }
+.sleep-ask.hidden { display: none; }
+.bubble.typing .sleep-ask { opacity: 0; pointer-events: none; }
+.sa-q { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: var(--ink); }
+.sa-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sa-t { display: inline-flex; align-items: center; gap: 4px; }
+.sa-t input { width: auto; flex: none; height: 26px; box-sizing: border-box; padding: 0 6px; border-radius: 8px; border: 1px solid #d9d4e6; background: #fff; color: var(--ink); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; color-scheme: light; }
+.sa-t input:focus-visible { outline: 2px solid rgba(107, 63, 212, .45); outline-offset: 1px; }
+.sa-len { color: #8a84a0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-btns { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.sa-btns button { padding: 4px 10px; font-size: 12px; background: #f0eef5; color: var(--ink); border-color: #e4e1ec; }
+.sa-btns .sa-save { background: #e6f5ec; border-color: #c7e8d4; color: #1f6e47; }
+.sa-btns .sa-save:hover { border-color: #8fd0aa; }
+.sa-btns .ghost { background: transparent; border-color: transparent; color: #8a84a0; }
+.sleep-ask.busy .amend-spin { display: inline-block; }
+.sleep-ask.busy .sa-btns button, .sleep-ask.busy input { opacity: .6; pointer-events: none; }
+.sa-done { margin-top: 6px; font-size: 12px; color: #1f6e47; }
 .amend-err:empty { display: none; }
 /* Карточка после поправки: изменившийся кусок названия или подробности прокручивается, как счётчик (amendRollTo) — старое
    уходит вверх и гаснет, новое приходит снизу; ширина куска переходит плавно, строка не прыгает. Записи больше нет — зачёркнута

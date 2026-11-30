@@ -35,6 +35,7 @@ import { HABIT_DATA, RATE_MAX, habitButtons, planEventReminders, snoozeDayRefusa
 import { addDays, dayKey, isDayKey, isEveningTime, isTime, normalizeTime, shortDay, zonedToUtc } from "./time.ts";
 import { isOpusMime, transcribe, VOICE_MAX_BYTES, voiceSeconds } from "./voice.ts";
 import { moveToTomorrow, weatherFor } from "./weather.ts";
+import { metricPanel } from "./panel.ts";
 import { ADDRESSES, addressWord, askNext, askOf, wakeAt, wakeMinOf, askShown, findCities, saveYou, youButton, youView, type City } from "./you.ts";
 import { enterUser, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_TYPES, IMAGES_MAX_BYTES, llmErrorCode } from "./llm.ts";
 import { accessOf, accessView, FROZEN_TEXT, RATE_AGAIN, todayView, type Access, type Refusal } from "./access.ts";
@@ -1112,7 +1113,8 @@ export function createApi(deps: ApiDeps) {
       const hours = Math.round((((h(b.wake!) - h(b.bed!) + 24) % 24) || 24) * 100) / 100;
       await store.addDiary(u.id, b.day, "sleep", `лёг в ${clock(b.bed!)}, встал в ${clock(b.wake!)}${b.note ? `. ${b.note}` : ""}`, null);
       await store.setDayMetric({ user_id: u.id, day_key: b.day, key: "sleep_hours", label: "Сон", value: hours, unit: "ч", source: "manual" });
-      return { day: b.day, bed: b.bed, wake: b.wake, hours };
+      // panel — сон недели заново (виджет: время из вопроса в облачке — полосы ночей вместо столбиков, Panel.sleepAsk).
+      return { day: b.day, bed: b.bed, wake: b.wake, hours, panel: await metricPanel(store, u, "sleep_hours", today) };
     }
     // Перетащить сон на другой день (полоса на шкале сна в «Статистике», 27.11.2026): у to сна нет — сон from переезжает туда,
     // есть — сон двух дней меняется местами. Записи «сон» и sleep_hours не переписываются, а только перекладываются на другой

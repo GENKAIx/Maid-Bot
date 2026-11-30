@@ -81,6 +81,24 @@ test("сон без времени сегодня — столбики часо�
   assert.equal(two.chart?.type, "bars", "в ответе одной ночи со временем мало");
 });
 
+test("сон часами без времени — вопрос о времени: обычный отбой недели, подъём = отбой + часы, прежний текст", async () => {
+  const { store, u } = await setup();
+  for (let i = 0; i <= 5; i++) await sleep(store, u.id, addDays(DAY, -i), 7);
+  for (const [d, t] of [[-1, "лёг в 0:30, встал в 7:30"], [-2, "лёг в 23:50, встал в 7:00"], [-3, "лёг в 1:05, встал в 8:00"]] as const) await store.addDiary(u.id, addDays(DAY, d), "sleep", t, null);
+  await store.addDiary(u.id, DAY, "sleep", "спал 7 ч, снился сон", null);
+  const p = await metricPanel(store, u, "sleep_hours", DAY);
+  assert.equal(p.chart?.type, "bars");
+  assert.deepEqual(p.sleepAsk, { day: DAY, bed: "00:30", wake: "07:30", note: "спал 7 ч, снился сон" }, "середина отбоев 23:50 / 0:30 / 1:05");
+  assert.equal((await metricPanel(store, u, "sleep_hours", DAY, [], true)).sleepAsk, undefined, "в ответе на вопрос — не спрашивает");
+  await store.addDiary(u.id, DAY, "sleep", "лёг в 1:00", null);
+  assert.equal((await metricPanel(store, u, "sleep_hours", DAY)).sleepAsk, undefined, "время у ночи есть — не спрашивает");
+  // Ночей со временем нет — отбой из «О себе», иначе 23:00.
+  const x = await setup();
+  await sleep(x.store, x.u.id, DAY, 6.5);
+  assert.deepEqual((await metricPanel(x.store, x.u, "sleep_hours", DAY)).sleepAsk, { day: DAY, bed: "23:00", wake: "05:30", note: "" });
+  assert.equal((await metricPanel(x.store, { ...x.u, bed: "22:15" }, "sleep_hours", DAY)).sleepAsk?.bed, "22:15");
+});
+
 test("меньше трёх дней — одно число и «ещё N дня — и покажу 7 дней»", async () => {
   const { store, u } = await setup();
   await sleep(store, u.id, DAY, 6.5);

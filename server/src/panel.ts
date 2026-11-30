@@ -1,7 +1,7 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
 import { habitStats } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
-import { nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
+import { NIGHT_START, nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
 import { addDays, dayKey } from "./time.ts";
 
 // Контекстная левая панель виджета (ревью docs/review/ревью-левой-панели-v3-2026-11-30.html, решения владельца 30.11.2026):
@@ -59,6 +59,10 @@ export interface Panel {
   change?: { label: string; value: string; id?: string };
   /** Шаг «Планы» в очереди: день плана и его id (виджет рисует день из своих данных). */
   plan?: { day: string; id: number };
+  /** Сон записан часами без времени («спал 7 ч»): виджет спрашивает в облачке, во сколько лёг и встал (без модели,
+   *  POST /api/sleep; «Пропустить» — время остаётся пустым). bed, wake — подсказка «ЧЧ:ММ»: обычный отбой (по ночам недели,
+   *  иначе из «О себе», иначе 23:00), подъём — отбой + часы записи. note — прежний текст записи о сне (он сохраняется). */
+  sleepAsk?: { day: string; bed: string; wake: string; note: string };
 }
 
 /** Больше шагов очереди не бывает (ревью: «шагов не больше четырёх»). */
@@ -124,6 +128,13 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
     period: { from, to: today }, numbers: [], full: { href: view.href, label: `${view.site} на сайте` },
     compact: { hold_ms: answer ? HOLD_ANSWER : HOLD }, ...(answer ? { answer: true } : {}),
   };
+  // Сон: ночи недели со временем (полосы ночей ниже). Сегодня записаны только часы — облачко спросит время (Panel.sleepAsk,
+  // решение владельца 01.12.2026); и когда данных ещё мало.
+  const sleepNightsOf = key === "sleep_hours" ? sleepNights(s, u, from, today, now) : Promise.resolve(new Map<string, [number, number]>());
+  const hours = now.get(today);
+  if (key === "sleep_hours" && !answer && hours && !(await sleepNightsOf).has(today)) {
+    base.sleepAsk = await sleepAskOf(s, u, today, hours, [...(await sleepNightsOf).values()].map((x) => x[0]));
+  }
   if (!have.length) return { ...base, empty: key === "steps" ? "Шагов за эти дни нет: телефон их не присылал." : "За эти дни записей нет." };
   const last = have.at(-1)!.v!;
   if (have.length < FEW) return { ...base, numbers: [{ label: todayV != null ? "Сегодня" : "Последнее", v: last, fmt: view.fmt }], few: fewText(have.length) };
@@ -148,7 +159,7 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
   // Сон: где в записях есть время отбоя и подъёма — полосы ночей (после записи — если оно есть у сегодняшней ночи,
   // в ответе — хотя бы у трёх ночей); иначе — столбики часов, как раньше.
   if (key === "sleep_hours") {
-    const nights = await sleepNights(s, u, from, today, now);
+    const nights = await sleepNightsOf;
     const known = points.filter((p) => nights.has(p.day));
     if (answer ? known.length >= FEW : nights.has(today)) {
       return {
@@ -164,6 +175,20 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
     ...base, numbers,
     chart: { type: line ? "line" : "bars", fmt: view.fmt, points, today, ...(answer ? {} : { todayFrom: val(before.get(today)) ?? 0 }), ...(goal ? { goal } : {}), better, ...(key === "steps" ? { partial: true } : {}) },
   };
+}
+
+const clockOf = (h: number) => {
+  const m = ((Math.round(h * 12) * 5) % 1440 + 1440) % 1440; // до 5 минут
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+/** Подсказка для вопроса о времени сна (Panel.sleepAsk). beds — отбои ночей недели в часах от 18:00 (берётся середина). */
+async function sleepAskOf(s: Store, u: User, day: string, hours: number, beds: number[]): Promise<NonNullable<Panel["sleepAsk"]>> {
+  const sorted = [...beds].sort((a, b) => a - b);
+  const mid = sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] + NIGHT_START : undefined;
+  const own = /^\d{1,2}:\d{2}$/.test(u.bed) ? Number(u.bed.split(":")[0]) + Number(u.bed.split(":")[1]) / 60 : undefined;
+  const bed = mid ?? own ?? 23;
+  const note = (await s.diaryOf(u.id, day)).filter((r) => r.section === "sleep").map((r) => r.text.trim()).filter(Boolean).join(". ").slice(0, 300);
+  return { day, bed: clockOf(bed), wake: clockOf(bed + hours), note };
 }
 
 /** Ночи за дни from..today: день → [отбой, подъём] от 18:00 (sleeptime.ts). Время — из записей «сон» дневника, часы — из них же

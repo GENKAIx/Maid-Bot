@@ -561,6 +561,7 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
   }
   // Строка «поправить этот ответ…» под карточками (amend.js) — только у ответа, который что-то записал; новое облачко её сбрасывает.
   amendMount({ undo, changes, proposal, text });
+  sleepAskMount(null); // вопрос о времени сна (sleepask.js) — у прошлого облачка; этому его ставит afterTyping
   const weighty = !!(drawing || changes.length || taskRefsOf(refs).length || days.length || undo || notice || buttons.some((x) => !x.auto) || plain.length > 140 || (ms === 0 && text !== "…"));
   const acts = $("#bubbleActions");
   acts.innerHTML = proposal
@@ -1155,7 +1156,7 @@ function startAuto(btn, wait) {
     const dt = t - run.last;
     run.last = t;
     // Пишут поправку к этому ответу (amend.js) — тоже пауза: «Оставить» не нажмётся посреди поправки.
-    if (!b.matches(":hover") && !b.classList.contains("hidden") && !amendHeld()) run.left -= dt;
+    if (!b.matches(":hover") && !b.classList.contains("hidden") && !amendHeld() && !sleepAskHeld()) run.left -= dt;
     fill.style.transform = `scaleX(${Math.min(1, 1 - run.left / wait)})`;
     if (run.left > 0) return void (run.raf = requestAnimationFrame(tick));
     btn.classList.add("pressed");
@@ -1186,7 +1187,7 @@ function startLife(total, shown) {
     const dt = t - run.last;
     run.last = t;
     // Держит и строка поправки (amend.js): в фокусе, с текстом или поправка ещё идёт.
-    const held = b.matches(":hover") || amendHeld();
+    const held = b.matches(":hover") || amendHeld() || sleepAskHeld();
     if (held) run.left = Math.max(run.left, LIFE_GRACE);
     else if (!b.classList.contains("hidden")) run.left -= dt;
     b.classList.toggle("held", held);
@@ -1269,7 +1270,7 @@ async function pump() {
     remember(m.body.text || r.heard || m.label, r);
     say(r.text, { emotion: r.emotion, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, ms: 16000, sound: r.changes?.length ? "ding" : null, heard: r.heard, mood: heardMood(m.body?.text ?? r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)], stay: m.mini && collapsed, drawing: r.drawing });
     if (r.weather) wxFx(r.weather); // ответ на «какая погода?» — сцена погоды (weather.js)
-    afterTyping(() => lpOpen(r)); // график записанного или ответа — в левой панели / ящике под карточкой (leftpanel.js), когда облачко допечатано
+    afterTyping(() => { lpOpen(r); sleepAskMount(r); }); // график записанного или ответа — в левой панели / ящике под карточкой (leftpanel.js), когда облачко допечатано
     maid.changed();
   } catch (e) {
     if (offline(e)) {
@@ -1700,6 +1701,7 @@ function hideBubble() {
   stopLife();
   stopProposal();
   stopAuto();
+  sleepAskHide(); // вопрос о времени сна (sleepask.js)
   amendHide(); // строка поправки отпускает фокус, черновик стирается (amend.js)
   bubblefxExit(); // превращённое облачко уходит по-своему: стекает, падает сдутым, роняет цветы (bubblefx.js)
   $("#bubble").classList.add("hidden");
@@ -1725,7 +1727,7 @@ function refoldLater() {
     if (!autoOpened || collapsed) return (autoOpened = false);
     if (!$("#bubble").classList.contains("hidden")) return; // новое сообщение — ждём, когда уйдёт и оно
     // Курсор на панели или в чате (или в строке поправки, amend.js) что-то пишут — не трогаем, пока не отпустят.
-    if ($("#w").matches(":hover") || document.activeElement === chatInput || chatInput.value.trim() || amendHeld()) return (refoldTimer = setTimeout(again, 1500));
+    if ($("#w").matches(":hover") || document.activeElement === chatInput || chatInput.value.trim() || amendHeld() || sleepAskHeld()) return (refoldTimer = setTimeout(again, 1500));
     autoOpened = false;
     foldAnimated(true);
   }, 900);
@@ -3410,7 +3412,7 @@ maid.on("reply", (r) => {
   if (wakeUp() || remember(r.heard ?? "", r)) return;
   say(r.text, { emotion: r.emotion, ms: 12000, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, sound: r.changes?.length ? "ding" : null, mood: heardMood(r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)] });
   if (r.weather) wxFx(r.weather); // ответ из быстрой записи на «какая погода?» — сцена погоды (weather.js)
-  afterTyping(() => lpOpen(r));
+  afterTyping(() => { lpOpen(r); sleepAskMount(r); });
 });
 maid.on("opacity", (o) => { cfg.opacity = o; applyCfg(); });
 // Состояние обновления программы — значок-шестерёнка, когда вышла новая версия (inbox.js).
