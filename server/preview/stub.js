@@ -186,6 +186,7 @@
     memFlash: undefined, // без программы вспышка «стираю память» рисуется внутри страницы (widget.js forgetFlash)
     memFlashPrep: () => {},
     downReady: () => {},
+    besideHidden: () => {},
     installUpdate: quiet("installUpdate"),
     track: () => {},
     crash: (e) => P.errors.push(String(e?.message ?? e)),
