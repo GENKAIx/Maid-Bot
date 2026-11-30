@@ -57,7 +57,7 @@ check(q.length === 4 && q[0].key === "plans" && q[3].mode === "habit", "очер
 check(a.lpStepsOf({ panels: [{ mode: "plans", key: "plans" }, { mode: "weird", key: "weird" }] }).length === 0, "остался один план — не режим: «Планы» выезжают сами");
 check(/function lpQueueH\(box\)/.test(panel) && /box\.style\.minHeight = `\$\{hi\}px`/.test(panel) && /\.lp\.lp-probe \{ visibility: hidden;/.test(css), "ящик очереди — одной высоты по самому высокому шагу");
 check(/attributeFilter: \["class"\]/.test(panel) && /lp\.queueH = 0;\n    lpQueueH\(lpBox\(\)\);\n    syncDrawer\(\);/.test(panel), "запись во время свёртки — перемерить ящик по её концу");
-check(/p\.title\.split\(" · "\)\[0\]/.test(panel), "в очереди название без « · 7 дней»");
+check(/lp\?\.steps\.length > 1 \|\| \(folded && p\.chart\?\.type === "nights"\) \? p\.title\.split\(" · "\)\[0\]/.test(panel), "в очереди и в ящике сна название без « · 7 дней»");
 const wl = a.lpLineSvg({ type: "line", fmt: "kg", today: "2026-11-30", better: "down", points: [{ day: "2026-11-29", v: 72.4 }, { day: "2026-11-30", v: 71.8 }] });
 check(/text-anchor="end"/.test(wl), "подпись веса — левее точки, не на линии");
 

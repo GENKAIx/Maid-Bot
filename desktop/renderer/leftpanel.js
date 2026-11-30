@@ -69,9 +69,10 @@ function lpStepsHtml() {
   const dots = lp.steps.map((p, k) => `<button type="button" class="lp-sdot${k === lp.i ? " on" : k < lp.i ? " done" : ""}" data-step="${k}" aria-label="Шаг ${k + 1} из ${lp.steps.length}: ${esc(p.title)}"><i></i></button>`).join("");
   return `<span class="lp-steps">${dots}<span class="lp-count">${lp.i + 1} / ${lp.steps.length}</span></span>`;
 }
+// Название коротко, без « · 7 дней»: в очереди (период — строкой ниже) и в ящике сна — там одна сегодняшняя ночь, не 7 дней.
 function lpHeadHtml(p, folded) {
   const full = p.full ? `<button type="button" class="lp-btn lp-full" title="Открыть полностью · ${esc(p.full.label)}" aria-label="Открыть полностью: ${esc(p.full.label)}">${LP_ICON_FULL}</button>` : "";
-  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(lp?.steps.length > 1 ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
+  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(lp?.steps.length > 1 || (folded && p.chart?.type === "nights") ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
     + (folded ? "" : `<button type="button" class="lp-plans hidden" title="Показать «Планы дня»">Планы изменились</button>${full}<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}</button>`)
     + "</div>";
 }
