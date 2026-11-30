@@ -596,6 +596,7 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
       if (btn.dataset.i === "undo") {
         try {
           const r = await maid.api("POST", "/api/undo", { messageId: undo });
+          lpClose({ quiet: true }); // отменили запись — её график уходит
           play("send");
           say(r.text, { ms: 6000, mood: rinaMood("reply_undo") });
           maid.changed();
@@ -1261,6 +1262,7 @@ async function pump() {
     remember(m.body.text || r.heard || m.label, r);
     say(r.text, { emotion: r.emotion, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, ms: 16000, sound: r.changes?.length ? "ding" : null, heard: r.heard, mood: heardMood(m.body?.text ?? r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)], stay: m.mini && collapsed, drawing: r.drawing });
     if (r.weather) wxFx(r.weather); // ответ на «какая погода?» — сцена погоды (weather.js)
+    lpOpen(r); // график записанного или ответа — в левой панели / ящике под карточкой (leftpanel.js)
     maid.changed();
   } catch (e) {
     if (offline(e)) {
@@ -2853,6 +2855,7 @@ function setCollapsed(on) {
   if (on) wxFxStop(); // свёрнут — без сцены погоды (weather.js)
   if (!on && !autoOpened) seeMini(); // развернул сам (не горничная для сообщения) — свечение карточки замечено
   hideClock(); // свёрнутый вид — без панели планов; разворот — выдвижная панель уходит, а не превращается в обычную
+  lpOnFold(); // и режим левой панели (leftpanel.js) — кроме разворота щелчком по его ящику
   // История чата закрывается со сворачиванием: развернули — снова список задач, а не старая история.
   if (on && !$("#chatHist").classList.contains("hidden")) toggleHistory(false);
   $("#w").classList.toggle("hidden", on);
@@ -3400,6 +3403,7 @@ maid.on("reply", (r) => {
   if (wakeUp() || remember(r.heard ?? "", r)) return;
   say(r.text, { emotion: r.emotion, ms: 12000, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, sound: r.changes?.length ? "ding" : null, mood: heardMood(r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)] });
   if (r.weather) wxFx(r.weather); // ответ из быстрой записи на «какая погода?» — сцена погоды (weather.js)
+  lpOpen(r);
 });
 maid.on("opacity", (o) => { cfg.opacity = o; applyCfg(); });
 // Состояние обновления программы — значок-шестерёнка, когда вышла новая версия (inbox.js).
@@ -3411,7 +3415,7 @@ maid.on("updated", (u) => setTimeout(() => say(line("updated", { v: u.to }), { m
 // (forward-события мыши у «сквозного» окна на Windows ненадёжны, поэтому опрос курсора).
 function reportRegions() {
   const rects = [];
-  for (const el of [$("#w"), $("#mini"), $("#bubble"), $("#maid"), $("#planClock"), ...document.querySelectorAll(".pl-menu"), ...$("#inbox").children]) {
+  for (const el of [$("#w"), $("#mini"), $("#bubble"), $("#maid"), $("#planClock"), $("#modePanel"), ...document.querySelectorAll(".pl-menu"), ...$("#inbox").children]) {
     if (el.offsetParent === null) continue;
     if (el.classList.contains("hidden")) continue;
     const r = el.getBoundingClientRect();
@@ -3459,14 +3463,19 @@ $("#maid").addEventListener("dblclick", () => {
   foldAnimated(false);
 });
 $("#miniOpen").onclick = () => { maid.track?.("widget.fold"); autoOpened = false; foldAnimated(false); };
-// Выдвижная панель планов под свёрнутой карточкой: щелчок (по дню, по плану) разворачивает всю панель; перетаскивать здесь нельзя.
+// Выдвижная панель планов под свёрнутой карточкой: щелчок (по дню, по плану) разворачивает виджет сразу с «Планами» этого дня;
+// перетаскивать здесь нельзя. Решено 30.11.2026: развернули ради «Планов» — когда они уйдут, виджет свернётся обратно
+// (lpFoldBack, clock.js hideClock); взялись за саму панель — она ваша, как раньше (leftpanel.js).
 $("#planClock").addEventListener("pointerdown", (e) => { if (collapsed) e.stopImmediatePropagation(); }, true);
 $("#planClock").addEventListener("click", (e) => {
   if (!collapsed) return;
   e.stopImmediatePropagation();
-  autoOpened = false;
+  const day = clockDay;
   hideClock();
-  foldAnimated(false);
+  autoOpened = true; // свёрнутость в настройках не меняется
+  try { foldAnimated(false); } finally { autoOpened = false; }
+  lpFoldBack = true;
+  if (day) showClock(day, { open: true });
 }, true);
 $("#mini").addEventListener("dblclick", (e) => { if (e.target.closest("button, form, .mini-stars")) return; maid.track?.("widget.fold"); autoOpened = false; foldAnimated(false); });
 // Строка ввода свёрнутой панели: Enter — в ту же очередь, что чат панели; ответ — облачком над головой, панель остаётся свёрнутой.

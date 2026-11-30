@@ -1,0 +1,350 @@
+// Контекстная левая панель виджета (ревью docs/review/ревью-левой-панели-v3-2026-11-30.html, решения владельца 30.11.2026).
+// Записали сон, вес, трату, отметили привычку — слева (там, где «Планы дня») выезжает график этого показателя; спросили «сколько я
+// прошёл / играл / сделал задач» — график ответа. Сервер присылает поле panel (одна) или panels (несколько дел в одном сообщении —
+// очередь, вариант А «карусель с точками»): server/src/panel.ts. Всё, что говорит Рина, — в её облачке; в панели только шапка
+// (точка цвета режима, название, ⤢ «Открыть полностью», ✕), график, два-три числа с чипом и полоска таймера.
+// Свёрнутый виджет: вместо панели — ящик из-под карточки (как «Планы» в clock.js: syncDrawer, --drawer), только изменение,
+// без ⤢ и ✕; щелчок по ящику или чипу в облачке разворачивает виджет в этом режиме, ✕ потом сворачивает обратно (lpFoldBack).
+
+const LP_SHOWN = 12_000; // открылось само — через 12 с назад (полоска 2 px внизу)
+const LP_AFTER_HOVER = 4_000; // курсор ушёл с панели — ещё не меньше 4 с
+const LP_STEP = 3_500; // шаг очереди «несколько дел»
+const LP_STEP_STILL = 4_000; // …без движения (глазу нечем зацепиться за смену)
+const LP_STEP_FOLD = 2_600; // шаг очереди в ящике свёрнутого виджета
+const LP_STEP_FOLD_STILL = 3_000;
+const LP_PLAY = 1_500; // своё движение шага: столбик дорастает, число бежит
+const LP_PLAY_ANSWER = 1_300; // столбики ответа встают по очереди
+const LP_FOLD_LEAVE = 2_000; // ящик: курсор ушёл — ровно 2 с (как DRAWER_SHOWN у «Планов»)
+const LP_MAX = 4;
+// Точка режима — цвет сущности (глава 8 ДИЗАЙН.md: --c-sleep, --c-money, --c-habit, --c-game, --c-mood); сегодня на графике — акцент.
+const LP_COLOR = {
+  "metric:sleep_hours": "#9085e9", "metric:rating_day": "#d55181", "metric:weight": "var(--accent)", "metric:steps": "#4fd09a",
+  "metric:sport_min": "#4fd09a", "metric:water_l": "#5ec8f0", money: "#c98500", games: "#d95926", tasks: "var(--accent)", plans: "var(--accent)",
+};
+const lpColor = (p) => LP_COLOR[p.key] ?? (p.mode === "habit" ? "#199e70" : "var(--accent)");
+const LP_ICON_FULL = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg>`;
+const LP_ICON_X = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
+const LP_FLAME = `<svg class="lp-flame" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5c.6 2.4 3.8 4 3.8 7.6A3.8 3.8 0 0 1 4.2 9.1c0-1.6.8-2.6 1.6-3.3.1 1.1.6 1.9 1.4 2.2C6.9 5.9 7.4 3.6 8 1.5Z"/></svg>`;
+
+let lp = null; // открытая панель: { steps, i, manual, folded, phase, left, total, held }
+let lpTicker = 0;
+let lpHover = false;
+let lpKeep = false; // разворот щелчком по ящику: setCollapsed не закрывает панель
+// Развернули виджет щелчком по ящику (режима или «Планов») ради одного режима — ✕ / уход «Планов» сворачивает его обратно (решено 30.11).
+// Взялись за саму панель виджета (щелчок в ней) — она ваша, как раньше.
+let lpFoldBack = false;
+const lpStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Шаг очереди, мс: раскрыт 3,5 с (без движения 4), свёрнут 2,6 с (3). */
+function lpStepMs(folded, still) {
+  return folded ? (still ? LP_STEP_FOLD_STILL : LP_STEP_FOLD) : still ? LP_STEP_STILL : LP_STEP;
+}
+/** Ящик свёрнутого виджета: стоит, пока изменение доиграет, и ещё hold_ms (запись 2 с, ответ на вопрос 4 с). */
+function lpHoldMs(p, still) {
+  return (still ? 0 : p.answer ? LP_PLAY_ANSWER : LP_PLAY) + (p.compact?.hold_ms ?? (p.answer ? 4_000 : 2_000));
+}
+/** Сколько ждать на последнем шаге: раскрыт — полоска 12 с, свёрнут — движение + hold. */
+function lpFinalMs(p, folded, still) {
+  return folded ? lpHoldMs(p, still) : LP_SHOWN;
+}
+// Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи. Ключ — p.key; у привычки — «habit»,
+// у ответа на вопрос — «answer:» + ключ. Очередь «несколько дел» (panels) — LP_QUEUE.
+const LP_MODES = new Set(["metric:sleep_hours"]);
+const LP_QUEUE = false;
+const lpModeKey = (p) => (p.answer ? "answer:" : "") + (p.mode === "habit" ? "habit" : p.key);
+/** Шаги из ответа сервера: panels (очередь) или panel; не больше LP_MAX, невключённые режимы — мимо. */
+function lpStepsOf(r) {
+  const many = Array.isArray(r?.panels);
+  if (many && !LP_QUEUE) return [];
+  const list = many ? r.panels : r?.panel ? [r.panel] : [];
+  return list.filter((p) => p && typeof p.key === "string" && LP_MODES.has(lpModeKey(p))).slice(0, LP_MAX);
+}
+
+// --- вид ---
+function lpStepsHtml() {
+  if (!lp || lp.steps.length < 2) return "";
+  const dots = lp.steps.map((p, k) => `<button type="button" class="lp-sdot${k === lp.i ? " on" : k < lp.i ? " done" : ""}" data-step="${k}" aria-label="Шаг ${k + 1} из ${lp.steps.length}: ${esc(p.title)}"><i></i></button>`).join("");
+  return `<span class="lp-steps">${dots}<span class="lp-count">${lp.i + 1} / ${lp.steps.length}</span></span>`;
+}
+function lpHeadHtml(p, folded) {
+  const full = p.full ? `<button type="button" class="lp-btn lp-full" title="Открыть полностью · ${esc(p.full.label)}" aria-label="Открыть полностью: ${esc(p.full.label)}">${LP_ICON_FULL}</button>` : "";
+  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(p.title)}</b>${lpStepsHtml()}`
+    + (folded ? "" : `<button type="button" class="lp-plans hidden" title="Показать «Планы дня»">Планы изменились</button>${full}<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}</button>`)
+    + "</div>";
+}
+/** Главное число ящика и его начало (бежит от прежнего): сегодня, сумма трат за сегодня, серия; у ответа — первое число. */
+function lpMainOf(p) {
+  const ch = p.chart;
+  if (p.mode === "habit" && p.streak) return { v: p.streak.to, from: p.streak.from, fmt: "int", streak: true };
+  if (p.answer || !ch) return p.numbers[0] ? { v: p.numbers[0].v, from: p.numbers[0].v, fmt: p.numbers[0].fmt, label: p.numbers[0].label } : null;
+  const today = ch.points.find((x) => x.day === ch.today && x.v != null);
+  const last = [...ch.points].reverse().find((x) => x.v != null);
+  const at = today ?? last;
+  if (!at) return null;
+  return { v: at.v, from: today && ch.todayFrom != null ? ch.todayFrom : at.v, fmt: ch.fmt, label: today ? "Сегодня" : "Последнее" };
+}
+function lpPlanRows(p, folded) {
+  const day = p.plan?.day ?? data?.day;
+  const fresh = p.plan?.id;
+  const list = typeof plansOf === "function" ? plansOf(day).slice() : [];
+  if (fresh && !list.some((e) => e.id === fresh) && p.change) list.push({ id: fresh, title: p.change.label, time: p.change.value || null, date_iso: day });
+  list.sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99"));
+  // В ящике — только новый план (как сейчас план на другой день); в панели — весь день, новый подсвечен.
+  const rows = folded ? list.filter((e) => e.id === fresh) : list;
+  return `<ul class="lp-plist">${rows.map((e) => `<li class="${e.id === fresh ? "fresh" : ""}"><span class="t">${esc(e.time || "—")}</span><i class="dot" data-bg="${esc(typeof colorOf === "function" ? colorOf(e) : "var(--accent)")}"></i><span class="n">${esc(e.title)}</span></li>`).join("")}</ul>`;
+}
+function lpNumsHtml(p) {
+  return `<div class="lp-nums">${p.numbers.map((n) => `<div class="lp-num"><small>${esc(n.label)}</small><b>${esc(n.delta ? "" : lpFmt(n.v, n.fmt, n.sign) + (n.of != null ? ` из ${lpFmt(n.of, n.fmt)}` : ""))}</b>${lpChip(n)}</div>`).join("")}</div>`;
+}
+function lpPageHtml(p, folded) {
+  if (p.mode === "plans") {
+    const day = p.plan?.day ?? data?.day;
+    return `<div class="lp-period">${esc(day === data?.day ? "Сегодня" : humanDay(day))}</div>${lpPlanRows(p, folded)}`;
+  }
+  const main = lpMainOf(p);
+  if (folded) {
+    const chip = p.numbers.find((n) => n.delta);
+    const tag = p.mode === "money" && p.change ? `<span class="lp-tag">${esc(p.change.label)} ${esc(p.change.value)}</span>` : chip ? lpChip(chip) : "";
+    const graph = p.chart && !p.few && !p.empty ? lpChartSvg({ ...p.chart, points: p.chart.type === "line" ? p.chart.points : p.chart.points.slice(-(p.chart.type === "dots" ? 14 : 7)) }, { w: 150, h: p.chart.type === "dots" ? 26 : 46, mini: true }) : "";
+    if (p.empty) return `<div class="lp-crow"><span class="lp-empty">${esc(p.empty)}</span></div>`;
+    return `<div class="lp-crow"><div class="lp-cnum">${main ? `<b class="${main.streak ? "streak" : ""}" data-count="${main.v}" data-from="${main.from}" data-fmt="${main.fmt}">${main.streak ? LP_FLAME : ""}<span>${esc(lpFmt(main.from, main.fmt))}</span></b>` : ""}${tag}${p.few ? `<small>${esc(p.few)}</small>` : ""}</div>${graph ? `<div class="lp-cgraph">${graph}</div>` : ""}</div>`;
+  }
+  let graph;
+  if (p.empty) graph = `<div class="lp-empty">${esc(p.empty)}</div>`;
+  else if (p.few || !p.chart) graph = main ? `<div class="lp-few"><b data-count="${main.v}" data-from="${main.from}" data-fmt="${main.fmt}"><span>${esc(lpFmt(main.from, main.fmt))}</span></b>${p.few ? `<span>${esc(p.few)}</span>` : ""}</div>` : "";
+  else graph = lpChartSvg(p.chart, { h: p.chart.type === "dots" ? 44 : 118 });
+  const streak = p.streak ? `<div class="lp-streak">${LP_FLAME}<b data-count="${p.streak.to}" data-from="${p.streak.from}" data-fmt="int"><span>${p.streak.from}</span></b><span>подряд</span></div>` : "";
+  const cats = p.cats?.length ? `<div class="lp-cats">${p.cats.map((c) => `<span>${esc(c.name)} <b>${esc(lpFmt(c.v, "rub"))}</b></span>`).join("")}</div>` : "";
+  return `<div class="lp-period">${esc(lpPeriod(p.period.from, p.period.to))}</div>${streak}<div class="lp-graph" role="img" aria-label="${esc(lpChartLabel(p))}">${graph}</div>${cats}${p.few || p.empty ? "" : lpNumsHtml(p)}`;
+}
+function lpBox() { return $("#modePanel"); }
+/** Нарисовать текущий шаг. dir: 1 — вперёд, -1 — назад, 0 — первый показ (без смены окна). */
+function lpDraw(dir = 0) {
+  const box = lpBox();
+  const p = lp.steps[lp.i];
+  const folded = lp.folded;
+  box.classList.toggle("folded-box", folded);
+  box.classList.toggle("manual", lp.manual);
+  box.title = folded ? "Щелчок — развернуть панель" : "";
+  box.setAttribute("aria-label", lp.steps.length > 1 ? `Шаг ${lp.i + 1} из ${lp.steps.length}: ${p.title}` : p.title);
+  const old = box.querySelector(".lp-page");
+  const page = document.createElement("div");
+  page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}`;
+  page.innerHTML = lpPageHtml(p, folded);
+  const head = box.querySelector(".lp-head");
+  const oldTitle = head?.querySelector(".lp-title")?.textContent;
+  if (!box.querySelector(".lp-pages")) box.innerHTML = `<div class="lp-pages"></div><div class="lp-timer"><i></i></div>`;
+  const fresh = document.createElement("div");
+  fresh.innerHTML = lpHeadHtml(p, folded);
+  const nh = fresh.firstElementChild;
+  if (head) head.replaceWith(nh); else box.prepend(nh);
+  if (dir && oldTitle !== p.title) nh.querySelector(".lp-title").classList.add("swap");
+  if (lp.plansDay && !folded) nh.querySelector(".lp-plans")?.classList.remove("hidden");
+  const pages = box.querySelector(".lp-pages");
+  if (old && dir && !lpStill()) {
+    old.classList.add(dir > 0 ? "out-next" : "out-prev");
+    setTimeout(() => old.remove(), 260);
+  } else old?.remove();
+  pages.append(page);
+  lpStyle(box);
+  lpSize();
+  // Числа бегут после выезда (0,45 с); без движения — сразу итог (lpCount).
+  const delay = lpStill() ? 0 : dir ? 520 : 450;
+  for (const el of page.querySelectorAll("[data-count]")) {
+    const span = el.querySelector("span") ?? el;
+    setTimeout(() => lpCount(span, Number(el.dataset.from), Number(el.dataset.count), el.dataset.fmt), delay);
+  }
+  // У графика бегущая подпись сегодняшнего столбика — та же, что число: от прежней высоты.
+  const tv = page.querySelector(".lp-val.today[data-count]");
+  if (tv && p.chart?.todayFrom != null) setTimeout(() => lpCount(tv, p.chart.todayFrom, Number(tv.dataset.count), p.chart.fmt), delay);
+  lpChips();
+  lpBar();
+}
+/** Высота — по содержимому (шапка, график, числа ≈ 300 px), низом вровень с карточкой; не выше окна. */
+function lpSize() {
+  const box = lpBox();
+  box.style.maxHeight = lp.folded ? box.style.maxHeight : `${box.parentElement.clientHeight - 16}px`;
+}
+/** Полоска внизу: сколько осталось до возврата (12 с) — только на последнем шаге, открытом само. Без движения — рывками раз в секунду. */
+function lpBar() {
+  const box = lpBox();
+  const bar = box.querySelector(".lp-timer i");
+  if (!bar || !lp) return;
+  const show = !lp.manual && !lp.folded && lp.phase === "final";
+  box.querySelector(".lp-timer").classList.toggle("hidden", !show);
+  const left = lpStill() ? Math.ceil(lp.left / 1000) * 1000 : lp.left;
+  bar.style.transform = `scaleX(${show ? Math.max(0, Math.min(1, left / lp.total)) : 0})`;
+  // Точка текущего шага вытягивается и заполняется, пока идёт шаг.
+  const on = box.querySelector(".lp-sdot.on i");
+  if (on) on.style.transform = `scaleX(${lp.phase === "step" && !lp.manual ? 1 - Math.max(0, lp.left / lp.total) : 1})`;
+}
+/** Чипы очереди в облачке Рины: карточки записанного (#bubbleCards) — текущий в рамке, прошедшие с ✓; щелчок — этот шаг «руками». */
+function lpChips() {
+  if (!lp || lp.steps.length < 2) return;
+  const cards = [...document.querySelectorAll("#bubbleCards .card")];
+  lp.steps.forEach((p, k) => {
+    const c = p.change;
+    if (!c) return;
+    const card = (c.id && cards.find((x) => x.dataset.ref === c.id)) || cards.find((x) => x.querySelector(".card-title")?.textContent === c.label);
+    if (!card) return;
+    card.classList.add("lp-chip-step");
+    card.classList.toggle("lp-now", k === lp.i);
+    card.classList.toggle("lp-past", k < lp.i || (k === lp.i && lp.phase === "final"));
+    card.classList.toggle("lp-next", k > lp.i);
+    card.title = `Шаг ${k + 1}: ${p.title}`;
+    card.onclick = (e) => { e.stopPropagation(); lpPick(k); };
+  });
+}
+
+// --- открыть, листать, закрыть ---
+/** Открыть панель по ответу (r.panel / r.panels). manual — открыли руками: таймера нет, ждёт ✕. */
+function lpOpen(r, { manual = false } = {}) {
+  const steps = lpStepsOf(r);
+  if (!steps.length || cfg.clock === "off" || napping) return false;
+  lpStop();
+  lp = { steps, i: 0, manual, folded: collapsed, phase: "step", left: 0, total: 1, held: false, plansDay: null, last: performance.now() };
+  hideClock(); // одна панель за раз: «Планы» уступают место (после закрытия вернутся, если менялись)
+  const box = lpBox();
+  box.innerHTML = "";
+  lpPhase();
+  lpDraw(0);
+  box.classList.remove("hidden");
+  syncDrawer();
+  lpTicker = setInterval(lpLoop, lpStill() ? 1000 : 100);
+  return true;
+}
+function lpPhase() {
+  const last = lp.i >= lp.steps.length - 1;
+  const still = lpStill();
+  lp.phase = last ? "final" : "step";
+  lp.total = lp.left = last ? lpFinalMs(lp.steps[lp.i], lp.folded, still) : lpStepMs(lp.folded, still);
+}
+function lpGo(k, dir) {
+  if (!lp || k < 0 || k >= lp.steps.length || k === lp.i) return;
+  lp.i = k;
+  lpPhase();
+  lpDraw(dir ?? 1);
+}
+/** Щелчок по чипу или точке шага: этот шаг «руками» — очередь больше не листает, таймера нет. Свёрнут — разворот в этом шаге. */
+function lpPick(k) {
+  if (!lp) return;
+  if (lp.folded) return lpExpand(k);
+  lp.manual = true;
+  if (k !== lp.i) lpGo(k, k > lp.i ? 1 : -1);
+  else lpDraw(0);
+  lpBar();
+}
+function lpLoop() {
+  if (!lp) return;
+  const now = performance.now();
+  const dt = now - lp.last;
+  lp.last = now;
+  if (lp.manual) return lpBar();
+  // Курсор над панелью или облачком (в свёрнутом — ещё над карточкой) — шаг и таймер стоят.
+  const held = lpHover || $("#bubble").matches(":hover") || (lp.folded && $("#mini").matches(":hover"));
+  if (held) { lp.held = true; return; }
+  if (lp.held) {
+    lp.held = false;
+    // Ушёл курсор: ящик — ровно 2 с, панель — не меньше 4 с (шаг очереди — доигрывает свой остаток).
+    if (lp.phase === "final") lp.left = lp.folded ? LP_FOLD_LEAVE : Math.max(lp.left, LP_AFTER_HOVER);
+  }
+  lp.left -= dt;
+  if (lp.left > 0) return lpBar();
+  if (lp.phase === "step") return lpGo(lp.i + 1, 1);
+  lpClose({ auto: true });
+}
+function lpStop() {
+  clearInterval(lpTicker);
+  lpTicker = 0;
+}
+/** Закрыть. auto — по таймеру (раскрыт: назад к «Планам», если они менялись); user — ✕ / Esc (развёрнут ради режима — свернуть обратно). */
+function lpClose({ auto = false, user = false, quiet = false } = {}) {
+  if (!lp) return;
+  const was = lp;
+  lp = null;
+  lpStop();
+  lpHover = false;
+  const box = lpBox();
+  box.classList.add("hidden");
+  for (const c of document.querySelectorAll("#bubbleCards .lp-chip-step")) c.classList.remove("lp-now", "lp-next");
+  syncDrawer();
+  setTimeout(() => { if (!lp) box.innerHTML = ""; }, 480);
+  if (quiet) return;
+  if (user && lpFoldBack && !collapsed) {
+    lpFoldBack = false;
+    return foldAnimated(true);
+  }
+  // «Планы» ждали, пока открыт режим (или план был шагом очереди) — теперь выезжают сами. В ящике очередь просто уезжает.
+  const plansStep = was.steps.find((p) => p.mode === "plans");
+  const day = was.plansDay ?? (auto && !was.folded && plansStep ? plansStep.plan?.day : null);
+  if (day && !(was.folded && plansStep && !was.plansDay)) showClock(day, { open: true });
+}
+/** Свёрнут: щелчок по ящику / чипу — разворот сразу в этом режиме, «руками» (таймера нет); ✕ потом свернёт обратно. */
+function lpExpand(k = lp?.i ?? 0) {
+  if (!lp || !collapsed) return;
+  const keep = lp;
+  lpKeep = true;
+  autoOpened = true; // свёрнутость в настройках не меняется: развернулись ради режима (setCollapsed не сохранит)
+  try { foldAnimated(false); } finally { autoOpened = false; lpKeep = false; }
+  lpFoldBack = true;
+  lp = keep;
+  lp.folded = false;
+  lp.manual = true;
+  lp.i = Math.max(0, Math.min(k, lp.steps.length - 1));
+  lpPhase();
+  lpDraw(0);
+  syncDrawer();
+}
+/** Из setCollapsed: свернули или развернули сами — панель уходит (кроме разворота щелчком по ящику). */
+function lpOnFold() {
+  if (!lp || lpKeep) return;
+  lpClose({ quiet: true });
+}
+/** Из showClock: пока открыт режим, «Планы» не выезжают — в шапке «Планы изменились», щелчок — к ним. */
+function lpBlocksPlans(day) {
+  if (!lp) return false;
+  lp.plansDay = day;
+  lpBox().querySelector(".lp-plans")?.classList.remove("hidden");
+  return true;
+}
+
+const lpBoxEl = $("#modePanel");
+lpBoxEl.addEventListener("mouseenter", () => { lpHover = true; });
+lpBoxEl.addEventListener("mouseleave", () => { lpHover = false; });
+lpBoxEl.addEventListener("pointerdown", (e) => { if (lp?.folded) e.stopPropagation(); });
+lpBoxEl.addEventListener("click", (e) => {
+  if (!lp) return;
+  e.stopPropagation();
+  if (lp.folded) return lpExpand(lp.i);
+  if (e.target.closest(".lp-x")) return lpClose({ user: true });
+  const full = e.target.closest(".lp-full");
+  if (full) {
+    const href = lp.steps[lp.i].full?.href;
+    lpClose({ quiet: true });
+    lpFoldBack = false;
+    return void (href && maid.openSection(href));
+  }
+  if (e.target.closest(".lp-plans")) {
+    const day = lp.plansDay ?? data?.day;
+    lpClose({ quiet: true });
+    return showClock(day, { open: true });
+  }
+  const dot = e.target.closest("[data-step]");
+  if (dot) return lpPick(Number(dot.dataset.step));
+  // Щелчок внутри — «руками»: таймера нет, очередь стоит, закрыть — ✕.
+  lp.manual = true;
+  lpBox().classList.add("manual");
+  lpBar();
+});
+document.addEventListener("keydown", (e) => {
+  if (!lp || lp.folded) return;
+  if (e.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (e.key === "Escape") { e.preventDefault(); return lpClose({ user: true }); }
+  if (lp.steps.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    e.preventDefault();
+    lpPick(lp.i + (e.key === "ArrowRight" ? 1 : -1));
+  }
+});
+// Взялись за саму панель виджета — она ваша: «✕ свернёт обратно» больше не действует, разворот запоминается.
+$("#w").addEventListener("pointerdown", () => { if (lpFoldBack) { lpFoldBack = false; saveFold(); } });
+new ResizeObserver(() => { if (lp?.folded) syncDrawer(); }).observe(lpBoxEl);

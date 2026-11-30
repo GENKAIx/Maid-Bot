@@ -1,0 +1,89 @@
+// Контекстная левая панель виджета (leftpanel.js, charts.js; сервер — server/src/panel.ts) без Electron и браузера.
+// Ревью docs/review/ревью-левой-панели-v3-2026-11-30.html, решения владельца 30.11.2026: режимы после записи и ответа на вопрос,
+// одно облачко у Рины (в панели слов нет), полоска 12 с, ящик под свёрнутой карточкой, ✕ после разворота щелчком — свернуть обратно.
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+let bad = 0, n = 0;
+const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
+const root = path.join(__dirname, "..");
+const read = (f) => fs.readFileSync(path.join(root, "renderer", f), "utf8").replace(/\r\n/g, "\n");
+const charts = read("charts.js"), panel = read("leftpanel.js"), widget = read("widget.js"), clock = read("clock.js"), css = read("style.css"), html = read("widget.html"), common = read("common.js");
+
+// Чистые части: формат, период, сроки, отбор шагов, SVG графиков.
+const pick = (src, re, what) => { const s = src.match(re)?.[0]; check(s, `нет ${what}`); return s ?? ""; };
+const fn = (src, name) => pick(src, new RegExp(`\\nfunction ${name}\\([^]*?\\n\\}`), name);
+const head = panel.slice(0, panel.indexOf("// --- вид ---"));
+const ctx = { matchMedia: () => ({ matches: false }), performance, requestAnimationFrame: () => 0 };
+vm.createContext(ctx);
+try {
+  vm.runInContext(`${pick(common, /\nconst esc = .*/, "esc")}\n${charts}\n${head}\nthis.api = { lpFmt, lpPeriod, lpBarsSvg, lpLineSvg, lpDotsSvg, lpChartLabel, lpStepMs, lpHoldMs, lpFinalMs, lpStepsOf, LP_MODES, LP_QUEUE, LP_SHOWN };`, ctx);
+} catch (e) {
+  check(false, `код не разобрался: ${e?.message ?? e}`);
+}
+const a = ctx.api ?? {};
+
+// Формат как в виджете: «7 ч 20 мин», «2 288 ₽», «71,8 кг», знак — настоящий минус.
+const sp = (s) => String(s).replace(/[  ]/g, " ");
+check(a.lpFmt(440, "hm") === "7 ч 20 мин" && a.lpFmt(480, "hm") === "8 ч" && a.lpFmt(25, "hm", true) === "+25 мин", "часы и минуты");
+check(sp(a.lpFmt(2288, "rub")) === "2 288 ₽" && a.lpFmt(-523, "rub", true).startsWith("−"), "рубли и минус");
+check(a.lpFmt(71.8, "kg") === "71,8 кг" && a.lpFmt(-0.8, "kg", true) === "−0,8 кг", "килограммы");
+check(a.lpFmt(null, "int") === "—", "нет числа — тире");
+check(a.lpPeriod("2026-11-24", "2026-11-30") === "24–30 ноября" && a.lpPeriod("2026-11-25", "2026-12-01") === "25 ноября – 1 декабря" && a.lpPeriod("2026-12-01", "2026-12-01") === "1 декабря", "период");
+
+// Сроки (ревью, «Анимации»): шаг 3,5 / 4 с, в ящике 2,6 / 3 с; ящик — движение + 2 с, ответ — + 4 с; раскрыт — 12 с.
+check(a.lpStepMs(false, false) === 3500 && a.lpStepMs(false, true) === 4000 && a.lpStepMs(true, false) === 2600 && a.lpStepMs(true, true) === 3000, "шаги очереди");
+check(a.lpHoldMs({ compact: { hold_ms: 2000 } }, false) === 3500 && a.lpHoldMs({ answer: true, compact: { hold_ms: 4000 } }, false) === 5300, "ящик: 3,5 с и 5,3 с");
+check(a.lpHoldMs({ compact: { hold_ms: 2000 } }, true) === 2000, "без движения — тот же таймер без анимации");
+check(a.lpFinalMs({}, false, false) === 12000 && a.LP_SHOWN === 12000, "раскрыт — 12 с");
+
+// Отбор шагов: незнакомое поле и невключённые режимы — мимо; старый ответ без поля — пусто.
+const sleep = { mode: "metric", key: "metric:sleep_hours", title: "Сон · 7 дней" };
+check(a.lpStepsOf({ text: "x" }).length === 0, "ответ без panel — панели нет");
+check(a.lpStepsOf({ panel: sleep }).length === 1, "сон после записи — режим");
+check(a.lpStepsOf({ panel: { mode: "weird", key: "weird" } }).length === 0, "незнакомый режим — мимо");
+
+// Столбики: сегодня дорастает от прежней доли (data-gf), без встроенного style= (CSP окна style-src 'self'), подписаны сегодня и лучший.
+const ch = { type: "bars", fmt: "hm", today: "2026-11-30", todayFrom: 220, goal: { v: 480, label: "норма 8 ч" }, better: "up",
+  points: [["2026-11-24", 400], ["2026-11-25", null], ["2026-11-26", 486], ["2026-11-27", 410], ["2026-11-28", 380], ["2026-11-29", 420], ["2026-11-30", 440]].map(([day, v]) => ({ day, v })) };
+const svg = a.lpBarsSvg(ch);
+check(!/style=/.test(svg), "в SVG нет style=");
+check(/class="lp-bar today grow"[^>]*data-gf="0\.500"/.test(svg), "сегодня дорастает с половины (220 из 440)");
+check((svg.match(/class="lp-bar rise/g) ?? []).length === 0, "запись: остальные столбики не встают заново");
+check(/class="lp-none"/.test(svg) && (svg.match(/class="lp-bar/g) ?? []).length === 6, "день без записи — пустое место, не столбик");
+check((svg.match(/class="lp-val/g) ?? []).length === 2 && /8 ч 6 мин/.test(svg) && /7 ч 20 мин/.test(svg), "подписаны только сегодня и лучший день");
+check(/lp-goal-t[^>]*>норма 8 ч</.test(svg), "пунктир нормы с подписью");
+const ans = a.lpBarsSvg({ ...ch, todayFrom: undefined });
+check((ans.match(/class="lp-bar[^"]*rise/g) ?? []).length === 6, "ответ: столбики встают по очереди");
+check(!/class="([^"]* )?mini[ "]/.test(a.lpBarsSvg(ch, { mini: true }) + a.lpLineSvg({ ...ch, type: "line" }, { mini: true }) + a.lpDotsSvg({ ...ch, type: "dots" }, { mini: true })),
+  "у мини-графика нет класса mini (это свёрнутая карточка — ящик раздувался)");
+check(/сегодня 7 ч 20 мин/.test(a.lpChartLabel({ title: "Сон · 7 дней", chart: ch })), "текст графика для диктора");
+
+// Разметка и подключение.
+const order = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+check(order.indexOf("clock.js") < order.indexOf("charts.js") && order.indexOf("charts.js") < order.indexOf("leftpanel.js") && order.indexOf("leftpanel.js") < order.indexOf("widget.js"), "порядок скриптов");
+check(/<div class="lp hidden" id="modePanel"/.test(html), "место панели в разметке");
+check(!/style="/.test(charts.replace(/\/\*\*[^]*?\*\//g, "")) && !/style="/.test(panel), "ни charts.js, ни leftpanel.js не пишут style=");
+check(/lpStyle\(box\)/.test(panel) && /setProperty\("--from"/.test(charts), "переменные анимации — из JS");
+check(/\$\("#planClock"\), \$\("#modePanel"\)/.test(widget), "панель — в зонах щелчка (reportRegions)");
+check((widget.match(/lpOpen\(r\)/g) ?? []).length === 2, "ответ чата и быстрой записи открывают панель");
+check(/hideClock\(\);[^\n]*\n  lpOnFold\(\);/.test(widget), "свернули/развернули сами — панель уходит");
+check(/lpClose\(\{ quiet: true \}\); \/\/ отменили запись/.test(widget), "отменили запись — график уходит");
+check(/if \(lpBlocksPlans\(day\)\) return;/.test(clock), "пока открыт режим, «Планы» не выезжают");
+check(/const mode = \$\("#modePanel"\);/.test(clock) && /--drawer/.test(clock), "ящик режима поднимает карточку, как «Планы»");
+// Решено 30.11: развернули щелчком по ящику — ✕ (у «Планов» — их уход) сворачивает обратно; настройка «свёрнут» не меняется.
+check(/lpFoldBack = true;\n  if \(day\) showClock\(day, \{ open: true \}\);/.test(widget) && /autoOpened = true; \/\/ свёрнутость в настройках не меняется/.test(widget), "ящик «Планов»: разворот с «Планами» и возврат");
+check(/const back = lpFoldBack && !collapsed && !lp/.test(clock) && /if \(back\) \{\n    lpFoldBack = false;\n    foldAnimated\(true\);/.test(clock), "«Планы» ушли — свернуть обратно");
+check(/if \(user && lpFoldBack && !collapsed\) \{\n    lpFoldBack = false;\n    return foldAnimated\(true\);/.test(panel), "✕ режима — свернуть обратно");
+check(/\$\("#w"\)\.addEventListener\("pointerdown", \(\) => \{ if \(lpFoldBack\) \{ lpFoldBack = false; saveFold\(\); \} \}\)/.test(panel), "взялись за панель — она ваша");
+check(/if \(lp\.manual\) return lpBar\(\);/.test(panel) && /lp\.manual = true;\n  lpBox\(\)\.classList\.add\("manual"\);/.test(panel), "щелчок внутри — таймера нет");
+check(/lp\.left = lp\.folded \? LP_FOLD_LEAVE : Math\.max\(lp\.left, LP_AFTER_HOVER\)/.test(panel), "курсор ушёл: ящик — ровно 2 с, панель — не меньше 4 с");
+check(/e\.key === "Escape"/.test(panel), "Esc закрывает");
+// Без движения: панель без сдвигов, анимации внутри выключены, полоска — рывками раз в секунду.
+check(/@media \(prefers-reduced-motion: reduce\) \{\n  \.lp, \.lp\.hidden \{ transition: opacity \.2s; transform: none; \}\n  \.lp \*, \.lp \*::before, \.lp \*::after \{ animation: none !important; transition: none !important; \}/.test(css), "меньше движения — CSS");
+check(/Math\.ceil\(lp\.left \/ 1000\) \* 1000/.test(panel) && /setInterval\(lpLoop, lpStill\(\) \? 1000 : 100\)/.test(panel), "меньше движения — полоска рывками раз в секунду");
+check(/\.stage\.fold-anim \.lp \{ display: none; \}/.test(css), "во время свёртки панели нет");
+
+console.log(bad ? `${bad} из ${n} проверок не прошли` : `OK: ${n} проверок левой панели`);
+process.exit(bad ? 1 : 0);

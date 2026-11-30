@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Store } from "../src/db.ts";
+import type { ChatMessage, LlmCall } from "../src/llm.ts";
+import { askTopic, fewText, gamesPanel, metricPanel, moneyPanel, tasksPanel } from "../src/panel.ts";
+import { Pipeline } from "../src/pipeline.ts";
+import { addDays, zonedToUtc } from "../src/time.ts";
+
+// Контекстная левая панель виджета (panel.ts): поле panel / panels в ответе. Без сети: модель подменяется.
+const TZ = "Europe/Moscow";
+const DAY = "2026-11-30";
+const AT = zonedToUtc(DAY, "17:50", TZ);
+
+async function setup(answers: unknown[] = []) {
+  const store = await Store.open(":memory:");
+  const u = await store.ensureUser("100", "Тест", TZ);
+  const calls: ChatMessage[][] = [];
+  const llm: LlmCall = async (messages) => { calls.push(messages); return JSON.stringify(answers.shift() ?? {}); };
+  return { store, u, pipe: new Pipeline(store, llm) };
+}
+const sleep = (store: Store, userId: number, day: string, hours: number) =>
+  store.addMetric({ user_id: userId, day_key: day, key: "sleep_hours", label: "Сон", value: hours, unit: "ч", note: "", source: "text", message_id: null });
+
+test("сон записан — панель «Сон · 7 дней»: минуты, сегодняшний дорастает с прежнего, норма 8 ч", async () => {
+  const { store, u, pipe } = await setup([{ metrics: [{ key: "sleep_hours", label: "Сон", value: 7.3333, unit: "ч" }], summary: "s" }]);
+  for (let i = 1; i <= 5; i++) await sleep(store, u.id, addDays(DAY, -i), 7);
+  const r = await pipe.handle({ user: u, source: "telegram", sourceId: "1", text: "спал 7 ч 20 мин", at: AT });
+  assert.ok(r.panel, "есть панель");
+  assert.equal(r.panels, undefined);
+  const p = r.panel!;
+  assert.equal(p.mode, "metric");
+  assert.equal(p.key, "metric:sleep_hours");
+  assert.equal(p.title, "Сон · 7 дней");
+  assert.equal(p.chart?.type, "bars");
+  assert.equal(p.chart?.points.length, 7);
+  assert.equal(p.chart?.points.at(-1)?.v, 440);
+  assert.equal(p.chart?.points[0].v, null, "в день без записи — пусто, не ноль");
+  assert.equal(p.chart?.todayFrom, 0, "до записи сегодня сна не было");
+  assert.deepEqual(p.chart?.goal, { v: 480, label: "норма 8 ч" });
+  const usual = p.numbers.find((n) => n.label === "К обычному")!;
+  assert.equal(usual.v, 20);
+  assert.equal(usual.delta, "good");
+  assert.equal(p.full.href, "/stats/sleep");
+  assert.equal(p.compact.hold_ms, 2000);
+  assert.equal(p.change?.label, "Сон");
+});
+
+test("меньше трёх дней — одно число и «ещё N дня — и покажу 7 дней»", async () => {
+  const { store, u } = await setup();
+  await sleep(store, u.id, DAY, 6.5);
+  const p = await metricPanel(store, u, "sleep_hours", DAY);
+  assert.equal(p.chart, undefined);
+  assert.deepEqual(p.numbers, [{ label: "Сегодня", v: 390, fmt: "hm" }]);
+  assert.equal(p.few, fewText(1));
+  assert.equal(fewText(1), "ещё 2 дня — и покажу 7 дней");
+  assert.equal(fewText(2), "ещё 1 день — и покажу 7 дней");
+});
+
+test("вес — линия за 30 дней и чип за неделю; шаги без данных — пустое состояние", async () => {
+  const { store, u } = await setup();
+  const w = (day: string, v: number) => store.addMetric({ user_id: u.id, day_key: day, key: "weight", label: "Вес", value: v, unit: "кг", note: "", source: "text", message_id: null });
+  await w(addDays(DAY, -20), 73.4); await w(addDays(DAY, -8), 72.6); await w(DAY, 71.8);
+  const p = await metricPanel(store, u, "weight", DAY);
+  assert.equal(p.chart?.type, "line");
+  assert.equal(p.chart?.points.length, 30);
+  const week = p.numbers.find((n) => n.label === "За 7 дней")!;
+  assert.equal(week.v, -0.8);
+  assert.equal(week.delta, "good", "вес вниз без цели — хорошо");
+  const steps = await metricPanel(store, u, "steps", DAY, [], true);
+  assert.match(steps.empty ?? "", /Шагов за эти дни нет/);
+  assert.equal(steps.compact.hold_ms, 4000);
+});
+
+test("траты: сегодня дорастает с суммы до записи, категории за сегодня, чип против прошлых 7", async () => {
+  const { store, u } = await setup();
+  const m = (day: string, amount: number, category: string) => store.addMoney({ user_id: u.id, day_key: day, kind: "expense", amount, currency: "RUB", category, note: "", message_id: null });
+  await m(addDays(DAY, -9), 3000, "еда");
+  await m(DAY, 800, "продукты");
+  const fresh = await m(DAY, 450, "кафе");
+  const p = await moneyPanel(store, u, DAY, [fresh]);
+  assert.equal(p.chart?.points.at(-1)?.v, 1250);
+  assert.equal(p.chart?.todayFrom, 800);
+  assert.deepEqual(p.cats, [{ name: "Продукты", v: 800 }, { name: "Кафе", v: 450 }]);
+  const prev = p.numbers.find((n) => n.label === "К прошлым 7")!;
+  assert.equal(prev.v, -1750);
+  assert.equal(prev.delta, "good");
+});
+
+test("несколько дел в одном сообщении — panels по порядку карточек, план шагом очереди", async () => {
+  const { u, pipe } = await setup([{
+    events: [{ title: "Йога", date_iso: DAY, time: "19:00" }],
+    metrics: [{ key: "sleep_hours", label: "Сон", value: 7.3333, unit: "ч" }],
+    money: [{ kind: "expense", amount: 450, currency: "RUB", category: "кафе", note: "Кафе" }],
+    summary: "s",
+  }]);
+  const r = await pipe.handle({ user: u, source: "telegram", sourceId: "2", text: "йога в 19:00, спал 7 ч 20 мин, кафе 450", at: AT });
+  assert.equal(r.panel, undefined);
+  const order = r.changes!.map((c) => c.kind).filter((k) => k === "event" || k === "metric" || k === "money");
+  assert.deepEqual(r.panels?.map((p) => p.mode), order.map((k) => ({ event: "plans", metric: "metric", money: "money" })[k]));
+  const plan = r.panels!.find((p) => p.mode === "plans")!;
+  assert.equal(plan.plan?.day, DAY);
+  assert.deepEqual([plan.change?.label, plan.change?.value], ["Йога", "19:00"]);
+});
+
+test("один план — без панели: «Планы» выезжают сами, как раньше", async () => {
+  const { u, pipe } = await setup([{ events: [{ title: "Йога", date_iso: DAY, time: "19:00" }], summary: "s" }]);
+  const r = await pipe.handle({ user: u, source: "telegram", sourceId: "3", text: "йога в 19:00", at: AT });
+  assert.equal(r.panel, undefined);
+  assert.equal(r.panels, undefined);
+});
+
+test("привычка отмечена — серия было → стало и две недели точками", async () => {
+  const { store, u, pipe } = await setup();
+  const id = await store.addHabit({ user_id: u.id, title: "Зарядка", days: "1234567", times: "[]", start_date: addDays(DAY, -20), end_date: null, message_id: null, per_day: 1 } as never);
+  for (let i = 1; i <= 3; i++) await store.markHabit(id, addDays(DAY, -i), "done", null);
+  const answers = [{ habit_marks: [{ habit_id: id, status: "done", day_iso: null }], summary: "s" }];
+  const p2 = new Pipeline(store, async () => JSON.stringify(answers.shift() ?? {}));
+  void pipe;
+  const r = await p2.handle({ user: u, source: "telegram", sourceId: "4", text: "сделал зарядку", at: AT });
+  assert.equal(r.panel?.mode, "habit");
+  assert.deepEqual(r.panel?.streak, { from: 3, to: 4, best: 4 });
+  assert.equal(r.panel?.chart?.points.length, 14);
+  assert.equal(r.panel?.chart?.points.at(-1)?.v, 1);
+  assert.equal(r.panel?.full.href, `/habits?h=${id}`);
+});
+
+test("вопрос: тема по словам; игры и задачи — 7 дней столбиками, ответ стоит в ящике 4 с", async () => {
+  assert.equal(askTopic("сколько я прошёл за неделю?"), "steps");
+  assert.equal(askTopic("Сколько шагов вчера"), "steps");
+  assert.equal(askTopic("сколько я играл на этой неделе?"), "games");
+  assert.equal(askTopic("сколько задач я сделал?"), "tasks");
+  assert.equal(askTopic("как я спал на неделе"), "sleep");
+  assert.equal(askTopic("когда болело сердце?"), null);
+  const { store, u } = await setup();
+  await store.upsertActivity({ user_id: u.id, day_key: addDays(DAY, -1), source: "pc", active_sec: 7200, afk_sec: 0, apps: [], games: [{ name: "Игра", sec: 5400 }] });
+  await store.upsertActivity({ user_id: u.id, day_key: addDays(DAY, -9), source: "pc", active_sec: 7200, afk_sec: 0, apps: [], games: [{ name: "Игра", sec: 1800 }] });
+  const g = await gamesPanel(store, u, DAY);
+  assert.equal(g.chart?.points.at(-2)?.v, 90);
+  assert.equal(g.numbers[0].v, 90);
+  assert.equal(g.numbers[1].v, 60);
+  assert.equal(g.numbers[1].delta, "bad", "играл больше — хуже");
+  assert.equal(g.compact.hold_ms, 4000);
+  const tid = await store.addTask({ user_id: u.id, title: "Отчёт", priority: "", category: "", due_date: null, notes: "", message_id: null, status: "done", done_at: AT.toISOString() });
+  assert.ok(tid);
+  const t = await tasksPanel(store, u, DAY, AT);
+  assert.equal(t.chart?.points.at(-1)?.v, 1);
+  assert.equal(t.numbers[0].v, 1);
+});
+
+test("ответ на вопрос «сколько я играл?» — поле panel в ответе", async () => {
+  const { store, u, pipe } = await setup([{ question: "сколько я играл на этой неделе?", summary: "s" }, "Неделю играла умеренно."]);
+  await store.upsertActivity({ user_id: u.id, day_key: DAY, source: "pc", active_sec: 3600, afk_sec: 0, apps: [], games: [{ name: "Игра", sec: 1200 }] });
+  const r = await pipe.handle({ user: u, source: "telegram", sourceId: "5", text: "сколько я играл на этой неделе?", at: AT });
+  assert.equal(r.panel?.key, "games");
+  assert.equal(r.panel?.answer, true);
+});

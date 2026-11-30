@@ -713,6 +713,8 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
 function showClock(day, { fresh = [], gone = [], open = false } = {}) {
   // Свёрнутый виджет — панель выдвигается из-под карточки, только когда запись легла на день или ушла с него (watchPlans).
   if (cfg.clock === "off" || (collapsed && !fresh.length && !gone.some(loudGone) && !open) || !data) return;
+  // Открыт режим левой панели (leftpanel.js) — «Планы» не перебивают его: в шапке «Планы изменились», выедут после закрытия.
+  if (lpBlocksPlans(day)) return;
   const box = $("#planClock");
   box.title = collapsed ? "Щелчок — развернуть панель" : "Планы дня · щелчок — спрятать";
   clockDay = day;
@@ -728,6 +730,8 @@ function showClock(day, { fresh = [], gone = [], open = false } = {}) {
 }
 function hideClock() {
   clearTimeout(clockHideTimer);
+  // Виджет развернули щелчком по ящику «Планов» (lpFoldBack, leftpanel.js) — «Планы» ушли, виджет сворачивается обратно (решено 30.11).
+  const back = lpFoldBack && !collapsed && !lp && !$("#planClock").classList.contains("hidden");
   $("#planClock").classList.add("hidden");
   syncDrawer();
   dropCarry();
@@ -740,6 +744,10 @@ function hideClock() {
   clockFresh = new Set();
   clockGone = [];
   clockEdits = new Map();
+  if (back) {
+    lpFoldBack = false;
+    foldAnimated(true);
+  }
   // Корзина уходит вместе с панелью: убрать её, когда панель уже скрылась (иначе панель укоротится посреди ухода).
   const b = bin;
   bin = null;
@@ -752,14 +760,19 @@ function hideClock() {
 // не растёт (высокая карточка — утро, вечер, строка ввода — съедает это место; список внутри прокручивается).
 const DRAWER_SHOWN = 2_000;
 function syncDrawer() {
-  const box = $("#planClock");
   const st = $("#stage");
   const down = collapsed && st.classList.contains("down");
+  // Ящик — «Планы» или режим левой панели (leftpanel.js, #modePanel): открыт всегда один.
+  const mode = $("#modePanel");
+  const box = mode && !mode.classList.contains("hidden") ? mode : $("#planClock");
   const open = collapsed && !box.classList.contains("hidden");
   st.style.setProperty("--drawer", open && !down ? `${box.offsetHeight + 6}px` : "0px");
   const lift = parseFloat(st.style.getPropertyValue("--lift")) || 0;
-  box.style.maxHeight = down ? `${lift - 6}px` : "";
-  box.style.bottom = down ? `${8 + lift - 6 - box.offsetHeight}px` : "";
+  for (const b of [$("#planClock"), mode]) {
+    if (!b) continue;
+    b.style.maxHeight = down ? `${lift - 6}px` : "";
+    b.style.bottom = down ? `${8 + lift - 6 - b.offsetHeight}px` : "";
+  }
 }
 new ResizeObserver(() => syncDrawer()).observe($("#planClock"));
 function hideClockLater(ms = CLOCK_SHOWN) {

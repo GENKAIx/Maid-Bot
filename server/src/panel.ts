@@ -1,0 +1,309 @@
+import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
+import { habitStats } from "./habits.ts";
+import type { Change } from "./pipeline.ts";
+import { addDays, dayKey } from "./time.ts";
+
+// Контекстная левая панель виджета (ревью docs/review/ревью-левой-панели-v3-2026-11-30.html, решения владельца 30.11.2026):
+// записали сон, вес, трату, отметили привычку — слева выезжает график этого показателя; спросили «сколько я прошёл / играл /
+// сделал задач» — график ответа. Числа и ряды считает код из базы, модель только отвечает словами (одно облачко у Рины).
+// Поле panel (одна) или panels (несколько дел в одном сообщении — очередь, вариант А) — в ответе на сообщение (Reply);
+// старые виджеты незнакомое поле не читают. Тихие данные (шаги с айфона, импорт) сюда не идут: они не проходят через разбор.
+
+/** Формат числа на клиенте: hm — минуты «7 ч 20 мин», int — целое с пробелами, rub — «2 288 ₽», kg — «71,8 кг», x10 — «7/10», dec — «1,5 л». */
+export type PanelFmt = "hm" | "int" | "rub" | "kg" | "x10" | "dec";
+export interface PanelPoint { day: string; v: number | null }
+export interface PanelChart {
+  /** bars — столбики по дням, line — линия (вес), dots — точки привычки (v: 1 сделано, 0 нет, null — не по расписанию). */
+  type: "bars" | "line" | "dots";
+  fmt: PanelFmt;
+  points: PanelPoint[];
+  today: string;
+  /** С какой высоты дорастает сегодняшний столбик (запись): значение дня до этой записи. Нет — столбики встают по очереди (ответ). */
+  todayFrom?: number | null;
+  goal?: { v: number; label: string };
+  /** up — больше лучше (сон, шаги), down — меньше лучше (траты, игры, вес по умолчанию). */
+  better: "up" | "down";
+  /** Сегодня ещё идёт (игры, шаги к вечеру) — столбик заштрихован, в «обычно» не входит. */
+  partial?: boolean;
+}
+/** of — «из скольких»: «26 из 30». */
+export interface PanelNumber { label: string; v: number; fmt: PanelFmt; delta?: "good" | "bad" | "same"; sign?: boolean; of?: number }
+export interface Panel {
+  mode: "metric" | "money" | "habit" | "activity" | "tasks" | "plans";
+  /** self — выехать сразу (ваше действие). offer (кнопка в облачке) — для плановых поводов, пока не используется. */
+  open: "self" | "offer";
+  /** Ключ режима: один режим — один шаг очереди (metric:sleep_hours, money, habit:12, games, steps, tasks, plans). */
+  key: string;
+  title: string;
+  period: { from: string; to: string };
+  chart?: PanelChart;
+  numbers: PanelNumber[];
+  /** Данных меньше 3 дней: вместо графика одно крупное число и эта строка. */
+  few?: string;
+  /** Данных нет совсем (шаги не приходят): строка вместо графика. */
+  empty?: string;
+  /** Строка под графиком: категории трат за сегодня («Кафе 350 ₽»). */
+  cats?: { name: string; v: number }[];
+  /** Огонёк серии привычки: было → стало. */
+  streak?: { from: number; to: number; best: number };
+  /** ⤢ «Открыть полностью»: раздел сайта (в программе на ПК — главное окно). */
+  full: { href: string; label: string };
+  /** Ящик свёрнутого виджета: сколько стоять после изменения (запись 2 с, ответ на вопрос 4 с). */
+  compact: { hold_ms: number };
+  /** Ответ на вопрос (а не запись): столбики встают по очереди, ящик стоит дольше. */
+  answer?: boolean;
+  /** Чип в облачке для очереди «несколько дел сразу»: что записано. id — запись (для будущей отмены шага). */
+  change?: { label: string; value: string; id?: string };
+  /** Шаг «Планы» в очереди: день плана и его id (виджет рисует день из своих данных). */
+  plan?: { day: string; id: number };
+}
+
+/** Больше шагов очереди не бывает (ревью: «шагов не больше четырёх»). */
+export const PANELS_MAX = 4;
+const DAYS = 7;
+const FEW = 3;
+const HOLD = 2_000;
+const HOLD_ANSWER = 4_000;
+/** Показатели, что за день складываются (шаги, спорт, вода); остальные — последнее значение дня (сон, вес, оценка). */
+const SUM_KEYS = new Set(["steps", "sport_min", "water_l"]);
+
+const METRIC_VIEW: Record<string, { title: string; fmt: PanelFmt; scale?: number; better: "up" | "down"; href: string; site: string }> = {
+  sleep_hours: { title: "Сон", fmt: "hm", scale: 60, better: "up", href: "/stats/sleep", site: "Сон" },
+  weight: { title: "Вес", fmt: "kg", better: "down", href: "/stats/body", site: "Шаги и спорт" },
+  steps: { title: "Шаги", fmt: "int", better: "up", href: "/stats/body", site: "Шаги и спорт" },
+  sport_min: { title: "Спорт", fmt: "hm", better: "up", href: "/stats/body", site: "Шаги и спорт" },
+  rating_day: { title: "Оценка дня", fmt: "x10", better: "up", href: "/stats/rating", site: "Оценка дня" },
+  water_l: { title: "Вода", fmt: "dec", better: "up", href: "/health", site: "Здоровье" },
+};
+
+const daysOf = (to: string, n: number) => Array.from({ length: n }, (_, i) => addDays(to, i - n + 1));
+const round = (v: number, fmt: PanelFmt) => (fmt === "kg" || fmt === "dec" || fmt === "x10" ? Math.round(v * 10) / 10 : Math.round(v));
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+/** «ещё 2 дня — и покажу 7 дней». */
+export function fewText(have: number): string {
+  const n = FEW - have;
+  return `ещё ${n} ${n === 1 ? "день" : "дня"} — и покажу ${DAYS} дней`;
+}
+const deltaOf = (d: number, better: "up" | "down"): PanelNumber["delta"] => (Math.abs(d) < 1e-9 ? "same" : (d > 0) === (better === "up") ? "good" : "bad");
+
+/** Значение показателя по дням: сумма (шаги) или последнее записанное (сон, вес). skip — строки, которых «ещё не было». */
+function byDay(rows: MetricRow[], key: string, skip = new Set<number>()): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    if (r.key !== key || skip.has(r.id)) continue;
+    out.set(r.day_key, SUM_KEYS.has(key) ? (out.get(r.day_key) ?? 0) + r.value : r.value);
+  }
+  return out;
+}
+
+/** Показатель после записи (или в ответ на вопрос): 7 дней столбиками, вес — линией за 30 дней. fresh — только что записанные строки. */
+export async function metricPanel(s: Store, u: User, key: string, today: string, fresh: number[] = [], answer = false): Promise<Panel> {
+  const view = METRIC_VIEW[key] ?? { title: key, fmt: "dec" as PanelFmt, better: "up" as const, href: "/health", site: "Здоровье" };
+  const scale = view.scale ?? 1;
+  const line = key === "weight";
+  const n = line ? 30 : DAYS;
+  const from = addDays(today, -(n - 1));
+  const rows = await s.metricsRange(u.id, from, today, key);
+  const now = byDay(rows, key);
+  const before = byDay(rows, key, new Set(fresh));
+  const val = (v: number | undefined) => (v == null ? null : round(v * scale, view.fmt));
+  const points = daysOf(today, n).map((day) => ({ day, v: val(now.get(day)) }));
+  const have = points.filter((p) => p.v != null);
+  const todayV = val(now.get(today));
+  const better = line && u.weight_goal != null && todayV != null && u.weight_goal > todayV ? "up" : view.better;
+  const goal = key === "sleep_hours" ? { v: 480, label: "норма 8 ч" }
+    : key === "steps" ? { v: u.steps_goal || 10_000, label: "цель" }
+    : key === "weight" && u.weight_goal != null ? { v: u.weight_goal, label: "цель" } : undefined;
+  const base: Panel = {
+    mode: "metric", open: "self", key: `metric:${key}`, title: `${view.title} · ${line ? "30 дней" : `${DAYS} дней`}`,
+    period: { from, to: today }, numbers: [], full: { href: view.href, label: `${view.site} на сайте` },
+    compact: { hold_ms: answer ? HOLD_ANSWER : HOLD }, ...(answer ? { answer: true } : {}),
+  };
+  if (!have.length) return { ...base, empty: key === "steps" ? "Шагов за эти дни нет: телефон их не присылал." : "За эти дни записей нет." };
+  const last = have.at(-1)!.v!;
+  if (have.length < FEW) return { ...base, numbers: [{ label: todayV != null ? "Сегодня" : "Последнее", v: last, fmt: view.fmt }], few: fewText(have.length) };
+  const others = have.filter((p) => p.day !== today).map((p) => p.v!);
+  const numbers: PanelNumber[] = [];
+  if (line) {
+    // Вес: последнее, чип — против записи неделю назад (или ближайшей раньше).
+    const weekAgo = [...have].reverse().find((p) => p.day <= addDays(today, -7));
+    numbers.push({ label: "Сейчас", v: last, fmt: view.fmt });
+    if (weekAgo) numbers.push({ label: "За 7 дней", v: round(last - weekAgo.v!, view.fmt), fmt: view.fmt, sign: true, delta: deltaOf(last - weekAgo.v!, better) });
+    if (goal) numbers.push({ label: "До цели", v: round(Math.abs(last - goal.v), view.fmt), fmt: view.fmt });
+  } else {
+    const all = have.map((p) => p.v!);
+    numbers.push({ label: "В среднем", v: round(avg(all), view.fmt), fmt: view.fmt });
+    if (todayV != null && others.length) {
+      const d = todayV - avg(others);
+      numbers.push({ label: "К обычному", v: round(d, view.fmt), fmt: view.fmt, sign: true, delta: deltaOf(d, better) });
+    } else if (!answer) numbers.push({ label: "Лучший", v: Math.max(...all), fmt: view.fmt });
+    if (answer) numbers.push({ label: "Всего", v: round(all.reduce((a, b) => a + b, 0), view.fmt), fmt: view.fmt });
+  }
+  return {
+    ...base, numbers,
+    chart: { type: line ? "line" : "bars", fmt: view.fmt, points, today, ...(answer ? {} : { todayFrom: val(before.get(today)) ?? 0 }), ...(goal ? { goal } : {}), better, ...(key === "steps" ? { partial: true } : {}) },
+  };
+}
+
+/** Траты за 7 дней (расходы в рублях; другие валюты в график не идут). fresh — только что записанные строки. */
+export async function moneyPanel(s: Store, u: User, today: string, fresh: number[] = []): Promise<Panel> {
+  const from = addDays(today, -(DAYS - 1));
+  const prevFrom = addDays(from, -DAYS);
+  const rows = (await s.moneyRange(u.id, prevFrom, today)).filter((m) => m.kind === "expense" && (m.currency || "RUB").toUpperCase() === "RUB");
+  const sumDay = (list: MoneyRow[], day: string) => list.filter((m) => m.day_key === day).reduce((a, m) => a + m.amount, 0);
+  const points = daysOf(today, DAYS).map((day) => ({ day, v: Math.round(sumDay(rows, day)) }));
+  const skip = new Set(fresh);
+  const week = points.reduce((a, p) => a + (p.v ?? 0), 0);
+  const prev = rows.filter((m) => m.day_key < from).reduce((a, m) => a + m.amount, 0);
+  const cats = new Map<string, number>();
+  for (const m of rows.filter((x) => x.day_key === today)) cats.set(m.category || "другое", (cats.get(m.category || "другое") ?? 0) + m.amount);
+  const numbers: PanelNumber[] = [{ label: "За 7 дней", v: Math.round(week), fmt: "rub" }];
+  if (prev > 0) numbers.push({ label: "К прошлым 7", v: Math.round(week - prev), fmt: "rub", sign: true, delta: deltaOf(week - prev, "down") });
+  return {
+    mode: "money", open: "self", key: "money", title: `Траты · ${DAYS} дней`, period: { from, to: today }, numbers,
+    chart: { type: "bars", fmt: "rub", points, today, todayFrom: Math.round(sumDay(rows.filter((m) => !skip.has(m.id)), today)), better: "down" },
+    cats: [...cats].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, v]) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), v: Math.round(v) })),
+    full: { href: "/stats/money", label: "Деньги на сайте" }, compact: { hold_ms: HOLD },
+  };
+}
+
+/** Привычка отмечена: серия (было → стало), две недели точками, «N из M за 30 дней». */
+export async function habitPanel(s: Store, u: User, habitId: number, today: string): Promise<Panel | null> {
+  const h = await s.habit(habitId);
+  if (!h || h.user_id !== u.id) return null;
+  const st = await habitStats(s, u, h, today);
+  const cells = new Map(st.year.map((c) => [c.day, c.s] as const));
+  const from = addDays(today, -13);
+  const points = daysOf(today, 14).map((day) => {
+    const c = cells.get(day);
+    return { day, v: c === "done" ? 1 : c === "rest" || c === "off" || c === "wait" ? null : 0 };
+  });
+  const doneToday = cells.get(today) === "done";
+  return {
+    mode: "habit", open: "self", key: `habit:${h.id}`, title: h.title, period: { from, to: today },
+    chart: { type: "dots", fmt: "int", points, today, todayFrom: doneToday ? 0 : null, better: "up" },
+    streak: { from: doneToday ? Math.max(0, st.streak - 1) : st.streak, to: st.streak, best: st.best },
+    numbers: [
+      { label: "Рекорд", v: st.best, fmt: "int" },
+      { label: "За 30 дней", v: st.rate30.done, of: st.rate30.planned, fmt: "int" },
+    ],
+    full: { href: `/habits?h=${h.id}`, label: "Привычка на сайте" }, compact: { hold_ms: HOLD },
+  };
+}
+
+/** Игры за 7 дней — ответ на вопрос «сколько я играл?» (трекер программы на ПК пишет итог дня целиком). */
+export async function gamesPanel(s: Store, u: User, today: string): Promise<Panel> {
+  const from = addDays(today, -(DAYS - 1));
+  const prevFrom = addDays(from, -DAYS);
+  const rows = await s.activityRange(u.id, prevFrom, today);
+  const min = (day: string) => {
+    const list = rows.filter((r) => r.day_key === day);
+    return list.length ? Math.round(list.reduce((a, r) => a + r.games.reduce((x, g) => x + g.sec, 0), 0) / 60) : null;
+  };
+  const points = daysOf(today, DAYS).map((day) => ({ day, v: min(day) }));
+  const prev = daysOf(addDays(from, -1), DAYS).map(min);
+  const week = points.reduce((a, p) => a + (p.v ?? 0), 0);
+  const base: Panel = {
+    mode: "activity", open: "self", key: "games", title: `Игры · ${DAYS} дней`, period: { from, to: today }, numbers: [],
+    full: { href: "/stats/pc", label: "Компьютер на сайте" }, compact: { hold_ms: HOLD_ANSWER }, answer: true,
+  };
+  if (!points.some((p) => p.v != null)) return { ...base, empty: "Программа на ПК за эти дни игр не видела." };
+  const numbers: PanelNumber[] = [{ label: "За 7 дней", v: week, fmt: "hm" }];
+  if (prev.some((v) => v != null)) {
+    const p = prev.reduce<number>((a, v) => a + (v ?? 0), 0);
+    numbers.push({ label: "К прошлым 7", v: week - p, fmt: "hm", sign: true, delta: deltaOf(week - p, "down") });
+  }
+  return { ...base, numbers, chart: { type: "bars", fmt: "hm", points, today, better: "down", partial: true } };
+}
+
+/** Сделано задач по дням за 7 дней — ответ на «сколько я сделал?». */
+export async function tasksPanel(s: Store, u: User, today: string, at: Date): Promise<Panel> {
+  const from = addDays(today, -(DAYS - 1));
+  // С запасом в сутки по обе стороны: день считается по часовому поясу человека.
+  const rows = await s.doneTasksBetween(u.id, new Date(at.getTime() - (DAYS + 1) * 86_400_000), new Date(at.getTime() + 86_400_000));
+  const count = new Map<string, number>();
+  for (const t of rows) if (t.done_at) { const d = dayKey(new Date(t.done_at), u.tz); count.set(d, (count.get(d) ?? 0) + 1); }
+  const points = daysOf(today, DAYS).map((day) => ({ day, v: count.get(day) ?? 0 }));
+  const week = points.reduce((a, p) => a + (p.v ?? 0), 0);
+  const base: Panel = {
+    mode: "tasks", open: "self", key: "tasks", title: `Задачи · ${DAYS} дней`, period: { from, to: today }, numbers: [],
+    full: { href: "/plans", label: "Планы на сайте" }, compact: { hold_ms: HOLD_ANSWER }, answer: true,
+  };
+  if (!week) return { ...base, empty: "За эти дни сделанных задач нет." };
+  return {
+    ...base,
+    numbers: [{ label: "Сделано за 7 дней", v: week, fmt: "int" }, { label: "Лучший день", v: Math.max(...points.map((p) => p.v ?? 0)), fmt: "int" }],
+    chart: { type: "bars", fmt: "int", points, today, better: "up", partial: true },
+  };
+}
+
+/** О чём вопрос — по словам самого вопроса (поля «о каком числе» в разборе пока нет; ревью, волна 3). null — без графика. */
+export function askTopic(text: string): "steps" | "games" | "tasks" | "sleep" | null {
+  const t = text.toLowerCase().replace(/ё/g, "е");
+  // \b в JS не знает кириллицы — граница слова вручную.
+  if (/(^|[^а-я])шаг|прош[её]л|находил/.test(t)) return "steps";
+  if (/игра(л|ла|ю|ешь)|(^|[^а-я])игр(ы|ах|ам)([^а-я]|$)|в игр/.test(t)) return "games";
+  if (/задач/.test(t) && /(сделал|выполнил|закрыл|сделано|выполнено)/.test(t)) return "tasks";
+  if (/(как|сколько).{0,20}(спал|сон|сплю)/.test(t)) return "sleep";
+  return null;
+}
+
+/** График к ответу на вопрос: шаги, игры, задачи, сон. Не о них — без панели. */
+export async function answerPanel(s: Store, u: User, text: string, today: string, at: Date): Promise<Panel | null> {
+  const topic = askTopic(text);
+  if (topic === "steps") return metricPanel(s, u, "steps", today, [], true);
+  if (topic === "sleep") return metricPanel(s, u, "sleep_hours", today, [], true);
+  if (topic === "games") return gamesPanel(s, u, today);
+  if (topic === "tasks") return tasksPanel(s, u, today, at);
+  return null;
+}
+
+/** Шаги панели после записи — в порядке карточек ответа, один режим — один шаг, не больше PANELS_MAX.
+ *  Сон, вес, оценка (показатели METRIC_VIEW), траты, отметки привычек; планы — шагом только в очереди с другими делами. */
+export async function writtenPanels(s: Store, u: User, today: string, changes: Change[], marks: { habitId: number; status: string }[]): Promise<Panel[]> {
+  const out: Panel[] = [];
+  const seen = new Set<string>();
+  const metricFresh = new Map<string, number[]>();
+  const moneyFresh: number[] = [];
+  const order: { key: string; make: () => Promise<Panel | null>; change: Panel["change"] }[] = [];
+  const habits = new Map<string, number>();
+  for (const m of marks) if (m.status === "done") {
+    const h = await s.habit(m.habitId);
+    if (h && h.user_id === u.id) habits.set(h.title, h.id);
+  }
+  for (const c of changes) {
+    if (c.kind === "metric" && c.ref) {
+      const row = await s.metric(c.ref.id);
+      if (!row || !METRIC_VIEW[row.key] || row.key === "steps") continue;
+      const fresh = metricFresh.get(row.key) ?? [];
+      fresh.push(row.id);
+      metricFresh.set(row.key, fresh);
+      const slot = `metric:${row.key}`;
+      if (!seen.has(slot)) { seen.add(slot); order.push({ key: slot, make: () => metricPanel(s, u, row.key, today, metricFresh.get(row.key)), change: { label: c.title, value: c.detail ?? "", id: `metrics:${row.id}` } }); }
+    } else if (c.kind === "money" && c.ref) {
+      const row = await s.money(c.ref.id);
+      if (!row || row.kind !== "expense") continue;
+      moneyFresh.push(row.id);
+      if (!seen.has("money")) { seen.add("money"); order.push({ key: "money", make: () => moneyPanel(s, u, today, moneyFresh), change: { label: c.title, value: c.detail ?? "", id: `money:${row.id}` } }); }
+    } else if (c.kind === "mark" && habits.has(c.title) && /отмечено/.test(c.detail ?? "")) {
+      const id = habits.get(c.title)!;
+      const slot = `habit:${id}`;
+      if (!seen.has(slot)) { seen.add(slot); order.push({ key: slot, make: () => habitPanel(s, u, id, today), change: { label: c.title, value: "отмечено" } }); }
+    } else if (c.kind === "event" && c.ref && !seen.has("plans")) {
+      const ev = await s.event(c.ref.id);
+      if (!ev) continue;
+      seen.add("plans");
+      const p: Panel = {
+        mode: "plans", open: "self", key: "plans", title: "Планы", period: { from: ev.date_iso, to: ev.date_iso }, numbers: [],
+        full: { href: "/plans", label: "Планы на сайте" }, compact: { hold_ms: HOLD }, plan: { day: ev.date_iso, id: ev.id },
+      };
+      order.push({ key: "plans", make: async () => p, change: { label: ev.title, value: ev.time || "", id: `events:${ev.id}` } });
+    }
+  }
+  for (const o of order.slice(0, PANELS_MAX)) {
+    const p = await o.make();
+    if (p) out.push({ ...p, change: o.change });
+  }
+  // Один план — не очередь: «Планы» выезжают сами, как раньше (clock.js watchPlans).
+  return out.length === 1 && out[0].mode === "plans" ? [] : out;
+}

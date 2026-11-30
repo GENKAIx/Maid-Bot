@@ -15,6 +15,7 @@ import { clashLine, findClash, keepPair, overlaps, shiftTime, type Clash } from 
 import { addTraitFromChat, traitPrompt } from "./profile.ts";
 import { aboutOffer, cityOf, findCities, type City, type YouButton } from "./you.ts";
 import { weatherFor } from "./weather.ts";
+import { answerPanel, writtenPanels, type Panel } from "./panel.ts";
 import { countFeature } from "./feature-events.ts";
 import { RATE_AGAIN, type AiGate, type Refusal, type Taken, type Verdict } from "./access.ts";
 import { SHELVES, notesData, sameNote } from "./notes.ts";
@@ -122,6 +123,10 @@ export interface Reply {
    *  wxFx). Старые виджеты поле не знают и просто показывают текст. danger — какая опасная погода у kind storm (метель, гроза,
    *  гололёд, сильный ветер): по ней виджет выбирает сцену, снег вбок — только в метель. */
   weather?: { kind: string; sky: string; danger?: string };
+  /** Контекстная левая панель виджета (panel.ts): график того, что записали или о чём спросили. Числа — из базы, слова — в text.
+   *  Старые виджеты поле не знают. Несколько дел в одном сообщении — panels (очередь шагов, по порядку карточек). */
+  panel?: Panel;
+  panels?: Panel[];
 }
 
 /** Итог поправки к ответу (POST /api/correct, correct.ts). */
@@ -539,7 +544,9 @@ export class Pipeline {
       const { text: answer, days } = await this.answer(u, parsed, inc.text, today);
       await s.setMessage(message.id, { state: "done", reply: answer });
       if (original) await s.setMessage(original.id, { state: "done" });
-      return { text: answer, emotion: parsed.emotion, messageId: message.id, undoable: false, days };
+      // График к ответу (шаги, игры, задачи, сон) — не вышло посчитать, ответ всё равно уходит.
+      const panel = await answerPanel(s, u, inc.text, today, at).catch((e) => { console.error("[panel]", e); return null; });
+      return { text: answer, emotion: parsed.emotion, messageId: message.id, undoable: false, days, ...(panel ? { panel } : {}) };
     }
 
     const target = original ?? message;
@@ -597,7 +604,10 @@ export class Pipeline {
     // Номера других таблиц из того же запроса: «#7» у плана — не задача #7 (taskRefsIn).
     const otherIds = [...ctx.events, ...ctx.dates, ...ctx.habits, ...ctx.memory, ...(ctx.notes ?? []), ...(ctx.trash ?? [])].map((x) => x.id);
     const refs = await this.taskRefs(u.id, [...edited, ...taskRefsIn(head, ctx.tasks, otherIds)], changes);
-    return { text: reply, emotion: parsed.emotion, messageId: target.id, undoable: lines.length > 0, changes, ...(refs.length ? { refs } : {}), proposal, clash };
+    // Левая панель виджета: график записанного (сон, вес, траты, привычка); несколько дел — очередью (panel.ts).
+    const panels = await writtenPanels(s, u, today, changes, parsed.marks).catch((e) => { console.error("[panel]", e); return []; });
+    const side = panels.length === 1 ? { panel: panels[0] } : panels.length ? { panels } : {};
+    return { text: reply, emotion: parsed.emotion, messageId: target.id, undoable: lines.length > 0, changes, ...(refs.length ? { refs } : {}), proposal, clash, ...side };
   }
 
   /** Открытые задачи человека по id (порядок сохраняется, повторы и записанные этим ответом — мимо), не больше REFS_MAX. */

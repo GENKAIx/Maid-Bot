@@ -31,6 +31,8 @@
 
     <!-- Часы планов (clock.js): выезжают слева от панели, когда планы меняются или их смотрят. -->
     <div class="plan-clock hidden" id="planClock" title="Планы дня · щелчок — спрятать"></div>
+    <!-- Контекстная левая панель (leftpanel.js): график записанного или ответа на вопрос; в свёрнутом виде — ящик под карточкой. -->
+    <div class="lp hidden" id="modePanel" role="region"></div>
 
     <!-- Свёрнутая панель: часы, дата и сколько задач; горничная выглядывает из-за её верха. -->
     <div class="mini" id="mini" title="Двойной щелчок — развернуть">
@@ -116,6 +118,8 @@
   <script src="album.js"></script>
   <script src="rate.js"></script>
   <script src="clock.js"></script>
+  <script src="charts.js"></script>
+  <script src="leftpanel.js"></script>
   <!-- Вспышка «стираю память» (forget): свет от линзы прибора, мышь не ловит. -->
   <div class="mem-flash" id="flash" aria-hidden="true"></div>
   <!-- Засветка самого виджета в момент вспышки (veilFlash в widget.js): всё, кроме горничной. -->
