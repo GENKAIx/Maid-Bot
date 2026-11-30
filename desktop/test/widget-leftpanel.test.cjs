@@ -46,6 +46,10 @@ check(a.lpStepsOf({ panel: { mode: "weird", key: "weird" } }).length === 0, "н�
 // Пачка 2: вес, траты, привычка; оценки дня нет (решение 30.11.2026).
 check(["metric:weight", "money", "habit"].every((k) => a.LP_MODES.has(k)) && !a.LP_MODES.has("metric:rating_day"), "режимы записи: вес, траты, привычка; оценки дня нет");
 check(a.lpStepsOf({ panel: { mode: "habit", key: "habit:7" } }).length === 1, "привычка — режим по любому id");
+// Пачка 3: ответы на вопрос — шаги, сон, игры, задачи.
+check(["answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks"].every((k) => a.LP_MODES.has(k)), "режимы ответа включены");
+check(a.lpStepsOf({ panel: { mode: "activity", key: "games", answer: true } }).length === 1 && a.lpStepsOf({ panel: { mode: "metric", key: "metric:steps" } }).length === 0, "игры — ответом; шаги после записи — без панели");
+check(/querySelectorAll\("\[data-count\]\[data-from\]"\)/.test(panel), "подпись столбика не попадает в общий счёт чисел (было «—» в ответе)");
 const wl = a.lpLineSvg({ type: "line", fmt: "kg", today: "2026-11-30", better: "down", points: [{ day: "2026-11-29", v: 72.4 }, { day: "2026-11-30", v: 71.8 }] });
 check(/text-anchor="end"/.test(wl), "подпись веса — левее точки, не на линии");
 
