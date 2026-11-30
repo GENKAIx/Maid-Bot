@@ -1751,9 +1751,10 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 /* Ящик свёрнутого виджета: строка «число | мини-график», ~115 px. */
 .lp-crow { display: flex; align-items: center; gap: 10px; min-height: 50px; }
 .lp-cnum { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.lp-cnum b { display: inline-flex; align-items: center; gap: 4px; font-size: 22px; font-variant-numeric: tabular-nums; }
+.lp-cnum b { display: inline-flex; align-items: center; gap: 4px; font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lp-cnum small { font-size: 11px; color: var(--muted); }
 .lp-cgraph { flex: none; width: 150px; }
+.lp-cgraph.wide { width: 160px; }
 .lp-cgraph svg { display: block; width: 100%; height: auto; overflow: visible; }
 .lp-tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); white-space: nowrap; }
 .stage.folded .lp-plist { max-height: 96px; }

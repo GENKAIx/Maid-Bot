@@ -202,7 +202,7 @@ function lpNightMini(ch, { w, h }) {
   const x1 = x(t.a), x2 = Math.max(x1 + 2, x(t.b));
   out.push(`<rect class="lp-night today${ch.todayFrom != null ? " grow" : " rise"}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="0"/>`);
   // Время по бокам полосы, как в раскрытой панели.
-  out.push(`<text class="lp-val today" x="${Math.max(20, x1 - 3).toFixed(1)}" y="${by + bh - 1}" text-anchor="end">${lpClock(t.a + LP_NIGHT0)}</text><text class="lp-val today" x="${Math.min(w - 20, x2 + 3).toFixed(1)}" y="${by + bh - 1}" text-anchor="start">${lpClock(t.b + LP_NIGHT0)}</text>`);
+  out.push(`<text class="lp-val today" x="${Math.max(22, x1 - 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="end">${lpClock(t.a + LP_NIGHT0)}</text><text class="lp-val today" x="${Math.min(w - 22, x2 + 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="start">${lpClock(t.b + LP_NIGHT0)}</text>`);
   out.push("</svg>");
   return out.join("");
 }

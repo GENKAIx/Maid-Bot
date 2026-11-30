@@ -108,9 +108,11 @@ function lpPageHtml(p, folded) {
   if (folded) {
     const chip = p.numbers.find((n) => n.delta);
     const tag = p.mode === "money" && p.change ? `<span class="lp-tag">${esc(p.change.label)} ${esc(p.change.value)}</span>` : chip ? lpChip(chip) : "";
-    const graph = p.chart && !p.few && !p.empty ? lpChartSvg({ ...p.chart, points: p.chart.type === "line" ? p.chart.points : p.chart.points.slice(-(p.chart.type === "dots" ? 14 : 7)) }, { w: 150, h: p.chart.type === "dots" ? 26 : 46, mini: true }) : "";
+    // Ночи сна — на шкале 24 часов: ящику графика шире, чтобы время по бокам и подписи шкалы не слипались.
+    const night = p.chart?.type === "nights";
+    const graph = p.chart && !p.few && !p.empty ? lpChartSvg({ ...p.chart, points: p.chart.type === "line" ? p.chart.points : p.chart.points.slice(-(p.chart.type === "dots" ? 14 : 7)) }, { w: night ? 160 : 150, h: p.chart.type === "dots" ? 26 : 46, mini: true }) : "";
     if (p.empty) return `<div class="lp-crow"><span class="lp-empty">${esc(p.empty)}</span></div>`;
-    return `<div class="lp-crow"><div class="lp-cnum">${main ? `<b class="${main.streak ? "streak" : ""}" data-count="${main.v}" data-from="${main.from}" data-fmt="${main.fmt}">${main.streak ? LP_FLAME : ""}<span>${esc(lpFmt(main.from, main.fmt))}</span></b>` : ""}${tag}${p.few ? `<small>${esc(p.few)}</small>` : ""}</div>${graph ? `<div class="lp-cgraph">${graph}</div>` : ""}</div>`;
+    return `<div class="lp-crow"><div class="lp-cnum">${main ? `<b class="${main.streak ? "streak" : ""}" data-count="${main.v}" data-from="${main.from}" data-fmt="${main.fmt}">${main.streak ? LP_FLAME : ""}<span>${esc(lpFmt(main.from, main.fmt))}</span></b>` : ""}${tag}${p.few ? `<small>${esc(p.few)}</small>` : ""}</div>${graph ? `<div class="lp-cgraph${night ? " wide" : ""}">${graph}</div>` : ""}</div>`;
   }
   let graph;
   if (p.empty) graph = `<div class="lp-empty">${esc(p.empty)}</div>`;

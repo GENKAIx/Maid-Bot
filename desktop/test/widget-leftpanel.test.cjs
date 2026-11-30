@@ -89,6 +89,7 @@ check((ns.match(/class="lp-tick"/g) ?? []).length === 5 && /text-anchor="start">
 const mini = a.lpNightsSvg(nights, { w: 150, mini: true });
 check(/class="lp-night today grow"/.test(mini) && />1:10</.test(mini) && />8:30</.test(mini) && !/обычно/.test(mini) && (mini.match(/class="lp-tick"/g) ?? []).length === 3 && /lp-mini/.test(mini), "ящик: сегодняшняя ночь на 24 часах, время по бокам, без «обычно»");
 check(!/style=/.test(ns + mini), "без style=");
+check(/\.lp-cgraph\.wide \{ width: 160px; \}/.test(css) && /w: night \? 160 : 150/.test(panel) && /\.lp-cnum b \{[^}]*white-space: nowrap;/.test(css), "ящик сна: график шире, число не переносится (цифры не слипаются)");
 check((a.lpChartSvg({ ...nights, todayFrom: undefined }).match(/class="lp-night[^"]*rise/g) ?? []).length === 2, "ответ: полосы встают по очереди");
 check(!/lp-times|Ложусь|usual/.test(panel + charts), "строк «Ложусь / Встаю» и «обычно» нет");
 
