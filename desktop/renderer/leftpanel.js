@@ -50,7 +50,7 @@ function lpFinalMs(p, folded, still) {
 // Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи; 2 — вес, траты, привычка после записи;
 // 3 — ответы на вопрос (шаги, сон, игры, задачи); 4 — очередь «несколько дел» (Вариант А), план — шагом только в ней.
 // Ключ — p.key; у привычки — «habit», у ответа на вопрос — «answer:» + ключ. Очередь «несколько дел» (panels) — LP_QUEUE.
-const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks", "plans"]);
+const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks", "plans", "summary", "answer:summary"]);
 const LP_QUEUE = true;
 const lpModeKey = (p) => (p.answer ? "answer:" : "") + (p.mode === "habit" ? "habit" : p.key);
 /** Шаги из ответа сервера: panels (очередь) или panel; не больше LP_MAX, невключённые режимы — мимо. */
@@ -72,7 +72,7 @@ function lpStepsHtml() {
 // Название коротко, без « · 7 дней»: в очереди (период — строкой ниже) и в ящике сна — там одна сегодняшняя ночь, не 7 дней.
 function lpHeadHtml(p, folded) {
   const full = p.full ? `<button type="button" class="lp-btn lp-full" title="Открыть полностью · ${esc(p.full.label)}" aria-label="Открыть полностью: ${esc(p.full.label)}">${LP_ICON_FULL}</button>` : "";
-  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(folded && p.mode === "money" ? "Траты сегодня" : lp?.steps.length > 1 || (folded && p.chart?.type === "nights") ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
+  return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(p.mode === "summary" ? LP_SUM_TITLE[p.summary?.tab] ?? "Итог" : folded && p.mode === "money" ? "Траты сегодня" : lp?.steps.length > 1 || (folded && p.chart?.type === "nights") ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
     + (folded ? "" : `<button type="button" class="lp-plans hidden" title="Показать «Планы дня»">Планы изменились</button>${full}<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}</button>`)
     + "</div>";
 }
@@ -100,7 +100,71 @@ function lpPlanRows(p, folded) {
 function lpNumsHtml(p) {
   return `<div class="lp-nums">${p.numbers.map((n) => `<div class="lp-num"><small>${esc(n.label)}</small><b>${esc(n.delta ? "" : lpFmt(n.v, n.fmt, n.sign) + (n.of != null ? ` из ${lpFmt(n.of, n.fmt)}` : ""))}</b>${lpChip(n)}</div>`).join("")}</div>`;
 }
+// --- итог дня, недели, месяца (режим summary) ---
+// Ревью левой панели, «Итог дня»: строки «значок · что · сколько · чип · столбики», вкладки «День · Неделя · Месяц»; открывается
+// только руками и сам не закрывается; ящика нет — в свёрнутом виде кнопка в облачке разворачивает виджет сразу в итоге,
+// ✕ сворачивает обратно. Слова Рины — в облачке (вечерний итог), в панели только цифры (решение владельца 01.12.2026).
+const LP_SUM_TABS = [["day", "День"], ["week", "Неделя"], ["month", "Месяц"]];
+const LP_SUM_TITLE = { day: "Итог дня", week: "Итог недели", month: "Итог месяца" };
+const LP_SUM_NONE = { day: "За сегодня записей нет.", week: "За эту неделю записей нет.", month: "За этот месяц записей нет." };
+/** Мини-столбики строки итога: по дням периода, сегодня — акцентом, пустой день — без столбика. */
+function lpSumBars(bars, at) {
+  const w = 44, h = 18, n = Math.max(1, bars.length);
+  const max = Math.max(1, ...bars.map((v) => v ?? 0));
+  const slot = w / n, bw = Math.max(1, Math.min(5, slot * 0.66));
+  const rects = bars.map((v, i) => {
+    if (v == null) return "";
+    const bh = Math.max(1.5, (v / max) * h);
+    return `<rect class="${i === at ? "today" : ""}" x="${(i * slot + (slot - bw) / 2).toFixed(2)}" y="${(h - bh).toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" rx="1"/>`;
+  }).join("");
+  return `<svg class="lp-sbars" viewBox="0 0 ${w} ${h}" aria-hidden="true">${rects}</svg>`;
+}
+function lpSummaryHtml(p) {
+  const s = p.summary;
+  const tab = LP_SUM_TITLE[s.tab] ? s.tab : "day";
+  const v = s[tab];
+  const tabs = `<div class="lp-tabs" role="tablist">${LP_SUM_TABS.map(([k, t]) => `<button type="button" role="tab" class="lp-tab${k === tab ? " on" : ""}" data-tab="${k}" aria-selected="${k === tab}">${t}</button>`).join("")}</div>`;
+  // Неделя и месяц: сон, шаги и оценка — в среднем за день с записью (подпись у строки), остальное — сумма.
+  const mean = (r) => v.avg && (r.key === "sleep" || r.key === "steps" || r.key === "rating");
+  const per = `<div class="lp-period">${esc(lpPeriod(v.from, v.to))}</div>`;
+  const rows = v.rows.map((r) => `<div class="lp-srow"><i class="lp-sicon" aria-hidden="true">${esc(r.icon)}</i>`
+    + `<div class="lp-swhat"><small${mean(r) ? ' title="В среднем за день с записью"' : ""}>${esc(r.label)}${mean(r) ? " · ср." : ""}</small><b>${esc(r.of != null ? `${r.v} из ${r.of}` : lpFmt(r.v, r.fmt))}</b></div>`
+    + `${r.chip ? lpChip(r.chip) : "<span></span>"}${lpSumBars(r.bars, r.at)}</div>`).join("");
+  return `${tabs}${per}${rows ? `<div class="lp-srows">${rows}</div>` : `<div class="lp-empty">${LP_SUM_NONE[tab]}</div>`}`;
+}
+/** Итог — открыть руками: свёрнут — развернуть виджет ради него (✕ свернёт обратно, как щелчок по ящику). */
+function lpSummaryShow(p) {
+  if (collapsed) {
+    lpKeep = true;
+    autoOpened = true; // свёрнутость в настройках не меняется (setCollapsed не сохранит)
+    try { foldAnimated(false); } finally { autoOpened = false; lpKeep = false; }
+    lpFoldBack = true;
+  }
+  return lpOpen({ panel: p }, { manual: true });
+}
+/** Свёрнут — итог не выезжает ящиком: в облачке кнопка «Итог дня ←». */
+function lpSummaryButton(p) {
+  const acts = $("#bubbleActions");
+  if ($("#bubble").classList.contains("hidden")) return;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "lp-show";
+  b.textContent = `${LP_SUM_TITLE[p.summary?.tab] ?? "Итог"} ←`;
+  b.onclick = (e) => { e.stopPropagation(); lpSummaryShow(p); };
+  acts.prepend(b);
+}
+/** Кнопка у вечернего итога (widget.js, startButtons): строки итога с сервера — в панель. */
+async function lpSummaryFetch() {
+  try {
+    lpSummaryShow(await maid.api("GET", "/api/summary"));
+  } catch (e) {
+    play("oops");
+    say(errText(e), { ms: 6000 });
+  }
+}
+
 function lpPageHtml(p, folded) {
+  if (p.mode === "summary" && p.summary) return lpSummaryHtml(p);
   if (p.mode === "plans") {
     const day = p.plan?.day ?? data?.day;
     return `<div class="lp-period">${esc(day === data?.day ? "Сегодня" : humanDay(day))}</div>${lpPlanRows(p, folded)}`;
@@ -238,6 +302,11 @@ function lpChips() {
 function lpOpen(r, { manual = false } = {}) {
   const steps = lpStepsOf(r);
   if (!steps.length || cfg.clock === "off" || napping) return false;
+  // Итог — только руками, без ящика: свёрнут — кнопка в облачке; развёрнут — открыт «руками» (сам не закрывается).
+  if (steps.length === 1 && steps[0].mode === "summary") {
+    if (collapsed) return lpSummaryButton(steps[0]), false;
+    manual = true;
+  }
   lpStop();
   lp = { steps, i: 0, manual, folded: collapsed, phase: "step", left: 0, total: 1, held: false, plansDay: null, last: performance.now() };
   hideClock(); // одна панель за раз: «Планы» уступают место (после закрытия вернутся, если менялись)
@@ -368,6 +437,12 @@ lpBoxEl.addEventListener("click", (e) => {
   }
   const dot = e.target.closest("[data-step]");
   if (dot) return lpPick(Number(dot.dataset.step));
+  const tab = e.target.closest("[data-tab]");
+  const p = lp.steps[lp.i];
+  if (tab && p.summary && p.summary.tab !== tab.dataset.tab) {
+    p.summary.tab = tab.dataset.tab;
+    lpDraw(0);
+  }
   // Щелчок внутри — «руками»: таймера нет, очередь стоит, закрыть — ✕.
   lp.manual = true;
   lpBox().classList.add("manual");

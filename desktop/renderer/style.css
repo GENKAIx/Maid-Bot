@@ -1775,6 +1775,24 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-cnum small { font-size: 11px; color: var(--muted); }
 .lp-cgraph { flex: none; width: 150px; }
 .lp-cgraph.wide { width: 160px; }
+/* Итог дня, недели, месяца (leftpanel.js, режим summary): вкладки, строки «значок · что · сколько · чип · столбики». */
+.lp-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
+.lp-tab { flex: 1; padding: 3px 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.lp-tab:hover { color: var(--text); }
+.lp-tab.on { background: rgba(255, 255, 255, .12); color: var(--text); font-weight: 650; }
+.lp-srows { display: flex; flex-direction: column; gap: 5px; }
+.lp-srow { display: grid; grid-template-columns: 20px 1fr auto 44px; align-items: center; gap: 7px; min-height: 30px; animation: lpRowIn .38s cubic-bezier(.3, 1.3, .5, 1) both; }
+.lp-srow:nth-child(2) { animation-delay: .11s; } .lp-srow:nth-child(3) { animation-delay: .22s; } .lp-srow:nth-child(4) { animation-delay: .33s; }
+.lp-srow:nth-child(5) { animation-delay: .44s; } .lp-srow:nth-child(6) { animation-delay: .55s; } .lp-srow:nth-child(7) { animation-delay: .66s; }
+@keyframes lpRowIn { from { opacity: 0; transform: translateY(8px); } }
+.lp-sicon { font-style: normal; font-size: 14px; text-align: center; }
+.lp-swhat { min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+.lp-swhat small { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-swhat b { font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-sbars { display: block; width: 44px; height: 18px; }
+.lp-sbars rect { fill: rgba(255, 255, 255, .28); }
+.lp-sbars rect.today { fill: var(--accent, #a78bfa); }
+@media (prefers-reduced-motion: reduce) { .lp-srow { animation: none; } }
 .lp-cside { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-right: 2px; }
 .lp-cside small { font-size: 11px; color: var(--muted); }
 .lp-cside b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -35,7 +35,7 @@ import { HABIT_DATA, RATE_MAX, habitButtons, planEventReminders, snoozeDayRefusa
 import { addDays, dayKey, isDayKey, isEveningTime, isTime, normalizeTime, shortDay, zonedToUtc } from "./time.ts";
 import { isOpusMime, transcribe, VOICE_MAX_BYTES, voiceSeconds } from "./voice.ts";
 import { moveToTomorrow, weatherFor } from "./weather.ts";
-import { metricPanel } from "./panel.ts";
+import { metricPanel, summaryPanel } from "./panel.ts";
 import { ADDRESSES, addressWord, askNext, askOf, wakeAt, wakeMinOf, askShown, findCities, saveYou, youButton, youView, type City } from "./you.ts";
 import { enterUser, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_TYPES, IMAGES_MAX_BYTES, llmErrorCode } from "./llm.ts";
 import { accessOf, accessView, FROZEN_TEXT, RATE_AGAIN, todayView, type Access, type Refusal } from "./access.ts";
@@ -1282,6 +1282,11 @@ export function createApi(deps: ApiDeps) {
     }
     // Иконки программ и игр: { ключ: data-URL }; ключ — iconKey(имя).
     if (m === "GET" && p === "/api/icons") return Object.fromEntries((await store.icons(u.id)).map((i) => [i.name_key, `data:image/png;base64,${i.png}`]));
+    // Итог дня, недели и месяца для левой панели виджета (кнопка «Итог дня ←» у вечернего итога): строки из базы (panel.ts).
+    if (m === "GET" && p === "/api/summary") {
+      const tab = q("tab");
+      return summaryPanel(store, u, today, new Date(), tab === "day" || tab === "week" || tab === "month" ? tab : undefined);
+    }
     if (m === "GET" && p === "/api/activity") return store.activityRange(u.id, q("from") ?? addDays(today, -30), q("to") ?? today);
     if (m === "GET" && p === "/api/events") return store.eventsBetween(u.id, q("from") ?? today, q("to") ?? addDays(today, 30));
     // Новая задача строкой «+ Новая задача» на «Сегодня»: название как есть, без разбора моделью. Отменяется («↩ Отменить»).

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Store } from "../src/db.ts";
 import type { ChatMessage, LlmCall } from "../src/llm.ts";
-import { askTopic, fewText, gamesPanel, metricPanel, moneyPanel, tasksPanel } from "../src/panel.ts";
+import { answerPanel, askTopic, fewText, gamesPanel, metricPanel, moneyPanel, summaryPanel, summaryTabOf, tasksPanel } from "../src/panel.ts";
 import { Pipeline } from "../src/pipeline.ts";
 import { nightSpan, parseSleep } from "../src/sleeptime.ts";
 import { addDays, zonedToUtc } from "../src/time.ts";
@@ -214,4 +214,60 @@ test("ответ на вопрос «сколько я играл?» — пол�
   const r = await pipe.handle({ user: u, source: "telegram", sourceId: "5", text: "сколько я играл на этой неделе?", at: AT });
   assert.equal(r.panel?.key, "games");
   assert.equal(r.panel?.answer, true);
+});
+
+test("итог: день против обычного, неделя и месяц календарные против тех же дней прошлых; только то, что было", async () => {
+  const { store, u } = await setup();
+  // DAY — понедельник 30 ноября: неделя — один день (30-е), месяц — 1–30 ноября.
+  for (let i = 1; i <= 7; i++) await sleep(store, u.id, addDays(DAY, -i), 8);
+  await sleep(store, u.id, DAY, 7);
+  const m = (day: string, amount: number) => store.addMoney({ user_id: u.id, day_key: day, kind: "expense", amount, currency: "RUB", category: "еда", note: "", message_id: null });
+  await m(DAY, 450);
+  await m(addDays(DAY, -7), 700); // прошлый понедельник
+  await m("2026-10-05", 1000); // прошлый месяц, в пределах тех же 30 дней
+  await store.addMetric({ user_id: u.id, day_key: DAY, key: "rating_day", label: "Оценка дня", value: 7, unit: "/10", note: "", source: "text", message_id: null });
+  const p = await summaryPanel(store, u, DAY, AT);
+  assert.equal(p.mode, "summary");
+  assert.equal(p.summary?.tab, "day", "понедельник — вкладка «День»");
+  const day = p.summary!.day;
+  assert.deepEqual(day.rows.map((r) => r.key), ["sleep", "money", "rating"], "шагов, привычек, задач и игр нет — строк нет");
+  const sl = day.rows[0];
+  assert.equal(sl.v, 420);
+  assert.deepEqual(sl.chip && { v: sl.chip.v, delta: sl.chip.delta }, { v: -60, delta: "bad" }, "сон на час меньше обычного");
+  assert.equal(sl.bars.length, 7);
+  assert.equal(sl.at, 6);
+  const money = day.rows[1];
+  assert.equal(money.v, 450);
+  assert.equal(money.chip?.v, 350, "обычный день прошлой недели — 700 / 7 = 100 ₽");
+  assert.equal(money.chip?.delta, "bad");
+  assert.equal(day.rows[2].chip, undefined, "оценок раньше не было — без чипа");
+  const week = p.summary!.week;
+  assert.deepEqual([week.from, week.to], [DAY, DAY]);
+  assert.equal(week.rows.find((r) => r.key === "money")?.chip?.v, -250, "против прошлого понедельника");
+  assert.deepEqual(week.rows.find((r) => r.key === "money")?.bars, [450, null, null, null, null, null, null], "дни недели впереди — пустые");
+  const month = p.summary!.month;
+  assert.equal(month.from, "2026-11-01");
+  assert.equal(month.rows.find((r) => r.key === "sleep")?.v, Math.round((7 * 8 + 7) / 8 * 60), "сон месяца — в среднем за ночь");
+  assert.equal(month.rows.find((r) => r.key === "money")?.chip?.v, 1150 - 1000, "против тех же 30 дней октября");
+  assert.equal(month.avg, true);
+  assert.equal(month.rows.find((r) => r.key === "money")?.bars.length, 30);
+  // Воскресенье — сначала неделя.
+  assert.equal((await summaryPanel(store, u, "2026-11-29", AT)).summary?.tab, "week");
+});
+
+test("итог: привычки «сделано из», вопрос «итог недели» — панель с вкладкой «Неделя»", async () => {
+  const { store, u } = await setup();
+  const id = await store.addHabit({ user_id: u.id, title: "Зарядка", days: "1234567", times: "[]", start_date: addDays(DAY, -10), end_date: null, message_id: null, per_day: 1 });
+  await store.markHabit(id, DAY, "done", null);
+  const p = await summaryPanel(store, u, DAY, AT);
+  const h = p.summary!.day.rows.find((r) => r.key === "habits");
+  assert.deepEqual(h && { v: h.v, of: h.of }, { v: 1, of: 1 });
+  assert.equal(askTopic("итог дня"), "summary");
+  assert.equal(askTopic("как прошла моя неделя?"), "summary");
+  assert.equal(askTopic("итого сколько я потратил"), null, "«итого» — не итог");
+  assert.equal(summaryTabOf("подведи итоги недели"), "week");
+  assert.equal(summaryTabOf("итог месяца"), "month");
+  const a = await answerPanel(store, u, "итог недели", DAY, AT);
+  assert.equal(a?.summary?.tab, "week");
+  assert.equal(a?.answer, true);
 });

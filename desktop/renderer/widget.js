@@ -588,6 +588,9 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
   acts.querySelectorAll("button").forEach((btn) => {
     if (btn.dataset.p) return; // кнопки вопроса «добавить?» — startProposal
     btn.onclick = async () => {
+      // Кнопка, после которой облачко остаётся (keep: «Итог дня ←» у вечернего итога, — оценка дня ещё ждёт).
+      const kept = /^\d+$/.test(btn.dataset.i ?? "") ? buttons[Number(btn.dataset.i)] : null;
+      if (kept?.keep && kept.run) return kept.run();
       // «⏰ Позже» у вопроса о привычке — второй шаг в этом же облачке (habitSnoozeStep): ответа ещё нет, облачко ждёт.
       const lm = /^\d+$/.test(btn.dataset.i ?? "") ? /^habit:(\d+):(\d{4}-\d{2}-\d{2}):later$/.exec(buttons[Number(btn.dataset.i)]?.data ?? "") : null;
       if (lm) return habitSnoozeStep(acts, { id: Number(lm[1]), day: lm[2], notice });
@@ -2511,6 +2514,8 @@ const noticeMood = (n, buttons) => (Object.hasOwn(NOTICE_EV, n.kind) ? rinaMood(
 // Напоминание «⏰ Пора: …» (план начинается) — своя кнопка «Окей»: облачко висит, пока не ответят, и всё это время
 // горничная звонит в колокольчик (настроение «remind»). Остальным — кнопки с сервера.
 function startButtons(n) {
+  // Вечерний итог: цифры — в левой панели (кнопка «Итог дня ←», в воскресенье — «Итог недели ←»; облачко не закрывает).
+  if (n.kind === "evening") return [...(n.buttons ?? []), { text: `${data?.day && lpWeekday(data.day) === "вс" ? "Итог недели" : "Итог дня"} ←`, run: lpSummaryFetch, keep: true }];
   if (n.buttons?.length || !/^⏰ Пора:/.test(n.text)) return n.buttons ?? [];
   return [{ text: "👌 Окей", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }];
 }

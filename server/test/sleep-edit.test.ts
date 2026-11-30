@@ -61,6 +61,13 @@ test("сон: добавить, исправить, удалить; чужой �
     assert.equal((await call("/api/sleep", { day, bed: "23:00" }, token)).status, 400);
     assert.equal((await call("/api/sleep", { day: "2099-01-01", bed: "23:00", wake: "07:00" }, token)).status, 400);
     assert.equal((await call("/api/sleep", { day, bed: "23:00", wake: "07:00" })).status, 401);
+    // Итог для левой панели виджета: GET /api/summary (вкладка из ?tab), без входа — 401.
+    const sum = await call("/api/summary?tab=month", undefined, token);
+    assert.equal(sum.status, 200);
+    assert.equal(sum.json.mode, "summary");
+    assert.equal(sum.json.summary.tab, "month");
+    assert.ok(Array.isArray(sum.json.summary.day.rows));
+    assert.equal((await call("/api/summary")).status, 401);
   } finally {
     server.close();
     await store.close();

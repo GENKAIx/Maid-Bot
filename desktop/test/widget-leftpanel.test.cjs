@@ -114,6 +114,28 @@ check(/if \(lp\.manual\) return lpBar\(\);/.test(panel) && /lp\.manual = true;\n
 check(/lp\.left = lp\.folded \? LP_FOLD_LEAVE : Math\.max\(lp\.left, LP_AFTER_HOVER\)/.test(panel), "курсор ушёл: ящик — ровно 2 с, панель — не меньше 4 с");
 check(/e\.key === "Escape"/.test(panel), "Esc закрывает");
 // Решения владельца 01.12.2026: верхом вровень с карточкой; выезжает, когда облачко допечатано.
+// Итог дня, недели, месяца (решение владельца 01.12.2026: в панели только цифры, слова — в облачке).
+const sumSrc = panel.slice(panel.indexOf("// --- итог дня, недели, месяца"), panel.indexOf("/** Итог — открыть руками"));
+try { vm.runInContext(`${sumSrc}\nthis.sum = { lpSummaryHtml, lpSumBars };`, ctx); } catch (e) { check(false, `итог не разобрался: ${e?.message ?? e}`); }
+const S = ctx.sum ?? {};
+const row = (key, v, fmt, extra = {}) => ({ key, icon: "•", label: key, v, fmt, bars: [1, null, 3], at: 2, ...extra });
+const sumP = { mode: "summary", summary: { tab: "week",
+  day: { from: "2026-12-01", to: "2026-12-01", avg: false, rows: [] },
+  week: { from: "2026-11-30", to: "2026-12-01", avg: true, rows: [row("sleep", 450, "hm", { chip: { v: -20, fmt: "hm", sign: true, delta: "bad" } }), row("habits", 3, "int", { of: 4 }), row("money", 1177, "rub")] },
+  month: { from: "2026-12-01", to: "2026-12-01", avg: true, rows: [] } } };
+const sh = S.lpSummaryHtml?.(sumP) ?? "";
+check(/class="lp-tab on" data-tab="week"/.test(sh) && (sh.match(/class="lp-tab[ "]/g) ?? []).length === 3, "итог: вкладки «День · Неделя · Месяц», открыта присланная");
+check(sh.includes("30 ноября – 1 декабря") && (sh.match(/class="lp-srow"/g) ?? []).length === 3, "итог: период и строки");
+check(sh.includes("sleep · ср.") && !sh.includes("money · ср."), "итог недели: сон — в среднем, траты — сумма");
+check(sh.includes("3 из 4") && sh.includes("lp-chip bad"), "итог: привычки «из», чип разницы");
+check(S.lpSummaryHtml?.({ ...sumP, summary: { ...sumP.summary, tab: "day" } }).includes("За сегодня записей нет."), "итог: пустой день — строка");
+check((S.lpSumBars?.([1, null, 3], 2).match(/<rect/g) ?? []).length === 2 && S.lpSumBars([1, null, 3], 2).includes('class="today"'), "итог: столбики без пустых дней, сегодня выделен");
+check(a.LP_MODES.has("summary") && a.LP_MODES.has("answer:summary"), "итог — режим панели");
+check(/if \(steps\.length === 1 && steps\[0\]\.mode === "summary"\) \{\n    if \(collapsed\) return lpSummaryButton\(steps\[0\]\), false;\n    manual = true;/.test(panel), "итог — руками; свёрнут — кнопка в облачке, без ящика");
+check(/lpFoldBack = true;\n  \}\n  return lpOpen\(\{ panel: p \}, \{ manual: true \}\);/.test(panel), "кнопка итога разворачивает виджет, ✕ свернёт обратно");
+check(/n\.kind === "evening"\) return \[\.\.\.\(n\.buttons \?\? \[\]\), \{ text: [^\n]*run: lpSummaryFetch, keep: true \}\]/.test(widget) && /if \(kept\?\.keep && kept\.run\) return kept\.run\(\);/.test(widget), "вечерний итог: кнопка «Итог дня ←», облачко с оценкой остаётся");
+check(/n\.kind === "evening" && \/\^<b>Итог дня\//.test(read("inbox.js")), "вечерний итог: цифры не в облачке");
+check(/\.lp-srow \{ display: grid;/.test(css) && /prefers-reduced-motion: reduce\) \{ \.lp-srow \{ animation: none; \} \}/.test(css), "строки итога: сетка, без движения — сразу");
 // Траты в ящике (решение владельца 01.12.2026): «Траты сегодня», сумма за сегодня, справа «за 7 дней» словами — без столбиков.
 check(panel.includes('folded && p.mode === "money" ? "Траты сегодня"') && panel.includes('<div class="lp-cside"><small>за 7 дней</small>') && panel.includes('${side || (graph ?') && /\.lp-cside \{/.test(css), "ящик трат: сегодня крупно, за 7 дней справа");
 check(/const top = Math\.max\(8, w\.top - st\.top\);/.test(panel) && /\.lp\.at-top \{ bottom: auto;/.test(css) && /\.observe\(\$\("#w"\)\)/.test(panel), "панель — верхом вровень с карточкой и следует за ней");

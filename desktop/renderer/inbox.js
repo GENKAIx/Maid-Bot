@@ -226,7 +226,8 @@ function drawInbox(fresh = "") {
 /** Текст письма для показа: вопрос о привычке за прошлый день — «вчера сделали?» (с сервера он пришёл как «сегодня сделали?»).
  *  Так же он называется, когда всплывает сам (pollNotices) и в пересказе после сна (wakeUp): кнопки отмечают вчерашний день. */
 function ibShown(n) {
-  const text = String(n.text ?? "");
+  // Вечерний итог: цифры дня («<b>Итог дня, …</b>» и строки до пустой) — в левой панели, в облачке только слова Рины и оценка.
+  const text = n.kind === "evening" && /^<b>Итог дня/.test(n.text ?? "") ? String(n.text).replace(/^[^]*?(\n\n|$)/, "").trim() || String(n.text) : String(n.text ?? "");
   return n.buttons?.some((b) => /^habit:/.test(b.data ?? "")) && ibDay(n) < ibToday() ? text.replace("— сегодня сделали?", "— вчера сделали?") : text;
 }
 function openNotice(n, extra = []) {

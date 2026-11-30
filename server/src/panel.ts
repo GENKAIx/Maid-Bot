@@ -1,5 +1,5 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
-import { habitStats } from "./habits.ts";
+import { habitMonth, habitStats } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
 import { NIGHT_START, nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
 import { addDays, dayKey } from "./time.ts";
@@ -32,7 +32,7 @@ export interface PanelChart {
 /** of — «из скольких»: «26 из 30». */
 export interface PanelNumber { label: string; v: number; fmt: PanelFmt; delta?: "good" | "bad" | "same"; sign?: boolean; of?: number }
 export interface Panel {
-  mode: "metric" | "money" | "habit" | "activity" | "tasks" | "plans";
+  mode: "metric" | "money" | "habit" | "activity" | "tasks" | "plans" | "summary";
   /** self — выехать сразу (ваше действие). offer (кнопка в облачке) — для плановых поводов, пока не используется. */
   open: "self" | "offer";
   /** Ключ режима: один режим — один шаг очереди (metric:sleep_hours, money, habit:12, games, steps, tasks, plans). */
@@ -63,7 +63,17 @@ export interface Panel {
    *  POST /api/sleep; «Пропустить» — время остаётся пустым). bed, wake — подсказка «ЧЧ:ММ»: обычный отбой (по ночам недели,
    *  иначе из «О себе», иначе 23:00), подъём — отбой + часы записи. note — прежний текст записи о сне (он сохраняется). */
   sleepAsk?: { day: string; bed: string; wake: string; note: string };
+  /** Итог (режим summary): строки за день, календарную неделю и месяц; tab — какая вкладка открыта сначала. */
+  summary?: { tab: SummaryTab; day: SummaryView; week: SummaryView; month: SummaryView };
 }
+
+export type SummaryTab = "day" | "week" | "month";
+/** Строка итога (ревью левой панели, «Итог дня»): значок · что · сколько · чип · столбики. of — «5 из 7» (привычки);
+ *  chip — против обычного дня (вкладка «День») или тех же дней прошлой недели / месяца; bars — по дням периода
+ *  (null — данных нет или день ещё не наступил), at — номер сегодняшнего столбика (-1 — нет). */
+export interface SummaryRow { key: string; icon: string; label: string; v: number; fmt: PanelFmt; of?: number; chip?: PanelNumber; bars: (number | null)[]; at: number }
+/** avg — неделя и месяц: сон, шаги и оценка — в среднем за день с записью (виджет пишет это под периодом). */
+export interface SummaryView { from: string; to: string; rows: SummaryRow[]; avg: boolean }
 
 /** Больше шагов очереди не бывает (ревью: «шагов не больше четырёх»). */
 export const PANELS_MAX = 4;
@@ -304,8 +314,9 @@ export async function tasksPanel(s: Store, u: User, today: string, at: Date): Pr
 }
 
 /** О чём вопрос — по словам самого вопроса (поля «о каком числе» в разборе пока нет; ревью, волна 3). null — без графика. */
-export function askTopic(text: string): "steps" | "games" | "tasks" | "sleep" | null {
+export function askTopic(text: string): "steps" | "games" | "tasks" | "sleep" | "summary" | null {
   const t = text.toLowerCase().replace(/ё/g, "е");
+  if (/(^|[^а-я])итог(и|а)?([^а-я]|$)|как прош(ел|ла|ло)\s+(мой\s+|моя\s+|этот\s+|эта\s+)?(день|недел|месяц)/.test(t)) return "summary";
   // \b в JS не знает кириллицы — граница слова вручную.
   if (/(^|[^а-я])шаг|прош[её]л|находил/.test(t)) return "steps";
   if (/игра(л|ла|ю|ешь)|(^|[^а-я])игр(ы|ах|ам)([^а-я]|$)|в игр/.test(t)) return "games";
@@ -321,7 +332,127 @@ export async function answerPanel(s: Store, u: User, text: string, today: string
   if (topic === "sleep") return metricPanel(s, u, "sleep_hours", today, [], true);
   if (topic === "games") return gamesPanel(s, u, today);
   if (topic === "tasks") return tasksPanel(s, u, today, at);
+  if (topic === "summary") return summaryPanel(s, u, today, at, summaryTabOf(text), true);
   return null;
+}
+
+// --- итог дня, недели, месяца ---
+// Цифры итога строит код из базы, слова — у Рины в облачке (вечерний итог, scheduler.ts). Вкладки «День · Неделя · Месяц»:
+// неделя и месяц — календарные (пн–вс, 1-е–последнее), сравнение — с тем же числом дней прошлой недели / месяца.
+
+/** Строки итога: в этом порядке; «только то, что было» — показатель без данных за период строки не получает. */
+const SUMMARY_ROWS: { key: string; icon: string; label: string; fmt: PanelFmt; better: "up" | "down"; avg: boolean }[] = [
+  { key: "sleep", icon: "😴", label: "Сон", fmt: "hm", better: "up", avg: true },
+  { key: "steps", icon: "👣", label: "Шаги", fmt: "int", better: "up", avg: true },
+  { key: "habits", icon: "🔁", label: "Привычки", fmt: "int", better: "up", avg: false },
+  { key: "tasks", icon: "✔", label: "Задачи", fmt: "int", better: "up", avg: false },
+  { key: "games", icon: "🎮", label: "Игры", fmt: "hm", better: "down", avg: false },
+  { key: "money", icon: "💸", label: "Траты", fmt: "rub", better: "down", avg: false },
+  { key: "rating", icon: "⭐", label: "Оценка дня", fmt: "x10", better: "up", avg: true },
+];
+const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
+function monthEnd(d: string): string {
+  let x = d;
+  while (addDays(x, 1).slice(0, 7) === d.slice(0, 7)) x = addDays(x, 1);
+  return x;
+}
+const weekStart = (d: string) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
+function span(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/** Итог: строки за сегодня, эту неделю и этот месяц (Panel.summary). tab — вкладка сначала; по умолчанию в воскресенье —
+ *  «Неделя» (ревью: вечером воскресенья — неделя против прошлой вместо итога дня). */
+export async function summaryPanel(s: Store, u: User, today: string, at: Date, tab?: SummaryTab, answer = false): Promise<Panel> {
+  const prevMonth = monthStart(addDays(monthStart(today), -1));
+  const from = [prevMonth, addDays(today, -13), addDays(weekStart(today), -7)].sort()[0];
+  const metrics = await s.metricsRange(u.id, from, today);
+  const sleep = byDay(metrics, "sleep_hours"), steps = byDay(metrics, "steps"), rating = byDay(metrics, "rating_day");
+  const money = new Map<string, number>();
+  for (const m of await s.moneyRange(u.id, from, today)) {
+    if (m.kind === "expense" && (m.currency || "RUB").toUpperCase() === "RUB") money.set(m.day_key, (money.get(m.day_key) ?? 0) + m.amount);
+  }
+  const games = new Map<string, number>();
+  for (const a of await s.activityRange(u.id, from, today)) games.set(a.day_key, (games.get(a.day_key) ?? 0) + a.games.reduce((x, g) => x + g.sec, 0) / 60);
+  // Сделанные задачи: с запасом в сутки по обе стороны — день считается по часовому поясу человека.
+  const tasks = new Map<string, number>();
+  for (const t of await s.doneTasksBetween(u.id, new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000), new Date(at.getTime() + 86_400_000))) {
+    if (!t.done_at) continue;
+    const d = dayKey(new Date(t.done_at), u.tz);
+    if (d >= from && d <= today) tasks.set(d, (tasks.get(d) ?? 0) + 1);
+  }
+  // Привычки по дням: сколько шло и сколько сделано (сетка месяца — та же, что у сайта).
+  const due = new Map<string, number>(), done = new Map<string, number>();
+  for (let m = monthStart(from); m <= today; m = addDays(monthEnd(m), 1)) {
+    for (const h of await habitMonth(s, u, m.slice(0, 7), today)) {
+      for (const d of h.days) {
+        if (!d.due || d.day < from || d.day > today || d.day < h.start_date) continue;
+        due.set(d.day, (due.get(d.day) ?? 0) + 1);
+        if (d.status === "done") done.set(d.day, (done.get(d.day) ?? 0) + 1);
+      }
+    }
+  }
+  // Значение дня (null — данных нет): сон и игры — в минутах; траты и задачи — 0, если в день ничего не было; привычки — % дня.
+  const dayV = (key: string, d: string): number | null => {
+    if (d > today) return null;
+    if (key === "sleep") return sleep.has(d) ? sleep.get(d)! * 60 : null;
+    if (key === "steps") return steps.get(d) ?? null;
+    if (key === "rating") return rating.get(d) ?? null;
+    if (key === "games") return games.get(d) ?? null;
+    if (key === "money") return money.get(d) ?? 0;
+    if (key === "tasks") return tasks.get(d) ?? 0;
+    if (key === "habits") return due.get(d) ? Math.round(((done.get(d) ?? 0) / due.get(d)!) * 100) : null;
+    return null;
+  };
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const known = (key: string, days: string[]) => days.map((d) => dayV(key, d)).filter((v): v is number => v != null);
+  // perDay — вкладка «День»: сравнение с обычным днём (в среднем за день с данными за прошлые 7 дней).
+  const view = (cur: string[], bars: string[], base: string[], perDay: boolean): SummaryView => {
+    const rows: SummaryRow[] = [];
+    for (const row of SUMMARY_ROWS) {
+      let v: number, of: number | undefined, chip: PanelNumber | undefined;
+      if (row.key === "habits") {
+        of = sum(cur.map((d) => due.get(d) ?? 0));
+        if (!of) continue;
+        v = sum(cur.map((d) => done.get(d) ?? 0));
+      } else {
+        const xs = known(row.key, cur);
+        v = row.avg ? avg(xs) : sum(xs);
+        if (!xs.length || (!row.avg && v <= 0)) continue;
+        const ys = known(row.key, base);
+        if (ys.length) {
+          const b = row.avg || perDay ? avg(ys) : sum(ys);
+          const d = round(v - b, row.fmt);
+          chip = { label: perDay ? "к обычному" : "к прошлому", v: d, fmt: row.fmt, sign: true, delta: deltaOf(d, row.better) };
+        }
+      }
+      rows.push({
+        key: row.key, icon: row.icon, label: row.label, v: round(v, row.fmt), fmt: row.fmt, ...(of != null ? { of } : {}), ...(chip ? { chip } : {}),
+        bars: bars.map((d) => { const x = dayV(row.key, d); return x == null ? null : round(x, row.fmt); }), at: bars.indexOf(today),
+      });
+    }
+    return { from: cur[0], to: cur.at(-1)!, rows, avg: !perDay };
+  };
+  const wk = weekStart(today), wn = span(wk, today).length;
+  const mo = monthStart(today), mn = span(mo, today).length;
+  const summary: NonNullable<Panel["summary"]> = {
+    tab: tab ?? (new Date(`${today}T12:00:00Z`).getUTCDay() === 0 ? "week" : "day"),
+    day: view([today], daysOf(today, DAYS), daysOf(addDays(today, -1), DAYS), true),
+    week: view(span(wk, today), span(wk, addDays(wk, 6)), span(addDays(wk, -7), addDays(wk, wn - 8)), false),
+    month: view(span(mo, today), span(mo, monthEnd(today)), span(prevMonth, [addDays(prevMonth, mn - 1), monthEnd(prevMonth)].sort()[0]), false),
+  };
+  return {
+    mode: "summary", open: "self", key: "summary", title: "Итог", period: { from: today, to: today }, numbers: [],
+    full: { href: `/diary/${today}`, label: "Дневник дня на сайте" }, compact: { hold_ms: HOLD_ANSWER }, summary, ...(answer ? { answer: true } : {}),
+  };
+}
+
+/** Вкладка итога по словам вопроса: «итог недели», «как прошёл месяц». */
+export function summaryTabOf(text: string): SummaryTab {
+  const t = text.toLowerCase();
+  return /недел/.test(t) ? "week" : /месяц/.test(t) ? "month" : "day";
 }
 
 /** Шаги панели после записи — в порядке карточек ответа, один режим — один шаг, не больше PANELS_MAX.
