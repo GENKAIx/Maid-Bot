@@ -64,6 +64,8 @@ const DAYS = 7;
 const FEW = 3;
 const HOLD = 2_000;
 const HOLD_ANSWER = 4_000;
+/** После записи панель открывают сон и вес (решение 30.11.2026: оценки дня через диалог нет — её режим не делается). */
+const WRITTEN_KEYS = new Set(["sleep_hours", "weight"]);
 /** Показатели, что за день складываются (шаги, спорт, вода); остальные — последнее значение дня (сон, вес, оценка). */
 const SUM_KEYS = new Set(["steps", "sport_min", "water_l"]);
 
@@ -274,7 +276,7 @@ export async function writtenPanels(s: Store, u: User, today: string, changes: C
   for (const c of changes) {
     if (c.kind === "metric" && c.ref) {
       const row = await s.metric(c.ref.id);
-      if (!row || !METRIC_VIEW[row.key] || row.key === "steps") continue;
+      if (!row || !WRITTEN_KEYS.has(row.key)) continue;
       const fresh = metricFresh.get(row.key) ?? [];
       fresh.push(row.id);
       metricFresh.set(row.key, fresh);

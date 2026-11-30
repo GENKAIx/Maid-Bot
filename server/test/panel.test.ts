@@ -109,6 +109,13 @@ test("один план — без панели: «Планы» выезжают
   assert.equal(r.panels, undefined);
 });
 
+test("оценка дня и шаги записаны — панели нет (оценки через диалог нет, шаги — режим ответа)", async () => {
+  const { u, pipe } = await setup([{ metrics: [{ key: "rating_day", label: "Оценка дня", value: 8, unit: "" }, { key: "steps", label: "Шаги", value: 9000, unit: "" }], summary: "s" }]);
+  const r = await pipe.handle({ user: u, source: "telegram", sourceId: "4", text: "день на 8, 9000 шагов", at: AT });
+  assert.equal(r.panel, undefined);
+  assert.equal(r.panels, undefined);
+});
+
 test("привычка отмечена — серия было → стало и две недели точками", async () => {
   const { store, u, pipe } = await setup();
   const id = await store.addHabit({ user_id: u.id, title: "Зарядка", days: "1234567", times: "[]", start_date: addDays(DAY, -20), end_date: null, message_id: null, per_day: 1 } as never);

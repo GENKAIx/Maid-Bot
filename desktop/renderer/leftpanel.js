@@ -47,9 +47,9 @@ function lpHoldMs(p, still) {
 function lpFinalMs(p, folded, still) {
   return folded ? lpHoldMs(p, still) : LP_SHOWN;
 }
-// Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи. Ключ — p.key; у привычки — «habit»,
-// у ответа на вопрос — «answer:» + ключ. Очередь «несколько дел» (panels) — LP_QUEUE.
-const LP_MODES = new Set(["metric:sleep_hours"]);
+// Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи; 2 — вес, траты, привычка после записи.
+// Ключ — p.key; у привычки — «habit», у ответа на вопрос — «answer:» + ключ. Очередь «несколько дел» (panels) — LP_QUEUE.
+const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit"]);
 const LP_QUEUE = false;
 const lpModeKey = (p) => (p.answer ? "answer:" : "") + (p.mode === "habit" ? "habit" : p.key);
 /** Шаги из ответа сервера: panels (очередь) или panel; не больше LP_MAX, невключённые режимы — мимо. */

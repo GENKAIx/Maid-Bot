@@ -43,6 +43,11 @@ const sleep = { mode: "metric", key: "metric:sleep_hours", title: "Сон · 7 �
 check(a.lpStepsOf({ text: "x" }).length === 0, "ответ без panel — панели нет");
 check(a.lpStepsOf({ panel: sleep }).length === 1, "сон после записи — режим");
 check(a.lpStepsOf({ panel: { mode: "weird", key: "weird" } }).length === 0, "незнакомый режим — мимо");
+// Пачка 2: вес, траты, привычка; оценки дня нет (решение 30.11.2026).
+check(["metric:weight", "money", "habit"].every((k) => a.LP_MODES.has(k)) && !a.LP_MODES.has("metric:rating_day"), "режимы записи: вес, траты, привычка; оценки дня нет");
+check(a.lpStepsOf({ panel: { mode: "habit", key: "habit:7" } }).length === 1, "привычка — режим по любому id");
+const wl = a.lpLineSvg({ type: "line", fmt: "kg", today: "2026-11-30", better: "down", points: [{ day: "2026-11-29", v: 72.4 }, { day: "2026-11-30", v: 71.8 }] });
+check(/text-anchor="end"/.test(wl), "подпись веса — левее точки, не на линии");
 
 // Столбики: сегодня дорастает от прежней доли (data-gf), без встроенного style= (CSP окна style-src 'self'), подписаны сегодня и лучший.
 const ch = { type: "bars", fmt: "hm", today: "2026-11-30", todayFrom: 220, goal: { v: 480, label: "норма 8 ч" }, better: "up",

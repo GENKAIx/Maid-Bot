@@ -105,7 +105,12 @@ function lpLineSvg(ch, { w = 254, h = 104, mini = false } = {}) {
     const isLast = p === last;
     out.push(`<circle class="lp-pt${isLast ? " today" : ""}${isLast && fresh ? " drop" : ""}" cx="${x(p.i)}" cy="${y(p.v)}" r="${isLast ? (mini ? 3 : 4) : mini ? 1.6 : 2.4}" tabindex="${mini || isLast ? -1 : 0}"><title>${esc(lpDayName(p.day))}: ${esc(lpFmt(p.v, ch.fmt))}</title></circle>`);
   }
-  if (!mini) out.push(`<text class="lp-val today" x="${Math.min(w - 20, x(last.i))}" y="${y(last.v) - 9}" text-anchor="middle">${esc(lpFmt(last.v, ch.fmt))}</text>`);
+  // Подпись — левее точки, по ту сторону, откуда линия не приходит (иначе ложится на неё).
+  if (!mini) {
+    const prev = pts.at(-2), below = prev ? prev.v > last.v : y(last.v) < 20;
+    const ty = below ? Math.min(h - 2, y(last.v) + 15) : Math.max(10, y(last.v) - 9);
+    out.push(`<text class="lp-val today" x="${(x(last.i) - 6).toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="end">${esc(lpFmt(last.v, ch.fmt))}</text>`);
+  }
   out.push("</svg>");
   return out.join("");
 }
