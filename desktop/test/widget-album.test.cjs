@@ -19,7 +19,7 @@ check(/function showMood\(n\) \{\s*if \(!MOODS\.includes\(n\)\) return;\s*albumS
 const moods = eval(widget.match(/const MOODS = (\[[^\]]+\])/)[1]);
 const server = fs.readFileSync(path.join(__dirname, "..", "..", "server", "src", "album.ts"), "utf8");
 const serverMoods = eval(server.match(/export const ALBUM = (\[[^\]]+\])/)[1]);
-check(moods.length === 42 && [...moods].sort().join() === [...serverMoods].sort().join(), "MOODS виджета и ALBUM сервера разошлись");
+check(moods.length === 43 && [...moods].sort().join() === [...serverMoods].sort().join(), "MOODS виджета и ALBUM сервера разошлись");
 
 // albumSee / albumFlush: одно имя — один раз, несколько подряд — одним запросом, сбой — повтор, после успеха не шлёт снова.
 const calls = [];

@@ -99,13 +99,13 @@ function sectionOf(c, day = data?.day) {
   return { event: "/plans", task: "/plans", date: "/plans", money: "/stats/money", metric: "/health", habit: "/habits", mark: "/habits", trait: "/profile", note: "/notes" }[c.kind] ?? "/";
 }
 
-// --- горничная: 42 анимации (assets/maid/<имя>.webp, исходники — «А ПРИКОЛЫ/Маскот/Анимации», «…/Маскот/mascot2», «…/Маскот/3/forget»,
+// --- горничная: 43 анимации (assets/maid/<имя>.webp, исходники — «А ПРИКОЛЫ/Маскот/Анимации», «…/Маскот/mascot2», «…/Маскот/3/forget»,
 // «…/Маскот/4/ХОРОШИЕ» и «…/Маскот/SEEDANCE» — оттуда по ИЗ_ВИДЕО_В_ВИДЖЕТ.md) ---
 // Основа — ждёт / думает / спит / нет связи; на события она на несколько секунд реагирует (react), потом возвращается к основе.
 const MOODS = ["idle", "think", "sleep", "happy", "proud", "angry", "sad", "worried", "surprised", "neutral",
   "hello", "listen", "write", "done", "remind", "clean", "tea", "streak", "offline", "bow",
   "smitten", "giggle", "refuse", "smug", "gasp", "excited", "forget",
-  "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout", "shy", "shh", "bedtime", "blush"];
+  "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout", "shy", "shh", "bedtime", "blush", "snooze"];
 for (const n of MOODS) new Image().src = `../assets/maid/${n}.webp`;
 // Эмоция ответа сервера → анимация.
 const EMOTION_MOOD = { neutral: "neutral", happy: "happy", proud: "proud", angry: "angry", sad: "sad", worried: "worried",
@@ -117,12 +117,14 @@ let moodOfBubble = false; // реакция держится, пока виси�
 let online = true;
 // «Думает» — две версии: какая из них, решается каждый раз, когда она начинает думать (setState).
 let thinkPick = "think";
+// «Спит» — тоже две версии: какая из них, решается каждый раз, когда она засыпает (setState).
+let napPick = "sleep";
 function baseMood() {
   if (state === "think") return thinkPick;
   if (!online) return "offline";
   // Есть просроченные задачи — недовольна, но сон важнее (fun.js, dueMood).
   const due = typeof dueMood !== "undefined" ? dueMood : "";
-  if (state === "sleep") return "sleep";
+  if (state === "sleep") return napPick;
   // Обиделась на тычки — дуется, пока не простит (fun.js, sulkFor).
   if (typeof sulkUntil !== "undefined" && Date.now() < sulkUntil) return "pout";
   if (due) return due;
@@ -270,6 +272,7 @@ function setState(s) {
   state = s;
   // Думает — сразу, поверх любой реакции.
   if (s === "think") { clearTimeout(moodTimer); moodUntil = 0; thinkPick = Math.random() < 0.5 ? "think" : "think2"; }
+  if (s === "sleep") napPick = Math.random() < 0.5 ? "sleep" : "snooze";
   settle();
 }
 // --- сон: спит, когда человека нет за ПК, а не по часам ---

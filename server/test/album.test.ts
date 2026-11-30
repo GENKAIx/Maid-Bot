@@ -15,10 +15,10 @@ async function setup() {
   return { store, u };
 }
 
-test("альбом: 42 анимация, увиденное открывается один раз и хранит дату первого показа", async () => {
+test("альбом: 43 анимация, увиденное открывается один раз и хранит дату первого показа", async () => {
   const { store, u } = await setup();
-  assert.equal(ALBUM.length, 42);
-  assert.equal(new Set(ALBUM).size, 42);
+  assert.equal(ALBUM.length, 43);
+  assert.equal(new Set(ALBUM).size, 43);
   assert.deepEqual(await albumOf(store, u.id), {});
   const first = await albumSee(store, u.id, ["tea", "forget"], new Date("2026-11-16T10:00:00Z"));
   assert.deepEqual(first.fresh, ["tea", "forget"]);
@@ -53,7 +53,7 @@ test("альбом: ручки /api/album", async () => {
   try {
     const { json: { token } } = await call("POST", "/api/login", { login: "owner", password: "secret-pass-1" });
     const empty = await call("GET", "/api/album", undefined, token);
-    assert.deepEqual(empty.json, { seen: {}, total: 42 });
+    assert.deepEqual(empty.json, { seen: {}, total: 43 });
     const r = await call("POST", "/api/album", { moods: ["idle", "hello"] }, token);
     assert.equal(r.status, 200);
     assert.deepEqual(r.json.fresh, ["idle", "hello"]);

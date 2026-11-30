@@ -42,7 +42,7 @@ export const REACT_NAMES: Record<(typeof ALBUM)[number], string> = {
   excited: "В восторге", smitten: "Смущена", giggle: "Хихикает", gasp: "«Ой!»", smug: "Довольна собой", refuse: "Отказ",
   forget: "Стирает память", think2: "Задумалась", analysis: "Изучает отчёт", list: "Свиток", present: "«Вот!»", letter: "Письмо",
   salute: "«Есть!»", thumbsup: "Палец вверх", wrench: "Починила", deadpan: "«Ну да…»", facepalm: "Рука на лице", pout: "Дуется",
-  shy: "Засмущалась", shh: "«Тсс»", bedtime: "«Марш спать»", blush: "Краснеет",
+  shy: "Засмущалась", shh: "«Тсс»", bedtime: "«Марш спать»", blush: "Краснеет", snooze: "Сопит",
 };
 /** Анимации, показы которых считаются (maid.react.<имя>): весь альбом, кроме основы «Ждёт». */
 export const REACT_MOODS = ALBUM.filter((m) => m !== "idle");

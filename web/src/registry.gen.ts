@@ -6,7 +6,7 @@ export const REGISTRY: Registry = {
   "anims": [
     {"id":"idle","name":"Ждёт","group":"base","emotions":[],"frames":36,"ms":3000,"w":180,"h":192,"bytes":290000,"desk":{"frames":72,"w":400,"h":427}},
     {"id":"think","name":"Думает","group":"base","emotions":["thinking"],"frames":36,"ms":3000,"w":180,"h":192,"bytes":306496,"desk":{"frames":72,"w":400,"h":427}},
-    {"id":"sleep","name":"Спит","group":"base","emotions":["sleepy"],"frames":58,"ms":4814,"w":180,"h":192,"bytes":559384,"desk":{"frames":116,"w":400,"h":427}},
+    {"id":"sleep","name":"Спит","group":"base","emotions":["sleepy"],"frames":36,"ms":2998,"w":180,"h":192,"bytes":310188,"desk":{"frames":72,"w":400,"h":427}},
     {"id":"offline","name":"Нет связи","group":"base","emotions":[],"frames":36,"ms":3000,"w":180,"h":192,"bytes":299828,"desk":{"frames":72,"w":400,"h":427}},
     {"id":"remind","name":"Колокольчик","group":"event","emotions":[],"frames":36,"ms":2998,"w":180,"h":192,"bytes":338204,"desk":{"frames":72,"w":400,"h":427}},
     {"id":"angry","name":"Недовольна","group":"event","due":true,"emotions":["angry"],"frames":36,"ms":2998,"w":180,"h":192,"bytes":339416,"desk":{"frames":72,"w":400,"h":427}},
@@ -45,7 +45,8 @@ export const REGISTRY: Registry = {
     {"id":"shy","name":"Засмущалась","group":"event","emotions":[],"frames":48,"ms":4000,"w":180,"h":192,"bytes":563652,"desk":{"frames":96,"w":400,"h":427}},
     {"id":"shh","name":"«Тсс»","group":"event","emotions":[],"frames":48,"ms":4000,"w":180,"h":192,"bytes":459284,"desk":{"frames":96,"w":400,"h":427}},
     {"id":"bedtime","name":"«Марш спать»","group":"event","emotions":[],"frames":60,"ms":5000,"w":180,"h":192,"bytes":655226,"desk":{"frames":120,"w":400,"h":427}},
-    {"id":"blush","name":"Краснеет","group":"event","emotions":[],"frames":63,"ms":5229,"w":180,"h":192,"bytes":590244,"desk":{"frames":126,"w":400,"h":427}}
+    {"id":"blush","name":"Краснеет","group":"event","emotions":[],"frames":63,"ms":5229,"w":180,"h":192,"bytes":590244,"desk":{"frames":126,"w":400,"h":427}},
+    {"id":"snooze","name":"Сопит","group":"event","emotions":[],"frames":58,"ms":4814,"w":180,"h":192,"bytes":559384,"desk":{"frames":116,"w":400,"h":427}}
   ],
   "effects": {
     "wordfx": [
@@ -242,6 +243,7 @@ export const REGISTRY: Registry = {
       {"id":"maid.react.shh","title":"Реакция ««Тсс»»","group":"rina","by":"client"},
       {"id":"maid.react.bedtime","title":"Реакция ««Марш спать»»","group":"rina","by":"client"},
       {"id":"maid.react.blush","title":"Реакция «Краснеет»","group":"rina","by":"client"},
+      {"id":"maid.react.snooze","title":"Реакция «Сопит»","group":"rina","by":"client"},
       {"id":"maid.sulk","title":"Обиделась на тычки","group":"rina","by":"client"},
       {"id":"maid.party.flame","title":"Праздник: огонёк взрослеет (рубеж серии 7/30/100)","group":"rina","by":"client"},
       {"id":"maid.party.wave","title":"Праздник: волна по отметкам","group":"rina","by":"client"},

@@ -244,7 +244,7 @@ for (const [name, frames, loop] of [["idle", 72, 0], ["forget", 132, 1]]) {
 {
   const list = (d) => fs.readdirSync(d).filter((f) => f.endsWith(".webp")).sort();
   const anims = list(maid), keeps = list(keepDir);
-  check(anims.length === 42, `анимаций ${anims.length}, ждали 42`);
+  check(anims.length === 43, `анимаций ${anims.length}, ждали 43`);
   check(JSON.stringify(anims) === JSON.stringify(keeps), `маски не на все анимации или лишние: ${anims.filter((f) => !keeps.includes(f)).concat(keeps.filter((f) => !anims.includes(f))).join(", ")}`);
   let total = 0;
   for (const f of anims.filter((x) => keeps.includes(x))) {
