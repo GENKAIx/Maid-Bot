@@ -14,11 +14,44 @@ test("каждая настройка виджета из DEFAULTS сохран�
   for (const k of keys) assert.match(src, new RegExp(`save\\(\\{ ${k}`), `нет сохранения «${k}»`);
 });
 
-test("«Так это выглядит»: облачко, копия панели и «Ещё реплику»", () => {
-  const aside = src.slice(src.indexOf('<aside className="wp-aside">'), src.indexOf("</aside>"));
-  assert.match(aside, /<SayPreview say=\{SAYS\[line % SAYS\.length\]\}/);
-  assert.match(aside, /<PanelPreview p=\{p\} opacity=\{opacity\} \/>/);
-  assert.match(aside, /Ещё реплику/);
+// 01.12.2026 (ревью docs/review/ревью-настроек-виджета-2026-12-01.html, вариант А): каждая настройка — строка с коротким
+// переключателем, больших картинок у вариантов нет; справа — копия настоящего виджета, она меняется от любой настройки.
+test("«Так это выглядит»: живая копия виджета со сценами, без больших превью у настроек", () => {
+  const aside = src.slice(src.indexOf('<aside className={`wp-aside'), src.indexOf("</aside>"));
+  assert.match(aside, /<WidgetPreview p=\{shown\} opacity=\{peek \? shown\.opacity : opacity\} scene=\{scene\} big=\{pvBig\} \/>/);
+  assert.match(src, /const SCENES: \[SceneName, string\]\[\] = \[\["say", "Ещё реплику"\], \["tick", "Отметить задачу"\], \["add", "Вопрос «добавить\?»"\], \["sleep", "Уснуть"\], \["plans", "Планы дня"\]\];/);
+  for (const gone of ["function Cards", "function Perch", "function Choices", "<Cards ", "<Choices ", "dm-mini", "wm-stage"]) assert.ok(!src.includes(gone), `осталось «${gone}»`);
+  assert.ok(!src.includes("Всё сохраняется само"), "подпись над настройками убрана (просьба владельца 01.12.2026)");
+  // Варианты с сокращёнными надписями сохраняют полные названия — они в подписи под переключателем.
+  for (const full of ["Остаются зачёркнутыми", "Улетают, счётчик сделанного", "Скрывать до срока", "Показывать все", "Внизу бледным",
+    "Печатает со звуком", "Печатает тихо", "Сразу целиком", "22 буквы в секунду", "35 букв в секунду", "60 букв в секунду",
+    "без эффектов, ровный текст", "не чаще одной реплики из трёх", "в каждой подходящей реплике"]) assert.ok(src.includes(`"${full}"`), `нет «${full}»`);
+  // Наведение примеряет, выбор сохраняет и проигрывает сцену.
+  assert.match(src, /onPick=\{\(doneTasks\) => \{ void save\(\{ doneTasks \}\); play\("tick"\); \}\} \{\.\.\.peekOf\("doneTasks", "Сделанные задачи", "tick"\)\}/);
+  assert.match(src, /const shown = \(peek \? \{ \.\.\.p, \[peek\.k\]: peek\.v \} : p\)/);
+});
+
+// «Следи, чтобы виджет был таким же» (владелец, 01.12.2026): числа копии сверяются с настоящим виджетом.
+test("копия виджета на сайте — те же цвета, размеры горничной, размер текста, скорость печати и размеры панели", async () => {
+  const { WIDGET_ACCENT, MAID_W, TEXT_ZOOM } = await import("../src/screens/Widget.tsx");
+  const widget = readFileSync(new URL("../../desktop/renderer/widget.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
+  const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const obj = (re: RegExp) => Function(`return (${widget.match(re)?.[1]})`)();
+  const acc = obj(/const ACCENTS = (\{[^\n]*\});/) as Record<string, [string, string]>;
+  assert.deepEqual(WIDGET_ACCENT, acc, "цвета — как ACCENTS в widget.js");
+  assert.deepEqual(MAID_W, obj(/const MAID_W = (\{[^}]*\});/), "ширина горничной — как MAID_W");
+  assert.deepEqual(TEXT_ZOOM, obj(/const TEXT_ZOOM = (\{[^}]*\});/), "размер текста — как TEXT_ZOOM");
+  assert.match(widget, /const TYPE_CPS = \{ slow: 22, normal: 35, fast: 60 \};/);
+  assert.match(src, /const TYPE_CPS = \{ slow: 22, normal: 35, fast: 60 \};/, "скорость печати — как у виджета");
+  // Панель 324 px с полями 12/14 и скруглением 16, облачко не шире 270 px, горничная выглядывает на 26 px — как в style.css.
+  assert.match(css, /\.w \{\n[^}]*width: 324px;[^}]*border-radius: 16px; padding: 12px 14px;/);
+  assert.match(site, /\.wv-w \{[^}]*width: 324px;[^}]*border-radius: 16px; padding: 12px 14px;/);
+  assert.match(css, /\.bubble \{\n[^}]*max-width: 270px;/);
+  assert.match(site, /\.wv-bubble \{[^}]*max-width: 270px;/);
+  assert.match(site, /--peek: 26px;/);
+  assert.match(css, /\.w \.clock \{ font-size: 30px; line-height: 1; font-weight: 750;/);
+  assert.match(site, /\.wv-clock \{ font-size: 30px; line-height: 1; font-weight: 750;/);
 });
 
 // Громкость звуков виджета и [Тест] (01.12.2026): ползунок 0…150 %, шкала та же, что у виджета (course.js sfxLevel); [Тест] просит

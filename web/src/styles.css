@@ -1139,21 +1139,20 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
   .cat-flow li { grid-template-columns: 1fr; gap: 2px; }
 }
 
-/* Раздел «Виджет» (screens/Widget.tsx): флажки в две колонки, режимы сделанных задач с живыми картинками */
-/* одна колонка, как настройки Discord: разделы друг за другом, одна настройка — одна строка */
-.wp-list { margin-top: 14px; display: grid; gap: 14px; }
+/* Раздел «Виджет» (screens/Widget.tsx), с 01.12.2026: одна колонка групп, как настройки Discord; одна настройка — одна строка:
+   название и пояснение слева, короткий переключатель справа, пояснение выбранного варианта — мелко под ним. */
+.wp-list { margin-top: 0; display: grid; gap: 12px; }
 .wp-sec h3, .wp-aside-head h3 { margin: 0 0 2px; font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.wp-set { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
-.wp-set-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
-.wp-set-text { display: grid; gap: 2px; min-width: 0; }
-.wp-set-text b { font-size: 15px; font-weight: 600; }
+.wp-set { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.wp-set-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.wp-set-text { display: grid; gap: 1px; min-width: 0; }
+.wp-set-text b { font-size: 14px; font-weight: 600; }
 .wp-set-text span { font-size: 12.5px; color: var(--muted); }
-.wp-set-head > :not(.wp-set-text) { flex: none; }
-.wp-set-body input[type=range] { width: 100%; }
-.wp-val { font-variant-numeric: tabular-nums; }
-.wp-vol { display: flex; align-items: center; gap: 12px; }
-.wp-vol input[type=range] { flex: 1; min-width: 0; }
-.wp-foot { margin: 10px 0 0; }
+.wp-set-head > :not(.wp-set-text) { flex: 0 1 auto; max-width: 100%; margin-left: auto; }
+.wp-val { font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
+.wp-range { display: flex; align-items: center; gap: 10px; }
+.wp-range input[type=range] { width: 160px; min-width: 0; }
+.wp-foot { margin: 0; text-align: right; }
 .wp-toggle { width: 42px; height: 24px; padding: 0; border-radius: 12px; border: 0; background: color-mix(in srgb, var(--muted) 45%, transparent); position: relative; transition: background .15s; }
 .wp-toggle i { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .wp-toggle.on { background: var(--accent); }
@@ -1161,129 +1160,37 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wp-key { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 3px 8px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
 .wp-key kbd { font: inherit; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: color-mix(in srgb, var(--muted) 18%, transparent); border-bottom: 2px solid color-mix(in srgb, var(--muted) 35%, transparent); }
 .wp-key.wait { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
-.wp .done-modes, .wp .done-modes.cols-3, .wp .done-modes.cols-5 { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-/* пять цветов — в один ряд, без одинокой карточки во втором */
-.wp .done-modes.cols-5 { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
-/* два варианта — карточки шире: облачку планов рядом с горничной нужно место */
-.wp .done-modes.cols-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-/* примеры крупно: вся маленькая копия виджета увеличена целиком, пропорции те же */
-.wp .dm { padding: 8px; gap: 8px; font-size: 14px; border-radius: 12px; }
-/* высота — по самому длинному примеру (10 задач, 5 планов, крупная горничная): ничего не обрезается */
-.wp .dm-mini { zoom: 1.4; height: 100px; }
-.wp .wm-stage { height: 100px; }
-.wp .done-modes.cols-5 .dm { flex: none; }
+.wp-num { width: 84px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; }
+.wp-num:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Переключатель с подписью: кнопки переносятся сами, если строке не хватает места; подпись — «полное название — пояснение». */
+.wp-segw { display: grid; justify-items: end; gap: 3px; max-width: 100%; }
 /* Узкая левая колонка (окно 900–1040 px, справа «Так это выглядит»): заголовок строки не уже 160 px — кнопки, которым не хватает
    места, уходят строкой ниже и переносятся сами, а не вылезают за карточку на превью. Телефон — как было: строка переносится. */
 @media (min-width: 561px) {
   .wp-set-text { flex: 1 1 160px; }
   .wp .segment { flex-wrap: wrap; max-width: 100%; }
 }
-.wp-sub { margin: 10px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 650; }
-.wp-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; }
 .wp .segment button { white-space: nowrap; }
-.done-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.done-modes .dm { min-width: 0; }
-.done-modes .dm { display: grid; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 12.5px; color: var(--muted); text-align: center; }
-.done-modes .dm.on { border-color: var(--accent); color: var(--text); box-shadow: 0 0 0 3px var(--accent-soft); font-weight: 600; }
-/* Превью — маленькая копия виджета: всегда тёмная, как сама панель на рабочем столе (--wa — акцент, --wd — цвет галочек). */
-.done-modes.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.done-modes.cols-5 { display: flex; flex-wrap: wrap; justify-content: center; }
-.done-modes.cols-5 .dm { flex: 0 0 calc((100% - 16px) / 3); }
-.dm-mini { --wa: #b79cff; --wd: #4fd09a; display: grid; gap: 4px; padding: 7px 8px; border-radius: 7px; background: #1d1830; border: 1px solid rgba(255, 255, 255, .08);
-  text-align: left; font-size: 11.5px; font-weight: 400; color: #f1eef8; overflow: hidden; height: 76px; align-content: start; }
-.dm-mini b { font-size: 11px; font-weight: 600; color: #a8a1bd; }
-.dm-mini em { font-style: normal; padding: 0 5px; border-radius: 6px; border: 1px solid #3d3553; }
-.dm-mini p { position: relative; margin: 0; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.dm-mini i { flex: none; width: 11px; height: 11px; border: 1px solid #a8a1bd; border-radius: 3px; font-style: normal; font-size: 8px; display: grid; place-items: center; line-height: 1; }
-.dm-mini .did { opacity: .5; }
-.dm-mini .did i, .dm-mini .go i { background: var(--wd); border-color: var(--wd); color: #1d1830; }
-/* ближайшие планы: время акцентом, планы других дней бледнее */
-.dm-mini .nx em { border: 0; padding: 0; color: var(--wa); font-weight: 650; }
-.dm-mini .nx.ahead { opacity: .6; }
-.dm-mini .wm-due { margin-left: auto; padding: 0 5px; border-radius: 6px; background: rgba(255, 255, 255, .08); color: #a8a1bd; font-size: 10px; }
-/* цвет */
-.wm-acc { display: grid; gap: 4px; }
-.wm-acc em { color: var(--wa); border-color: var(--wa); }
-.acc-violet { --wa: #b79cff; --wd: #4fd09a; } .acc-blue { --wa: #8ab8ff; --wd: #5ec8f0; } .acc-green { --wa: #7fd9a8; --wd: #4fd09a; }
-.acc-pink { --wa: #ff9cc8; --wd: #ff7eb3; } .acc-amber { --wa: #ffc46b; --wd: #f2b84b; }
-.wm-next { display: grid; gap: 2px; font-size: 10px; }
-/* размер текста */
-.wm-ts { display: grid; gap: 3px; }
-.wm-ts.ts-s { zoom: .9; } .wm-ts.ts-l { zoom: 1.1; }
-/* сколько задач — строки мельче, чтобы влезли все */
-.wp-num { width: 84px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; }
-.wp-num:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* горничная над панелью */
-.wm-stage { position: relative; height: 76px; margin: -7px -8px; }
-/* панель — одна строка: время и задача рядом, длинное обрезается, а не уходит на вторую строку */
-.wm-panel { position: absolute; left: 6px; right: 6px; bottom: 5px; height: 20px; padding: 0 6px; border-radius: 6px; background: #262038; border: 1px solid rgba(255, 255, 255, .1); font-size: 9px;
-  display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
-.wm-panel b { color: #f1eef8; font-size: 9px; }
-.wm-panel p { display: inline-flex; font-size: 9px; }
-.wm-panel i { width: 8px; height: 8px; }
-/* картинка 180×192: ширина = 0,94 высоты; над крупной остаётся воздух до края */
-.wm-maid { position: absolute; bottom: 21px; height: 52px; z-index: 0; clip-path: inset(0 0 4px 0); }
-.wm-maid.size-s { height: 40px; } .wm-maid.size-l { height: 64px; }
-.wm-stage.side-right .wm-maid { right: 8px; } .wm-stage.side-left .wm-maid { left: 8px; }
-.wm-panel { z-index: 1; }
-.wm-plans { position: absolute; top: 8px; display: grid; gap: 2px; padding: 3px 5px; border-radius: 5px; background: rgba(38, 32, 56, .9); font-size: 8.5px; }
-.wm-plans em { border: 0; padding: 0; color: var(--wa); font-weight: 650; }
-/* планы рядом с маленькой горничной (8 px от края + её ширина 38 px + зазор), не поверх неё */
-.wm-stage.side-right .wm-plans { right: 54px; } .wm-stage.side-left .wm-plans { left: 54px; }
-.dm-mini .go::after { content: ""; position: absolute; inset: -1px -3px; border-radius: 4px; background: color-mix(in srgb, var(--wd) 25%, transparent); transform-origin: left; animation: dmFill 3.6s linear infinite; }
-.dm-mini .go { animation: dmFly 3.6s cubic-bezier(.5, 0, .9, .4) infinite; }
-.dm-mini .go > * { position: relative; z-index: 1; }
-@keyframes dmFill { 0% { transform: scaleX(0); } 62%, 100% { transform: scaleX(1); } }
-@keyframes dmFly { 0%, 66% { transform: none; opacity: 1; } 80%, 94% { transform: translateX(120%); opacity: 0; } 100% { transform: none; opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .dm-mini .go, .dm-mini .go::after { animation: none; } }
-/* «Текст в облачке», «Скорость печати»: варианты строками, под ними живая копия облачка виджета (как desktop/renderer/style.css .bubble) */
-.wp-choices { display: grid; gap: 4px; }
-.wp-choices button { display: grid; grid-template-columns: 16px 1fr; align-items: center; gap: 1px 10px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); text-align: left; font-size: 13.5px; color: var(--text); }
-.wp-choices button i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--muted); }
-.wp-choices button span { grid-column: 2; color: var(--muted); font-size: 12px; }
-.wp-choices button b { font-weight: 500; }
-.wp-choices button.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.wp-choices button.on b { font-weight: 650; }
-.wp-choices button.on i { border: 4px solid var(--accent); }
-.wp-say { position: relative; height: 190px; margin-top: 4px; border-radius: 12px; overflow: hidden; background: radial-gradient(120% 90% at 70% 100%, #2c2546, #16121f); border: 1px solid var(--line);
-  font-family: "Onest", "Segoe UI", system-ui, sans-serif; }
-.wp-say-maid { position: absolute; bottom: 0; right: 10px; width: 120px; }
-.wp-say-bubble { position: absolute; bottom: 72px; right: 136px; left: 14px; width: auto; max-width: 270px; margin-left: auto; padding: 10px 12px; border-radius: 14px; font-size: 13px; line-height: 1.35;
-  width: fit-content; background: rgba(255, 255, 255, .97); color: #1d1830; box-shadow: 0 10px 28px rgba(0, 0, 0, .3); opacity: 0; transition: opacity .25s; }
-.wp-say-bubble.up { opacity: 1; animation: wpPop .2s ease; }
-.wp-say-bubble.out { opacity: 0; }
-.wp-say-bubble::after { content: ""; position: absolute; right: -7px; bottom: min(22px, calc(50% - 8px)); border: 8px solid transparent; border-left: 8px solid rgba(255, 255, 255, .97); border-right: 0; }
-.wp-say-bubble span { opacity: 0; } .wp-say-bubble span.on { opacity: 1; }
-.wp-say.side-left .wp-say-maid { right: auto; left: 10px; }
-.wp-say.side-left .wp-say-bubble { right: 14px; left: 136px; margin-left: 0; }
-.wp-say.side-left .wp-say-bubble::after { right: auto; left: -7px; border-left: 0; border-right: 8px solid rgba(255, 255, 255, .97); }
-.wp-say-beep { position: absolute; right: 58px; top: 40px; color: #cdb9ff; font-size: 16px; font-weight: 700; animation: wpBeep .45s ease-out forwards; pointer-events: none; }
-.wp-say.side-left .wp-say-beep { right: auto; left: 58px; }
-.wp-say-hint { position: absolute; left: 12px; top: 10px; font-size: 11.5px; color: #a8a1bd; }
-.wp-say-hint:empty { display: none; }
-/* пример самонажатия: те же кнопки, что в облачке виджета (desktop/renderer/style.css, .bubble-actions) */
-.wp-ask { height: 230px; }
-.wp-ask .wp-say-bubble { bottom: 64px; max-width: 300px; }
-.wp-say-bubble.rich span, .wp-say-bubble.rich em, .wp-say-bubble.rich b { opacity: 1; }
-.wp-say-bubble.rich p { margin: 0; }
-.wp-ask-list { display: grid; gap: 3px; margin-bottom: 6px; padding: 6px 8px; border-radius: 10px; background: #f3f1f8; border-left: 3px solid #2fa86e; }
-.wp-ask-list label { display: flex; gap: 7px; align-items: flex-start; font-size: 12.5px; line-height: 1.3; margin: 0; color: #1d1830; }
-.wp-ask-list i { flex: none; width: 13px; height: 13px; margin-top: 2px; border-radius: 3px; background: #2fa86e; color: #fff; font-style: normal; font-size: 9px; display: grid; place-items: center; }
-.wp-ask-list b { font-weight: 600; } .wp-ask-list em { display: block; font-style: normal; color: #6b6680; font-size: 11.5px; }
-.wp-ask-acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.wp-ask-acts button { position: relative; overflow: hidden; pointer-events: none; background: #f0eef5; color: #1d1830; border: 1px solid #e4e1ec; border-radius: 8px; padding: 4px 10px; font-size: 12px; font-family: inherit; }
-.wp-ask-acts button.yes { background: #e6f5ec; border-color: #c7e8d4; color: #1f6e47; }
-.wp-ask-acts button.no { color: #6b6680; }
-.wp-ask-acts .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #a29db2; transform-origin: left; }
-.wp-ask-acts .fill { position: absolute; inset: 0; z-index: -1; background: rgba(125, 82, 230, .22); transform-origin: left; }
-.wp-ask-acts button.auto { isolation: isolate; }
-.wp-ask-acts button.pressed { animation: wpPress .38s ease; }
-.wp-ask-acts button.pressed .fill { background: rgba(125, 82, 230, .42); }
-@keyframes wpPress { 0% { transform: none; } 35% { transform: scale(.93); box-shadow: 0 0 0 0 rgba(125, 82, 230, .6); } 100% { transform: none; box-shadow: 0 0 0 9px rgba(125, 82, 230, 0); } }
-@media (prefers-reduced-motion: reduce) { .wp-ask-acts button.pressed { animation: none; } }
-@keyframes wpPop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes wpBeep { from { transform: translateY(4px); opacity: 1; } to { transform: translateY(-14px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .wp-say-bubble.up, .wp-say-beep { animation: none; } }
+.wp .segment button.peek { color: var(--text); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.wp-cap { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.3; }
+.wp-cap em { font-style: normal; color: var(--text); }
+.wp-cap.peek em { color: var(--accent-ink); }
+/* «Цвет»: кружки цветов виджета */
+.wp-sw { display: flex; gap: 6px; }
+.wp-sw button { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: var(--c); box-shadow: inset 0 0 0 2px var(--panel); }
+.wp-sw button[aria-checked="true"] { border-color: var(--text); }
+.wp-sw button.peek { border-color: var(--muted); }
+/* ▶ у строк «Если не ответить»: показать облачко на виджете */
+.wp-side { display: flex; align-items: flex-start; gap: 8px; }
+.wp-play { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 10px; color: var(--accent-ink); font-size: 11px; }
+@media (max-width: 560px) {
+  .wp-set-head > :not(.wp-set-text) { margin-left: 0; }
+  .wp .segment { flex-wrap: wrap; }
+  .wp-segw { justify-items: start; }
+  .wp-cap, .wp-foot { text-align: left; }
+  .wp-range { width: 100%; }
+  .wp-range input[type=range] { flex: 1; width: auto; }
+}
 
 
 @media (max-width: 760px) {
@@ -1775,33 +1682,184 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
   .trash-left { flex: 1; width: auto; margin-left: 46px; }
 }
 
-/* «Настройки → Виджет» (27.11.2026, дизайн v2): группы карточками, справа — живая копия «Так это выглядит». */
-.wp { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; max-width: 1240px; }
+/* «Настройки → Виджет» (01.12.2026): слева группы строк, справа липкая копия виджета «Так это выглядит». */
+.wp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 520px); gap: 24px; align-items: start; max-width: 1300px; }
 .wp-main { min-width: 0; grid-column: 1; grid-row: 1; }
-.wp-sec.card { padding-top: 14px; padding-bottom: 2px; }
+.wp-sec.card { padding-top: 12px; padding-bottom: 2px; }
 .wp-sec > .wp-set:last-child { border-bottom: 0; }
-.wp-aside { grid-column: 2; grid-row: 1; position: sticky; top: 0; display: grid; gap: 10px; }
-.wp-aside-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.wp-aside-head h3 { margin: 0; }
-.wp-aside .wp-say { height: 200px; margin: 0; }
-.wp-mini { --wa: #b79cff; --wd: #4fd09a; display: grid; gap: 7px; padding: 12px 14px; border-radius: 14px; font-family: "Onest", "Segoe UI", system-ui, sans-serif;
-  font-size: 13.5px; color: #ece8f6; background: color-mix(in srgb, #1d1830 var(--wop, 92%), transparent); border: 1px solid rgba(255, 255, 255, .1);
-  background-image: none; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
-.wp-mini.ts-s { font-size: 12.5px; } .wp-mini.ts-l { font-size: 15px; }
-.wp-mini p { margin: 0; display: flex; align-items: center; gap: 8px; }
-.wp-mini-head { font-size: .8em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--wa); }
-.wp-mini i { flex: none; width: 14px; height: 14px; border: 1.5px solid #a8a1bd; border-radius: 4px; font-style: normal; font-size: 10px; display: grid; place-items: center; line-height: 1; }
-.wp-mini .hb i { border-color: var(--wd); border-radius: 50%; }
-.wp-mini .did { opacity: .5; }
-.wp-mini .did i { background: var(--wd); border-color: var(--wd); color: #1d1830; }
-.wp-mini .nx em { font-style: normal; font-weight: 700; color: var(--wa); font-variant-numeric: tabular-nums; }
-.wp-mini .nx.ahead { opacity: .65; }
-.wp-mini-empty { color: #a8a1bd; font-size: .9em; }
+.wp-aside { grid-column: 2; grid-row: 1; position: sticky; top: 0; display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.wp-aside-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.wp-aside-head h3 { margin: 0; white-space: nowrap; }
+.wp-peek { flex: 1; min-width: 0; font-size: 12px; color: var(--accent-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.wp-pv-btn { display: none; padding: 4px 10px; font-size: 12.5px; }
+.wp-scenes { display: flex; flex-wrap: wrap; gap: 5px; }
+.wp-scenes button { padding: 3px 10px; border-radius: 99px; font-size: 12px; }
 @media (max-width: 900px) {
   .wp { grid-template-columns: minmax(0, 1fr); }
-  .wp-aside { grid-column: 1; grid-row: 1; position: static; max-width: 560px; }
+  .wp { gap: 12px; }
+  .wp-aside { grid-column: 1; grid-row: 1; top: 0; z-index: 5; box-shadow: var(--lift); }
   .wp-main { grid-row: 2; }
+  .wp-pv-btn { display: inline-block; }
+  .wp-scenes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .wp-scenes button { flex: none; }
+  .wp-aside.min .wp-scenes, .wp-aside.min .wv-desk, .wp-aside.min .wp-pv-btn:first-of-type { display: none; }
 }
+
+/* ===== Копия виджета: те же размеры и цвета, что в desktop/renderer/style.css (.w, .bubble, .maid, .plan-clock, .mini),
+   окно 620 px уменьшено целиком (transform: scale). Всегда тёмная, как сам виджет. Меняется виджет — меняй и здесь. ===== */
+.wv-desk { position: relative; overflow: hidden; border-radius: 10px; color-scheme: dark;
+  background: radial-gradient(60% 50% at 18% 22%, rgba(120, 90, 220, .55), transparent 70%), radial-gradient(50% 45% at 85% 30%, rgba(60, 140, 200, .45), transparent 70%),
+    radial-gradient(55% 50% at 60% 90%, rgba(220, 110, 150, .35), transparent 70%), linear-gradient(160deg, #2b2346, #151126); }
+.wv-desk::before { content: ""; position: absolute; left: 6%; top: 8%; width: 46%; height: 40%; border-radius: 8px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); box-shadow: inset 0 18px 0 rgba(255, 255, 255, .05); }
+.wv-off { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; text-align: center; color: #e6e1f5; font-size: 14px; }
+.wv-win { position: absolute; left: 0; top: 0; width: 620px; height: 600px; transform-origin: 0 0; font-family: "Onest", "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: normal;
+  color: #f1eef8; --muted: #a8a1bd; --peek: 26px; --ink: #1d1830; transition: opacity .3s; }
+.wv-win.off { opacity: 0; }
+.wv-col { position: absolute; right: 8px; bottom: 8px; width: 324px; }
+.wv-perch { position: absolute; z-index: 1; right: -8px; bottom: calc(100% - var(--peek)); width: 612px; display: flex; justify-content: flex-end; align-items: flex-end;
+  padding: 0 2px 0 8px; clip-path: inset(-400px -400px var(--peek) -400px); pointer-events: none; }
+.wv-win.side-left .wv-perch { flex-direction: row-reverse; justify-content: flex-end; padding: 0 8px 0 calc(100% - 332px); }
+.wv-win.no-maid .wv-maid { display: none; }
+.wv-win.no-maid .wv-perch { bottom: calc(100% + 8px); clip-path: none; }
+.wv-win.folded .wv-perch { bottom: 50px; }
+.wv-maid { position: relative; flex: none; width: var(--maid-w, 196px); aspect-ratio: 400 / 427; transition: width .35s cubic-bezier(.3, 1.3, .5, 1); }
+.wv-maid img { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; }
+.wv-zz { position: absolute; right: 22%; top: 18%; font-weight: 800; color: #cfc6ff; font-size: 18px; opacity: 0; }
+.wv-win.sleeping .wv-zz { animation: wvZz 1.6s ease-out infinite; }
+.wv-win.sleeping .wv-zz.b { animation-delay: .8s; right: 14%; top: 10%; font-size: 14px; }
+@keyframes wvZz { 0% { opacity: 0; transform: none; } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(10px, -16px); } }
+.wv-bubble { position: relative; z-index: 3; flex: 0 1 auto; min-width: 0; max-width: 270px; align-self: flex-end; margin: 0 4px calc(var(--peek) + 70px) 0; padding: 10px 12px; border-radius: 14px;
+  font-size: 13px; line-height: 1.35; background: rgba(255, 255, 255, .97); color: var(--ink); box-shadow: 0 10px 28px rgba(0, 0, 0, .3); pointer-events: auto; animation: wvPop .2s ease; }
+.wv-bubble::after { content: ""; position: absolute; right: -7px; bottom: min(22px, calc(50% - 8px)); border: 8px solid transparent; border-left: 8px solid rgba(255, 255, 255, .97); border-right: 0; }
+.wv-win.side-left .wv-bubble { margin: 0 0 calc(var(--peek) + 70px) 4px; }
+.wv-win.side-left .wv-bubble::after { right: auto; left: -7px; border-left: 0; border-right: 8px solid rgba(255, 255, 255, .97); }
+.wv-win.no-maid .wv-bubble { margin-bottom: 0; }
+.wv-win.no-maid .wv-bubble::after { right: 22px; bottom: -7px; border: 8px solid transparent; border-top: 8px solid rgba(255, 255, 255, .97); border-bottom: 0; }
+@keyframes wvPop { from { transform: scale(.85); opacity: 0; } }
+.wv-bubble span span { opacity: 0; }
+.wv-bubble span span.on { opacity: 1; }
+.wv-bubble .wv-fx { display: inline-block; }
+.wv-bubble.fx-normal .wv-fx span.on { display: inline-block; animation: wvWave 1.4s ease-in-out infinite; animation-delay: calc(var(--i) * 60ms); color: #6b3fd4; font-weight: 700; }
+.wv-bubble.fx-festive .wv-fx span.on { display: inline-block; animation: wvWave 1s ease-in-out infinite; animation-delay: calc(var(--i) * 50ms); font-weight: 800;
+  background: linear-gradient(90deg, #d9468f, #e09a1c, #6b3fd4); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.wv-bubble.glow { box-shadow: 0 10px 28px rgba(0, 0, 0, .3), 0 0 0 3px rgba(242, 193, 78, .55); }
+@keyframes wvWave { 0%, 100% { transform: none; } 40% { transform: translateY(-3px); } }
+.wv-beep { position: absolute; top: -16px; right: 10px; font-size: 13px; font-weight: 700; color: #fff; animation: wvBeep .5s ease-out forwards; }
+@keyframes wvBeep { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-10px); } }
+.wv-ask-list { display: grid; gap: 5px; margin-bottom: 6px; }
+.wv-ask-list label { display: flex; gap: 7px; align-items: flex-start; background: #f1edf8; border-radius: 8px; padding: 5px 7px; margin: 0; color: var(--ink); font-size: 12.5px; }
+.wv-ask-list i { font-style: normal; flex: none; width: 15px; height: 15px; border-radius: 4px; background: #2fa86e; color: #fff; font-size: 10px; display: grid; place-items: center; margin-top: 1px; }
+.wv-ask-list b { font-weight: 600; } .wv-ask-list em { display: block; font-style: normal; font-size: 11px; color: #6b6283; }
+.wv-acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.wv-acts span { position: relative; overflow: hidden; isolation: isolate; border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 600; background: #efeaf8; color: #3d3553; }
+.wv-acts span.yes { background: #6b3fd4; color: #fff; }
+.wv-acts span i { position: absolute; inset: 0; z-index: -1; background: rgba(107, 63, 212, .22); transform-origin: left; transform: scaleX(0); }
+.wv-acts span.pressed { background: #6b3fd4; color: #fff; transform: scale(.96); }
+.wv-ask-hint { font-size: 10.5px; color: #6b6283; margin-top: 6px; }
+
+.wv-w { position: relative; z-index: 2; width: 324px; min-height: 380px; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+  background: rgba(29, 24, 48, var(--wop, .92)); border: 1px solid rgba(255, 255, 255, .09); backdrop-filter: blur(14px); box-shadow: 0 7px 16px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2);
+  transition: opacity .3s, transform .3s; }
+.wv-win.folded .wv-w { opacity: 0; transform: translateY(14px) scale(.97); }
+.wv-head { position: relative; display: flex; gap: 10px; align-items: baseline; margin: -12px -14px 0; padding: 12px 14px 4px; border-radius: 16px 16px 0 0; }
+.wv-head:hover { background: rgba(255, 255, 255, .03); }
+.wv-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.wv-day { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
+.wv-wx { flex: none; align-self: center; font-size: 12px; line-height: 1; padding: 3px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); }
+.wv-gear { align-self: center; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--muted); }
+.wv-gear + .wv-gear { margin-left: -6px; }
+.wv-gear svg { width: 16px; height: 16px; }
+.wv-xp-tag { position: absolute; right: 14px; bottom: 3px; font-size: 10.5px; font-weight: 700; line-height: 1; padding: 2px 7px; border-radius: 99px; background: rgba(139, 92, 246, .24); color: #ddd0ff; transition: opacity .3s; }
+.wv-xp-bar { position: absolute; left: 14px; right: 60px; bottom: 7px; height: 3px; border-radius: 99px; background: rgba(255, 255, 255, .07); overflow: hidden; transition: opacity .3s; }
+.wv-xp-bar b { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #8b5cf6, #4f8cff); box-shadow: 0 0 8px rgba(110, 120, 255, .55); transition: width .6s; }
+.wv-w.xp-event .wv-xp-tag, .wv-w.xp-event .wv-xp-bar { opacity: 0; }
+.wv-w.xp-event.xp-show .wv-xp-tag, .wv-w.xp-event.xp-show .wv-xp-bar, .wv-w.xp-event .wv-head:hover .wv-xp-tag, .wv-w.xp-event .wv-head:hover .wv-xp-bar { opacity: 1; }
+.wv-w.xp-off .wv-xp-tag, .wv-w.xp-off .wv-xp-bar { display: none; }
+.wv-xp-fly { position: absolute; left: 140px; top: 110px; z-index: 5; font-size: 12px; font-weight: 750; color: #ddd0ff; pointer-events: none; animation: wvXp 1s cubic-bezier(.5, 0, .6, 1) forwards; }
+@keyframes wvXp { 0% { opacity: 0; transform: scale(.8); } 20% { opacity: 1; transform: translateY(-6px) scale(1.1); } 100% { opacity: 0; transform: translate(-40px, -96px) scale(.8); } }
+.wv-zoom { display: flex; flex-direction: column; gap: 8px; }
+.wv-pins { display: grid; gap: 6px; }
+.wv-pin { background: rgba(255, 196, 92, .1); border-left: 3px solid #ffc45c; border-radius: 4px 10px 10px 4px; padding: 7px 10px; font-size: 13px; }
+.wv-pin b { color: #ffc45c; font-weight: 700; }
+.wv-next { display: grid; gap: 6px; }
+.wv-hero { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+.wv-hero span { flex: 1; min-width: 0; font-weight: 600; }
+.wv-hero b { color: var(--accent); }
+.wv-hero em { font-style: normal; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.wv-hero i { font-style: normal; color: var(--muted); font-size: 18px; line-height: 1; margin-top: -2px; }
+.wv-rows { display: grid; padding-right: 6px; }
+.wv-row { position: relative; display: grid; grid-template-columns: 20px 40px 1fr; align-items: center; column-gap: 6px; padding: 3px 0; font-size: 13px; }
+.wv-row + .wv-row::before { content: ""; position: absolute; left: 7px; top: -7px; width: 2px; height: 14px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
+.wv-row i { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: var(--c, var(--accent)); }
+.wv-row b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.wv-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .82); }
+.wv-later { padding: 3px 6px; font-size: 12px; color: var(--muted); }
+.wv-w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.wv-count { font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: 99px; background: rgba(255, 255, 255, .08); color: #f1eef8; }
+.wv-count.bump { animation: wvBump .5s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes wvBump { 40% { transform: scale(1.3); background: color-mix(in srgb, var(--accent-2) 45%, transparent); } }
+.wv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.wv-list li { position: relative; display: flex; gap: 10px; align-items: baseline; padding: 1px 0; }
+.wv-list .t { flex: 1; min-width: 0; }
+.wv-check { width: 16px; height: 16px; border: 1.5px solid var(--muted); border-radius: 4px; flex: none; transform: translateY(2px); display: grid; place-items: center; font-size: 11px; font-style: normal; font-weight: 900; color: var(--ink); }
+.wv-check.done { background: var(--accent-2); border-color: var(--accent-2); animation: wvCheck .4s cubic-bezier(.3, 1.8, .5, 1); }
+@keyframes wvCheck { 50% { transform: translateY(2px) scale(1.3); } }
+.wv-list li.did { opacity: .5; }
+.wv-list li.did .t { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .35); }
+.wv-list li.did .wv-check { animation: none; }
+.wv-mark { position: relative; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; transform: translateY(3px); }
+.wv-mark svg { position: absolute; inset: -1.5px; width: 18px; height: 18px; overflow: visible; }
+.wv-mark.done, .wv-mark.multi { border: 0; }
+.wv-mark svg { inset: 0; }
+.wv-mark .bg { fill: var(--accent-2); }
+.wv-mark .fg { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wv-mark .on { fill: none; stroke: var(--accent-2); stroke-width: 2.6; }
+.wv-mark .off { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.wv-n { margin-left: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wv-list li.hdone { opacity: .45; }
+.wv-due { margin-left: auto; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, .06); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
+.wv-due.near { color: #ffd76a; }
+.wv-list li.arrive, .wv-pin.arrive { animation: wvArrive .7s cubic-bezier(.2, .9, .3, 1.25) both; }
+.wv-list li.arrive::before { content: ""; position: absolute; inset: -2px -6px; border-radius: 6px; pointer-events: none; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 38%, transparent), transparent); animation: wvShine 1.6s ease-out both; }
+@keyframes wvArrive { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+@keyframes wvShine { from { opacity: 1; } to { opacity: 0; } }
+.wv-list li.leave { animation: wvLeave .3s ease-in forwards; }
+@keyframes wvLeave { to { opacity: 0; transform: translateX(14px); } }
+.wv-list li.fill::after { content: ""; position: absolute; inset: -1px -6px; z-index: -1; border-radius: 7px; background: color-mix(in srgb, var(--accent-2) 30%, transparent); transform-origin: left; animation: wvFill 1.6s linear forwards; }
+@keyframes wvFill { from { transform: scaleX(0); } }
+.wv-list li.fly { animation: wvFly .38s ease-in forwards; }
+@keyframes wvFly { to { transform: translateX(120%); opacity: 0; } }
+.wv-more { align-self: flex-start; border: 1px solid #3d3553; color: var(--muted); border-radius: 8px; padding: 3px 12px; font-size: 12.5px; margin-top: 3px; }
+.wv-empty { color: var(--muted); font-size: 12.5px; margin: 4px 0; }
+.wv-spacer { flex: 1; }
+.wv-chat { display: flex; gap: 6px; align-items: flex-end; }
+.wv-field { flex: 1; display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 6px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); color: var(--muted); font-size: 13.5px; }
+.wv-field svg { width: 17px; height: 17px; flex: none; }
+.wv-field span { flex: 1; }
+.wv-mic { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #7d52e6; color: #fff; flex: none; }
+.wv-mic svg { width: 16px; height: 16px; }
+.wv-mini { position: absolute; z-index: 2; right: 0; bottom: 0; width: 324px; padding: 12px 14px 12px 18px; border-radius: 22px; background: rgba(29, 24, 48, var(--wop, .92)); border: 1px solid rgba(255, 255, 255, .09);
+  backdrop-filter: blur(14px); box-shadow: 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); display: flex; align-items: center; gap: 12px; opacity: 0; transform: translateY(10px); transition: opacity .3s, transform .3s; pointer-events: none; }
+.wv-win.folded .wv-mini { opacity: 1; transform: none; }
+.wv-mini .mc { font-size: 26px; font-weight: 750; letter-spacing: -.03em; }
+.wv-mini .mt { flex: 1; font-size: 13px; }
+.wv-mini .mt small { display: block; color: var(--muted); font-size: 12px; }
+.wv-mini .ring { width: 36px; height: 36px; border-radius: 11px; background: #302944; display: grid; place-items: center; font-weight: 700; color: var(--accent-2); }
+.wv-pc { position: absolute; z-index: 2; right: 342px; bottom: 8px; width: 270px; padding: 10px 8px; border-radius: 22px; background: rgba(29, 24, 48, var(--wop, .92)); border: 1px solid rgba(255, 255, 255, .09);
+  backdrop-filter: blur(14px); box-shadow: 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); opacity: 0; transform: translateX(30px); transition: opacity .35s, transform .45s cubic-bezier(.3, 1.2, .5, 1); pointer-events: none; }
+.wv-pc.on { opacity: 1; transform: none; }
+.wv-pc-head { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 8px 8px; }
+.wv-pc-head b { font-size: 14px; }
+.wv-pc-head span { font-size: 12px; color: var(--muted); }
+.wv-pc-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding: 0 4px 10px; font-size: 11px; color: var(--muted); text-align: center; }
+.wv-pc-days i { font-style: normal; padding: 4px 0; border-radius: 8px; }
+.wv-pc-days i.on { background: color-mix(in srgb, var(--accent) 24%, transparent); color: #f1eef8; font-weight: 700; }
+.wv-pc ul { list-style: none; margin: 0; padding: 0 2px 2px; display: grid; gap: 7px; }
+.wv-pc li { position: relative; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 8px 6px 14px; border-radius: 11px; background: rgba(255, 255, 255, .05); overflow: hidden; font-size: 13px; }
+.wv-pc li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--accent)); }
+.wv-pc li b { color: var(--c, var(--accent)); font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.wv-pc li.now { background: color-mix(in srgb, var(--c, var(--accent)) 16%, rgba(255, 255, 255, .04)); }
+@media (prefers-reduced-motion: reduce) { .wv-desk *, .wv-desk *::before, .wv-desk *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 /* «День Рины» (RinaDay.tsx, 30.11.2026, макет v6 «d-persona»): шесть времён Рины метками на шкале суток от 04:00. */
 .rina-day .card-head { align-items: flex-start; flex-wrap: wrap; }

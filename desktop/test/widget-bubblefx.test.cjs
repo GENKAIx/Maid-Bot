@@ -166,7 +166,7 @@ const show = (n) => (n.nodeType === 3 ? n.data : n.className === "tw" ? n.textCo
 check(/fx: oneOf\("quiet", "normal", "festive"\),/.test(main), "main.js: настройка fx не пропускается (WIDGET_PREFS)");
 check(/fx: \["quiet", "festive"\]\.includes\(w\.fx\) \? w\.fx : "normal"/.test(widget) && /popSound: "bubble", fx: "normal"(, \w+: [^,}]+)* \};/.test(widget), "widget.js: настройка fx не читается или нет значения по умолчанию");
 check(/fx\?: "quiet" \| "normal" \| "festive"/.test(tsx) && /xpBar: "always", fx: "normal",/.test(tsx), "Widget.tsx: нет поля fx или значения по умолчанию");
-check(/<Choices label="Эффекты" value=\{p\.fx\}/.test(tsx) && /\["quiet", "Тихо", [^\]]+\], \["normal", "Обычно", [^\]]+\], \["festive", "Празднично", [^\]]+\]/.test(tsx), "Widget.tsx: нет выбора «Эффекты: тихо / обычно / празднично»");
+check(/<Segment label="Эффекты" value=\{p\.fx\}/.test(tsx) && /\["quiet", "Тихо", [^\]]+\], \["normal", "Обычно", [^\]]+\], \["festive", "Празднично", [^\]]+\]/.test(tsx), "Widget.tsx: нет выбора «Эффекты: тихо / обычно / празднично»");
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);
