@@ -7,7 +7,7 @@ import { buildPrompt, normalize, type Parsed, type Section } from "./parse.ts";
 import { finishPatch, habitBefore, habitsOfDay, markClosed, markRefusal, perDayOf, reopenPatch, scheduleText } from "./habits.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
 import { prompt } from "./prompts.ts";
-import { changesList, esc, upcomingDates, wholeSentences } from "./report.ts";
+import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
 import { addDays, dayKey, humanDay, timeOf, zonedToUtc } from "./time.ts";
 import { habitButtons, habitQuestion, planEventReminders, snoozeDayRefusal, snoozeOptions } from "./scheduler.ts";
 import { EVER, answerData, linkDays } from "./ask.ts";
@@ -30,6 +30,28 @@ import {
 // Сообщение → запись → разбор → действия → ответ.
 // Порядок важен: сначала сохраняем сырое сообщение (повтор доставки найдёт его), потом разбор,
 // затем все действия одной транзакцией. Ответ «записала» — только после неё.
+
+/** В разборе есть что записать (не только вопрос): планы, задачи, дневник, деньги, отметки, поправки… */
+export function hasWrites(r: Parsed): boolean {
+  return Boolean(r.diary.length || r.events.length || r.tasks.length || r.stash.length || r.dates.length || r.memory.length || r.traits.length ||
+    r.edits.length || r.metrics.length || r.habits.length || r.marks.length || r.money.length);
+}
+/** Добавка к правилам ответа: что из сообщения уже записано — или что ответ ничего не пишет (не говорить «записала», 01.12.2026). */
+/** Что записано из сообщения — для ответа на вопрос в нём же: планы, задачи и даты по названию, остальное — строками итога. */
+export function savedItems(r: Parsed, lines: string[]): string[] {
+  const named = [
+    ...r.events.map((e) => `план «${e.title}» на ${e.date}${e.time ? " " + e.time : ""}`),
+    ...r.tasks.map((t) => `задача «${t.title}»${t.due ? " к " + t.due : ""}`),
+    ...r.dates.map((d) => `дата «${d.title}» ${d.date}`),
+  ];
+  const rest = lines.map((l) => l.replace(/<[^>]+>/g, "")).filter((l) => !/^(📅 планов|✅ задач|🎂 дат):/.test(l));
+  return [...named, ...rest];
+}
+export function savedNote(saved: string[]): string {
+  return saved.length
+    ? `Из этого сообщения ты уже записала (это видно под твоим ответом строками, не пересказывай): ${saved.join("; ")}. Ответь на вопрос.`
+    : "Ты только отвечаешь: в этом ответе ничего не записано — не пиши «записала», «добавила», «запланировала».";
+}
 
 /** Что и куда записалось — для карточек в приложении. */
 export interface Change {
@@ -539,7 +561,9 @@ export class Pipeline {
       return this.chat(u, message, at, pics, giveBack);
     }
 
-    if (parsed.question) {
+    // Вопрос и дело в одном сообщении («через 50 дней тест, и покажи мой вес»): сначала записать, потом ответить (ниже, apply).
+    const mixed = Boolean(parsed.question) && hasWrites(parsed);
+    if (parsed.question && !mixed) {
       c.route = "answer";
       const { text: answer, days } = await this.answer(u, parsed, inc.text, today);
       await s.setMessage(message.id, { state: "done", reply: answer });
@@ -559,7 +583,9 @@ export class Pipeline {
     const talk = parsed.talk
       ? await this.talkText(u, message, at, undefined, lines.map((l) => l.replace(/<[^>]+>/g, ""))).catch((e) => { console.error("[talk]", e); missBranch(); })
       : undefined;
-    const head = talk || (parsed.reply ? esc(parsed.reply) : pick(p.saved, message.id));
+    // Вопрос вместе с делом: ответ по записям (уже с только что записанным) — вместо короткой реплики, записанное — строками под ним.
+    const answered = mixed ? await this.answer(u, parsed, inc.text, today, savedItems(parsed, lines)) : undefined;
+    const head = answered?.text || talk || (parsed.reply ? mdBold(esc(parsed.reply)) : pick(p.saved, message.id));
     const body = lines.length ? "\n" + lines.join("\n") : "";
     // Спорное (распорядок, «надо бы когда-нибудь») не записано — спросить кнопками.
     const sug = parsed.suggest;
@@ -605,9 +631,11 @@ export class Pipeline {
     const otherIds = [...ctx.events, ...ctx.dates, ...ctx.habits, ...ctx.memory, ...(ctx.notes ?? []), ...(ctx.trash ?? [])].map((x) => x.id);
     const refs = await this.taskRefs(u.id, [...edited, ...taskRefsIn(head, ctx.tasks, otherIds)], changes);
     // Левая панель виджета: график записанного (сон, вес, траты, привычка); несколько дел — очередью (panel.ts).
+    // Вопрос вместе с делом: график записанного нет — график ответа (сон, шаги, вес…).
     const panels = await writtenPanels(s, u, today, changes, parsed.marks).catch((e) => { console.error("[panel]", e); return []; });
-    const side = panels.length === 1 ? { panel: panels[0] } : panels.length ? { panels } : {};
-    return { text: reply, emotion: parsed.emotion, messageId: target.id, undoable: lines.length > 0, changes, ...(refs.length ? { refs } : {}), proposal, clash, ...side };
+    const asked = mixed && !panels.length ? await answerPanel(s, u, inc.text, today, at).catch((e) => { console.error("[panel]", e); return null; }) : null;
+    const side = panels.length === 1 ? { panel: panels[0] } : panels.length ? { panels } : asked ? { panel: asked } : {};
+    return { text: reply, emotion: parsed.emotion, messageId: target.id, undoable: lines.length > 0, changes, ...(refs.length ? { refs } : {}), ...(answered?.days.length ? { days: answered.days } : {}), proposal, clash, ...side };
   }
 
   /** Открытые задачи человека по id (порядок сохраняется, повторы и записанные этим ответом — мимо), не больше REFS_MAX. */
@@ -1534,7 +1562,8 @@ export class Pipeline {
     }
   }
 
-  private async answer(u: User, r: Parsed, question: string, today: string): Promise<{ text: string; days: string[] }> {
+  /** saved — что из этого сообщения уже записано (вопрос вместе с делом); пусто — ответ ничего не пишет и «записала» не говорит. */
+  private async answer(u: User, r: Parsed, question: string, today: string, saved: string[] = []): Promise<{ text: string; days: string[] }> {
     const range = r.lookup ?? (r.search.length ? { from: EVER, to: today } : { from: addDays(today, -7), to: today });
     // Вопрос про заметки «на потом» («что посмотреть?») — ответ по полкам, дневник тут не нужен. Обычный вопрос со словами
     // для поиска — к найденному в дневнике добавляются и заметки с этими словами.
@@ -1549,13 +1578,14 @@ export class Pipeline {
       const out = await this.llm([
         {
           role: "system",
-          content: `${persona(u.persona, u).voice}\n${prompt("answer.rules", { shelf_rule: shelfRule, today })}\n\n${data}${traits ? "\n\n" + traits : ""}`,
+          content: `${persona(u.persona, u).voice}\n${prompt("answer.rules", { shelf_rule: shelfRule, today })}\n${savedNote(saved)}\n\n${data}${traits ? "\n\n" + traits : ""}`,
         },
         { role: "user", content: question },
       ], { temperature: 0.4, kind: "answer", maxTokens: ANSWER_MAX_TOKENS });
       // Оборвался на полуслове (кончилась длина) — только законченные предложения; не осталось ни одного — как есть.
       const text = out.trim();
-      return linkDays(esc(wholeSentences(text) || text), this.publicUrl, today);
+      const linked = linkDays(esc(wholeSentences(text) || text), this.publicUrl, today);
+      return { ...linked, text: mdBold(linked.text) };
     } catch (e) {
       console.error("[answer]", e);
       missBranch();
@@ -1576,7 +1606,7 @@ export class Pipeline {
       ...(await this.history(u.id, msg.id)),
       { role: "user", content: images ? `${msg.text}\n(Приложено изображений: ${images.length}.)` : msg.text, images },
     ], { temperature: 0.7, kind: "chat" });
-    return esc(out.trim().replace(/\s*\n\s*/g, " "));
+    return mdBold(esc(out.trim().replace(/\s*\n\s*/g, " ")));
   }
 
   /** giveBack — вернуть запрос, взятый за это обращение (handleOne): модель не ответила — человек ничего не получил. */

@@ -7,6 +7,10 @@ import { addDays, daysBetween, durationHuman, humanDay, MONTHS_GEN, nextYearly, 
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/** Жирный Markdown от модели («**20 января**») — в <b> (виджет и Telegram понимают HTML, а не звёздочки); непарные «**» убираются.
+ *  Только для уже экранированного (esc) текста. */
+export const mdBold = (s: string) => s.replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>").replace(/\*\*/g, "");
+
 /** Ответ ИИ оборвался на полуслове («…если продержится, покажит») — оставить только законченные предложения. */
 export function wholeSentences(text: string): string {
   if (/[.!?…][»")]*$/.test(text)) return text;

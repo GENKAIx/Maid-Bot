@@ -4,8 +4,8 @@ import { recordActivity } from "../src/activity.ts";
 import { Store } from "../src/db.ts";
 import type { ChatMessage, LlmCall } from "../src/llm.ts";
 import { normalize } from "../src/parse.ts";
-import { Pipeline } from "../src/pipeline.ts";
-import { upcomingDates } from "../src/report.ts";
+import { Pipeline, savedNote } from "../src/pipeline.ts";
+import { mdBold, upcomingDates } from "../src/report.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { addDays, nextYearly, zonedToUtc } from "../src/time.ts";
 
@@ -409,4 +409,39 @@ test("эмоция awkward («сболтнул лишнее») доходит д
   assert.equal(a.emotion, "awkward");
   const b = await pipe.handle({ user: u, ...msg("Ладно", "aw2") });
   assert.equal(b.emotion, "neutral");
+});
+
+test("дело и вопрос в одном сообщении: сначала записать, потом ответить; без записи — не «записала»", async () => {
+  const { store, u, calls } = await setup([]);
+  await store.addMetric({ user_id: u.id, day_key: "2026-11-07", key: "weight", label: "Вес", value: 81.5, unit: "кг", note: "", source: "text", message_id: null });
+  const answers: unknown[] = [
+    { events: [{ title: "Тест", date_iso: "2026-12-28", time: null }], question: "покажи мой вес", lookup: { from: "2026-11-01", to: "2026-11-08" }, reply: "Записала." },
+    "Вес **81,5 кг** — 7 ноября.",
+    { question: "покажи мой вес", lookup: { from: "2026-11-01", to: "2026-11-08" } },
+    "Вес 81,5 кг.",
+  ];
+  const llm: LlmCall = async (m) => { calls.push(m); const a = answers.shift(); return typeof a === "string" ? a : JSON.stringify(a); };
+  const pipe = new Pipeline(store, llm);
+
+  const r = await pipe.handle({ user: u, ...msg("через 50 дней сделать тест, и покажи мой вес", "mx1") });
+  assert.equal((await store.eventsBetween(u.id, "2026-12-28", "2026-12-28")).length, 1, "дело записано");
+  assert.match(r.text, /^Вес <b>81,5 кг<\/b> — 7 ноября\./, "голова ответа — ответ на вопрос, звёздочки — в <b>");
+  assert.match(r.text, /\n📅 планов: 1/, "записанное — строкой под ответом");
+  assert.ok(r.undoable);
+  const sys1 = String(calls[1][0].content);
+  assert.match(sys1, /уже записала .*план «Тест» на 2026-12-28\./);
+  assert.equal(r.panel?.key, "metric:weight", "график ответа о весе");
+  assert.equal(r.panel?.answer, true);
+
+  // Только вопрос — в подсказке запрет говорить «записала».
+  await pipe.handle({ user: u, ...msg("покажи мой вес", "mx2") });
+  assert.ok(String(calls[3][0].content).includes(savedNote([])));
+  assert.match(savedNote([]), /не пиши «записала»/);
+});
+
+test("mdBold: **жирный** → <b>, непарные звёздочки убираются", () => {
+  assert.equal(mdBold("до **20 января 2027** осталось"), "до <b>20 января 2027</b> осталось");
+  assert.equal(mdBold("**a** и **b**"), "<b>a</b> и <b>b</b>");
+  assert.equal(mdBold("хвост **без пары"), "хвост без пары");
+  assert.equal(mdBold("2 * 3"), "2 * 3");
 });

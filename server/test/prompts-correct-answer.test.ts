@@ -6,7 +6,7 @@ import type { ChatMessage, LlmCall } from "../src/llm.ts";
 import { SHELF_KEYS } from "../src/notes.ts";
 import { HEALTH_TOPICS, MONEY_CATEGORIES, promptHeader, SECTIONS } from "../src/parse.ts";
 import { EMOTIONS } from "../src/personas.ts";
-import { Pipeline } from "../src/pipeline.ts";
+import { Pipeline, savedNote } from "../src/pipeline.ts";
 import { checkPrompt, overridePrompts, prompt, promptCard, promptSpec } from "../src/prompts.ts";
 import { zonedToUtc } from "../src/time.ts";
 
@@ -162,14 +162,14 @@ test("правка доходит до модели: поправка ответ
       const { store, calls, say } = await setup([{ question: "что посмотреть?", shelves: ["film"] }, "Пусто."]);
       await say("Что посмотреть?", "2");
       const sys = sysOf(calls.find((x) => x.kind === "answer")!);
-      assert.ok(sys.includes("\nОТВЕЧАЙ-ПО-ЗАПИСЯМ ПРО-ПОЛКИ. на 2026-11-08\n\nЗаметки «на потом»:"), sys.slice(-200));
+      assert.ok(sys.includes(`\nОТВЕЧАЙ-ПО-ЗАПИСЯМ ПРО-ПОЛКИ. на 2026-11-08\n${savedNote([])}\n\nЗаметки «на потом»:`), sys.slice(-200));
       await store.close();
     }
     {
       const { store, calls, say } = await setup([{ question: "как я спал?", lookup: { from: "2026-11-05", to: "2026-11-08" } }, "Не знаю."]);
       await say("Как я спал?", "3");
       const sys = sysOf(calls.find((x) => x.kind === "answer")!);
-      assert.ok(sys.includes("\nОТВЕЧАЙ-ПО-ЗАПИСЯМ на 2026-11-08\n\n") && !sys.includes("ПРО-ПОЛКИ"), "правило полок — без вопроса про полки");
+      assert.ok(sys.includes(`\nОТВЕЧАЙ-ПО-ЗАПИСЯМ на 2026-11-08\n${savedNote([])}\n\n`) && !sys.includes("ПРО-ПОЛКИ"), "правило полок — без вопроса про полки");
       await store.close();
     }
 
