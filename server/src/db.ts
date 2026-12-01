@@ -852,6 +852,11 @@ ALTER TABLE users ADD COLUMN weight_goal {real};
   `
 ALTER TABLE tasks ADD COLUMN pos INTEGER;
 `,
+  // Шаг 47: вид программ в «Обзоре → Компьютер» (01.12.2026): что человек сам назвал работой, другим, развлечением или игрой —
+  // JSON { ключ программы (appKey в web/src/pckinds.ts): "work" | "other" | "fun" | "game" }; пусто — всё по умолчанию.
+  `
+ALTER TABLE users ADD COLUMN app_kinds TEXT NOT NULL DEFAULT '';
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -983,6 +988,8 @@ export interface User {
   steps_goal: number;
   /** Цель по весу, кг (шаг 45); null — не задана. */
   weight_goal: number | null;
+  /** Вид программ в «Обзоре → Компьютер» (шаг 47): JSON { ключ программы: work | other | fun | game } или пусто. */
+  app_kinds: string;
   /** Платный доступ (шаг 27, access.ts): '' | friend | trial | paid | free. */
   plan: string;
   /** Конец пробы или оплаченного месяца (ISO); null — нет срока. */
@@ -1298,7 +1305,7 @@ export const USERS_GONE_KEY = "users:gone_max";
 export const USER_RESET = {
   name: "", persona: "strict", morning_time: "09:00", tomorrow_time: "20:00", evening_time: "22:00", event_lead_min: 60, game_alerts: 1,
   game_first_min: 120, game_every_min: 120, event_reminders: "", habit_first: "12:00", habit_last: "23:00", maid_hair: "red", maid_eyes: "violet",
-  address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1, steps_goal: 10000, weight_goal: null,
+  address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1, steps_goal: 10000, weight_goal: null, app_kinds: "",
 } as const satisfies Partial<Record<keyof User, string | number | null>>;
 export const USER_KEEP = [
   "id", "login", "password_hash", "chat_id", "tz", "created_at", "plan", "access_until", "tg_user_id", "sub_charge_id", "sub_canceled",

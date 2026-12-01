@@ -52,7 +52,7 @@ export const tipTop = (y: number) => (y < 30 ? y + 10 : y - 30);
 export const tipLeft = (x: number, tipW: number, w: number, pad = 4) =>
   Math.max(pad, Math.min(x - tipW / 2, w - tipW - pad));
 
-/** Подсказка столбикового графика (charts.tsx: Bars, StackedBars, NestedBars) размером tipW×tipH на поле шириной w.
+/** Подсказка столбикового графика (charts.tsx: Bars, StackedBars) размером tipW×tipH на поле шириной w.
  *  x — середина столбика, barW — его ширина, barTop — верх столбика от верха поля. Обычно — вверху поля над столбиком,
  *  у краёв прижата к краю (tipLeft). Столбик высокий и подсказка легла бы на него — встаёт сбоку: справа, не помещается —
  *  слева; не помещается ни там, ни там — остаётся над столбиком. */

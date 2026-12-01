@@ -131,43 +131,6 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
   );
 }
 
-/** Столбик в столбике: всё время (back) и часть его (front) снизу — время за ПК и игры в нём. */
-export function NestedBars({ bars, back, front, format, tip, height = 160, goal }: {
-  bars: { label: string; title?: string; future?: boolean; back: number; front: number }[];
-  back: string; front: string; format: (v: number) => string;
-  tip: (b: { back: number; front: number }) => string; height?: number; goal?: number;
-}) {
-  const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(goal ?? 0, ...bars.map((b) => Math.max(b.back, b.front)), 1);
-  const w = 100 / bars.length;
-  const labels = barLabels(bars.map((b) => b.label), -1);
-  const bt = useBarTip(hover, bars.length, hover !== null && bars[hover] ? Math.max(bars[hover].back, bars[hover].front) / max : 0);
-  return (
-    <div className="chart">
-      <div ref={bt.area} className="chart-area" style={{ height }} onMouseLeave={() => setHover(null)}>
-        {goal !== undefined && <div className="chart-goal" style={{ bottom: `${(goal / max) * 100}%` }} title={`цель ${format(goal)}`} />}
-        {bars.map((b, i) => (
-          <Col key={i} i={i} w={w} hover={hover} setHover={setHover} future={b.future}>
-            <div className="chart-bar nested" style={{ height: `${(Math.max(b.back, b.front) / max) * 100}%`, background: b.back ? back : "transparent", animationDelay: `${i * 12}ms` }}>
-              {b.front > 0 && <i style={{ height: `${(b.front / Math.max(b.back, b.front)) * 100}%`, background: front }} />}
-            </div>
-          </Col>
-        ))}
-        {hover !== null && bars[hover] && (
-          <div ref={bt.tip} className="chart-tip" style={bt.style}>
-            <b>{bars[hover].title ?? bars[hover].label}</b><br />{tip(bars[hover])}
-          </div>
-        )}
-      </div>
-      <div className="chart-labels">
-        {bars.map((b, i) => (
-          <span key={i} style={{ width: `${w}%` }}>{labels[i]}</span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /** Круг суток: целый круг — 24 ч; красное — игры, серое — остальное время за ПК, пустое — не за компьютером.
  *  Отсчёт от верха по часовой; текста внутри нет — числа в подписях рядом. */
 export function DayPie({ pc, games, format, size = 84 }: { pc: number; games: number; format: (v: number) => string; size?: number }) {

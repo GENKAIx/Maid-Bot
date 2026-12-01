@@ -1,0 +1,218 @@
+import { useEffect, useState } from "react";
+import { get, post } from "../api";
+import { iconKey, prettyName } from "../appnames";
+import { Card, Empty, NoteBar, useNote } from "../components";
+import { dur } from "../format";
+import { failNote } from "../notice";
+import { barLabels, DAY_SEC, statDays, type StatBucket } from "../pcday";
+import {
+  KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindStats, looksLikeGame, parseKinds, setKind, type Kind, type KindApp,
+  type KindMap, type KindSums,
+} from "../pckinds";
+import type { ActivityRow } from "../types";
+
+// «Обзор → Компьютер» (01.12.2026, вариант З ревью docs/review/ревью-обзора-компьютер-2026-12-01.html, шаг 1 — на уже
+// собранных данных): кольцо суток по видам (работа, другое, развлечения, игры) и сводка; ниже — столбики со шкалой в целые
+// сутки: нажатый столбик выбран, его цифры — всегда в одной полосе над графиком, ‹ › листают, ✕ снимает выбор; кольцо,
+// сводка и списки показывают выбранный день. Списки — по видам, у строки выбор вида (users.app_kinds через /api/settings).
+// Роза по часам и развлечения по вкладкам браузера — после доработки трекера на ПК (шаги 2 и 3 ревью).
+
+const pct = (v: number, of: number) => (of > 0 ? Math.round((v / of) * 100) : 0);
+const WEEKDAY = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+/** «22 ноября, воскресенье» — подпись выбранного дня. */
+function dayWords(d: string) {
+  const [y, m, dd] = d.split("-").map(Number);
+  return `${dd} ${MONTHS_GEN[m - 1]}, ${WEEKDAY[new Date(y, m - 1, dd).getDay()]}`;
+}
+
+export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
+  activity: ActivityRow[]; bs: StatBucket[]; last: string; oneDay: boolean; icons: Record<string, string>;
+  /** «Ноябрь», «Неделя»… — подпись средних. */ periodWord: string;
+}) {
+  const [map, setMap] = useState<KindMap>({});
+  const [sel, setSel] = useState<string | null>(null);
+  const [note, say] = useNote();
+  useEffect(() => {
+    get<{ app_kinds?: string }>("/api/me").then((m) => setMap(parseKinds(m.app_kinds))).catch(() => { /* виды по умолчанию */ });
+  }, []);
+  // Другой период — выбор снимается.
+  const bkeys = bs.map((b) => b.key).join(",");
+  useEffect(() => setSel(null), [bkeys]);
+
+  const all = kindStats(activity, statDays(bs, last), last, map);
+  if (!all.n) return <Card title="Компьютер и игры" className="reveal wide"><Empty>Нет данных трекера</Empty></Card>;
+
+  // Столбики: среднее за день с данными в столбике (неделя, месяц) или сам день.
+  const bars = bs.map((b) => {
+    const s = kindStats(activity, statDays([b], last), last, map);
+    const k = s.n || 1;
+    const v = Object.fromEntries([...KINDS, "total"].map((q) => [q, s.sums[q as Kind | "total"] / k])) as KindSums;
+    return { b, n: s.n, v };
+  });
+  const withData = bars.filter((x) => x.n);
+  const picked = !oneDay && sel ? bars.find((x) => x.b.key === sel && x.n) : undefined;
+  const view = picked ? kindStats(activity, statDays([picked.b], last), last, map) : all;
+  const k = view.n || 1;
+  const avg = (q: Kind | "total") => view.sums[q] / k;
+  const perDay = view.n > 1;
+
+  const choose = async (a: KindApp, kind: Kind) => {
+    const prev = map;
+    const next = setKind(map, a.name, a.inGames, kind);
+    setMap(next);
+    try {
+      await post("/api/settings", { app_kinds: next });
+      say({ text: `${prettyName(a.name)} — ${KIND_OPTION[kind]}` });
+    } catch (e) {
+      setMap(prev);
+      say(failNote("Не получилось сохранить", e));
+    }
+  };
+  const step = (dir: -1 | 1) => {
+    const i = withData.findIndex((x) => x.b.key === sel) + dir;
+    if (i >= 0 && i < withData.length) setSel(withData[i].b.key);
+  };
+  const head = picked ? (picked.b.days.length === 1 ? dayWords(picked.b.key) : picked.b.title) : oneDay ? "За день" : view.n > 1 ? `${periodWord} в среднем` : "Пока один день";
+
+  return (
+    <Card title="Компьютер и игры" className="reveal wide pc-card" action={!oneDay && <span className="muted small">{all.n} дн. с данными</span>}>
+      <div className="pc-top">
+        <KindRing sums={view.sums} k={k} sub={perDay ? "в среднем за день" : "за компьютером"} />
+        <div className="pc-sum">
+          <div className="muted small">{head}</div>
+          <div className="pc-total"><b>{dur(avg("total"))}</b><span>за ПК{perDay ? " в день" : ""} · {pct(avg("total"), DAY_SEC)}% суток</span></div>
+          <div className="pc-share" aria-hidden="true">
+            {KINDS.filter((q) => view.sums[q] > 0).map((q) => <i key={q} style={{ width: `${pct(view.sums[q], view.sums.total)}%`, background: KIND_COLOR[q] }} />)}
+          </div>
+          <ul className="pc-kinds">
+            {KINDS.map((q) => (
+              <li key={q}><i className="pc-dot" style={{ background: KIND_COLOR[q] }} /><span>{KIND_TITLE[q]}</span><b>{dur(avg(q))}</b><em>{pct(view.sums[q], view.sums.total)}%</em></li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      {!oneDay && (
+        <>
+          <div className={`pc-pick${picked ? " on" : ""}`} aria-live="polite">
+            {picked ? (
+              <>
+                <button type="button" className="pc-step" onClick={() => step(-1)} aria-label="Предыдущий">‹</button>
+                <div className="pc-pick-b">
+                  <b>{head}</b>
+                  <div>
+                    <span>за ПК <b>{dur(picked.v.total)}</b> · {pct(picked.v.total, DAY_SEC)}% суток{picked.b.days.length > 1 ? " в среднем" : ""}</span>
+                    {KINDS.filter((q) => picked.v[q] > 0).map((q) => (
+                      <span key={q}><i className="pc-dot" style={{ background: KIND_COLOR[q] }} />{KIND_TITLE[q].toLowerCase()} <b>{dur(picked.v[q])}</b></span>
+                    ))}
+                  </div>
+                </div>
+                <button type="button" className="pc-step" onClick={() => step(1)} aria-label="Следующий">›</button>
+                <button type="button" className="pc-step" onClick={() => setSel(null)} aria-label="Снять выбор">✕</button>
+              </>
+            ) : <span className="muted">Нажмите на столбик — здесь появятся его цифры, а кольцо и списки покажут этот {bs[0]?.days.length > 1 ? "период" : "день"}.</span>}
+          </div>
+          <DayBars bars={bars} sel={picked ? sel : null} onPick={(key) => setSel(sel === key ? null : key)} />
+        </>
+      )}
+      <div className="pc-lists">
+        {KINDS.map((q) => <KindList key={q} kind={q} apps={view.apps.filter((a) => a.kind === q)} k={k} icons={icons} onKind={choose} />)}
+      </div>
+      <p className="muted small pc-foot">{picked ? "Списки — за выбранный столбик." : perDay ? "Списки — в среднем за день." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.</p>
+      {note && <NoteBar note={note} className="note-stick" onClose={() => say(null)} />}
+    </Card>
+  );
+}
+
+/** Кольцо суток: целый круг — 24 ч, дуги видов по часовой с полуночи, пустое — не за компьютером; в центре — время за ПК. */
+function KindRing({ sums, k, sub }: { sums: KindSums; k: number; sub: string }) {
+  const r = 15.9155; // длина окружности 100
+  let from = 0;
+  const arcs = KINDS.filter((q) => sums[q] > 0).map((q) => {
+    const len = Math.min(100 - from, (sums[q] / k / DAY_SEC) * 100);
+    const el = <circle key={q} className="pie-arc" cx="21" cy="21" r={r} fill="none" stroke={KIND_COLOR[q]} strokeWidth="5"
+      strokeDasharray={`${len} ${100 - len}`} strokeDashoffset={25 - from} />;
+    from += len;
+    return el;
+  });
+  return (
+    <svg className="pc-ring" viewBox="0 0 42 42" role="img"
+      aria-label={`За компьютером ${dur(sums.total / k)} из 24 часов: ${KINDS.filter((q) => sums[q]).map((q) => `${KIND_TITLE[q].toLowerCase()} ${dur(sums[q] / k)}`).join(", ")}`}>
+      <circle cx="21" cy="21" r={r} fill="none" stroke="var(--ring-bg)" strokeWidth="5" />
+      {arcs}
+      <text x="21" y="21" textAnchor="middle" className="pc-ring-t">{dur(sums.total / k)}</text>
+      <text x="21" y="26" textAnchor="middle" className="pc-ring-s">{sub}</text>
+    </svg>
+  );
+}
+
+/** Столбики со шкалой в целые сутки: дорожка — 24 ч, закрашено — время за ПК по видам. Столбик — кнопка: нажатие выбирает. */
+function DayBars({ bars, sel, onPick }: {
+  bars: { b: StatBucket; n: number; v: KindSums }[]; sel: string | null; onPick: (key: string) => void;
+}) {
+  const labels = barLabels(bars.map((x) => x.b.label), -1);
+  const shown = bars.filter((x) => x.n);
+  const avg = shown.length > 1 ? shown.reduce((s, x) => s + x.v.total, 0) / shown.length : 0;
+  return (
+    <div className="pc-bars">
+      <div className="pc-bars-area">
+        {[6, 12, 18, 24].map((h) => <div key={h} className="pc-grid" style={{ bottom: `${(h / 24) * 100}%` }}><span>{h === 24 ? "сутки" : `${h} ч`}</span></div>)}
+        {avg > 0 && <div className="pc-avg" style={{ bottom: `${(avg / DAY_SEC) * 100}%` }}><span>обычно {dur(avg)} · {pct(avg, DAY_SEC)}% суток</span></div>}
+        {bars.map(({ b, n, v }, i) => (
+          <div key={b.key} className={`pc-col${b.future ? " future" : ""}`}>
+            {n ? (
+              <button type="button" className={`pc-bar${sel === b.key ? " on" : sel ? " off" : ""}`} aria-pressed={sel === b.key}
+                aria-label={`${b.title}: за ПК ${dur(v.total)}${b.days.length > 1 ? " в среднем за день" : ""}`} onClick={() => onPick(b.key)}>
+                {KINDS.filter((q) => v[q] > 0).map((q) => <i key={q} style={{ height: `${(v[q] / DAY_SEC) * 100}%`, background: KIND_COLOR[q] }} />)}
+              </button>
+            ) : <span className="pc-bar empty" aria-hidden="true" />}
+            <span className={`pc-lbl${sel === b.key ? " on" : ""}`}>{sel === b.key ? b.label : labels[i]}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const PALETTE = ["#6b3fd4", "#3d8fe0", "#e0566a", "#2fa86e", "#e98a2e", "#8a6f3b", "#c04fb0", "#4b9a9a"];
+function AppIcon({ name, icons }: { name: string; icons: Record<string, string> }) {
+  const key = iconKey(name);
+  const src = icons[key];
+  if (src) return <img className="app-icon" src={src} alt="" />;
+  const hue = PALETTE[[...key].reduce((s, c) => s + c.charCodeAt(0), 0) % PALETTE.length];
+  return <span className="app-icon letter" style={{ background: hue }}>{(prettyName(name)[0] ?? "?").toUpperCase()}</span>;
+}
+
+function KindList({ kind, apps, k, icons, onKind }: {
+  kind: Kind; apps: KindApp[]; k: number; icons: Record<string, string>; onKind: (a: KindApp, kind: Kind) => void;
+}) {
+  const [more, setMore] = useState(false);
+  const max = apps[0]?.sec || 1;
+  const list = more ? apps : apps.slice(0, 8);
+  return (
+    <div>
+      <h4 className="sub pc-kind-h"><i className="pc-dot" style={{ background: KIND_COLOR[kind] }} />{KIND_TITLE[kind]}{KIND_SUB[kind] && <span className="muted">{KIND_SUB[kind]}</span>}</h4>
+      {list.length ? (
+        <ul className="pc-apps">
+          {list.map((a) => (
+            <li key={a.name}>
+              <AppIcon name={a.name} icons={icons} />
+              <span className="pc-app">
+                <span className="app-name">{prettyName(a.name)}</span>
+                <span className="app-bar"><i style={{ width: `${(a.sec / max) * 100}%`, background: KIND_COLOR[kind] }} /></span>
+                {!a.chosen && kind !== "game" && looksLikeGame(a.name) && (
+                  <button type="button" className="pc-hint" onClick={() => onKind(a, "game")}>похоже на игру → в игры</button>
+                )}
+              </span>
+              <span className="app-time">{dur(a.sec / k)}</span>
+              <select value={kind} onChange={(e) => onKind(a, e.target.value as Kind)} aria-label={`Что это: ${prettyName(a.name)}`}>
+                {KINDS.map((o) => <option key={o} value={o}>{KIND_OPTION[o]}</option>)}
+              </select>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted small">{kind === "game" ? "Игр не было" : "Пусто"}</p>}
+      {apps.length > 8 && <button type="button" className="link small" onClick={() => setMore(!more)}>{more ? "Свернуть" : `Ещё ${apps.length - 8}`}</button>}
+    </div>
+  );
+}

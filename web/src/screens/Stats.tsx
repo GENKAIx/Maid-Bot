@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { get } from "../api";
-import { iconKey, prettyName, statApps } from "../appnames";
-import { DayPie, NestedBars, Segment, SleepScoreChart } from "../charts";
+import { Segment, SleepScoreChart } from "../charts";
 import { Card, Empty, Spinner } from "../components";
 import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
-import { dur, humanDay, monthTitle, shortDay, todayKey } from "../format";
+import { humanDay, monthTitle, shortDay, todayKey } from "../format";
 import { statSection } from "../nav";
 import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statStep, statSwitch, statWindow, type Range } from "../pcday";
 import { navigate } from "../router";
@@ -15,6 +14,7 @@ import type { ActivityRow, DiaryRow, MetricRow } from "../types";
 import { BodyCards } from "./BodyCards";
 import { DayRatings } from "./DayRatings";
 import { Money } from "./Money";
+import { PcCard } from "./PcCard";
 
 // Статистика: компьютер, игры, шаги, сон, спорт — за один день (по умолчанию сегодня, любой день — из календаря у даты),
 // по дням (неделя, календарный месяц — с 30.11.2026), по неделям (3 месяца), по месяцам (год). У текущего месяца ось — весь
@@ -88,23 +88,8 @@ export function Stats({ section, version }: { section?: string; version: number 
       const vals = statDays([b], last).map(fn).filter((v): v is number => v !== null && v > 0);
       return { label: b.label, title: b.title, future: b.future, value: how === "sum" ? vals.reduce((s, v) => s + v, 0) : avg(vals) };
     });
-  const act = (d: string) => activity.filter((a) => a.day_key === d);
-  const gamesSec = (d: string) => act(d).reduce((s, a) => s + a.games.reduce((x, g) => x + g.sec, 0), 0);
-  const pcSec = (d: string) => act(d).reduce((s, a) => s + a.active_sec, 0);
-  const pcBars = bs.map((b) => {
-    const days = statDays([b], last).filter((d) => pcSec(d) > 0 || gamesSec(d) > 0);
-    const k = r.group === "day" ? 1 : days.length || 1;
-    return { label: b.label, title: b.title, future: b.future, back: days.reduce((s, d) => s + pcSec(d), 0) / k, front: days.reduce((s, d) => s + gamesSec(d), 0) / k };
-  });
-  const pcDays = allDays.filter((d) => pcSec(d) > 0 || gamesSec(d) > 0);
-  const pcAvg = pcDays.length ? pcDays.reduce((s, d) => s + pcSec(d), 0) / pcDays.length : 0;
-  const gameAvg = pcDays.length ? pcDays.reduce((s, d) => s + gamesSec(d), 0) / pcDays.length : 0;
-  const pcShown = Math.min(86400, Math.max(pcAvg, gameAvg)); // за ПК не меньше игр (дни прежнего трекера) и не больше суток
-  const pct = (v: number, of: number) => `${Math.round((v / of) * 100)}%`;
   const metric = (key: string, how: "sum" | "avg") => byDay((d) => metrics.find((m) => m.key === key && m.day_key === d)?.value ?? null, how);
   const h = (v: number) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
-
-  const { apps: topApps, games: topGames } = statApps(activity, last);
 
   const sd = sleepDays(sleepNotes, metrics);
   const sleepTexts = new Map<string, string[]>();
@@ -139,29 +124,7 @@ export function Stats({ section, version }: { section?: string; version: number 
 
       {tab === "money" ? <Money range={range} end={last} version={version} /> : (
       <div className="cards">
-        {tab === "pc" && (
-        <Card title="Компьютер и игры" className="reveal wide" action={pcDays.length > 0 && !oneDay && <span className="muted small">{pcDays.length} дн. с данными</span>}>
-          {pcDays.length > 0 ? (
-            <>
-              <div className="pc-summary">
-                <DayPie pc={pcShown} games={gameAvg} format={dur} />
-                <ul className="pc-legend">
-                  <li><span className="pc-dot" style={{ background: "var(--grey)" }} /><b>{dur(pcShown)}</b> за ПК{oneDay ? "" : " в день"}</li>
-                  <li><span className="pc-dot" style={{ background: "var(--red)" }} /><b>{dur(gameAvg)}</b> в играх</li>
-                </ul>
-              </div>
-              {!oneDay && <NestedBars
-                bars={pcBars} back="var(--grey)" front="var(--red)" format={dur} tip={(x) => `за ПК ${dur(Math.max(x.back, x.front))} · ${pct(Math.max(x.back, x.front), 86400)} суток
-игры ${dur(x.front)} · ${x.back || x.front ? pct(x.front, Math.max(x.back, x.front)) : "0%"} от ПК`}
-              />}
-              <div className="app-cols">
-                <AppList title="Программы" items={topApps} icons={icons} color="var(--grey)" days={pcDays.length} />
-                <AppList title="Игры" items={topGames} icons={icons} color="var(--red)" days={pcDays.length} empty="Игр не было" />
-              </div>
-            </>
-          ) : <Empty>Нет данных трекера</Empty>}
-        </Card>
-        )}
+        {tab === "pc" && <PcCard activity={activity} bs={bs} last={last} oneDay={oneDay} icons={icons} periodWord={range === "month" ? monthTitle(from.slice(0, 7)).split(" ")[0] : r.title} />}
         {tab === "sleep" && (
         <Card title={`Сон`} className="reveal wide" action={<span className="muted small">{sleepHead}</span>}>
           {sleepRows.length ? <SleepTimeline days={sleepRows} notes={sleepTexts} onChanged={reloadSleep} /> : <Empty>Сон не записан — скажите боту «лёг в 1:30, встал в 9:00»</Empty>}
@@ -177,40 +140,6 @@ export function Stats({ section, version }: { section?: string; version: number 
         {tab === "rating" && <DayRatings rows={facts} bars={rating} oneDay={oneDay} onPick={(d) => { setRange("day"); setEnd(d); }} />}
       </div>
       )}
-    </div>
-  );
-}
-
-const PALETTE = ["#6b3fd4", "#3d8fe0", "#e0566a", "#2fa86e", "#e98a2e", "#8a6f3b", "#c04fb0", "#4b9a9a"];
-function AppIcon({ name, icons }: { name: string; icons: Record<string, string> }) {
-  const key = iconKey(name);
-  const src = icons[key];
-  if (src) return <img className="app-icon" src={src} alt="" />;
-  const hue = PALETTE[[...key].reduce((s, c) => s + c.charCodeAt(0), 0) % PALETTE.length];
-  return <span className="app-icon letter" style={{ background: hue }}>{(prettyName(name)[0] ?? "?").toUpperCase()}</span>;
-}
-
-function AppList({ title, items, icons, color, days, empty }: {
-  title: string; items: Map<string, number>; icons: Record<string, string>; color: string; days: number; empty?: string;
-}) {
-  const list = [...items.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const max = list[0]?.[1] || 1;
-  const total = [...items.values()].reduce((s, v) => s + v, 0) || 1;
-  return (
-    <div>
-      <h4 className="sub">{title}</h4>
-      {list.length ? (
-        <ul className="apps">
-          {list.map(([name, sec]) => (
-            <li key={name} title={`${prettyName(name)}: ${dur(sec)} за период${days > 1 ? `, ${dur(sec / days)} в день` : ""} · ${Math.round((sec / total) * 100)}%`}>
-              <AppIcon name={name} icons={icons} />
-              <span className="app-name">{prettyName(name)}</span>
-              <span className="app-bar"><i style={{ width: `${(sec / max) * 100}%`, background: color }} /></span>
-              <span className="app-time">{dur(sec)}</span>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="muted small">{empty ?? "Нет данных"}</p>}
     </div>
   );
 }

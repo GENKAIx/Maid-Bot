@@ -42,6 +42,9 @@
   --habit-done: var(--green); --habit-skip: var(--red); --habit-gold: #a87a00;
   /* Сущность «сон» (ДИЗАЙН.md глава 2): только заливка данных и метки сна, кнопки им не красить. */
   --c-sleep: #6250d6;
+  /* Виды времени за ПК (решение 49, «Обзор → Компьютер»): холодные — дела, тёплые — отдых; порядок везде — работа, другое,
+     развлечения, игры. Только заливка данных и метки видов. */
+  --c-work: #2a78d6; --c-other: #8a84a3; --c-fun: #d98a12; --c-game: #d8366a;
   color-scheme: light;
   font-family: "Onest Variable", "Segoe UI", -apple-system, system-ui, sans-serif;
 }
@@ -79,6 +82,7 @@
   --score-high2: #5fd69a; --score-high2-ink: #1d1830;
   --habit-done: var(--green); --habit-skip: var(--red); --habit-gold: #f2c14e;
   --c-sleep: #9085e9;
+  --c-work: #4c9df0; --c-other: #8a84a3; --c-fun: #f5b04a; --c-game: #ec4f74;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -953,11 +957,9 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 
 /* Компьютер и игры */
 .chart-tip { white-space: pre-line; }
-/* Подсказка столбиков (Bars, StackedBars, NestedBars): место считает barTip (timechart.ts) по своей ширине — без сдвига
+/* Подсказка столбиков (Bars, StackedBars): место считает barTip (timechart.ts) по своей ширине — без сдвига
    на полширины; ширина по тексту, а не по остатку места справа (иначе у правого края сжимается в столбик слов). */
 .chart-area > .chart-tip { transform: none; width: max-content; max-width: calc(100% - 8px); z-index: 1; }
-.chart-bar.nested { position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
-.chart-bar.nested i { display: block; width: 100%; border-radius: 4px 4px 0 0; }
 
 /* Деньги: столбики по категориям, прогноз, выбор категории (ревью 18.11.2026) */
 .chart-bar.stack { display: flex; flex-direction: column-reverse; overflow: hidden; gap: 1px; }
@@ -997,9 +999,67 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .day-goal { display: block; height: 8px; border-radius: 99px; background: var(--ring-bg); overflow: hidden; }
 .day-goal i { display: block; height: 100%; border-radius: 99px; animation: growX .6s ease both; transform-origin: left; }
 @media (prefers-reduced-motion: reduce) { .day-pie .pie-arc { animation: none; } }
-.app-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin-top: 14px; }
-.apps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-.apps li { display: grid; grid-template-columns: 22px minmax(0, 130px) 1fr auto; gap: 9px; align-items: center; font-size: 13.5px; }
+/* «Компьютер и игры» (screens/PcCard.tsx, 01.12.2026): кольцо суток по видам и сводка, полоса выбранного столбика, столбики
+   со шкалой в сутки, списки по видам 2×2 с выбором вида. Подсказки по наведению нет — цифры столбика в .pc-pick. */
+.pc-top { display: flex; align-items: center; gap: 22px; }
+.pc-ring { width: 168px; height: 168px; flex: none; display: block; }
+.pc-ring .pie-arc { animation: pieIn .6s ease both; }
+.pc-ring-t { font-size: 6px; font-weight: 700; fill: var(--text); font-variant-numeric: tabular-nums; }
+.pc-ring-s { font-size: 2.9px; fill: var(--muted); }
+.pc-sum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pc-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.pc-total b { font-size: 28px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.pc-total span { color: var(--muted); font-size: 13.5px; }
+.pc-share { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--ring-bg); gap: 2px; }
+.pc-share i { display: block; height: 100%; }
+.pc-kinds { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 380px; }
+.pc-kinds li { display: grid; grid-template-columns: 10px 1fr auto 40px; gap: 9px; align-items: center; font-size: 14px; }
+.pc-kinds b { font-variant-numeric: tabular-nums; }
+.pc-kinds em { font-style: normal; color: var(--muted); text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pc-pick { display: flex; align-items: center; gap: 6px; min-height: 58px; margin: 16px 0 8px; padding: 8px 10px; border-radius: 12px;
+  background: var(--panel-2); font-size: 13px; }
+.pc-pick.on { outline: 1.5px solid var(--hover-line); }
+.pc-pick-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pc-pick-b > b { font-size: 14px; }
+.pc-pick-b > div { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); }
+.pc-pick-b > div span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pc-pick-b > div b { color: var(--text); font-variant-numeric: tabular-nums; }
+.pc-pick .pc-dot { width: 8px; height: 8px; }
+.pc-step { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); color: var(--text); font-size: 16px; }
+.pc-bars { padding: 8px 0 22px; margin-bottom: 6px; }
+.pc-bars-area { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 160px; margin-left: 40px; }
+.pc-grid, .pc-avg { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--line); pointer-events: none; }
+.pc-grid span { position: absolute; right: 100%; margin-right: 6px; transform: translateY(-50%); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.pc-avg { border-top: 1.5px dashed var(--muted); z-index: 1; }
+.pc-avg span { position: absolute; right: 0; bottom: 2px; font-size: 11px; color: var(--muted); background: var(--panel); padding: 0 4px; border-radius: 4px; white-space: nowrap; }
+.pc-col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.pc-bar { display: flex; flex-direction: column-reverse; justify-content: flex-start; width: 100%; height: 100%; padding: 0; border: 0;
+  border-radius: 5px; background: color-mix(in srgb, var(--ring-bg) 70%, transparent); overflow: hidden; cursor: pointer; transition: opacity .15s; }
+.pc-bar i { display: block; width: 100%; flex: none; }
+.pc-bar:hover { outline: 1.5px solid var(--hover-line); }
+.pc-bar.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.pc-bar.off { opacity: .45; }
+.pc-bar.empty { cursor: default; }
+.pc-col.future .pc-bar { opacity: .35; }
+.pc-lbl { position: absolute; left: 50%; bottom: -20px; transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pc-lbl.on { color: var(--text); font-weight: 700; }
+.pc-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; margin-top: 6px; }
+.pc-kind-h { display: flex; align-items: center; gap: 7px; }
+.pc-kind-h span { font-weight: 400; font-size: 12px; }
+.pc-apps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pc-apps li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 118px; gap: 9px; align-items: center; font-size: 13.5px; }
+.pc-app { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.pc-apps select { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font: inherit; font-size: 12.5px; outline: none; }
+.pc-hint { align-self: flex-start; padding: 1px 8px; border-radius: 99px; border: 1px dashed var(--c-game); background: transparent; color: var(--c-game); font-size: 11.5px; }
+.pc-foot { margin: 14px 0 0; }
+@media (max-width: 640px) {
+  .pc-top { flex-direction: column; align-items: stretch; gap: 14px; }
+  .pc-ring { width: 150px; height: 150px; align-self: center; }
+  .pc-lists { grid-template-columns: 1fr; }
+  .pc-bars-area { margin-left: 34px; gap: 2px; }
+  .pc-apps li { grid-template-columns: 22px minmax(0, 1fr) auto 112px; gap: 7px; }
+}
+@media (prefers-reduced-motion: reduce) { .pc-ring .pie-arc { animation: none; } .pc-bar { transition: none; } }
 .app-icon { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; }
 .app-icon.letter { display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; }
 .app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1051,7 +1111,6 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .week-day .week-head { margin: 0; min-width: 52px; }
   .week-event { white-space: normal; }
   .shares li { grid-template-columns: 80px 1fr auto; }
-  .app-cols { grid-template-columns: 1fr; }
   .sleep-row { grid-template-columns: 48px 1fr 40px; gap: 6px; }
   .sleep-legend { margin-left: 54px; }
   .sleep-edit { margin-left: 0; }

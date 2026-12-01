@@ -887,6 +887,9 @@ export function createApi(deps: ApiDeps) {
         // Цели тела (шаг 45, «Обзор → Шаги и вес»): шагов в день и вес (null — убрать цель).
         steps_goal: z.coerce.number().int().min(1000).max(100_000).optional(),
         weight_goal: z.number().min(20).max(400).transform((v) => Math.round(v * 10) / 10).nullable().optional(),
+        // Вид программ (шаг 47, «Обзор → Компьютер»): весь список целиком, ключ — appKey программы (web/src/pckinds.ts).
+        app_kinds: z.record(z.string().min(1).max(80), z.enum(["work", "other", "fun", "game"]))
+          .refine((r) => Object.keys(r).length <= 500, "не больше 500 программ").transform((r) => JSON.stringify(r)).optional(),
       }), await readJson(req));
       if (b.event_reminders !== undefined) b.event_reminders = remindText(b.event_reminders);
       if ((b.habit_last ?? u.habit_last) <= (b.habit_first ?? u.habit_first)) throw new HttpError(400, "второй вопрос про привычки — позже первого");

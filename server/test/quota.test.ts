@@ -50,10 +50,10 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     try {
       await store.driver.exec("DROP TABLE ai_quota; ALTER TABLE users DROP COLUMN frozen_at; ALTER TABLE admin_log DROP COLUMN reason;");
       // Шаг 39 (habits.finished_at) — миграция добавит снова.
-      await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+      await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
       await store.kvSet("schema_version", "31");
       const again = await Store.over(store.driver);
-      assert.equal(await again.kvGet("schema_version"), "46");
+      assert.equal(await again.kvGet("schema_version"), "47");
       assert.equal(await again.takeQuota(1, "2026-11-24", "calls", 1, 2), true);
       assert.equal(await again.takeQuota(1, "2026-11-24", "calls", 1, 2), true);
       assert.equal(await again.takeQuota(1, "2026-11-24", "calls", 1, 2), false, "третий сверх лимита 2");

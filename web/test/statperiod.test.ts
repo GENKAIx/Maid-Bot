@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDays } from "../src/format.ts";
 import { dayFacts } from "../src/dayrate.ts";
-import { statApps } from "../src/appnames.ts";
+import { kindStats } from "../src/pckinds.ts";
 import { barLabels, metricBars, statBuckets, statDays, statRows, statStep, statSwitch, statWindow, type Range } from "../src/pcday.ts";
 
 // «Обзор»: с 30.11.2026 «Месяц» — календарный месяц (с 1-го по последнее число) во всех разделах, а не последние 30 дней.
@@ -134,12 +134,14 @@ test("строки с будущей датой не попадают никуд
   assert.ok(rows.every((r) => days.has(r.day_key) === statRows([r], w.last).length > 0));
 });
 
-test("«Компьютер»: списки «Программы» и «Игры» — без будущих дней, как «в день» и «дн. с данными»", () => {
+test("«Компьютер»: списки программ по видам — без будущих дней, как «в день» и «дн. с данными»", () => {
   const act = (day_key: string, app: number, game: number) =>
     ({ day_key, source: "pc", active_sec: app + game, afk_sec: 0, apps: [{ name: "chrome.exe", sec: app }], games: [{ name: "cs2", sec: game }] });
-  const { apps, games } = statApps([act("2026-12-10", 3600, 1800), act("2026-12-20", 7200, 9000)], TODAY);
-  assert.deepEqual([...apps], [["chrome", 3600]]);
-  assert.deepEqual([...games], [["cs2", 1800]]);
+  const w = statWindow("month", TODAY, TODAY);
+  const days = statDays(statBuckets(w.from, w.to, "day", w.last), w.last);
+  const { apps, n } = kindStats([act("2026-12-10", 3600, 1800), act("2026-12-20", 7200, 9000)], days, w.last, {});
+  assert.deepEqual(apps.map((a) => [a.name, a.sec, a.kind]), [["chrome", 3600, "other"], ["cs2", 1800, "game"]]);
+  assert.equal(n, 1);
 });
 
 test("«Другие показатели»: среднее столбика — только по дням до сегодня", () => {
