@@ -110,6 +110,8 @@ export interface ActivityRow {
   afk_sec: number;
   apps: { name: string; sec: number }[];
   games: { name: string; sec: number }[];
+  /** Секунды программ по часам суток 0–23 (программа на ПК с 0.1.117); дни прежних версий — пусто. */
+  hours?: { name: string; h: number[] }[];
 }
 
 export interface DayData {

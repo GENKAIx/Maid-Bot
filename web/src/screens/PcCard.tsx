@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { get, post } from "../api";
 import { iconKey, prettyName } from "../appnames";
+import { Segment } from "../charts";
 import { Card, Empty, NoteBar, useNote } from "../components";
 import { dur } from "../format";
 import { failNote } from "../notice";
 import { barLabels, DAY_SEC, statDays, type StatBucket } from "../pcday";
 import {
-  KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindStats, looksLikeGame, parseKinds, setKind, type Kind, type KindApp,
+  hourSpan, hourStats, KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindStats, looksLikeGame, parseKinds, setKind, type Kind, type KindApp,
   type KindMap, type KindSums,
 } from "../pckinds";
 import type { ActivityRow } from "../types";
@@ -15,7 +16,9 @@ import type { ActivityRow } from "../types";
 // собранных данных): кольцо суток по видам (работа, другое, развлечения, игры) и сводка; ниже — столбики со шкалой в целые
 // сутки: нажатый столбик выбран, его цифры — всегда в одной полосе над графиком, ‹ › листают, ✕ снимает выбор; кольцо,
 // сводка и списки показывают выбранный день. Списки — по видам, у строки выбор вида (users.app_kinds через /api/settings).
-// Роза по часам и развлечения по вкладкам браузера — после доработки трекера на ПК (шаги 2 и 3 ревью).
+// С 01.12.2026 (шаги 2 и 3 ревью, программа на ПК 0.1.117): «Часы · Кольцо» — роза суток (24 сектора, длина — время за ПК в этом
+// часе, части по видам) и карточки «Чаще всего за ПК», «Игры обычно»; дни прежних версий программы — без часов, там кольцо.
+// YouTube, Twitch и др. программа на ПК узнаёт по заголовку окна браузера и пишет отдельной строкой — вид «развлечения».
 
 const pct = (v: number, of: number) => (of > 0 ? Math.round((v / of) * 100) : 0);
 const WEEKDAY = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
@@ -26,12 +29,23 @@ function dayWords(d: string) {
   return `${dd} ${MONTHS_GEN[m - 1]}, ${WEEKDAY[new Date(y, m - 1, dd).getDay()]}`;
 }
 
+/** «Часы · Кольцо» запоминается в этом браузере. */
+const MODE_KEY = "maid.pcChart";
+function savedMode(): "hours" | "ring" {
+  try { return localStorage.getItem(MODE_KEY) === "ring" ? "ring" : "hours"; } catch { return "hours"; }
+}
+
 export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
   activity: ActivityRow[]; bs: StatBucket[]; last: string; oneDay: boolean; icons: Record<string, string>;
   /** «Ноябрь», «Неделя»… — подпись средних. */ periodWord: string;
 }) {
   const [map, setMap] = useState<KindMap>({});
   const [sel, setSel] = useState<string | null>(null);
+  const [mode, setModeState] = useState<"hours" | "ring">(savedMode);
+  const setMode = (m: "hours" | "ring") => {
+    setModeState(m);
+    try { localStorage.setItem(MODE_KEY, m); } catch { /* приватный режим — выбор не запомнится */ }
+  };
   const [note, say] = useNote();
   useEffect(() => {
     get<{ app_kinds?: string }>("/api/me").then((m) => setMap(parseKinds(m.app_kinds))).catch(() => { /* виды по умолчанию */ });
@@ -56,6 +70,9 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
   const k = view.n || 1;
   const avg = (q: Kind | "total") => view.sums[q] / k;
   const perDay = view.n > 1;
+  const hoursAll = hourStats(activity, statDays(bs, last), last, map);
+  const hours = picked ? hourStats(activity, statDays([picked.b], last), last, map) : hoursAll;
+  const showRose = mode === "hours" && hours.n > 0;
 
   const choose = async (a: KindApp, kind: Kind) => {
     const prev = map;
@@ -78,7 +95,16 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
   return (
     <Card title="Компьютер и игры" className="reveal wide pc-card" action={!oneDay && <span className="muted small">{all.n} дн. с данными</span>}>
       <div className="pc-top">
-        <KindRing sums={view.sums} k={k} sub={perDay ? "в среднем за день" : "за компьютером"} />
+        <div className="pc-chart">
+          {hoursAll.n > 0 && (
+            <Segment value={mode} options={[{ id: "hours", title: "Часы" }, { id: "ring", title: "Кольцо" }]} onChange={setMode} />
+          )}
+          {showRose
+            ? <HourRose h={hours.h} center={hours.n === 1 ? dayWords(hours.days[0]).split(",")[0] : "в среднем"} />
+            : <KindRing sums={view.sums} k={k} sub={perDay ? "в среднем за день" : "за компьютером"} />}
+          {mode === "hours" && hoursAll.n > 0 && !hours.n && <p className="muted small pc-nohours">В этот день часы ещё не писались — показано кольцо.</p>}
+          {showRose && hours.n < view.n && <p className="muted small pc-nohours">Часы есть за {hours.n} дн. из {view.n}: роза — по ним.</p>}
+        </div>
         <div className="pc-sum">
           <div className="muted small">{head}</div>
           <div className="pc-total"><b>{dur(avg("total"))}</b><span>за ПК{perDay ? " в день" : ""} · {pct(avg("total"), DAY_SEC)}% суток</span></div>
@@ -90,6 +116,12 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
               <li key={q}><i className="pc-dot" style={{ background: KIND_COLOR[q] }} /><span>{KIND_TITLE[q]}</span><b>{dur(avg(q))}</b><em>{pct(view.sums[q], view.sums.total)}%</em></li>
             ))}
           </ul>
+          {hours.n > 0 && (
+            <div className="pc-hours">
+              <div><span className="muted small">Чаще всего за ПК</span><b>{hourSpan(hours.busy)}</b></div>
+              {hours.gameHour >= 0 && <div><span className="muted small">Игры обычно</span><b>{hourSpan(hours.gameHour)}</b></div>}
+            </div>
+          )}
         </div>
       </div>
       {!oneDay && (
@@ -118,7 +150,7 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
       <div className="pc-lists">
         {KINDS.map((q) => <KindList key={q} kind={q} apps={view.apps.filter((a) => a.kind === q)} k={k} icons={icons} onKind={choose} />)}
       </div>
-      <p className="muted small pc-foot">{picked ? "Списки — за выбранный столбик." : perDay ? "Списки — в среднем за день." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.</p>
+      <p className="muted small pc-foot">{picked ? "Списки — за выбранный столбик." : perDay ? "Списки — в среднем за день." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.{hoursAll.n ? "" : " Часы суток программа на ПК пишет с версии 0.1.117."}</p>
       {note && <NoteBar note={note} className="note-stick" onClose={() => say(null)} />}
     </Card>
   );
@@ -142,6 +174,45 @@ function KindRing({ sums, k, sub }: { sums: KindSums; k: number; sub: string }) 
       {arcs}
       <text x="21" y="21" textAnchor="middle" className="pc-ring-t">{dur(sums.total / k)}</text>
       <text x="21" y="26" textAnchor="middle" className="pc-ring-s">{sub}</text>
+    </svg>
+  );
+}
+
+/** Роза суток: 24 сектора по часу, 0:00 сверху, по часовой; длина сектора — время за ПК в этом часе (самый занятый час — во всю
+ *  длину, как в макете: в среднем за день полного часа почти не бывает), части по видам изнутри наружу в общем порядке. */
+function HourRose({ h, center }: { h: KindSums[]; center: string }) {
+  const R0 = 26, R1 = 88, C = 100;
+  const pt = (r: number, a: number) => `${(C + r * Math.sin(a)).toFixed(2)} ${(C - r * Math.cos(a)).toFixed(2)}`;
+  const sector = (r0: number, r1: number, a0: number, a1: number) =>
+    `M${pt(r0, a0)} L${pt(r1, a0)} A${r1} ${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
+  const step = (Math.PI * 2) / 24;
+  const busiest = h.reduce((b, x, i) => (x.total > h[b].total ? i : b), 0);
+  const max = h[busiest].total || 1;
+  return (
+    <svg className="pc-rose" viewBox="-14 -14 228 228" role="img"
+      aria-label={`Время за ПК по часам суток, больше всего — ${hourSpan(busiest)}: ${dur(h[busiest].total)}`}>
+      <circle cx={C} cy={C} r={R1} fill="none" stroke="var(--line)" strokeDasharray="2 3" />
+      {h.map((x, i) => {
+        const a0 = i * step + 0.03, a1 = (i + 1) * step - 0.03;
+        let r = R0;
+        return (
+          <g key={i} className="pie-arc">
+            <title>{`${hourSpan(i)}: за ПК ${dur(x.total)}${KINDS.filter((q) => x[q] >= 60).map((q) => `, ${KIND_TITLE[q].toLowerCase()} ${dur(x[q])}`).join("")}`}</title>
+            <path d={sector(R0, R1, a0, a1)} fill="var(--ring-bg)" opacity=".45" />
+            {KINDS.filter((q) => x[q] > 0).map((q) => {
+              const r1 = r + (x[q] / max) * (R1 - R0);
+              const d = sector(r, r1, a0, a1);
+              r = r1;
+              return <path key={q} d={d} fill={KIND_COLOR[q]} />;
+            })}
+          </g>
+        );
+      })}
+      {[0, 3, 6, 9, 12, 15, 18, 21].map((i) => {
+        const a = i * step;
+        return <text key={i} className="pc-rose-l" x={C + 98 * Math.sin(a)} y={C - 98 * Math.cos(a) + 2} textAnchor="middle">{`${i}:00`}</text>;
+      })}
+      <text x={C} y={C + 2} textAnchor="middle" className="pc-rose-c">{center}</text>
     </svg>
   );
 }

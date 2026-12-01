@@ -14,6 +14,8 @@ export const ActivityInput = z.object({
   afk_sec: z.number().int().min(0).max(86400).default(0),
   apps: z.array(Item).max(50).default([]),
   games: z.array(Item).max(50).default([]),
+  // Часы суток программ из списков (программа на ПК с 0.1.117): секунды по часам 0–23.
+  hours: z.array(z.object({ name: z.string().min(1).max(120), h: z.array(z.number().int().min(0).max(3600)).length(24) })).max(100).default([]),
 });
 export type ActivityInput = z.infer<typeof ActivityInput>;
 
@@ -51,6 +53,7 @@ export async function recordActivity(store: Store, u: User, input: ActivityInput
     afk_sec: input.afk_sec,
     apps: [...input.apps].sort((a, b) => b.sec - a.sec),
     games: [...input.games].sort((a, b) => b.sec - a.sec),
+    hours: input.hours,
   });
   if (!send || !u.game_alerts) return { alerted: 0 };
   const gameSec = (await store.activityOf(u.id, input.day)).reduce((s, a) => s + a.games.reduce((x, g) => x + g.sec, 0), 0);

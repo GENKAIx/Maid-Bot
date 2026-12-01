@@ -3,6 +3,9 @@
 // простой дольше AFK_SEC или заблокированный экран — «отошёл» (afk). День копится в файле <dir>/ГГГГ-ММ-ДД.json (сон ПК,
 // перезапуск программы его не стирают), хранятся последние KEEP_DAYS дней. Игры — по списку имён программ из настроек.
 // До 0.1.37 время читалось из ActivityWatch (localhost:5600) — его нужно было ставить отдельно.
+// С 0.1.117 (01.12.2026, роза «Обзор → Компьютер»): время каждой программы ещё и по часам суток (hours); в браузере — сайт из
+// короткого списка (YouTube, Twitch…) по заголовку окна: дальше он считается отдельной «программой». Заголовок нигде не хранится
+// и никуда не уходит — только имя сайта из списка; другие страницы остаются браузером.
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -26,6 +29,18 @@ function addMissingGames(list) {
   return [...list, ...MORE_GAMES.filter((g) => !have.has(gameKey(g)))];
 }
 
+/** Сайты-развлечения: заголовок окна браузера → имя сайта. Ищется только этот список, всё остальное — сам браузер. */
+const BROWSERS = new Set(["chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "browser", "vivaldi", "arc", "yandex"]);
+const SITES = [
+  ["YouTube", /youtube/i], ["Twitch", /twitch/i], ["Netflix", /netflix/i], ["Кинопоиск", /кинопоиск|kinopoisk/i],
+  ["Rutube", /rutube/i], ["VK Видео", /vk видео|vk video/i], ["Okko", /okko/i],
+];
+/** Сайт из списка по заголовку окна программы name; не браузер или не из списка — null. */
+function siteOf(name, title) {
+  if (!title || !BROWSERS.has(String(name).toLowerCase())) return null;
+  return SITES.find(([, re]) => re.test(title))?.[0] ?? null;
+}
+
 function isGame(app, games) {
   const a = app.toLowerCase();
   return games.some((g) => g && a === g.toLowerCase().trim());
@@ -43,10 +58,12 @@ function loadWin32() {
     open: kernel32.func("void* __stdcall OpenProcess(uint32 access, bool inherit, uint32 pid)"),
     imageName: kernel32.func("bool __stdcall QueryFullProcessImageNameW(void* h, uint32 flags, _Out_ uint16* buf, _Inout_ uint32* size)"),
     close: kernel32.func("bool __stdcall CloseHandle(void* h)"),
+    title: user32.func("int __stdcall GetWindowTextW(void* hWnd, _Out_ uint16* buf, int max)"),
   };
 }
 
-/** Программа на переднем плане: { name: "chrome", path: "C:\…\chrome.exe" }; окна нет — null; путь не отдали (защищённый процесс) — name "?". */
+/** Программа на переднем плане: { name: "chrome", path: "C:\…\chrome.exe", site }; окна нет — null; путь не отдали (защищённый
+ *  процесс) — name "?". site — сайт из списка SITES, если это браузер и он открыт (заголовок окна читается только у браузеров). */
 function foreground() {
   if (process.platform !== "win32") return null;
   win32 ??= loadWin32();
@@ -62,7 +79,14 @@ function foreground() {
     const size = [1024];
     if (!win32.imageName(h, 0, buf, size)) return { name: "?", path: "" };
     const full = buf.toString("utf16le", 0, size[0] * 2);
-    return { name: path.basename(full).replace(/\.exe$/i, "") || "?", path: full };
+    const name = path.basename(full).replace(/\.exe$/i, "") || "?";
+    let site = null;
+    if (BROWSERS.has(name.toLowerCase())) {
+      const tb = Buffer.alloc(2 * 512);
+      const len = win32.title(hwnd, tb, 512);
+      site = siteOf(name, len > 0 ? tb.toString("utf16le", 0, len * 2) : "");
+    }
+    return { name, path: full, site };
   } finally {
     win32.close(h);
   }
@@ -75,7 +99,7 @@ function foreground() {
  * paths(day) — пути к exe программ дня (для значков).
  */
 function createTracker({ dir, idle, fg = foreground, now = Date.now, log = () => {} }) {
-  let cur = null; // { day, apps: { имя: сек }, afk: сек, paths: { имя: путь } }
+  let cur = null; // { day, apps: { имя: сек }, hours: { имя: [24 × сек] }, afk: сек, paths: { имя: путь } }
   let last = 0; // время прошлого замера
   let held = null; // простой, ещё не решено чей: { app, sec }
   let dirty = false;
@@ -85,16 +109,21 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = () =>
   const read = (day) => {
     try {
       const d = JSON.parse(fs.readFileSync(file(day), "utf8"));
-      return { day, apps: d.apps ?? {}, afk: d.afk ?? 0, paths: d.paths ?? {} };
+      return { day, apps: d.apps ?? {}, hours: d.hours ?? {}, afk: d.afk ?? 0, paths: d.paths ?? {} };
     } catch {
-      return { day, apps: {}, afk: 0, paths: {} };
+      return { day, apps: {}, hours: {}, afk: 0, paths: {} };
     }
   };
-  const add = (app, sec) => (cur.apps[app] = (cur.apps[app] ?? 0) + sec);
+  // Час суток — по началу промежутка замера (у простоя — по началу простоя).
+  const add = (app, sec, hour) => {
+    cur.apps[app] = (cur.apps[app] ?? 0) + sec;
+    const h = (cur.hours[app] ??= Array(24).fill(0));
+    h[hour] += sec;
+  };
   // Простой закончился (back — вернулся до AFK_SEC) или стал «отошёл»: решить, куда его время.
   const settle = (back) => {
     if (!held) return;
-    if (back) add(held.app, held.sec);
+    if (back) add(held.app, held.sec, held.hour);
     else cur.afk += held.sec;
     held = null;
   };
@@ -104,7 +133,7 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = () =>
     try {
       fs.mkdirSync(dir, { recursive: true });
       const tmp = file(cur.day) + ".tmp";
-      fs.writeFileSync(tmp, JSON.stringify({ apps: cur.apps, afk: cur.afk, paths: cur.paths }));
+      fs.writeFileSync(tmp, JSON.stringify({ apps: cur.apps, hours: cur.hours, afk: cur.afk, paths: cur.paths }));
       fs.renameSync(tmp, file(cur.day));
       dirty = false;
     } catch (e) {
@@ -155,16 +184,17 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = () =>
       fgFailed = true;
       app = null;
     }
-    const name = app?.name ?? "?";
-    if (app?.path && !cur.paths[name]) cur.paths[name] = app.path;
+    const name = app?.site ?? app?.name ?? "?";
+    if (app?.path && !app.site && !cur.paths[name]) cur.paths[name] = app.path; // у сайта значка нет — буква
+    const hour = new Date(t - dt * 1000).getHours(); // час начала промежутка
     if (idleSec >= HOLD_SEC) {
       // не трогают — пока непонятно, читает человек или ушёл
       if (held && held.app !== name) settle(true);
-      held ??= { app: name, sec: 0 };
+      held ??= { app: name, sec: 0, hour };
       held.sec += dt;
     } else {
       settle(true);
-      add(name, dt);
+      add(name, dt, hour);
     }
     dirty ||= dt > 0;
   }
@@ -177,13 +207,17 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = () =>
       .filter((x) => x.sec >= 60)
       .sort((a, b) => b.sec - a.sec);
     const gameNames = games.map((g) => g.replace(/\.exe$/i, ""));
+    const apps = list.filter((x) => !isGame(x.name, gameNames)).slice(0, 30);
+    const gameList = list.filter((x) => isGame(x.name, gameNames));
     return {
       day,
       source: "pc",
       active_sec: Math.min(86400, list.reduce((s, x) => s + x.sec, 0)),
       afk_sec: Math.min(86400, Math.round(d.afk)),
-      apps: list.filter((x) => !isGame(x.name, gameNames)).slice(0, 30),
-      games: list.filter((x) => isGame(x.name, gameNames)),
+      apps,
+      games: gameList,
+      // Часы суток программ из списков (дни до 0.1.117 — без часов): секунды по часам 0–23.
+      hours: [...apps, ...gameList].filter((x) => d.hours[x.name]).map((x) => ({ name: x.name, h: d.hours[x.name].map((v) => Math.min(3600, Math.round(v))) })),
     };
   }
 
@@ -192,4 +226,4 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = () =>
   return { tick, save, summary, paths };
 }
 
-module.exports = { addMissingGames, createTracker, foreground, localDay, MORE_GAMES, STEP_MS };
+module.exports = { addMissingGames, createTracker, foreground, localDay, MORE_GAMES, siteOf, STEP_MS };

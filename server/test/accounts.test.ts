@@ -89,7 +89,7 @@ test("шаг 14 базы: старый расход (без людей) сохр
       output INTEGER NOT NULL DEFAULT 0, micro_usd INTEGER NOT NULL DEFAULT 0, priced INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, model));
     INSERT INTO llm_usage VALUES ('2026-11-10', 'answer', 'm', 4, 40, 20, 1500000, 4);
     ALTER TABLE habits DROP COLUMN finished_at;
-    ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE tasks DROP COLUMN pos;
+    ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE tasks DROP COLUMN pos;
     ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;
     UPDATE kv SET value = '13' WHERE key = 'schema_version';`);
   db.close();

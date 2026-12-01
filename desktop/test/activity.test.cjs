@@ -4,7 +4,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { addMissingGames, createTracker, foreground, localDay } = require("../src/activity.js");
+const { addMissingGames, createTracker, foreground, localDay, siteOf } = require("../src/activity.js");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -100,6 +100,33 @@ try {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
+}
+// 0.1.117 (01.12.2026): время по часам суток и сайты из списка по заголовку окна браузера (заголовок не хранится).
+{
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), "maid-act-h-"));
+  try {
+    const s2 = { t: new Date(2026, 10, 20, 9, 58, 0).getTime(), app: { name: "Code", path: "C:\code.exe" } };
+    const tr = createTracker({ dir: d2, now: () => s2.t, idle: () => ({ sec: 0, locked: false }), fg: () => s2.app });
+    tr.tick();
+    for (let i = 0; i < 48; i++) { s2.t += 5000; tr.tick(); } // 9:58–10:02 — по 2 мин в 9 и 10 часов
+    s2.app = { name: "chrome", path: "C:\chrome.exe", site: "YouTube" };
+    for (let i = 0; i < 24; i++) { s2.t += 5000; tr.tick(); }
+    const sum = tr.summary(localDay(new Date(s2.t)));
+    const code = sum.hours.find((x) => x.name === "Code");
+    check(code && code.h.length === 24 && code.h[9] === 120 && code.h[10] === 120, `часы Code: ${JSON.stringify(code?.h)}`);
+    const yt = sum.hours.find((x) => x.name === "YouTube");
+    check(sum.apps.some((x) => x.name === "YouTube" && x.sec === 120) && yt?.h[10] === 120, `YouTube отдельной строкой: ${JSON.stringify(sum.apps)}`);
+    check(!sum.apps.some((x) => x.name === "chrome") && !tr.paths(localDay(new Date(s2.t))).has("YouTube"), "сайт посчитан браузером или со значком браузера");
+    tr.save();
+    const raw = fs.readFileSync(path.join(d2, `${localDay(new Date(s2.t))}.json`), "utf8");
+    check(JSON.parse(raw).hours?.Code?.[9] === 120, "часы не записаны в файл дня");
+  } finally {
+    fs.rmSync(d2, { recursive: true, force: true });
+  }
+  check(siteOf("chrome", "Лучшие моменты - YouTube - Google Chrome") === "YouTube", "YouTube в Chrome не узнан");
+  check(siteOf("msedge", "Стрим — Twitch") === "Twitch", "Twitch в Edge не узнан");
+  check(siteOf("chrome", "Почта — Google Chrome") === null, "обычная страница стала сайтом");
+  check(siteOf("Code", "youtube.ts — Visual Studio Code") === null, "не браузер стал сайтом");
 }
 // 15.11.2026: Hearthstone и Deadlock не были в списке игр — новый трекер писал их в программы. Сохранённый список дополняется
 // (без повторов, без учёта регистра и .exe), а потом не трогается.

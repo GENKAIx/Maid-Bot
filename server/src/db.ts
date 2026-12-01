@@ -857,6 +857,11 @@ ALTER TABLE tasks ADD COLUMN pos INTEGER;
   `
 ALTER TABLE users ADD COLUMN app_kinds TEXT NOT NULL DEFAULT '';
 `,
+  // Шаг 48: часы суток программ (01.12.2026, роза «Обзор → Компьютер», программа на ПК с 0.1.117) — JSON [{ name, h: [24 × сек] }];
+  // дни прежних версий — пустой список.
+  `
+ALTER TABLE activity ADD COLUMN hours_json TEXT NOT NULL DEFAULT '[]';
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -1246,6 +1251,8 @@ export interface ActivityRow {
   afk_sec: number;
   apps: { name: string; sec: number }[];
   games: { name: string; sec: number }[];
+  /** Секунды программы по часам суток 0–23 (шаг 48); дни прежних версий программы — []. */
+  hours: { name: string; h: number[] }[];
   updated_at: string;
 }
 export interface ActionRow {
@@ -2324,14 +2331,14 @@ export class Store {
   }
 
   // --- активность ПК ---
-  async upsertActivity(a: Omit<ActivityRow, "updated_at">) {
+  async upsertActivity(a: Omit<ActivityRow, "updated_at" | "hours"> & { hours?: ActivityRow["hours"] }) {
     await this.run(
-      `INSERT INTO activity (user_id, day_key, source, active_sec, afk_sec, apps_json, games_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO activity (user_id, day_key, source, active_sec, afk_sec, apps_json, games_json, hours_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (user_id, day_key, source) DO UPDATE SET
          active_sec = excluded.active_sec, afk_sec = excluded.afk_sec, apps_json = excluded.apps_json,
-         games_json = excluded.games_json, updated_at = excluded.updated_at`,
-      a.user_id, a.day_key, a.source, a.active_sec, a.afk_sec, JSON.stringify(a.apps), JSON.stringify(a.games), now(),
+         games_json = excluded.games_json, hours_json = excluded.hours_json, updated_at = excluded.updated_at`,
+      a.user_id, a.day_key, a.source, a.active_sec, a.afk_sec, JSON.stringify(a.apps), JSON.stringify(a.games), JSON.stringify(a.hours ?? []), now(),
     );
   }
   async activityOf(userId: number, dayKey: string): Promise<ActivityRow[]> {
@@ -3480,6 +3487,7 @@ function toActivity(r: Row): ActivityRow {
     afk_sec: Number(r.afk_sec),
     apps: JSON.parse(r.apps_json as string),
     games: JSON.parse(r.games_json as string),
+    hours: JSON.parse((r.hours_json as string) || "[]"),
     updated_at: r.updated_at as string,
   };
 }

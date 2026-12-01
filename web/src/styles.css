@@ -1006,6 +1006,15 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .pc-ring .pie-arc { animation: pieIn .6s ease both; }
 .pc-ring-t { font-size: 6px; font-weight: 700; fill: var(--text); font-variant-numeric: tabular-nums; }
 .pc-ring-s { font-size: 2.9px; fill: var(--muted); }
+.pc-chart { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pc-rose { width: 280px; height: 280px; display: block; }
+.pc-rose .pie-arc { animation: pieIn .6s ease both; }
+.pc-rose-l { font-size: 8px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.pc-rose-c { font-size: 8px; fill: var(--muted); }
+.pc-nohours { margin: 0; max-width: 220px; text-align: center; }
+.pc-hours { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 6px; max-width: 420px; }
+.pc-hours div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); }
+.pc-hours b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .pc-sum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .pc-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 .pc-total b { font-size: 28px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -1055,11 +1064,13 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 @media (max-width: 640px) {
   .pc-top { flex-direction: column; align-items: stretch; gap: 14px; }
   .pc-ring { width: 150px; height: 150px; align-self: center; }
+  .pc-chart { align-self: stretch; }
+  .pc-rose { width: 100%; max-width: 300px; height: auto; }
   .pc-lists { grid-template-columns: 1fr; }
   .pc-bars-area { margin-left: 34px; gap: 2px; }
   .pc-apps li { grid-template-columns: 22px minmax(0, 1fr) auto 112px; gap: 7px; }
 }
-@media (prefers-reduced-motion: reduce) { .pc-ring .pie-arc { animation: none; } .pc-bar { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pc-ring .pie-arc, .pc-rose .pie-arc { animation: none; } .pc-bar { transition: none; } }
 .app-icon { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; }
 .app-icon.letter { display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; }
 .app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -25,8 +25,12 @@ const WORK = new Set([
   "premiere", "adobepremierepro", "resolve", "krita", "aseprite", "winword", "excel", "powerpnt", "onenote", "obsidian", "notion",
   "githubdesktop", "gitkraken", "postman", "docker", "dockerdesktop",
 ]);
-/** Развлечения по умолчанию: проигрыватели и музыка. Сайты (YouTube в браузере) — позже, по заголовку вкладки. */
-const FUN = new Set(["vlc", "potplayermini64", "potplayermini", "mpchc64", "mpchc", "mpv", "spotify", "yandexmusic", "netflix", "kinopoisk"]);
+/** Развлечения по умолчанию: проигрыватели, музыка и сайты, которые программа на ПК с 0.1.117 узнаёт по заголовку окна браузера
+ *  (desktop/src/activity.js, SITES) и пишет отдельной строкой. */
+const FUN = new Set([
+  "vlc", "potplayermini64", "potplayermini", "mpchc64", "mpchc", "mpv", "spotify", "yandexmusic", "netflix", "kinopoisk",
+  "youtube", "twitch", "кинопоиск", "rutube", "vkвидео", "okko",
+]);
 
 /** users.app_kinds (JSON) → список; испорченное или пустое — пустой список. */
 export function parseKinds(s: string | null | undefined): KindMap {
@@ -53,7 +57,10 @@ export function looksLikeGame(name: string) {
 }
 
 /** Строка трекера за день (ActivityRow). */
-interface Row { day_key: string; active_sec: number; apps: { name: string; sec: number }[]; games: { name: string; sec: number }[] }
+interface Row {
+  day_key: string; active_sec: number; apps: { name: string; sec: number }[]; games: { name: string; sec: number }[];
+  hours?: { name: string; h: number[] }[];
+}
 export type KindSums = Record<Kind, number> & { total: number };
 const zero = (): KindSums => ({ work: 0, other: 0, fun: 0, game: 0, total: 0 });
 
@@ -107,3 +114,31 @@ export function setKind(map: KindMap, name: string, inGames: boolean, kind: Kind
   const { [k]: _, ...rest } = map;
   return kindOf(name, inGames, rest) === kind ? rest : { ...rest, [k]: kind };
 }
+
+/** Часы суток (роза, 01.12.2026): секунды по видам в каждом часе 0–23, в среднем за день — только по дням, где программа на ПК
+ *  прислала часы (с 0.1.117). n — таких дней, days — они сами; busy — час, когда больше всего за ПК; gameHour — час, когда больше всего игр (-1 — игр
+ *  нет). Вид программы — как в списках (kindOf; игра — если в этот день трекер записал её в игры). */
+export function hourStats(activity: Row[], days: string[], last: string, map: KindMap) {
+  const want = new Set(days);
+  const h = Array.from({ length: 24 }, zero);
+  const withHours = new Set<string>();
+  for (const r of statRows(activity, last)) {
+    if (!want.has(r.day_key) || !r.hours?.length) continue;
+    withHours.add(r.day_key);
+    const games = new Set(r.games.map((g) => appKey(g.name)));
+    for (const a of r.hours) {
+      const kind = kindOf(a.name, games.has(appKey(a.name)), map);
+      a.h.forEach((sec, i) => { if (i < 24 && sec > 0) { h[i][kind] += sec; h[i].total += sec; } });
+    }
+  }
+  const n = withHours.size;
+  if (n > 1) for (const x of h) for (const q of [...KINDS, "total"] as const) x[q] /= n;
+  for (const x of h) if (x.total > 3600) { const f = 3600 / x.total; for (const q of KINDS) x[q] *= f; x.total = 3600; }
+  const top = (q: Kind | "total") => h.reduce((b, x, i) => (x[q] > h[b][q] ? i : b), 0);
+  const busy = n ? top("total") : -1;
+  const g = top("game");
+  return { n, days: [...withHours].sort(), h, busy, gameHour: n && h[g].game > 0 ? g : -1 };
+}
+
+/** «15:00–16:00» — час i. */
+export const hourSpan = (i: number) => `${String(i).padStart(2, "0")}:00–${String((i + 1) % 24).padStart(2, "0")}:00`;

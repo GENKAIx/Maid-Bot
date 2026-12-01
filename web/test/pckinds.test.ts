@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { kindOf, kindStats, looksLikeGame, parseKinds, setKind } from "../src/pckinds.ts";
+import { hourSpan, hourStats, kindOf, kindStats, looksLikeGame, parseKinds, setKind } from "../src/pckinds.ts";
 
 // «Обзор → Компьютер» по видам (01.12.2026, решение 49): вид программы, выбор человека, суммы дня.
 
@@ -56,4 +56,26 @@ test("kindStats: остаток «за ПК» сверх списков — «д
 test("kindStats: выбор человека пересчитывает все дни", () => {
   const act = [row("2026-11-10", 3600, [["chrome.exe", 3600]])];
   assert.equal(kindStats(act, ["2026-11-10"], "2026-11-10", { chrome: "fun" }).sums.fun, 3600);
+});
+
+test("hourStats: часы по видам в среднем за дни с часами, самый занятый час и час игр; дни без часов не считаются", () => {
+  const h = (pairs: [number, number][]) => { const a = Array(24).fill(0); for (const [i, v] of pairs) a[i] = v; return a; };
+  const act = [
+    { ...row("2026-11-20", 7200, [["Code.exe", 3600], ["YouTube", 1200]], [["cs2", 2400]]),
+      hours: [{ name: "Code.exe", h: h([[10, 3600]]) }, { name: "YouTube", h: h([[22, 1200]]) }, { name: "cs2", h: h([[20, 2400]]) }] },
+    { ...row("2026-11-21", 3600, [["Code.exe", 3600]]), hours: [{ name: "Code.exe", h: h([[10, 1800], [11, 1800]]) }] },
+    row("2026-11-22", 3600, [["chrome", 3600]]), // прежняя программа — без часов
+  ];
+  const s = hourStats(act, ["2026-11-20", "2026-11-21", "2026-11-22"], "2026-11-22", {});
+  assert.equal(s.n, 2);
+  assert.deepEqual(s.days, ["2026-11-20", "2026-11-21"]);
+  assert.equal(s.h[10].work, 2700);
+  assert.equal(s.h[22].fun, 600); // YouTube — развлечения по умолчанию
+  assert.equal(s.h[20].game, 1200);
+  assert.equal(s.busy, 10);
+  assert.equal(s.gameHour, 20);
+  assert.equal(hourSpan(23), "23:00–00:00");
+  // Нет часов вовсе — n 0, часов нет.
+  const none = hourStats([row("2026-11-22", 3600, [["chrome", 3600]])], ["2026-11-22"], "2026-11-22", {});
+  assert.deepEqual([none.n, none.busy, none.gameHour], [0, -1, -1]);
 });
