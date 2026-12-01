@@ -446,7 +446,7 @@ window.RINA_DEFAULT = {
       "sleep_back_news": {"group":"sleep","title":"Пересказ новостей","where":"Проснулась, а пока спала, пришли письма","src":"widget.js: wakeUp","kind":"bubble"},
       "sleep_start": {"group":"sleep","title":"Запуск виджета","where":"Виджет открылся, и сейчас не после отбоя","src":"widget.js: запуск","kind":"react"},
       "weather_keep": {"group":"sleep","title":"Оставили план в непогоду","where":"В утренней погоде нажали «Оставить»","src":"weather.js: wxButtons","kind":"react"},
-      "weather_move": {"group":"sleep","title":"Перенесла план из-за погоды","where":"В утренней погоде нажали «Перенести на завтра»","src":"weather.js: wxMove","kind":"react"},
+      "weather_move": {"group":"sleep","title":"Перенесла план из-за погоды","where":"В облачке погоды перенесли план на другой день или время","src":"weather.js: wxMoveTo","kind":"react"},
       "poke_annoyed": {"group":"poke","title":"Просит перестать","where":"7-й, 8-й и 9-й тычок подряд","src":"fun.js: poke","kind":"react"},
       "poke_more": {"group":"poke","title":"Пустой взгляд","where":"4–6-й тычок подряд — через раз","src":"fun.js: poke","kind":"react","chance":true},
       "poke_sulk_start": {"group":"poke","title":"Обиделась","where":"10-й тычок подряд","src":"fun.js: poke","kind":"react"},

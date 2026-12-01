@@ -1,6 +1,6 @@
 // Погода утром в виджете (21.11.2026; desktop/renderer/weather.js): первая фраза дня после подъёма — одна в день, плашка в шапке
-// до полудня (или весь день, или нет), кнопки «Перенести на завтра» / «Оставить» только в опасную погоду, перенос и «↩ Отменить»
-// идут в /api/weather/move; хуки в widget.js (подъём, опрос, перерисовка), настройки в main.js и на сайте.
+// до полудня (или весь день, или нет), кнопки «Перенести» / «Оставить» только в опасную погоду; «Перенести» —
+// выбор дня и времени в облачке (01.12.2026), перенос — POST /api/events/:id с концом плана, «↩ Отменить» — /api/undo; хуки в widget.js (подъём, опрос, перерисовка), настройки в main.js и на сайте.
 // Сцена погоды (26.11.2026, по макету docs/review/погода-утром-2026-11-20.html): сцена по kind/sky, только после фразы о погоде,
 // через WX_FX_MS угасает и снимается (часы поддельные), повтор — с начала, «тихо» / меньше движения / свёрнут / спит — нет.
 // Этап 15 (26.11.2026): опасная погода — сцена по danger (снег вбок только в метель), слой и над облачком, края над прозрачным
@@ -59,17 +59,20 @@ let reduced = false;
 const ctx = {
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   document: { addEventListener: () => {}, querySelectorAll: () => [], createElement: node },
-  $: (q) => (q === "#bubble" ? { classList: { contains: () => bubbleHidden }, getBoundingClientRect: () => bubbleRect ?? box(0, 0, 0, 0) } : q === "#stage" ? stage : q === "#w" ? panel : q === "#maid" ? maidEl : q === "#day" ? dayEl : q === "#head" ? headEl : q === "#wxChip" ? chipEl : null),
+  $: (q) => (q === "#bubbleCards" ? cards : q === "#bubble" ? { classList: { contains: () => bubbleHidden }, getBoundingClientRect: () => bubbleRect ?? box(0, 0, 0, 0) } : q === "#stage" ? stage : q === "#w" ? panel : q === "#maid" ? maidEl : q === "#day" ? dayEl : q === "#head" ? headEl : q === "#wxChip" ? chipEl : null),
   setTimeout: fakeSet, clearTimeout: fakeClear, matchMedia: () => ({ matches: reduced }),
   touring: false, collapsed: false,
   say: (text, o = {}) => said.push({ text, ...o }), react: (m) => reacted.push(m), play: () => {}, errText: (e) => String(e.message), esc: (s) => String(s),
-  load: () => {}, maid: { api: async (m, p, b) => { posted.push([m, p, b]); return {}; }, changed: () => {} },
+  load: () => {}, maid: { api: async (m, p, b) => { posted.push([m, p, b]); return p.startsWith("/api/events/") ? { undo: 55 } : {}; }, changed: () => {} },
+  hideBubble: () => {}, popTone: () => {}, DAYS_AHEAD: 6, plansOf: () => [], dayAfter: (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); },
+  minutesOf: (t) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null), hhmm: (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`,
   MOODS: ["happy", "worried", "remind", "tea", "excited", "thumbsup", "done"],
   daySleep: { wakeMin: 7 * 60 }, cfg: { weatherMorning: true, weatherChip: "noon", fx: "normal" }, data: { day: "2026-11-21" }, napping: false,
 };
+const cards = { innerHTML: "", querySelectorAll: () => [] };
 vm.createContext(ctx);
 vm.runInContext(common.slice(common.indexOf("const MONTHS"), common.indexOf("function dur(")), ctx); // MONTHS, WD, humanDay — как в окне
-vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
+vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.wxMoveTo = wxMoveTo; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
   this.consts = { WX_FX_MS, WX_FX_FADE };`, ctx);
 const { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw } = ctx.fns;
 
@@ -86,7 +89,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   bubbleHidden = true;
   check(wxGreet(at(8)), "сказала");
   check(said[0].text === STORM.text && said[0].mood === "worried" && said[0].ms === 0, `фраза, поза и без самозакрытия: ${JSON.stringify(said[0])}`);
-  check(said[0].buttons.map((b) => b.text).join("|") === "На завтра, 18:00|Оставить", "кнопки в метель");
+  check(said[0].buttons.map((b) => b.text).join("|") === "Перенести|Оставить" && said[0].buttons[0].keep, "кнопки в метель");
   // Облачко погоды: метка, пилюли; полоска часов — только когда сервер прислал часы и окно непогоды.
   check(said[0].label === "Погода · сегодня" && /<span class="b-pill">🌬 −4°<\/span>/.test(said[0].block) && !/b-hours/.test(said[0].block), `облачко погоды без часов: ${said[0].block}`);
   const hours = ctx.wxBlock({ ...STORM, danger: "метель", span: { from: 13, to: 16 }, wind: 12, strip: [10, 11, 12, 13, 14, 15].map((h) => ({ h, t: "−4°", wet: h >= 13 })) });
@@ -95,13 +98,25 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   ctx.set(STORM);
   check(!wxGreetDue(at(9)), "и после перезапуска виджета — нет (день в localStorage)");
 
-  // Перенос и «↩ Отменить».
-  await said[0].buttons[0].run();
-  check(JSON.stringify(posted[0]) === JSON.stringify(["POST", "/api/weather/move", { eventId: 7 }]), `перенос: ${JSON.stringify(posted[0])}`);
+  // «Перенести» — выбор дня и времени в облачке; перенос с концом плана и «↩ Отменить».
+  ctx.data.events = [{ id: 7, title: "Шиномонтаж", date_iso: "2026-11-21", time: "18:00", end_time: "19:00" }];
+  said[0].buttons[0].run();
+  const pick = said.at(-1);
+  check(pick.text === "Куда перенести «Шиномонтаж»?" && pick.label === "Погода · перенос" && pick.ms === 0, `выбор: ${JSON.stringify(pick)}`);
+  check(pick.buttons.map((b) => b.text).join("|") === "Перенести|← Назад" && pick.buttons.every((b) => b.keep), "кнопки выбора");
+  check(/data-day="2026-11-22"[^>]*>/.test(cards.innerHTML) && / on"[^>]*data-day="2026-11-22"/.test(cards.innerHTML) && (cards.innerHTML.match(/data-day=/g) ?? []).length === 7
+    && /class="wx-time" value="18:00"/.test(cards.innerHTML) && !/style=/.test(cards.innerHTML), `7 дней, выбран завтрашний, время плана: ${cards.innerHTML}`);
+  await ctx.wxMoveTo(STORM.plan, "2026-11-23", "10:30");
+  check(JSON.stringify(posted[0]) === JSON.stringify(["POST", "/api/events/7", { date: "2026-11-23", time: "10:30", end_time: "11:30" }]), `перенос: ${JSON.stringify(posted[0])}`);
   const moved = said.at(-1);
-  check(/«Шиномонтаж» — на завтра, в 18:00\./.test(moved.text) && moved.buttons[0].text === "↩ Отменить", "сказала, куда перенесла, и можно отменить");
+  check(/^Перенесла «Шиномонтаж» на 23 ноября, Пн, в 10:30\.$/.test(moved.text) && moved.buttons[0].text === "↩ Отменить", `сказала, куда перенесла: ${moved.text}`);
   await moved.buttons[0].run();
-  check(JSON.stringify(posted[1]) === JSON.stringify(["POST", "/api/weather/move", { eventId: 7, back: true }]), "отмена — back: true");
+  check(JSON.stringify(posted[1]) === JSON.stringify(["POST", "/api/undo", { messageId: 55 }]), `отмена — /api/undo: ${JSON.stringify(posted[1])}`);
+  await ctx.wxMoveTo(STORM.plan, "2026-11-22", "18:00");
+  check(/^Перенесла «Шиномонтаж» на завтра, в 18:00\.$/.test(said.at(-1).text), "на завтра — словом");
+  const n0 = posted.length;
+  await ctx.wxMoveTo(STORM.plan, "2026-11-22", "");
+  check(posted.length === n0 && said.at(-1).kind === "error", "без времени — не отправляет");
 
   // Без опасности — без кнопок; выключено — без фразы; другой день — без погоды.
   ctx.set({ ...STORM, kind: "rain", move: false, pose: "remind", emotion: "sad" });

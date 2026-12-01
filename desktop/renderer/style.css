@@ -687,6 +687,12 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .tail-day.off { background: #f7eef3; }
 .tail-day.today { border-color: #b79cff; background: #ece6fb; }
 .tail-day:hover { border-color: #8b6fe0; background: #e4dcfa; }
+/* Перенос из облачка погоды (weather.js, wxPick): выбранный день и поле времени. */
+.tail-day.on { border-color: color-mix(in oklab, var(--accent) 70%, #1d1830); background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: #f3f0fb; }
+.tail-day.on b, .tail-day.on span { color: #fff; }
+.wx-at { display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; margin-top: 8px; font-size: 12px; color: #6d6780; }
+.wx-time { flex: none; width: 96px; padding: 3px 8px; border-radius: 8px; border: 1px solid #e4e1ec; background: #f0eef5; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; }
+.wx-time:focus { outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent); outline-offset: 1px; }
 .bubble-actions .tail-x { font-size: 13px; color: #9a94ad; }
 .bubble-actions .tail-x:hover { color: #d0566b; }
 @keyframes pop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
