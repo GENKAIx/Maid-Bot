@@ -381,6 +381,14 @@ export function timeInTitle(title: string): { title: string; time: string } | nu
 
 /** Проверить и привести ответ модели. Неверные даты и время отбрасываются, а не угадываются. */
 /** literal — виды записей как названы (поправка «это задача, а не план»): задача со временем в названии остаётся задачей. */
+/** Одно и то же дело в двух названиях: те же слова без учёта регистра, знаков и окончаний (первые 5 букв слова) —
+ *  «Доделать черновик комикса» = «доделать черновик комиксов!». */
+export function sameDeed(a: string, b: string) {
+  const stem = (t: string) => (t.toLowerCase().replace(/ё/g, "е").match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.slice(0, 5)).join(" ");
+  const x = stem(a);
+  return x !== "" && x === stem(b);
+}
+
 export function normalize(raw: unknown, ctx: { today: string; now: string; text: string; literal?: boolean }): Parsed {
   const r = ParseSchema.parse(raw ?? {});
   const dropped: string[] = [];
@@ -438,6 +446,14 @@ export function normalize(raw: unknown, ctx: { today: string; now: string; text:
       continue;
     }
     tasks.push({ title: t.title, priority: t.priority ?? "normal", due, category: t.category ?? "" });
+  }
+  // Одно дело и планом, и задачей (02.12.2026: «добавь задачу … в 19:00» — модель вернула оба): со временем это план,
+  // задача с тем же названием отбрасывается.
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    if (events.some((e) => sameDeed(e.title, tasks[i].title))) {
+      dropped.push(`tasks: «${tasks[i].title}» — уже план`);
+      tasks.splice(i, 1);
+    }
   }
 
   // Заметки «на потом»: без названия и повторы в одном сообщении — мимо.
