@@ -471,7 +471,7 @@ function bubbleCard(c) {
   el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${c.detail ? `<span class="card-detail">${esc(c.detail)}</span>` : ""}</span>`;
   return el;
 }
-function say(text, { kind = "", label = "", buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
+function say(text, { kind = "", label = "", hero = null, block = "", buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
   // Спит — молчит (её будит человек; ответы и уведомления сначала будят — см. wakeUp, pollNotices). Идёт экскурсия — говорит
   // только она (tour); уведомления при этом всё равно ложатся в ящик.
   if (napping || (touring && !tour)) return;
@@ -515,7 +515,9 @@ function say(text, { kind = "", label = "", buttons = [], emotion = "neutral", m
   $("#bubbleText").classList.toggle("still", still);
   // Печать по буквам: не у «…», вопросов с полосой и кнопок-самонажатий (у них свои таймеры), не при «меньше движения».
   stopType();
-  const typed = cfg.typing !== "off" && text !== "…" && !proposal && !buttons.some((x) => x.auto) && !still;
+  // «Пора» (ревью облачков, макет 10): крупное время и название рядом, строка о плане ниже — вместо текста, без печати.
+  if (hero) $("#bubbleText").innerHTML = `<div class="b-hero"><b class="b-time">${esc(hero.time)}</b><span class="b-what">${tgHtml(hero.title)}</span></div>${hero.sub ? `<div class="b-sub">${esc(hero.sub)}</div>` : ""}`;
+  const typed = cfg.typing !== "off" && text !== "…" && !proposal && !buttons.some((x) => x.auto) && !still && !hero;
   // Походка букв по эмоции: радостные впрыгивают, строгие впечатываются, грустные оседают… (style.css, «походка букв»).
   $("#bubbleText").dataset.gait = typed && cfg.fx !== "quiet" ? TYPE_GAIT[emotion] ?? "neutral" : "";
   const tw = typed ? planType($("#bubbleText"), plain.length > 140 ? 2.5 : 1, !!$("#bubbleText").dataset.gait) : null;
@@ -529,6 +531,20 @@ function say(text, { kind = "", label = "", buttons = [], emotion = "neutral", m
     cards.appendChild(el);
     typeTimers.push(setTimeout(() => play("pop"), late + 160 + i * 140));
   });
+  // Блок данных под фразой (ревью облачков: «фраза → данные → действия») — серия привычки, полоса «7 из 8».
+  if (block) {
+    const el = document.createElement("div");
+    el.className = "b-block";
+    el.innerHTML = block;
+    el.style.animationDelay = `${late + 120}ms`;
+    // Ширина полос — через CSSOM (style= в разметке запрещает CSP).
+    for (const i of el.querySelectorAll("[data-w]")) {
+      i.style.setProperty("--w", i.dataset.w);
+      i.style.setProperty("--from", i.dataset.from ?? i.dataset.w);
+      i.style.animationDelay = `${late + 260}ms`;
+    }
+    cards.appendChild(el);
+  }
   // Задачи, которые уже есть и о которых ответ (taskref.js): «↗ название» — щелчок ведёт к строке в списке.
   taskRefsOf(refs).forEach((r, i) => {
     const el = taskRefCard(r);
@@ -634,7 +650,8 @@ function say(text, { kind = "", label = "", buttons = [], emotion = "neutral", m
           else if (m[3] === "done") { popTone(3); reactEv("habit_bubble_done"); } else if (m[3] === "skipped") { popTone(-5, { vol: 0.2, soft: true }); reactEv("habit_bubble_skip"); }
           const r = await maid.api("POST", `/api/habits/${m[1]}/mark`, { status: m[3], day: m[2] });
           if (multi && (r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need))) { popTone(3); reactEv("habit_bubble_done"); }
-          say(r.text, { ms: 5000 });
+          const full = m[3] === "done" && (!multi || r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need));
+          say(r.text, { ms: full ? 3500 : 5000, block: full ? habitDayBlock(Number(m[1]), m[2]) : "" });
           maid.changed();
         } else if ((m = x.data.match(/^trait:(\d+):(yes|no)$/))) {
           // Закономерность из уведомления: добавить в дебафы профиля или нет.
@@ -2527,7 +2544,76 @@ function startButtons(n) {
   // Вечерний итог: цифры — в левой панели (кнопка «Итог дня ←», в воскресенье — «Итог недели ←»; облачко не закрывает).
   if (n.kind === "evening") return [...(n.buttons ?? []), { text: `${data?.day && lpWeekday(data.day) === "вс" ? "Итог недели" : "Итог дня"} ←`, run: lpSummaryFetch, keep: true }];
   if (n.buttons?.length || !/^⏰ Пора:/.test(n.text)) return n.buttons ?? [];
-  return [{ text: "👌 Окей", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }];
+  // «Иду» — ответ, как прежний «Окей»; «+10 мин» — напомнить ещё раз через 10 минут (сам план не двигается; решение владельца 44).
+  return [{ text: "Иду", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
+}
+
+/** Письмо с сервера — облачком: метка вида, «Пора» — крупным временем, вопрос о привычке — с серией квадратиками. */
+function sayNotice(n, emotion = n.emotion) {
+  const buttons = startButtons(n);
+  const block = habitAskBlock(n);
+  // Серия квадратиками — «(серия 5 🔥)» в тексте уже не нужна.
+  const text = block ? ibShown(n).replace(/\s*\(серия \d+ 🔥\)/, "") : ibShown(n);
+  say(text, { label: noticeLabel(n), hero: poraHero(n), block, buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+}
+/** «⏰ Пора: 19:00–20:00 — Йога» → крупное «19:00», «Йога», ниже «1 ч · следующий план в 21:00». Не «Пора» — null. */
+function poraHero(n) {
+  const m = /^⏰ Пора: (\d{1,2}:\d{2})(?:–(\d{1,2}:\d{2}))? — ([^\n]+)$/.exec(n.text ?? "");
+  if (!m) return null;
+  const sub = [];
+  if (m[2]) {
+    const [a, b] = [m[1], m[2]].map((t) => t.split(":").map(Number)).map(([h, mm]) => h * 60 + mm);
+    if (b > a) sub.push(durText(b - a));
+  }
+  const next = (data?.events ?? []).find((e) => e.time && e.time > m[1] && (!e.status || e.status === "active"));
+  if (next) sub.push(`следующий план в ${next.time}`);
+  return { time: m[1], title: m[3], sub: sub.join(" · ") };
+}
+/** «1 ч», «45 мин», «1 ч 30 мин». */
+function durText(min) {
+  const h = Math.floor(min / 60), mm = min % 60;
+  return [h ? `${h} ч` : "", mm ? `${mm} мин` : ""].filter(Boolean).join(" ");
+}
+/** «+10 мин» у «Пора»: план затихает на 10 минут (горящая плашка тоже), потом облачко «Пора» приходит снова — если план ещё не отмечен.
+ *  Таймер живёт в окне виджета: перезапуск программы его сбрасывает. */
+function poraSnooze(n) {
+  reactEv("plan_snooze");
+  const started = (data?.events ?? []).filter((e) => e.time && minutesUntil(e) <= 0);
+  const hit = started.filter((e) => (n.text ?? "").includes(e.title));
+  for (const e of hit.length ? hit : started.slice(-1)) quench(e, Date.now() + PORA_SNOOZE_MIN * 60000);
+  setTimeout(() => {
+    const open = (data?.events ?? []).some((e) => (n.text ?? "").includes(e.title) && (!e.status || e.status === "active"));
+    if (open) sayNotice(n);
+  }, PORA_SNOOZE_MIN * 60000);
+}
+const PORA_SNOOZE_MIN = 10;
+/** Вопрос о привычке: серия квадратиками до недели («5 дней подряд · ещё 2 — и неделя»), сегодняшний пульсирует; дальше — полоса
+ *  до 30 и 100 дней. Серия — с сервера (data.habits[].streak); серии нет — блока нет. */
+function habitAskBlock(n) {
+  const b = (n.buttons ?? []).map((x) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(x.data ?? "")).find(Boolean);
+  const h = b && (data?.habits ?? []).find((x) => x.id === Number(b[1]));
+  const s = Number(h?.streak) || 0;
+  if (!s) return "";
+  const goal = s < 7 ? 7 : s < 30 ? 30 : 100;
+  const left = goal - s;
+  const words = `${s} ${plural(s, "день", "дня", "дней")} подряд${left > 0 ? ` · ещё ${left} — и ${goal === 7 ? "неделя" : `${goal} дней`}` : ""}`;
+  const cells = goal === 7
+    ? `<div class="b-cells">${Array.from({ length: 7 }, (_, i) => `<i class="${i < s ? "on" : i === s ? "now" : ""}"></i>`).join("")}</div>`
+    : `<div class="b-bar"><i data-w="${Math.round((s / goal) * 100)}%"></i></div>`;
+  return `${cells}<div class="b-note">${words}</div>`;
+}
+/** После «Да» за сегодня: «сегодня уже 7 из 8» полосой (доезжает с 6 до 7) и «осталась одна: …». Не сегодня или привычек нет — пусто. */
+function habitDayBlock(id, day) {
+  if (!data?.habits?.length || day !== data.day) return "";
+  const all = data.habits;
+  // До ответа эта привычка не сделана (данные могли уже обновиться) — «было» без неё, «стало» с ней.
+  const done = new Set(all.filter((h) => h.status === "done" && h.id !== id).map((h) => h.id));
+  const was = done.size;
+  done.add(id);
+  const left = all.filter((h) => !done.has(h.id) && h.status !== "skipped");
+  const w = (k) => Math.round((k / all.length) * 100);
+  return `<div class="b-bar grow"><i data-from="${w(was)}%" data-w="${w(done.size)}%"></i></div>`
+    + `<div class="b-note">Сегодня уже ${done.size} из ${all.length}${left.length === 1 ? ` · осталась одна: ${esc(left[0].title)}` : ""}</div>`;
 }
 
 // Лента уведомлений: что ушло в Telegram — показать и здесь, с кнопками.
@@ -2548,8 +2634,7 @@ async function pollNotices() {
       // Спит (человека нет) — не будит и не звенит: перескажет, когда он вернётся.
       if (napping) { missed.push(n); continue; }
       unheardAt = Date.now();
-      const buttons = startButtons(n);
-      say(ibShown(n), { label: noticeLabel(n), buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+      sayNotice(n, emotion);
     }
   } catch {
     /* нет связи — молчим */

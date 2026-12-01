@@ -272,6 +272,27 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble[data-kind="party"] { box-shadow: 0 0 0 2px #f2c14e, 0 10px 28px rgba(0,0,0,.3); }
 .bubble[data-kind="party"] .b-label::before { background: #f2c14e; }
 @media (prefers-reduced-motion: reduce) { .bubble[data-kind="error"] { animation: none; } }
+/* «Пора» (ревью облачков, макет 10): время 26 px, название рядом, строка о плане мельче. */
+.b-hero { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.b-time { font-size: 26px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.b-what { min-width: 0; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-sub { margin-top: 2px; font-size: 11.5px; color: #6d6780; }
+/* Блок данных под фразой: серия привычки квадратиками (зажигаются по одному, сегодняшний пульсирует) и полоса дня. */
+.b-block { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; animation: cardIn .3s ease both; }
+.b-cells { display: flex; gap: 4px; }
+.b-cells i { width: 14px; height: 14px; border-radius: 4px; background: #ece9f3; }
+.b-cells i.on { background: #4fd09a; animation: cellOn .25s ease-out both; }
+.b-cells i.now { box-shadow: inset 0 0 0 1.5px #4fd09a; animation: cellNow 1.4s ease-in-out infinite; }
+.b-cells i:nth-child(2) { animation-delay: .07s; } .b-cells i:nth-child(3) { animation-delay: .14s; } .b-cells i:nth-child(4) { animation-delay: .21s; }
+.b-cells i:nth-child(5) { animation-delay: .28s; } .b-cells i:nth-child(6) { animation-delay: .35s; } .b-cells i:nth-child(7) { animation-delay: .42s; }
+@keyframes cellOn { from { opacity: 0; transform: scale(.4); } }
+@keyframes cellNow { 50% { box-shadow: inset 0 0 0 1.5px #4fd09a, 0 0 0 3px rgba(79, 208, 154, .25); } }
+.b-bar { height: 6px; border-radius: 3px; background: #ece9f3; overflow: hidden; }
+.b-bar i { display: block; height: 100%; width: var(--w, 0%); border-radius: 3px; background: #4fd09a; }
+.b-bar.grow i { animation: barGrow .9s cubic-bezier(.3, .8, .3, 1) both; }
+@keyframes barGrow { from { width: var(--from, 0%); } }
+.b-note { font-size: 11.5px; color: #6d6780; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .b-cells i, .b-bar i, .b-block { animation: none !important; } }
 .bubble-text { max-height: 220px; overflow: auto; white-space: pre-wrap; }
 /* Строки плана в облачке (widget.js, planRows): время колонкой, «весь день» — серым и мельче. */
 .plan-list { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 2px; white-space: normal; }

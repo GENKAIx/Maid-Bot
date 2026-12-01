@@ -200,12 +200,12 @@ function stand(fail = false) {
 
   // Ответ «Сделал» в облачке (habit:ID:день:done): у ×N сервер ставит одну отметку — праздник только при набранной норме.
   {
-    const bub = widget.match(/\n          \/\/ ×N \(«Пить воду» ×5\)[^]*?say\(r\.text, \{ ms: 5000 \}\);/)?.[0] ?? "";
+    const bub = widget.match(/\n          \/\/ ×N \(«Пить воду» ×5\)[^]*?say\(r\.text, \{ ms: full [^\n]*\);/)?.[0] ?? "";
     check(bub, "в ответе облачка нет ветки для ×N");
     const run = async (habits, reply, kind = "done") => {
       const log = { tones: [], reacts: [] };
       const bx = { data: { habits }, m: [null, "5", "2026-11-28", kind], Number, Math, Infinity, log,
-        popTone: (x) => log.tones.push(x), react: (x) => log.reacts.push(x), say: () => {},
+        popTone: (x) => log.tones.push(x), react: (x) => log.reacts.push(x), say: () => {}, habitDayBlock: () => "",
         maid: { api: async () => reply, changed: () => {} } };
       vm.createContext(bx);
       await vm.runInContext(`${rinaSrc}${helpers}\n(async () => { ${bub} })()`, bx);
