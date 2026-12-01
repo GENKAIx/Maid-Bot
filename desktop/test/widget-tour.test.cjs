@@ -67,9 +67,22 @@ try {
   c.tourSeen(ls);
   check(c.tourDue(ls) === false, "после показа экскурсия положена снова");
   check(c.tourDue({ getItem: () => { throw new Error("нет доступа"); } }) === false, "без localStorage экскурсия лезет каждый запуск");
+  // 02.12.2026: после входа на новом ПК (или в другой папке настроек) экскурсия начиналась снова. Аккаунт, что её уже видел
+  // (сервер: /api/today tour_seen, шаг 49), не получает её и на чистом хранилище.
+  check(c.tourDue({ getItem: () => null, setItem() {} }, true) === false, "аккаунт уже видел экскурсию — а на новом ПК она снова");
+  check(c.tourDue({ getItem: () => null, setItem() {} }, false) === true, "новый аккаунт на новом ПК — экскурсия не положена");
 } catch (e) {
   check(false, `tourDue оборвался: ${e?.stack ?? e}`);
 }
+
+// Начавшаяся экскурсия отмечается и на аккаунте (POST /api/settings tour_seen), отметка аккаунта гасит её до старта.
+check(/\/api\/settings", \{ tour_seen: 1 \}/.test(tour), "начатая экскурсия не отмечается на аккаунте");
+check(/tourDue\(localStorage, data\.tour_seen/.test(tour), "первый запуск не сверяется с отметкой аккаунта");
+// Экскурсия по кнопке сайта «Виджет» (полная версия): preload-app.js tour → main.js app:widget-tour → окно виджета «tour».
+const preloadApp = read("src/preload-app.js");
+check(/tour: \(\) => ipcRenderer\.invoke\("app:widget-tour"\)/.test(preloadApp), "у сайта нет запуска экскурсии (preload-app.js)");
+const tourIpc = main.match(/ipcMain\.handle\("app:widget-tour"[^]*?\n\}\);/)?.[0] ?? "";
+check(/fromApp\(e\)/.test(tourIpc) && /send\("tour"\)/.test(tourIpc), "app:widget-tour не проверяет окно или не шлёт виджету «tour»");
 
 // Пока идёт экскурсия, облачко — её: прочие реплики и вопросы-хвосты молчат (уведомления копятся в ящике).
 check(/^let touring = false;/m.test(widget), "в widget.js нет touring");

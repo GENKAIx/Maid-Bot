@@ -188,6 +188,8 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     // «Перекрасить Рину»: в каком цвете виджет ПК показывает её анимации (desktop/renderer/look.js) — с каждым опросом.
     maid_hair: u.maid_hair,
     maid_eyes: u.maid_eyes,
+    // Экскурсию виджета этот аккаунт уже видел (шаг 49): виджет сам её не начинает, даже на новом ПК.
+    tour_seen: u.tour_seen === 1,
     // «О вас» (you.ts): как обращаться в готовых репликах виджета, подъём и отбой — для сна на ПК (одни на все компьютеры).
     call: addressWord(u),
     // wake — час (виджеты до 0.1.83 знают только его), wake_at — подъём с минутами «06:30» (с 20.11.2026).
@@ -890,6 +892,8 @@ export function createApi(deps: ApiDeps) {
         // Вид программ (шаг 47, «Обзор → Компьютер»): весь список целиком, ключ — appKey программы (web/src/pckinds.ts).
         app_kinds: z.record(z.string().min(1).max(80), z.enum(["work", "other", "fun", "game"]))
           .refine((r) => Object.keys(r).length <= 500, "не больше 500 программ").transform((r) => JSON.stringify(r)).optional(),
+        // Экскурсия виджета началась (шаг 49): дальше виджет на любом ПК её сам не начинает.
+        tour_seen: z.coerce.number().int().min(0).max(1).optional(),
       }), await readJson(req));
       if (b.event_reminders !== undefined) b.event_reminders = remindText(b.event_reminders);
       if ((b.habit_last ?? u.habit_last) <= (b.habit_first ?? u.habit_first)) throw new HttpError(400, "второй вопрос про привычки — позже первого");

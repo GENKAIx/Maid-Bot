@@ -52,6 +52,8 @@ interface Bridge {
   // [Тест] громкости: виджет по очереди играет свои звуки (main.js app:widget-sound-test). В прежних версиях нет — тогда нет и
   // строки «Громкость»: прежняя программа громкость не знает.
   soundTest?(): Promise<{ ok: boolean; reason?: "mute" | "hidden" } | null>;
+  // «Пройти экскурсию» (02.12.2026): виджет на экран и экскурсия по нему (main.js app:widget-tour). В прежних версиях нет — нет и строки.
+  tour?(): Promise<{ ok: boolean } | null>;
 }
 interface Upd { version: string; status: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error" | "dev"; next?: string; percent?: number; error?: string }
 /** Подсказка под «Версия программы» по состоянию обновления. */
@@ -720,6 +722,8 @@ export function Widget() {
             side={<Toggle label="Виджет на рабочем столе" on={p.show !== false} set={(show) => save({ show })} />} />
           {p.show !== false && <Setting title="Не видно виджета" hint="Вернуть его на экран поверх окон"
             side={<button onClick={() => { void save({ show: true }); say({ text: "Виджет снова на экране." }); }}>Показать снова</button>} />}
+          {bridge.tour && <Setting title="Экскурсия по виджету" hint="Горничная заново покажет, где что на панели"
+            side={<button onClick={() => { void bridge.tour!().then((r) => say(r?.ok ? { text: "Экскурсия началась — смотрите на виджет." } : { text: "Не получилось: перезапустите программу «Горничная».", bad: true })).catch(() => say({ text: "Не получилось: перезапустите программу «Горничная».", bad: true })); }}>Пройти экскурсию</button>} />}
           <Setting title="Непрозрачность панели" hint="Насколько сквозь панель видно рабочий стол"
             side={<div className="wp-range"><input type="range" min={0.4} max={1} step={0.02} value={opacity} aria-label="Непрозрачность панели" onChange={(e) => setOpacity(Number(e.target.value))}
               onPointerUp={() => save({ opacity })} onKeyUp={() => save({ opacity })} /><b className="wp-val">{Math.round(opacity * 100)}%</b></div>} />

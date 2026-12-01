@@ -1,11 +1,15 @@
 // Экскурсия при первом запуске: горничная по очереди подсвечивает кнопки виджета (кольцо вокруг, остальное панели притушено)
 // и объясняет облачком, в конце знакомится — дата рождения и рост в профиль, «о себе» уходит ей обычным сообщением — и даёт
-// ссылку на «Возможности». Один раз на компьютере (localStorage maid.tour), повторить — пункт «Экскурсия» в трее.
+// ссылку на «Возможности». Один раз: отметка на компьютере (localStorage maid.tour) и с 02.12.2026 на аккаунте (users.tour_seen,
+// /api/today tour_seen) — после входа на новом ПК или в другой папке настроек сама больше не начинается. Повторить — пункт
+// «Экскурсия» в трее или кнопка «Пройти экскурсию» в разделе «Виджет» полной версии (main.js app:widget-tour).
 // Пока идёт — облачко её: прочие реплики молчат (say, touring), хвосты не спрашивают (tails.js), уведомления копятся в ящике.
 
 const TOUR_KEY = "maid.tour";
-/** Положена ли экскурсия: на этом компьютере не было — да; localStorage недоступен — нет (иначе лезла бы на каждом запуске). */
-function tourDue(ls = localStorage) {
+/** Положена ли экскурсия: аккаунт её уже видел (seen — tour_seen с сервера) — нет; на этом компьютере не было — да; localStorage
+ *  недоступен — нет (иначе лезла бы на каждом запуске). */
+function tourDue(ls = localStorage, seen = false) {
+  if (seen) return false;
   try { return ls.getItem(TOUR_KEY) !== "1"; } catch { return false; }
 }
 function tourSeen(ls = localStorage) {
@@ -45,6 +49,8 @@ function startTour(first = false) {
   if (first) maid.track?.("onboarding.tour.start");
   tourAbout = tourSaveError = "";
   tourSeen();
+  // Отметка и на аккаунте: на другом ПК сама больше не начнётся. Не вышло (нет связи) — не страшно, отметка ПК уже стоит.
+  if (data && !data.tour_seen) maid.api("POST", "/api/settings", { tour_seen: 1 }).then(() => { data.tour_seen = true; }).catch(() => {});
   if (collapsed) { autoOpened = false; foldAnimated(false); }
   hideClock();
   tourStep(0);
@@ -172,7 +178,11 @@ maid.on("tour", () => {
 
 // Первый запуск: когда данные пришли, горничная не спит и облачко свободно (раньше хвостов — tails.js ждёт 6 с).
 setTimeout(function waitTour() {
-  if (!tourDue()) return;
-  if (!data || napping || !$("#bubble").classList.contains("hidden")) return setTimeout(waitTour, 3000);
+  if (!data) return setTimeout(waitTour, 3000); // отметку аккаунта узнаём из данных — до них не решаем
+  if (!tourDue(localStorage, data.tour_seen === true)) {
+    if (data.tour_seen) tourSeen(); // аккаунт видел — отметить и этот ПК
+    return;
+  }
+  if (napping || !$("#bubble").classList.contains("hidden")) return setTimeout(waitTour, 3000);
   startTour(true);
 }, 4000);

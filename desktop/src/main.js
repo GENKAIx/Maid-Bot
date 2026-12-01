@@ -1561,6 +1561,19 @@ ipcMain.handle("app:widget-sound-test", (e) => {
   widget.webContents.send("sound-test");
   return { ok: true };
 });
+// «Пройти экскурсию» из раздела «Виджет» полной версии (02.12.2026): виджет на экран и экскурсия, как пункт «Экскурсия» в трее.
+// Выключенный виджет включается (toggleWidget) — экскурсия, когда его окно загрузится и получит данные.
+ipcMain.handle("app:widget-tour", (e) => {
+  if (!fromApp(e)) return null;
+  if (widget && !widget.isDestroyed()) {
+    widget.showInactive();
+    widget.webContents.send("tour");
+  } else {
+    toggleWidget(true);
+    widget?.webContents.once("did-finish-load", () => setTimeout(() => widget?.webContents.send("tour"), 3000));
+  }
+  return { ok: true };
+});
 ipcMain.handle("app:widget-reset", (e) => {
   if (fromApp(e)) resetWidgetPlace();
 });

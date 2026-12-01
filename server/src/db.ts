@@ -862,6 +862,12 @@ ALTER TABLE users ADD COLUMN app_kinds TEXT NOT NULL DEFAULT '';
   `
 ALTER TABLE activity ADD COLUMN hours_json TEXT NOT NULL DEFAULT '[]';
 `,
+  // Шаг 49: экскурсия виджета пройдена (02.12.2026) — помнит аккаунт, а не только хранилище окна на одном ПК: новый ПК, переустановка,
+  // другая папка настроек больше не показывают её снова. Все прежние аккаунты виджет уже видели — им 1; новым — 0.
+  `
+ALTER TABLE users ADD COLUMN tour_seen INTEGER NOT NULL DEFAULT 0;
+UPDATE users SET tour_seen = 1;
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -995,6 +1001,8 @@ export interface User {
   weight_goal: number | null;
   /** Вид программ в «Обзоре → Компьютер» (шаг 47): JSON { ключ программы: work | other | fun | game } или пусто. */
   app_kinds: string;
+  /** Экскурсия виджета пройдена (шаг 49): 1 — виджет больше не начинает её сам; повторить — трей или сайт «Виджет». */
+  tour_seen: number;
   /** Платный доступ (шаг 27, access.ts): '' | friend | trial | paid | free. */
   plan: string;
   /** Конец пробы или оплаченного месяца (ISO); null — нет срока. */
@@ -1313,6 +1321,7 @@ export const USER_RESET = {
   name: "", persona: "strict", morning_time: "09:00", tomorrow_time: "20:00", evening_time: "22:00", event_lead_min: 60, game_alerts: 1,
   game_first_min: 120, game_every_min: 120, event_reminders: "", habit_first: "12:00", habit_last: "23:00", maid_hair: "red", maid_eyes: "violet",
   address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1, steps_goal: 10000, weight_goal: null, app_kinds: "",
+  tour_seen: 0,
 } as const satisfies Partial<Record<keyof User, string | number | null>>;
 export const USER_KEEP = [
   "id", "login", "password_hash", "chat_id", "tz", "created_at", "plan", "access_until", "tg_user_id", "sub_charge_id", "sub_canceled",

@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld("maidDesktop", {
   resetWidget: () => ipcRenderer.invoke("app:widget-reset"),
   // [Тест] громкости: виджет играет свои звуки по очереди → { ok, reason?: "mute" | "hidden" } (main.js app:widget-sound-test).
   soundTest: () => ipcRenderer.invoke("app:widget-sound-test"),
+  // «Пройти экскурсию» (раздел «Виджет»): виджет показывается и начинает экскурсию → { ok } (main.js app:widget-tour).
+  tour: () => ipcRenderer.invoke("app:widget-tour"),
   general: () => ipcRenderer.invoke("app:general-get"),
   saveGeneral: (patch) => ipcRenderer.invoke("app:general-set", patch),
   // Обновление программы с сервера (updates.js): состояние, проверить, обновить; onUpdate — подписка, возвращает отписку.
