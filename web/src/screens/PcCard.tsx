@@ -101,7 +101,7 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
           )}
           {showRose
             ? <HourRose h={hours.h} center={hours.n === 1 ? dayWords(hours.days[0]).split(",")[0] : "в среднем"} />
-            : <KindRing sums={view.sums} k={k} sub={perDay ? "в среднем за день" : "за компьютером"} />}
+            : <KindRing sums={view.sums} k={k} />}
           {mode === "hours" && hoursAll.n > 0 && !hours.n && <p className="muted small pc-nohours">В этот день часы ещё не писались — показано кольцо.</p>}
           {showRose && hours.n < view.n && <p className="muted small pc-nohours">Часы есть за {hours.n} дн. из {view.n}: роза — по ним.</p>}
         </div>
@@ -156,8 +156,9 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
   );
 }
 
-/** Кольцо суток: целый круг — 24 ч, дуги видов по часовой с полуночи, пустое — не за компьютером; в центре — время за ПК. */
-function KindRing({ sums, k, sub }: { sums: KindSums; k: number; sub: string }) {
+/** Кольцо суток: целый круг — 24 ч, дуги видов по часовой с полуночи, пустое — не за компьютером. Центр пустой (02.12.2026:
+ *  время за ПК не влезало в кольцо и повторяло крупную цифру рядом). */
+function KindRing({ sums, k }: { sums: KindSums; k: number }) {
   const r = 15.9155; // длина окружности 100
   let from = 0;
   const arcs = KINDS.filter((q) => sums[q] > 0).map((q) => {
@@ -172,8 +173,6 @@ function KindRing({ sums, k, sub }: { sums: KindSums; k: number; sub: string }) 
       aria-label={`За компьютером ${dur(sums.total / k)} из 24 часов: ${KINDS.filter((q) => sums[q]).map((q) => `${KIND_TITLE[q].toLowerCase()} ${dur(sums[q] / k)}`).join(", ")}`}>
       <circle cx="21" cy="21" r={r} fill="none" stroke="var(--ring-bg)" strokeWidth="5" />
       {arcs}
-      <text x="21" y="21" textAnchor="middle" className="pc-ring-t">{dur(sums.total / k)}</text>
-      <text x="21" y="26" textAnchor="middle" className="pc-ring-s">{sub}</text>
     </svg>
   );
 }
