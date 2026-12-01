@@ -129,6 +129,21 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
 .cal .c.none { background: repeating-linear-gradient(135deg, var(--a-ring) 0 4px, transparent 4px 8px); }
 .cal .c.today { outline: 2px solid var(--a-accent); outline-offset: 1px; }
 .cal .c span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ringrow { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; align-items: center; margin-top: 14px; }
+.rleg { list-style: none; margin: 0; padding: 0; }
+.rleg li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto 42px; gap: 10px; align-items: center; padding: 6px 4px; border-radius: 8px; font-size: 14px; cursor: default; }
+.rleg li:hover { background: var(--a-panel2); }
+.rleg b { font-variant-numeric: tabular-nums; } .rleg em { font-style: normal; color: var(--a-muted); text-align: right; font-size: 12.5px; }
+.dz path, .tile { transition: opacity .15s; } .dim { opacity: .18; }
+.minis { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.minis.two { grid-template-columns: repeat(2, minmax(0, 120px)); }
+.mini { text-align: center; font-size: 11.5px; color: var(--a-muted); min-width: 0; }
+.mini svg { max-width: 90px; margin: 0 auto; } .mini.fut { opacity: .5; }
+.tmap { position: relative; width: 100%; border-radius: 12px; overflow: hidden; }
+.tile { position: absolute; padding: 6px 8px; background: var(--c); border: 2px solid var(--a-panel); border-radius: 10px; overflow: hidden; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 1px; }
+.tile b { font-size: 14px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile span { font-size: 12px; opacity: .92; white-space: nowrap; } .tile small { font-size: 11px; opacity: .8; }
+.vtabs .new { font-size: 10px; font-weight: 700; color: #6fdca4; background: #173a2a; border-radius: 5px; padding: 0 5px; vertical-align: 1px; }
 .streak { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
 /* вариант D */
 .say { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -162,6 +177,9 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
   .card { padding: 14px; }
   .cal { gap: 3px; } .cal .c { padding: 2px 3px; border-radius: 6px; } .cal .c span { display: none; }
   .vtabs button small { display: none; }
+  .ringrow { grid-template-columns: 1fr; gap: 8px; }
+  .minis { gap: 2px; }
+  .tile { padding: 3px 5px; border-radius: 7px; } .tile b { font-size: 12px; }
   .ctl { position: static; }
 }
 </style>
@@ -171,8 +189,8 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
   <div class="hero">
     <div>
       <div class="kick">Ревью · 1 декабря 2026 · только макет, код программы не менялся</div>
-      <h1>Обзор → Компьютер: четыре новых вида</h1>
-      <p>Сейчас страница честно показывает цифры, но не отвечает на простые вопросы: «много это или мало?», «на что ушло время?», «стало лучше или хуже?». Ниже — четыре варианта, каждый живой: переключайте День / Неделя / Месяц и «сколько данных».</p>
+      <h1>Обзор → Компьютер: семь новых видов</h1>
+      <p>Сейчас страница честно показывает цифры, но не отвечает на простые вопросы: «много это или мало?», «на что ушло время?», «стало лучше или хуже?». Ниже — семь вариантов (Д, Е, Ж добавлены во второй версии; в А за один день теперь кольцо), каждый живой: переключайте День / Неделя / Месяц и «сколько данных».</p>
       <div class="probs">
         <div><b>«за ПК в день» при одном дне</b>Похоже на среднее, хотя день всего один.</div>
         <div><b>Месяц почти пустой</b>30 серых пустых столбиков и один настоящий.</div>
@@ -210,6 +228,9 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
           <button data-v="B" aria-pressed="false">Б · Лента суток<small>когда и сколько</small></button>
           <button data-v="C" aria-pressed="false">В · Цели и серии<small>лимит на игры</small></button>
           <button data-v="D" aria-pressed="false">Г · Рина рассказывает<small>выводы и факты</small></button>
+          <button data-v="E" aria-pressed="false">Д · Кольцо <span class="new">новое</span><small>круговая диаграмма</small></button>
+          <button data-v="F" aria-pressed="false">Е · Плитки <span class="new">новое</span><small>площадь = время</small></button>
+          <button data-v="G" aria-pressed="false">Ж · Циферблат <span class="new">новое</span><small>сутки по кругу</small></button>
         </div></div>
       <div><span class="lbl">Данные</span>
         <div class="seg" id="dseg">
@@ -238,22 +259,22 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
   <section>
     <h2>Сравнение вариантов</h2>
     <div class="tbl-wrap"><table>
-      <tr><th></th><th>А · Итог словами</th><th>Б · Лента суток</th><th>В · Цели и серии</th><th>Г · Рина рассказывает</th></tr>
-      <tr><td>Понятно с первого взгляда</td><td class="yes">да: одна фраза + сравнение</td><td class="part">картинка понятна, вывод — сам</td><td class="yes">да: «в норме / перебор»</td><td class="yes">да, но длиннее читать</td></tr>
-      <tr><td>Интересно возвращаться</td><td class="part">средне</td><td class="yes">видно свой режим</td><td class="yes">серии, хочется не сорвать</td><td class="yes">каждый день новый текст</td></tr>
-      <tr><td>Пустой месяц</td><td class="yes">«копим данные» + точки дней</td><td class="part">почти пустая карта часов</td><td class="yes">календарь сам по себе красивый</td><td class="yes">Рина объясняет</td></tr>
-      <tr><td>Данные</td><td class="yes">все уже есть</td><td class="no">нужен новый сбор по времени</td><td class="yes">есть; нужна настройка цели</td><td class="part">есть; перерывы — после сбора</td></tr>
-      <tr><td>Работы</td><td>мало–средне (экран + словарь групп)</td><td>много (сборщик, сервер, экран)</td><td>средне (настройка + календарь)</td><td>средне (тексты-шаблоны)</td></tr>
+      <tr><th></th><th>А · Итог словами</th><th>Б · Лента суток</th><th>В · Цели и серии</th><th>Г · Рина рассказывает</th><th>Д · Кольцо</th><th>Е · Плитки</th><th>Ж · Циферблат</th></tr>
+      <tr><td>Понятно с первого взгляда</td><td class="yes">да: одна фраза + сравнение</td><td class="part">картинка понятна, вывод — сам</td><td class="yes">да: «в норме / перебор»</td><td class="yes">да, но длиннее читать</td><td class="yes">да, привычная «пицца»</td><td class="part">главное — да, мелкое теряется</td><td class="part">красиво, нужно привыкнуть</td></tr>
+      <tr><td>Интересно возвращаться</td><td class="part">средне</td><td class="yes">видно свой режим</td><td class="yes">серии, хочется не сорвать</td><td class="yes">каждый день новый текст</td><td class="part">средне; месяц из колец — мило</td><td class="part">средне</td><td class="yes">видно привычки</td></tr>
+      <tr><td>Пустой месяц</td><td class="yes">«копим данные» + точки дней</td><td class="part">почти пустая карта часов</td><td class="yes">календарь сам по себе красивый</td><td class="yes">Рина объясняет</td><td class="yes">пунктирные кольца</td><td class="yes">плитки за один день</td><td class="part">одна дуга</td></tr>
+      <tr><td>Данные</td><td class="yes">все уже есть</td><td class="no">нужен новый сбор по времени</td><td class="yes">есть; нужна настройка цели</td><td class="part">есть; перерывы — после сбора</td><td class="yes">все уже есть</td><td class="yes">все уже есть</td><td class="no">нужен новый сбор по времени</td></tr>
+      <tr><td>Работы</td><td>мало–средне (экран + словарь групп)</td><td>много (сборщик, сервер, экран)</td><td>средне (настройка + календарь)</td><td>средне (тексты-шаблоны)</td><td>мало–средне</td><td>средне</td><td>много (как Б)</td></tr>
     </table></div>
     <div class="rec">
-      <h3>Совет: А как основа + цель из В + одна фраза Рины из Г</h3>
-      <p style="margin:0;color:var(--soft)">Вариант А решает все четыре проблемы на данных, которые уже есть. Из В взять одну цель «игры не больше N ч» и серию дней — это даёт повод заходить. Из Г — одну строку Рины над итогом вместо целого блока. Лента суток (Б) — красивая, но сначала нужно научить сборщик запоминать время; это отдельная задача на потом.</p>
+      <h3>Совет: А с кольцом за день + цель из В + одна фраза Рины из Г</h3>
+      <p style="margin:0;color:var(--soft)">Вариант А решает все четыре проблемы на данных, которые уже есть. Из В взять одну цель «игры не больше N ч» и серию дней — это даёт повод заходить. Из Г — одну строку Рины над итогом вместо целого блока. Кольцо (Д) встроено в А для режима «День» — это и есть круговая диаграмма; если хочется больше картинки, вместо А можно взять Д целиком. Плитки (Е) — хорошая замена списку программ, когда программ много. Лента суток (Б) и циферблат (Ж) — красивые, но сначала нужно научить сборщик запоминать время; это отдельная задача на потом.</p>
       <ol>
         <li>Понятные имена и группы (словарь) + «Прочее» вместо «?».</li>
         <li>Итог фразой и сравнение со вчера / обычным днём; «в день» только когда дней больше одного.</li>
         <li>Месяц при малом числе данных — «копим данные» вместо пустых столбиков.</li>
         <li>Цель на игры и серия дней в норме.</li>
-        <li>Потом: сбор отрезков по времени → лента суток и перерывы.</li>
+        <li>Потом: сбор отрезков по времени → лента суток или циферблат и перерывы.</li>
       </ol>
     </div>
   </section>
@@ -382,7 +403,7 @@ function groupList(a, perDay) {
   const k = perDay > 1 ? perDay : 1;
   return GORDER.filter((g) => a.g[g]).sort((x, y) => a.g[y] - a.g[x]).map((g, i) => {
     const apps = Object.keys(a.apps).filter((x) => APPS[x].g === g).sort((x, y) => a.apps[y] - a.apps[x]);
-    return `<div class="grp${i === 0 ? " open" : ""}"><div class="grp-h">${gIcon(g)}<span class="nm">${GROUPS[g].t}</span><span class="muted small">${apps.length} прогр.</span><span class="tm">${dur(a.g[g] / k)}</span><span class="pc">${pct(a.g[g], a.total)}%</span><span class="car">›</span></div>
+    return `<div class="grp${i === 0 ? " open" : ""}"><div class="grp-h" data-hg="${g}">${gIcon(g)}<span class="nm">${GROUPS[g].t}</span><span class="muted small">${apps.length} прогр.</span><span class="tm">${dur(a.g[g] / k)}</span><span class="pc">${pct(a.g[g], a.total)}%</span><span class="car">›</span></div>
       <ul>${apps.map((x) => `<li>${aIcon(x)}<span>${APPS[x].t}<small>${APPS[x].s}</small></span><span class="t">${dur(a.apps[x] / k)}</span></li>`).join("")}</ul></div>`;
   }).join("");
 }
@@ -419,8 +440,8 @@ function viewA(p) {
   let head, chips;
   if (one) {
     const usual = agg(Array.from({ length: 7 }, (_, i) => addD(TODAY, -1 - i)));
-    head = `Сегодня за компьютером <em>${dur(a.total)}</em>, больше всего — ${GROUPS[top].t.toLowerCase()}${a.g.game ? `, игры — ${dur(a.g.game)}` : ""}.`;
-    chips = delta(a.total, pa.n ? pa.total : 0, "чем вчера") + delta(a.total, usual.n ? usual.avg : 0, "чем обычно") + delta(a.g.game, usual.n ? usual.gavg : 0, "игр, чем обычно");
+    head = `Сегодня за компьютером <em>${dur(a.total)}</em>, больше всего — ${GROUPS[top].t.toLowerCase()}${a.g.game && top !== "game" ? `, игры — ${dur(a.g.game)}` : ""}.`;
+    chips = delta(a.total, pa.n ? pa.total : 0, "чем вчера") + delta(a.total, usual.n ? usual.avg : 0, "чем обычно") + delta(a.g.game, usual.n ? usual.gavg : 0, "в играх, чем обычно");
   } else {
     head = a.n === 1 ? `Пока есть только один день: <em>${dur(a.total)}</em> за компьютером.` : `В среднем <em>${dur(a.avg)}</em> в день за компьютером, из них игры — ${dur(a.gavg)}.`;
     chips = a.n > 1 ? delta(a.avg, pa.n ? pa.avg : 0, state.r === "week" ? "чем прошлая неделя" : "чем прошлый месяц") + delta(a.gavg, pa.n ? pa.gavg : 0, "игр в день") + `<span class="chip flat">${a.n} дн. с данными</span>` : `<span class="chip flat">«в день» появится, когда дней будет больше одного</span>`;
@@ -429,7 +450,7 @@ function viewA(p) {
   const chart = state.r === "day" ? "" : a.n > 1 ? `<div class="card"><h4>По дням <span class="r">цвет — группа программ</span></h4>${dayBars(p.days)}
     <div class="facts"><div class="fact">Больше всего<b>${dur(by[0].total)}</b>${dname(by[0].d)}</div><div class="fact">Меньше всего<b>${dur(by[by.length - 1].total)}</b>${dname(by[by.length - 1].d)}</div><div class="fact">Без игр<b>${a.list.filter((x) => !x.games).length} дн.</b>из ${a.n}</div></div></div>`
     : `<div class="card">${sparseNote(a, p, "«в день» и сравнение ещё не считаются")}</div>`;
-  return `<div class="card"><div class="big">${head}</div><div class="chips">${chips}</div>${stackBar(a.g, a.total)}</div>
+  return `<div class="card"><div class="big">${head}</div><div class="chips">${chips}</div>${one ? ringLegend(a) : stackBar(a.g, a.total)}</div>
   ${chart}
   <div class="row"><div class="card"><h4>На что ушло время <span class="r">${one || a.n === 1 ? "за день" : "в среднем за день"} · нажмите группу</span></h4>${groupList(a, a.n)}</div>
   <div class="card"><h4>Отходил от компьютера</h4><div class="big">${dur(a.afkAvg)}</div><p class="muted small" style="margin:6px 0 0">${one || a.n === 1 ? "за день" : "в среднем за день"} — экран заблокирован или 3 минуты не трогали мышь. Эти данные уже собираются, но сейчас нигде не показаны.</p>
@@ -560,7 +581,147 @@ function viewD(p) {
   <div class="card"><h4>Как Рина пишет тексты</h4><p class="muted small" style="margin:0">Это не нейросеть, а шаблоны с цифрами (как «Оценка дня»): «больше/меньше, чем вчера», «главная программа», «перебор игр». Тон — как у Рины в облачках. Нужно 15–20 шаблонов, чтобы не повторялась.</p></div>`;
 }
 
+// ---------- круговые диаграммы ----------
+// угол 0 — сверху, по часовой; a1 может быть больше 2π (отрезок через полночь)
+function arc(cx, cy, r0, r1, a0, a1) {
+  if (a1 - a0 >= 2 * Math.PI - 1e-4) a1 = a0 + 2 * Math.PI - 1e-3;
+  const P = (r, a) => `${(cx + r * Math.sin(a)).toFixed(2)} ${(cy - r * Math.cos(a)).toFixed(2)}`;
+  const L = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${P(r1, a0)}A${r1} ${r1} 0 ${L} 1 ${P(r1, a1)}L${P(r0, a1)}A${r0} ${r0} 0 ${L} 0 ${P(r0, a0)}Z`;
+}
+/** Кольцо: parts [{v, c, t, g}], outer — тонкое внешнее кольцо программ. */
+function donut(parts, o = {}) {
+  const S = o.size || 240, c = S / 2, r1 = o.r1 || S * .40, r0 = o.r0 || S * .27, gap = o.gap ?? .014;
+  const tot = parts.reduce((s, x) => s + x.v, 0);
+  let s = `<svg class="dz" viewBox="0 0 ${S} ${S}" style="max-width:${o.max || S}px;margin:0 auto">`;
+  if (!tot) return s + `<circle cx="${c}" cy="${c}" r="${(r0 + r1) / 2}" fill="none" stroke="#352e49" stroke-width="${r1 - r0}" stroke-dasharray="3 4" stroke-opacity=".6"/>${o.center ? `<text x="${c}" y="${c + 4}" text-anchor="middle">${o.center}</text>` : ""}</svg>`;
+  const draw = (list, ra, rb) => { let a = 0; for (const x of list) { const da = x.v / tot * 2 * Math.PI; const g = list.length > 1 ? Math.min(gap, da / 3) : 0;
+    s += `<path data-g="${x.g || ""}" d="${arc(c, c, ra, rb, a + g / 2, a + da - g / 2)}" fill="${x.c}" fill-opacity="${x.op ?? 1}"><title>${x.t}: ${dur(x.v / (o.k || 1))} · ${pct(x.v, tot)}%</title></path>`; a += da; } };
+  draw(parts, r0, r1);
+  if (o.outer) draw(o.outer, r1 + S * .025, r1 + S * .065);
+  if (o.center) s += `<text x="${c}" y="${c + (o.sub ? -2 : 5)}" text-anchor="middle" style="fill:#ece9f5;font-size:${o.cf || S * .085}px;font-weight:760">${o.center}</text>`;
+  if (o.sub) s += `<text x="${c}" y="${c + S * .075}" text-anchor="middle" style="font-size:${S * .048}px">${o.sub}</text>`;
+  return s + `</svg>`;
+}
+const groupParts = (g) => GORDER.filter((k) => g[k]).sort((x, y) => g[y] - g[x]).map((k) => ({ v: g[k], c: GROUPS[k].hex, t: GROUPS[k].t, g: k }));
+function appParts(a, gs) { return gs.flatMap((p) => Object.keys(a.apps).filter((x) => APPS[x].g === p.g).sort((x, y) => a.apps[y] - a.apps[x]).map((x, i) => ({ v: a.apps[x], c: GROUPS[p.g].hex, t: APPS[x].t, g: p.g, op: i % 2 ? .45 : .75 }))); }
+function ringLegend(a, k = 1) {
+  const gs = groupParts(a.g);
+  return `<div class="ringrow">${donut(gs, { size: 200, max: 190, center: dur(a.total / k).replace(" мин", "м"), sub: k > 1 ? "в среднем за день" : "за компьютером", k })}
+    <ul class="rleg">${gs.map((x) => `<li data-hg="${x.g}"><i class="dot" style="background:${x.c}"></i><span>${x.t}</span><b>${dur(x.v / k)}</b><em>${pct(x.v, a.total)}%</em></li>`).join("")}</ul></div>`;
+}
+
+// ---------- вариант Д: кольцо дня ----------
+function miniDonut(d, label) {
+  const v = dayOf(d), fut = d > TODAY;
+  const inner = v ? donut(groupParts(v.g), { size: 90, r0: 25, r1: 38, gap: .03, center: durS(v.total), cf: 14 })
+    : `<svg viewBox="0 0 90 90"><circle cx="45" cy="45" r="31.5" fill="none" stroke="#352e49" stroke-width="13" stroke-dasharray="3 4" stroke-opacity="${fut ? .35 : .8}"/></svg>`;
+  return `<div class="mini${fut ? " fut" : ""}" title="${dname(d)}${v ? ` · ${dur(v.total)}` : fut ? " · впереди" : " · нет данных"}">${inner}<span>${label ?? (state.r === "week" ? WD[d.getDay()] + " " : "") + d.getDate()}</span></div>`;
+}
+function viewE(p) {
+  const a = agg(p.days); if (!a.n) return `<div class="card">Нет данных трекера</div>`;
+  const k = a.n, one = state.r === "day" || a.n === 1;
+  const gs = groupParts(a.g);
+  const big = donut(gs, { size: 300, max: 320, outer: appParts(a, gs), center: dur(a.total / k).replace(" мин", "м"), sub: one ? "за компьютером" : "в среднем за день", k });
+  const head = `<div class="row"><div class="card"><h4>${one ? "День по кругу" : "Обычный день по кругу"} <span class="r">внутри — группы, снаружи — программы</span></h4>${big}
+    <p class="muted small" style="text-align:center;margin:6px 0 0">Наведите на группу справа — она подсветится на кольце.</p></div>
+    <div class="card"><h4>Группы <span class="r">нажмите, чтобы раскрыть</span></h4>${groupList(a, k)}</div></div>`;
+  if (state.r === "day") {
+    const prev = dayOf(addD(TODAY, -1));
+    return head + `<div class="card"><h4>Сегодня и вчера</h4><div class="minis two">${miniDonut(TODAY, "сегодня")}${prev ? miniDonut(addD(TODAY, -1), "вчера") : `<div class="mini"><svg viewBox="0 0 90 90"><circle cx="45" cy="45" r="31.5" fill="none" stroke="#352e49" stroke-width="13" stroke-dasharray="3 4"/></svg><span>вчера — нет данных</span></div>`}</div></div>`;
+  }
+  const days = p.days;
+  return head + `<div class="card"><h4>${state.r === "week" ? "Каждый день недели" : "Каждый день месяца"} <span class="r">${a.n} дн. с данными</span></h4>
+    <div class="minis ${state.r === "month" ? "cal7" : ""}">${state.r === "month" ? "<div></div>".repeat((days[0].getDay() + 6) % 7) : ""}${days.map(miniDonut).join("")}</div>
+    ${a.n === 1 ? `<div style="margin-top:12px">${sparseNote(a, p, "остальные кольца пока пустые")}</div>` : ""}</div>`;
+}
+
+// ---------- вариант Е: плитки ----------
+function squarify(items, x, y, w, h) {
+  const out = []; const tot = items.reduce((s, i) => s + i.v, 0); let rest = items.map((i) => ({ ...i, a: i.v / tot * w * h }));
+  const worst = (row, s) => { const sum = row.reduce((q, r) => q + r.a, 0), mx = Math.max(...row.map((r) => r.a)), mn = Math.min(...row.map((r) => r.a)); return Math.max(s * s * mx / (sum * sum), sum * sum / (s * s * mn)); };
+  while (rest.length) {
+    const sh = Math.min(w, h); let row = [rest[0]], best = worst(row, sh), i = 1;
+    while (i < rest.length) { const nr = [...row, rest[i]], wv = worst(nr, sh); if (wv > best) break; row = nr; best = wv; i++; }
+    const sum = row.reduce((q, r) => q + r.a, 0);
+    if (w >= h) { const cw = sum / h; let yy = y; for (const r of row) { const rh = r.a / cw; out.push({ ...r, x, y: yy, w: cw, h: rh }); yy += rh; } x += cw; w -= cw; }
+    else { const rh = sum / w; let xx = x; for (const r of row) { const rw = r.a / rh; out.push({ ...r, x: xx, y, w: rw, h: rh }); xx += rw; } y += rh; h -= rh; }
+    rest = rest.slice(row.length);
+  }
+  return out;
+}
+function viewF(p) {
+  const a = agg(p.days); if (!a.n) return `<div class="card">Нет данных трекера</div>`;
+  const k = a.n, one = state.r === "day" || a.n === 1;
+  const narrow = innerWidth < 760, W = 100, H = narrow ? 120 : 52;
+  const items = Object.keys(a.apps).sort((x, y) => a.apps[y] - a.apps[x]).map((x) => ({ v: a.apps[x], id: x }));
+  const tiles = squarify(items, 0, 0, W, H).map((t) => {
+    const ap = APPS[t.id], cw = narrow ? innerWidth - 60 : 900, pw = t.w / 100 * cw, ph = t.h / W * cw, mid = pw > 64 && ph > 40, big = pw > 104 && ph > 62, sub = big && ph > 84;
+    return `<div class="tile" data-g="${ap.g}" style="left:${t.x}%;top:${t.y / H * 100}%;width:${t.w}%;height:${t.h / H * 100}%;--c:${GROUPS[ap.g].hex}" title="${ap.t}: ${dur(t.v / k)} · ${pct(t.v, a.total)}%">
+      ${mid ? `<b>${ap.t}</b><span>${dur(t.v / k)}${big ? ` · ${pct(t.v, a.total)}%` : ""}</span>${sub ? `<small>${ap.s}</small>` : ""}` : ""}</div>`;
+  }).join("");
+  const top = items[0], share = top.v / a.total;
+  const frac = share > .45 ? "почти половина" : share > .3 ? "треть" : share > .22 ? "четверть" : share > .18 ? "каждый пятый час" : `${pct(top.v, a.total)}%`;
+  return `<div class="card"><h4>${one ? "На что ушёл день" : "Обычный день"} <span class="r">чем больше плитка, тем больше времени${one ? "" : " · в среднем за день"}</span></h4>
+    <div class="tmap" style="aspect-ratio:${W} / ${H}">${tiles}</div>
+    <div class="legend" style="margin-top:10px">${GORDER.filter((g) => a.g[g]).map((g) => `<span data-hg="${g}"><i class="dot" style="background:${GROUPS[g].c}"></i>${GROUPS[g].t} ${dur(a.g[g] / k)}</span>`).join("")}</div></div>
+  <div class="row3"><div class="card"><h4>Самая большая плитка</h4><div class="big">${APPS[top.id].t}</div><p class="muted small" style="margin:4px 0 0">${frac} всего времени — ${dur(top.v / k)}${one ? "" : " в день"}</p></div>
+    <div class="card"><h4>Мелочь</h4><div class="big">${items.filter((x) => x.v / k < 15).length} прогр.</div><p class="muted small" style="margin:4px 0 0">меньше 15 минут${one ? "" : " в день"} каждая — вместе ${dur(items.filter((x) => x.v / k < 15).reduce((s, x) => s + x.v, 0) / k)}</p></div>
+    <div class="card"><h4>Игры среди всего</h4><div class="big">${pct(a.g.game, a.total)}%</div><p class="muted small" style="margin:4px 0 0">красные плитки — ${dur(a.g.game / k)}${one ? "" : " в день"}</p></div></div>
+  ${one && state.r !== "day" ? `<div class="card">${sparseNote(a, p, "плитки показаны за этот один день")}</div>` : ""}`;
+}
+
+// ---------- вариант Ж: циферблат ----------
+const MA = (m) => m / 1440 * 2 * Math.PI;
+function clockFace(S, rIn, rOut) {
+  const c = S / 2; let s = "";
+  for (let h = 0; h < 24; h++) { const a = MA(h * 60), r2 = rOut + 6, r3 = rOut + (h % 3 ? 9 : 14);
+    s += `<line x1="${c + r2 * Math.sin(a)}" y1="${c - r2 * Math.cos(a)}" x2="${c + r3 * Math.sin(a)}" y2="${c - r3 * Math.cos(a)}" stroke="#4d4466" stroke-width="${h % 3 ? 1 : 2}"/>`;
+    if (h % 3 === 0) { const rt = rOut + 26; s += `<text x="${c + rt * Math.sin(a)}" y="${c - rt * Math.cos(a) + 4}" text-anchor="middle">${h}:00</text>`; } }
+  return s;
+}
+function viewG(p) {
+  const a = agg(p.days); if (!a.n) return `<div class="card">Нет данных трекера</div>`;
+  const badge = `<span class="todo">нужно доработать сбор</span>`, S = 340, c = S / 2;
+  const legend = `<div class="legend" style="margin-top:10px;justify-content:center">${GORDER.map((k) => `<span><i class="dot" style="background:${GROUPS[k].c}"></i>${GROUPS[k].t}</span>`).join("")}</div>`;
+  const segPaths = (v, r0, r1) => v.segs.filter((x) => x.g !== "afk").map((x) => `<path d="${arc(c, c, r0, r1, MA(x.s), MA(x.e) - .004)}" fill="${GROUPS[x.g].hex}"><title>${clock(x.s)}–${clock(x.e)} · ${GROUPS[x.g].t}</title></path>`).join("");
+  if (state.r === "day") {
+    const v = a.list[0], R0 = 92, R1 = 128;
+    const svg = `<svg viewBox="-20 -20 ${S + 40} ${S + 40}" style="max-width:380px;margin:0 auto">${clockFace(S, R0, R1)}<circle cx="${c}" cy="${c}" r="${(R0 + R1) / 2}" fill="none" stroke="#2c2640" stroke-width="${R1 - R0}"/>${segPaths(v, R0, R1)}
+      <text x="${c}" y="${c - 8}" text-anchor="middle" style="fill:#ece9f5;font-size:28px;font-weight:760">${dur(v.total).replace(" мин", "м")}</text>
+      <text x="${c}" y="${c + 18}" text-anchor="middle" style="font-size:13px">${clock(v.start)} → ${clock(v.end)}</text></svg>`;
+    return `<div class="row"><div class="card"><h4>Сутки как часы ${badge}</h4>${svg}${legend}</div>
+      <div class="card"><h4>Что видно</h4><div class="facts" style="margin-top:0"><div class="fact">Начал<b>${clock(v.start)}</b></div><div class="fact">Закончил<b>${clock(v.end)}</b></div><div class="fact">Перерывов<b>${v.breaks}</b></div><div class="fact">Без перерыва максимум<b>${dur(v.longest)}</b></div></div>
+      <p class="muted small" style="margin:12px 0 0">Круг — полные сутки, полночь сверху. Пустые места — сон и время вдали от компьютера. Сразу видно, «съели» ли игры ночь.</p></div></div>`;
+  }
+  const real = p.days.filter((d) => d <= TODAY);
+  if (state.r === "week") {
+    const R0 = 52, R1 = 140, step = (R1 - R0) / real.length;
+    let s = `<svg viewBox="-20 -20 ${S + 40} ${S + 40}" style="max-width:400px;margin:0 auto">${clockFace(S, R0, R1)}`;
+    real.forEach((d, i) => { const ra = R0 + i * step + 1, rb = ra + step - 2, v = dayOf(d);
+      s += `<circle cx="${c}" cy="${c}" r="${(ra + rb) / 2}" fill="none" stroke="#2c2640" stroke-width="${rb - ra}"${v ? "" : ' stroke-dasharray="3 4"'}/>`; if (v) s += segPaths(v, ra, rb); });
+    s += `<text x="${c}" y="${c + 4}" text-anchor="middle" style="font-size:11px">внутри — ${WD[real[0].getDay()]}</text><text x="${c}" y="${c + 18}" text-anchor="middle" style="font-size:11px">снаружи — ${WD[real[real.length - 1].getDay()]}</text></svg>`;
+    return `<div class="card"><h4>Неделя: кольцо на каждый день ${badge}</h4>${s}${legend}${a.n === 1 ? `<div style="margin-top:12px">${sparseNote(a, p, "заполнено одно кольцо из семи")}</div>` : `<p class="muted small" style="text-align:center;margin:8px 0 0">Если красное всё время в одном углу — это привычка (например, игры после 21:00).</p>`}</div>`;
+  }
+  // месяц: «роза» — сколько минут обычно в каждый час
+  const hrs = Array.from({ length: 24 }, () => ({ on: 0, game: 0 }));
+  for (const v of a.list) for (const x of v.segs) { if (x.g === "afk") continue; for (let m = x.s; m < x.e; m += 5) { const h = Math.floor(m / 60) % 24; hrs[h].on += 5; if (x.g === "game") hrs[h].game += 5; } }
+  const mx = Math.max(...hrs.map((h) => h.on), 1), R0 = 40, R1 = 140;
+  let s = `<svg viewBox="-20 -20 ${S + 40} ${S + 40}" style="max-width:400px;margin:0 auto">${clockFace(S, R0, R1)}<circle cx="${c}" cy="${c}" r="${R1}" fill="none" stroke="#2c2640"/><circle cx="${c}" cy="${c}" r="${R0}" fill="none" stroke="#2c2640"/>`;
+  hrs.forEach((h, i) => { const a0 = MA(i * 60) + .02, a1 = MA(i * 60 + 60) - .02, rOn = R0 + (R1 - R0) * h.on / mx, rG = R0 + (R1 - R0) * h.game / mx;
+    if (h.on) s += `<path d="${arc(c, c, R0, rOn, a0, a1)}" fill="#a688f5" fill-opacity=".85"><title>${i}:00 — в среднем ${Math.round(h.on / a.n)} мин за ПК</title></path>`;
+    if (h.game) s += `<path d="${arc(c, c, R0, rG, a0, a1)}" fill="#e0566a"><title>${i}:00 — игры ${Math.round(h.game / a.n)} мин</title></path>`; });
+  s += `</svg>`;
+  const peak = hrs.map((h, i) => [h.on, i]).sort((x, y) => y[0] - x[0])[0][1], gpeak = hrs.map((h, i) => [h.game, i]).sort((x, y) => y[0] - x[0])[0];
+  return `<div class="row"><div class="card"><h4>Месяц: в какие часы обычно за ПК ${badge}</h4>${s}<div class="legend" style="justify-content:center;margin-top:8px"><span><i class="dot" style="background:#a688f5"></i>за компьютером</span><span><i class="dot" style="background:#e0566a"></i>из них игры</span></div></div>
+    <div class="card"><h4>Привычки месяца</h4><div class="facts" style="margin-top:0"><div class="fact">Чаще всего за ПК<b>${peak}:00–${(peak + 1) % 24}:00</b></div><div class="fact">Чаще всего игры<b>${gpeak[0] ? `${gpeak[1]}:00–${(gpeak[1] + 1) % 24}:00` : "—"}</b></div><div class="fact">Дней с данными<b>${a.n}</b></div></div>
+    ${a.n === 1 ? `<div style="margin-top:12px">${sparseNote(a, p, "«роза» построена по одному дню")}</div>` : `<p class="muted small" style="margin:12px 0 0">Длина лепестка — сколько минут в этот час обычно за компьютером. Как роза ветров, только для привычек.</p>`}</div></div>`;
+}
+
 const NOTES = {
+  E: { what: ["Большое кольцо за день: внутри группы, снаружи — программы.", "Наведите на группу — она подсвечивается на кольце; нажмите — раскроются программы.", "Неделя — 7 маленьких колец, месяц — календарь из колец; пустые дни — пунктирные кольца."], data: "Всё уже есть.", cost: "Мало–средне: тот же словарь групп + кольцо." },
+  F: { what: ["Плитки: площадь = время, цвет = группа.", "Сразу видно главное и «мелочь» (много программ по 5 минут).", "Факты: самая большая плитка, мелочь, доля игр."], data: "Всё уже есть.", cost: "Средне: раскладка плиток." },
+  G: { what: ["Сутки как часы: полночь сверху, цветные дуги — когда был за ПК.", "Неделя — 7 колец друг в друге.", "Месяц — «роза»: в какие часы обычно сидишь и играешь."], data: "Нужно доработать сбор (как в Б): отрезки по времени.", cost: "Много: сборщик, сервер, экран." },
   A: { what: ["Одна фраза-итог и сравнение «чем вчера / чем обычно».", "Группы: Работа, Браузер, Общение, Игры, Прочее — с понятными именами (Проводник вместо explorer).", "Столбики окрашены по группам + линия «обычно».", "Мало данных — «копим данные: 1 из 30» вместо пустых столбиков."], data: "Всё уже собирается. Новое — словарь имён и групп на экране.", cost: "Мало–средне." },
   B: { what: ["Полоса суток: когда сел, когда встал, когда играл.", "Перерывы и «дольше всего без перерыва».", "Неделя — 7 полос, месяц — карта «час × день»."], data: "Нужно доработать сбор: хранить отрезки по 5 минут, а не только итог дня.", cost: "Много: сборщик, сервер, экран." },
   C: { what: ["Кольца целей: игры ≤ 2 ч, компьютер ≤ 9 ч.", "Серия дней «в норме» и лучшая серия.", "Календарь месяца: зелёный / красный / нет данных / впереди — красиво даже пустой."], data: "Есть. Нужна настройка цели. Перерывы — после доработки сбора.", cost: "Средне." },
@@ -569,7 +730,10 @@ const NOTES = {
 function render() {
   const p = period();
   document.getElementById("title").textContent = p.title;
-  document.getElementById("view").innerHTML = { A: viewA, B: viewB, C: viewC, D: viewD }[state.v](p);
+  document.getElementById("view").innerHTML = { A: viewA, B: viewB, C: viewC, D: viewD, E: viewE, F: viewF, G: viewG }[state.v](p);
+  // подсветка группы на кольце / плитках
+  const hl = (g) => document.querySelectorAll("#view [data-g]").forEach((el) => el.classList.toggle("dim", !!g && el.dataset.g !== g));
+  document.querySelectorAll("#view [data-hg]").forEach((el) => { el.onmouseenter = () => hl(el.dataset.hg); el.onmouseleave = () => hl(null); });
   const n = NOTES[state.v];
   document.getElementById("vnote").innerHTML = `<div><h4>Что нового</h4><ul>${n.what.map((x) => `<li>${x}</li>`).join("")}</ul></div><div><h4>Данные</h4><p style="margin:0">${n.data}</p><h4 style="margin-top:12px">Работы</h4><p style="margin:0">${n.cost}</p></div>`;
   document.querySelectorAll(".grp-h").forEach((h) => h.onclick = () => h.parentElement.classList.toggle("open"));
@@ -582,6 +746,7 @@ function bind(id, attr, field) {
   });
 }
 bind("vtabs", "v", "v"); bind("rseg", "r", "r"); bind("dseg", "d", "data");
+let rz = 0; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => state.v === "F" && render(), 150); });
 render();
 </script>
 </body>
