@@ -115,15 +115,14 @@ function fromProgram(w: WidgetPrefs | null | undefined): Required<WidgetPrefs> {
   return { ...DEFAULTS, ...w, sections: { ...DEFAULTS.sections, ...w?.sections }, weatherChip: shownChip(w) };
 }
 
-/** Вариант переключателя: значение, коротко (на кнопке), полное название и пояснение — мелко под переключателем. */
+/** Вариант переключателя: значение, коротко (на кнопке), полное название и пояснение — в подсказке при наведении и над копией виджета
+ *  при примерке. Подписей под переключателем нет (просьба владельца 01.12.2026). */
 type Opt<T> = [T, string, string?, string?];
 /** Примерка: мышь над вариантом — виджет в «Так это выглядит» показывает его (text — что примеряем), ушла — null. */
 type OnPeek<T> = (v: T | null, text?: string) => void;
 
 function Segment<T extends string | number>({ value, options, onPick, label, peek, onPeek }:
   { value: T; options: Opt<T>[]; onPick: (v: T) => void; label: string; peek?: T | null; onPeek?: OnPeek<T> }) {
-  const capped = options.some((o) => o[2] || o[3]);
-  const shown = options.find((o) => o[0] === (peek ?? value));
   return (
     <div className="wp-segw">
       <div className="segment" role="radiogroup" aria-label={label} onPointerLeave={() => onPeek?.(null)}>
@@ -133,7 +132,6 @@ function Segment<T extends string | number>({ value, options, onPick, label, pee
             onPointerEnter={(e) => { if (e.pointerType === "mouse") onPeek?.(v, full || name); }} onClick={() => onPick(v)}>{name}</button>
         ))}
       </div>
-      {capped && shown && <div className={`wp-cap${peek != null ? " peek" : ""}`}>{peek != null && "примеряем: "}<em>{shown[2] || shown[1]}</em>{shown[3] && ` — ${shown[3]}`}</div>}
     </div>
   );
 }
@@ -203,7 +201,7 @@ function KeyPicker({ value, onPick, label }: { value: string; onPick: (key: stri
   );
 }
 
-/** «Цвет»: пять кружков цветов виджета, название выбранного — мелко под ними. */
+/** «Цвет»: пять кружков цветов виджета, под ними только название (выбранного или того, над которым мышь). */
 function Swatches({ value, onPick, peek, onPeek }: { value: Accent; onPick: (v: Accent) => void; peek: Accent | null; onPeek: OnPeek<Accent> }) {
   const name = ACCENTS.find(([v]) => v === (peek ?? value))?.[1];
   return (
@@ -214,7 +212,7 @@ function Swatches({ value, onPick, peek, onPeek }: { value: Accent; onPick: (v: 
             style={{ "--c": WIDGET_ACCENT[v][0] } as CSSProperties} onPointerEnter={(e) => { if (e.pointerType === "mouse") onPeek(v, n); }} onClick={() => onPick(v)} />
         ))}
       </div>
-      <div className={`wp-cap${peek ? " peek" : ""}`}>{peek && "примеряем: "}<em>{name}</em></div>
+      <div className="wp-cap"><em>{name}</em></div>
     </div>
   );
 }
@@ -773,7 +771,7 @@ export function Widget() {
             side={<TaskCount value={p.taskCount ?? 100} onSave={(taskCount) => save({ taskCount })} />} />
           <Setting title="Сделанные задачи"
             side={<Segment label="Сделанные задачи" value={p.doneTasks} onPick={(doneTasks) => { void save({ doneTasks }); play("tick"); }} {...peekOf("doneTasks", "Сделанные задачи", "tick")}
-              options={[["keep", "Зачёркнуты", "Остаются зачёркнутыми"], ["hide", "Улетают", "Улетают, счётчик сделанного"]]} />} />
+              options={[["keep", "Остаются", "Остаются в списке бледными"], ["hide", "Улетают", "Улетают, счётчик сделанного"]]} />} />
           <Setting title="Дальние задачи" hint="Срок дальше недели"
             side={<Segment label="Дальние задачи" value={p.laterTasks} onPick={(laterTasks) => { void save({ laterTasks }); play("later"); }} {...peekOf("laterTasks", "Дальние задачи", "later")}
               options={[["hide", "Скрывать", "Скрывать до срока"], ["show", "Все", "Показывать все"]]} />} />
