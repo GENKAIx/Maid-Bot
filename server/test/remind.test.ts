@@ -10,7 +10,7 @@ import { hashPassword } from "../src/auth.ts";
 import { Store } from "../src/db.ts";
 import { Pipeline } from "../src/pipeline.ts";
 import { Push } from "../src/push.ts";
-import { leadText, planEventReminders, remindPlan, remindText } from "../src/scheduler.ts";
+import { leadText, planEventReminders, remindPlan, remindText, Scheduler } from "../src/scheduler.ts";
 import { addDays, dayKey } from "../src/time.ts";
 
 // «Когда напоминать о событиях»: несколько напоминаний о плане — в начале дня, за N минут, в момент начала.
@@ -117,5 +117,29 @@ test("шаг 12 базы: ночное время вечернего итога 
   assert.equal((await store.user(b.id))!.evening_time, "21:30");
   // Шаг 13: у старых пользователей привычки спрашиваются в 12:00 и 23:00.
   assert.deepEqual([(await store.user(a.id))!.habit_first, (await store.user(a.id))!.habit_last], ["12:00", "23:00"]);
+  await store.close();
+});
+
+// 01.12.2026: «Купить крем для рук» отметили вручную, а «⏰ Пора» о нём всё равно висело. Отметка снимает ждущие напоминания,
+// но и при отправке планировщик сверяет план: закрытый (сделан, отменён, удалён, стал задачей) — напоминание не уходит.
+test("remind: «⏰ Пора» о плане, который уже отметили, не отправляется", async () => {
+  const { store, u } = await setup();
+  const day = "2030-05-10";
+  const sent: string[] = [];
+  const sch = new Scheduler(store, null, async (_u, text) => void sent.push(text));
+  const add = (title: string) => store.addEvent({ user_id: u.id, title, date_iso: day, time: "17:00", end_time: null, details: "", domain: "", message_id: null });
+  const open = await add("Открытый");
+  const ids: number[] = [];
+  for (const [title, status] of [["Крем", "done"], ["Кино", "cancelled"], ["Удалён", "deleted"], ["Задачей", "tasked"]] as const) {
+    const id = await add(title);
+    await store.updateEvent(id, { status });
+    ids.push(id);
+  }
+  // Напоминания остались ждать (путь без cancelReminders) — как будто отметку не сняла.
+  for (const id of [open, ...ids]) await store.addReminder(u.id, "event", id, new Date(`${day}T17:00:00Z`), `⏰ Пора: 17:00 — ${(await store.event(id))!.title}`);
+  await store.addReminder(u.id, "event", 999_999, new Date(`${day}T17:00:00Z`), "⏰ Пора: 17:00 — Нет такого");
+  await sch.tick(new Date(`${day}T17:00:30Z`));
+  assert.deepEqual(sent.filter((t) => t.startsWith("⏰")), ["⏰ Пора: 17:00 — Открытый"]);
+  for (const id of ids) assert.deepEqual(await store.pendingReminders("event", id), [], "закрытый план: напоминание снято, а не ждёт");
   await store.close();
 });

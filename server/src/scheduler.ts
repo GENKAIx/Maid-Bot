@@ -279,7 +279,10 @@ export class Scheduler {
         // Два «Позже» разом (виджет и Telegram) на Postgres могут оставить два ждущих — остаётся последнее (больший id):
         // этот не шлём, если есть новее, а ушёл этот — прежние снимаются.
         const others = r.ref_kind === "habit" ? (await this.store.pendingReminders("habit", r.ref_id)).filter((x) => Number(x.id) !== Number(r.id)) : [];
-        const stale = late || (day !== undefined && day < dayKey(now, u.tz)) || (await habitAnswered(this.store, buttons)) ||
+        // Напоминание о плане, который уже отметили, удалили или сделали задачей: отметка снимает ждущие (cancelReminders), но
+        // путь без этого (или гонка с тактом) не должен прислать «⏰ Пора» о закрытом плане.
+        const planClosed = r.ref_kind === "event" && (await this.store.event(r.ref_id))?.status !== "active";
+        const stale = late || planClosed || (day !== undefined && day < dayKey(now, u.tz)) || (await habitAnswered(this.store, buttons)) ||
           others.some((x) => Number(x.id) > Number(r.id));
         if (!stale) for (const x of others) await this.store.markReminder(x.id, "cancelled");
         // Отложенный «Позже» вопрос: кнопки — по часам отправки (сервер мог опоздать, и 15 минут до полуночи уже не успеть).

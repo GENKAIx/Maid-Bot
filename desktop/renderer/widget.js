@@ -372,7 +372,8 @@ function wakeUp() {
   pokedAwake = false;
   learnBedtime(napSince, Date.now());
   const away = Date.now() - napSince;
-  const news = missed;
+  // План отметили или вопрос о привычке закрыли, пока она спала, — не пересказывать (inbox.js, ibSettled, ibPlanSettled).
+  const news = missed.filter((n) => !ibSettled(n) && !ibPlanSettled(inbox.find((x) => x.id === n.id) ?? n));
   missed = [];
   unheardAt = 0;
   setState("idle");

@@ -223,7 +223,8 @@ test("планировщик: у кого нет доступа — утро и 
   const gate = new AiGate(store, { owners: () => [OWNER] });
   sch.aiFor = (u, now) => gate.allowed(u, now);
   const u = await store.createUser({ login: "late", passwordHash: "x", tz: TZ, chatId: "7", plan: "free", accessUntil: "2026-11-01T00:00:00Z" });
-  await store.addReminder(u.id, "event", 1, zonedToUtc("2026-11-24", "21:59", TZ), "⏰ Через 1 ч: Врач");
+  const ev = await store.addEvent({ user_id: u.id, title: "Врач", date_iso: "2026-11-24", time: "22:59", end_time: null, details: "", domain: "", message_id: null });
+  await store.addReminder(u.id, "event", ev, zonedToUtc("2026-11-24", "21:59", TZ), "⏰ Через 1 ч: Врач");
   await sch.tick(zonedToUtc("2026-11-24", "09:01", TZ));
   await sch.tick(zonedToUtc("2026-11-24", "13:01", TZ));
   await sch.tick(zonedToUtc("2026-11-24", "22:00", TZ));

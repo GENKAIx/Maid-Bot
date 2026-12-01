@@ -64,6 +64,31 @@ function ibPlanKey(n) {
   if (n.buttons?.length) return ""; // вопрос про привычку и отложенное с кнопками — не план
   return /^(?:📅 Сегодня|⏰ Пора|⏰ Через [^:]+):\s*(.+)$/.exec(String(n.text ?? "").split("\n")[0])?.[1].trim() ?? "";
 }
+/** «Через 2 ч 30 мин» → 150, «Через 1 дн.» → 1440; не «Через» — 0. */
+function ibLeadMin(text) {
+  const m = /^⏰ Через ([^:]+):/.exec(String(text ?? ""));
+  if (!m) return 0;
+  let min = 0;
+  for (const [, v, u] of m[1].matchAll(/(\d+)\s*(дн|ч|мин)/g)) min += Number(v) * (u === "дн" ? 1440 : u === "ч" ? 60 : 1);
+  return min;
+}
+const ibUnesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+/** Напоминание о плане, который уже отметили где угодно (сделан, отменён, удалён, стал задачей) или перенесли на другое время
+ *  или день: на его день в данных нет действующего плана с тем же «время — название». Судим только о днях, что знаем целиком:
+ *  сегодня (data.events) и две недели вперёд (data.upcoming); вчерашнее и данных нет — не трогаем. 01.12.2026: «Купить крем для
+ *  рук» отметили вручную, а «⏰ Пора» о нём висело в ящике и всплывало облачком с «Иду / +10 мин». */
+function ibPlanSettled(n) {
+  const key = ibPlanKey(n);
+  if (!key || typeof data === "undefined" || !data?.day || !Array.isArray(data.events)) return false;
+  const day = ibDay({ at: (n.at ?? Date.now()) + ibLeadMin(n.text) * 60000 });
+  const last = new Date(Date.parse(`${data.day}T00:00:00Z`) + 14 * 864e5).toISOString().slice(0, 10);
+  if (day < data.day || day > last) return false;
+  if (day > data.day && !Array.isArray(data.upcoming)) return false;
+  const pool = day === data.day ? data.events : data.upcoming.filter((e) => e.date_iso === day);
+  const want = ibUnesc(key);
+  const line = (e) => `${e.time ? `${e.time}${e.end_time ? `–${e.end_time}` : ""}` : "весь день"} — ${e.title}`;
+  return !pool.some((e) => (!e.status || e.status === "active") && line(e) === want);
+}
 
 /** Привычку за этот день уже отметили (где угодно)? Сегодня — status, вчера — yesterday с сервера («none» — не отмечено или
  *  минус, поставленный в полночь сам). 24.11.2026: вопрос, пришедший в 23:00, после полуночи висел, хотя вчерашний день отметили
@@ -143,8 +168,9 @@ function ibSettled(n) {
 }
 // Новое напоминание с сервера: в ящик и сразу сказать (если вы тут — прочитаете сразу). Вопрос о привычке, которую уже отметили
 // (он пришёл позже отметки: ПК спал, отметили в Telegram), в ящик не кладётся — ответ false, и говорить его не надо (pollNotices).
+// Так же — напоминание о плане, который уже отметили или перенесли (ibPlanSettled).
 function inboxAdd(n) {
-  if (ibSettled(n)) return false;
+  if (ibSettled(n) || ibPlanSettled({ ...n, at: Date.now() })) return false;
   if (inbox.some((x) => x.id === n.id)) return true;
   // Новое напоминание о плане — прежние о нём же («Через 1 ч» → «Пора») больше не нужны.
   const plan = ibPlanKey(n);
@@ -170,6 +196,13 @@ function inboxTidy() {
   const before = inbox.length;
   const yesterday = ibPrevDay(data.day);
   inbox = inbox.filter((n) => !ibSettled(n));
+  // План отметили или перенесли — его «Пора» и «скоро» уходят; открытое облачко с таким напоминанием закрывается.
+  const planGone = inbox.filter(ibPlanSettled).map((n) => String(n.id));
+  if (planGone.length) {
+    inbox = inbox.filter((n) => !planGone.includes(String(n.id)));
+    const b = $("#bubble");
+    if (b?.dataset && planGone.includes(b.dataset.notice) && !b.classList.contains("hidden")) hideBubble();
+  }
   inbox = inbox.filter((n) => noticeGroup(n) !== "alarm" || ibDay(n) >= yesterday);
   const last = new Map();
   for (const n of inbox) if (ibPlanKey(n)) last.set(ibPlanKey(n), n.id);
