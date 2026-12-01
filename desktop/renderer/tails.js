@@ -1,55 +1,78 @@
-// Разбор хвоста: задача со сроком в прошлом осталась открытой. Сама горничная о ней не спрашивает — хвосты лежат под
-// будильником (inbox.js); щелчок по строке списка открывает вопрос об этой задаче.
-// Шаг 1 — «Вы её сделали?»: столбиком «✓ Сделано», «📅 Перенести», «✕ Не буду делать» (failed); ✕ внизу — просто закрыть,
-// задача остаётся хвостом.
-// Шаг 2 («Перенести») — «Давай выберем дату»: сегодня и 6 дней вперёд, как полоса в планах (clock.js); «← Назад» — к шагу 1.
-
+// Разбор хвостов: задачи со сроком в прошлом остались открытыми. Сама горничная о них не спрашивает — хвосты лежат под
+// будильником (inbox.js); щелчок по строке списка открывает разбор.
+// Список (ревью облачков 30.11.2026, макет 5, «Все хвосты за раз»): до TAIL_ROWS задач в облачке, выбранная — первой; у каждой
+// «✓» (сделано), «📅» (перенести — выбор дня, «← Назад» — к списку), «✕» (не буду делать, failed). Разобранная строка гаснет
+// и смыкается, на её место встаёт следующий хвост; все разобраны — «Все хвосты разобраны ✓». ✕ внизу — закрыть, хвосты остаются.
+const TAIL_ROWS = 3;
+/** Поза Рины на ответ (набор Рины: task_tail_*); выключенное событие — без позы. */
+const tailPose = (ev) => { const m = rinaMood(ev); if (m) react(m); };
 function askTail(t) {
+  const first = t;
   maid.track?.("widget.tails");
-  const settle = async (body, reply, mood, emotion = "neutral") => {
+  let skip = new Set(); // разобранные в этом облачке — не показывать, даже пока данные не обновились
+  const left = () => [first, ...tailsOf().filter((x) => x.id !== first.id)].filter((x) => x && !skip.has(x.id) && (data.tasks ?? []).some((y) => y.id === x.id));
+  // Крестик внизу: закрыть облачко, задачи остаются под будильником.
+  const close = `<button class="ghost tail-x" data-tail="close" title="Закрыть, задачи останутся в списке">✕</button>`;
+  const settle = async (t, body, row) => {
     $("#bubble").dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
     try {
       await maid.api("POST", `/api/tasks/${t.id}`, body);
-      // Ответ показать до обновления данных, иначе следующий хвост перебьёт его.
+      skip.add(t.id);
       data.tasks = (data.tasks ?? []).filter((x) => x.id !== t.id);
       drawInbox();
-      say(reply, { ms: 5000, mood, emotion });
       maid.changed();
+      return true;
     } catch (e) {
       play("oops");
-      say(e.message, { ms: 6000, emotion: "worried" });
+      say(errText(e), { kind: "error", emotion: "worried", ms: 6000, retry: () => settle(t, body) });
+      return false;
     }
   };
-  // Крестик внизу на обоих шагах: закрыть облачко, задача остаётся под будильником.
-  const close = `<button class="ghost tail-x" data-tail="close" title="Закрыть, задача останется в списке">✕</button>`;
+  // Строка разобрана: гаснет и смыкается, потом список дорисовывается (следующий хвост встаёт на её место).
+  // Без таймеров: хвосты не всплывают сами (экскурсия) — ждём конца анимации строки (Web Animations).
+  const gone = (row, after) => {
+    const ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 320;
+    row.animate([{ opacity: 1, maxHeight: "44px" }, { opacity: 0, maxHeight: "0px", transform: "translateX(10px)" }], { duration: ms, fill: "forwards" }).finished.then(after, after);
+  };
 
-  const ask = () => {
-    say(`Вы не отметили ${tailWhen(t.due_date)} задачу «${t.title}». Вы её сделали?`, { ms: 0 });
-    $("#bubble").dataset.ask = `t:${t.id}`; // закрыли задачу в списке — облачко закроется (widget.js, answeredInList)
-    $("#bubbleCards").innerHTML = `<div class="tail-choices">`
-      + `<button type="button" class="tail-yes" data-choice="done">✓ Сделано</button>`
-      + `<button type="button" class="tail-move" data-choice="move">📅 Перенести</button>`
-      + `<button type="button" class="tail-no" data-choice="failed">✕ Не буду делать</button></div>`;
+  const list = () => {
+    const all = left();
+    if (!all.length) return say("Все хвосты разобраны ✓", { ms: 4000, emotion: "happy", mood: rinaMood("task_tail_done") });
+    const n = all.length;
+    say(n === 1 ? `Осталась одна задача — срок был ${tailWhen(all[0].due_date)}. Что с ней?` : `Остались ${n} ${plural(n, "задача", "задачи", "задач")} с прошлых дней. Что с ними?`,
+      { ms: 0, label: `Хвосты · ${n}` });
+    $("#bubble").dataset.ask = n === 1 ? `t:${all[0].id}` : ""; // одна — закрыли её в списке, облачко закроется (answeredInList)
+    $("#bubbleCards").innerHTML = `<div class="tail-list">${all.slice(0, TAIL_ROWS).map((t) => `<div class="tail-row" data-id="${t.id}">`
+      + `<span class="tail-what"><b>${esc(t.title)}</b><small>${esc(tailWhen(t.due_date))}</small></span>`
+      + `<button type="button" class="tail-yes" data-choice="done" title="Сделано" aria-label="Сделано: ${esc(t.title)}">✓</button>`
+      + `<button type="button" class="tail-move" data-choice="move" title="Перенести" aria-label="Перенести: ${esc(t.title)}">📅</button>`
+      + `<button type="button" class="tail-no" data-choice="failed" title="Не буду делать" aria-label="Не буду делать: ${esc(t.title)}">✕</button></div>`).join("")}`
+      + (n > TAIL_ROWS ? `<div class="b-note">ещё ${n - TAIL_ROWS} — в списке под ⏰</div>` : "") + `</div>`;
     $("#bubbleActions").innerHTML = close;
     $("#bubbleActions [data-tail=close]").onclick = hideBubble;
     $("#bubbleCards").querySelectorAll("[data-choice]").forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
+        const row = btn.closest(".tail-row");
+        const t = all.find((x) => x.id === Number(row.dataset.id));
         const c = btn.dataset.choice;
-        if (c === "move") return pick();
+        if (c === "move") return pick(t);
+        row.classList.add("busy");
         if (c === "done") {
           popTone(3);
-          settle({ status: "done" }, `Отлично, отметила «${t.title}» ✓`, rinaMood("task_tail_done"), "happy");
+          tailPose("task_tail_done");
+          if (await settle(t, { status: "done" })) gone(row, list);
         } else {
           popTone(-5, { vol: 0.2, soft: true });
-          settle({ status: "failed" }, `Хорошо, не будем. Закрыла «${t.title}».`, rinaMood("task_tail_failed"));
+          tailPose("task_tail_failed");
+          if (await settle(t, { status: "failed" })) gone(row, list);
         }
       };
     });
   };
 
-  const pick = () => {
+  const pick = (t) => {
     popTone(1);
-    say(`Давай выберем дату для «${t.title}» 📅`, { ms: 0, mood: rinaMood("task_tail_pick") });
+    say(`Выберите день для «${t.title}» 📅`, { ms: 0, label: "Хвосты", mood: rinaMood("task_tail_pick") });
     $("#bubble").dataset.ask = `t:${t.id}`;
     const days = Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => dayAfter(data.day, i));
     $("#bubbleCards").innerHTML = `<div class="tail-days">${days.map((day, i) => {
@@ -60,17 +83,17 @@ function askTail(t) {
       return `<button type="button" class="tail-day${i ? "" : " today"}${off ? " off" : ""}" data-day="${day}" title="Перенести на ${esc(humanDay(day))}${n ? ` · планов: ${n}` : ""}">`
         + `<b>${d.getUTCDate()}</b>${esc(wd)}<span>${n ? `(${n})` : ""}</span></button>`;
     }).join("")}</div>`;
-    $("#bubbleActions").innerHTML = `<button data-tail="back">← Назад</button>` + close;
-    $("#bubbleActions [data-tail=back]").onclick = ask;
+    $("#bubbleActions").innerHTML = `<button data-tail="back">← К списку</button>` + close;
+    $("#bubbleActions [data-tail=back]").onclick = list;
     $("#bubbleActions [data-tail=close]").onclick = hideBubble;
     $("#bubbleCards").querySelectorAll("[data-day]").forEach((btn) => {
-      btn.onclick = () => {
-        const day = btn.dataset.day;
+      btn.onclick = async () => {
         popTone(2);
-        settle({ due_date: day }, `Перенесла «${t.title}» на ${day === data.day ? "сегодня" : humanDay(day)}.`, rinaMood("task_tail_moved"), "happy");
+        tailPose("task_tail_moved");
+        if (await settle(t, { due_date: btn.dataset.day })) list();
       };
     });
   };
 
-  ask();
+  list();
 }

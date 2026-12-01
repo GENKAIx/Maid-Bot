@@ -382,11 +382,51 @@ function wakeUp() {
     if (quiet()) return;
     if (!news.length && wxGreet()) return; // первый подъём за день — погода вместо «С возвращением» (weather.js)
     if (!cfg.napRecap || (away < 2 * 60_000 && !news.length)) return;
-    const lines = news.slice(-4).map((n) => `• ${ibShown(n).split("\n")[0].replace(/<[^>]+>/g, "")}`);
-    const more = news.length > 4 ? `\n…и ещё ${news.length - 4} — в ящике у головы.` : news.length ? "\nВсё это — в ящике у головы." : "";
-    say(news.length ? `${line("backNews")}\n${lines.join("\n")}${more}` : line("back"), { ms: news.length ? 20000 : 4000, emotion: "happy", sound: news.length ? "ding" : null, mood: news.length ? rinaMood("sleep_back_news") : null });
+    if (!news.length) return say(line("back"), { ms: 4000, emotion: "happy" });
+    // «Пока вас не было» по видам (ревью облачков, макет 8): пропущенное «Пора» — первым, с «Перенести»; вопросы о привычках —
+    // одной строкой «Ответить»; письма — «Открыть». Всё по‑прежнему лежит в ящике у головы.
+    const r = napRecapView(news, away);
+    say(r.phrase, { label: r.label, block: r.block, ms: 20000, emotion: "happy", sound: "ding", mood: rinaMood("sleep_back_news") });
+    $("#bubbleCards").querySelectorAll("[data-recap]").forEach((btn) => {
+      btn.onclick = (e) => { e.stopPropagation(); hideBubble(); r.acts[Number(btn.dataset.recap)](); };
+    });
   }, rinaStepMs("sleep_wake", 0) || 1300);
 }
+/** «Пока вас не было»: { phrase, label, block, acts } — строки по видам, у каждой своё действие (acts[i]). */
+function napRecapView(news, away) {
+  const rows = [], acts = [];
+  const row = (what, sub, btn, act) => {
+    acts.push(act);
+    rows.push(`<div class="b-recap"><span class="b-rwhat"><span>${what}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</span><button type="button" data-recap="${acts.length - 1}">${esc(btn)}</button></div>`);
+  };
+  const pora = news.filter((n) => /^⏰ Пора:/.test(n.text ?? ""));
+  const habits = news.filter((n) => (n.buttons ?? []).some((x) => /^habit:/.test(x.data ?? "")));
+  const stale = (n) => /^⏰ Через |^📅 Сегодня:/.test(n.text ?? ""); // напоминание «заранее» — его время уже прошло
+  const letters = news.filter((n) => !pora.includes(n) && !habits.includes(n) && !stale(n));
+  for (const n of pora.slice(-3)) {
+    const h = poraHero(n);
+    const e = (data?.events ?? []).find((x) => h && x.title && h.title.includes(esc(x.title)));
+    row(h ? `<b>${esc(h.time)}</b> ${tgHtml(h.title)}` : tgHtml(ibShown(n).split("\n")[0]), "прошло, пока вас не было", "Перенести",
+      () => (e && data ? togglePlansOn(data.day, `[data-id="${e.id}"]`, true) : plansTodayShow()));
+  }
+  if (habits.length) {
+    const k = habits.length;
+    row(`Привычки: ${k} ${plural(k, "вопрос", "вопроса", "вопросов")}`, "", "Ответить", () => sayNotice(habits.at(-1)));
+  }
+  for (const n of letters.slice(-2).reverse()) {
+    const what = noticeLabel(n) || ibShown(n).split("\n")[0].replace(/<[^>]+>/g, "").slice(0, 48);
+    row(`Письмо: ${esc(what.replace(/^[^·]*$/, (x) => x.toLowerCase()))}`, "", "Открыть", () => sayNotice(n));
+  }
+  const shown = Math.min(pora.length, 3) + habits.length + Math.min(letters.length, 2);
+  const more = news.length - shown - news.filter(stale).length; // «заранее» о прошедшем — не в счёт
+  const k = pora.length;
+  const phrase = k ? `С возвращением! Пропущено ${k === 1 ? "одно напоминание" : `${k}\u00a0${plural(k, "напоминание", "напоминания", "напоминаний")}`}.`
+    : line("backNews").replace(/\s*(Пока вас не было|Тут без вас было вот что|За ночь пришло):?\s*$/, "").trim() || "С возвращением!";
+  const min = Math.round(away / 60_000);
+  const label = `Пока вас не было · ${min >= 60 ? `${Math.round(min / 60)} ч` : `${Math.max(1, min)} мин`}`;
+  return { phrase, label, acts, block: `<div class="b-recaps">${rows.join("")}</div>${more > 0 ? `<div class="b-note">ещё ${more} — в ящике у головы</div>` : ""}` };
+}
+
 async function watchAway() {
   let idle;
   try { idle = await maid.idle(); } catch { return; }

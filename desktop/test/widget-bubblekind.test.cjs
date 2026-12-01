@@ -110,6 +110,35 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   check(/\.b-badge \{[^}]*animation: lvlBadge/.test(css) && /@keyframes lvlRays/.test(css), "у значка уровня нет выпрыгивания и лучей");
 }
 
+// «Пока вас не было» по видам (макет 8) и хвосты списком (макет 5).
+{
+  const rec = widget.match(/\n\/\*\* «Пока вас не было»: [^]*?\n\}\r?\n/)?.[0];
+  const pora = widget.match(/\n\/\*\* «⏰ Пора: 19:00–20:00 — Йога» →[^]*?\n\}\r?\n/)?.[0];
+  check(Boolean(rec && pora), "в widget.js нет napRecapView / poraHero");
+  const c3 = { data: { day: "2026-12-01", events: [{ id: 41, time: "13:30", title: "Стоматолог" }] } };
+  vm.createContext(c3);
+  vm.runInContext(`const esc = (s) => String(s), tgHtml = (s) => s, ibShown = (n) => n.text, noticeLabel = (n) => (n.kind === "morning" ? "Утро · вт, 1 декабря" : "");
+const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
+const line = () => "С возвращением! Пока вас не было:", durText = () => "";
+${pora ?? ""}${rec ?? ""}; this.f = napRecapView;`, c3);
+  const r = c3.f([
+    { id: 1, text: "⏰ Пора: 13:30 — Стоматолог" },
+    { id: 2, kind: "habit", text: "🔁 Пить воду?", buttons: [{ data: "habit:1:2026-12-01:done" }] },
+    { id: 3, kind: "habit", text: "🔁 Зарядка?", buttons: [{ data: "habit:2:2026-12-01:done" }] },
+    { id: 4, kind: "morning", text: "☀️ Доброе утро." },
+    { id: 5, text: "⏰ Через 1 ч: 19:00 — Йога" },
+  ], 4 * 3600_000);
+  check(r.phrase === "С возвращением! Пропущено одно напоминание." && r.label === "Пока вас не было · 4 ч", `пересказ: ${r.phrase} / ${r.label}`);
+  const order = [...r.block.matchAll(/data-recap="(\d)">([^<]+)</g)].map((m) => m[2]);
+  check(order.join("|") === "Перенести|Ответить|Открыть" && /<b>13:30<\/b> Стоматолог/.test(r.block) && /Привычки: 2 вопроса/.test(r.block) && /Письмо: Утро · вт, 1 декабря/.test(r.block), `строки пересказа: ${r.block}`);
+  check(r.acts.length === 3 && !/Йога/.test(r.block) && !/ещё/.test(r.block), "напоминание «заранее» в пересказе или лишнее «ещё»");
+  const r2 = c3.f([{ id: 4, kind: "morning", text: "☀️ Доброе утро." }], 30 * 60_000);
+  check(r2.phrase === "С возвращением!" && r2.label === "Пока вас не было · 30 мин", `без «Пора»: ${r2.phrase} / ${r2.label}`);
+  const tails = fs.readFileSync(path.join(dir, "tails.js"), "utf8");
+  check(/const TAIL_ROWS = 3;/.test(tails) && /data-choice="done"[^]*data-choice="move"[^]*data-choice="failed"/.test(tails) && /ещё \$\{n - TAIL_ROWS\} — в списке под ⏰/.test(tails), "хвосты не списком с ✓ 📅 ✕");
+  check(/label: `Хвосты · \$\{n\}`/.test(tails) && !/Давай/.test(tails) && /← К списку/.test(tails), "хвосты: метка, «вы», возврат к списку");
+}
+
 setTimeout(() => {
   console.log(fails ? `${fails} из ${all} не прошли` : `все ${all} проверок прошли`);
   process.exit(fails ? 1 : 0);

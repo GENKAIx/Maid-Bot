@@ -249,7 +249,7 @@ const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня
   await ctx.t2.pollNotices();
   check(said.at(-1).t === "🔁 Гулять — сегодня сделали? (серия 3 🔥)" && t.inbox.some((x) => x.id === 305), `сегодняшний вопрос всплыл как: ${said.at(-1)?.t}`);
   // Пересказ после сна (wakeUp) берёт строку тем же путём — ibShown.
-  check(/news\.slice\(-4\)\.map\(\(n\) => `• \$\{ibShown\(n\)\.split/.test(wsrc), "пересказ пропущенного показывает текст не через ibShown");
+  check(/function napRecapView[^]*?ibShown\(n\)\.split\("\\n"\)\[0\]\.replace/.test(wsrc), "пересказ пропущенного показывает текст не через ibShown");
 })().catch((e) => check(false, `проверка ленты оборвалась: ${e?.stack ?? e}`)).then(() => {
   console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок списка напоминаний`);
   process.exit(bad ? 1 : 0);
