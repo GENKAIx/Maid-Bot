@@ -24,11 +24,12 @@ export const EVENING_MAX = 300;
 const plural = (n: number, one: string, few: string, many: string) =>
   n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many;
 
-/** Цифры дня по пунктам, каждый своей строкой — только то, что было: «✔ 3 задачи», «🔁 привычки 3/3», «🎮 2 ч», «📝 4 записи», «💸 −1 200 RUB». */
+/** Цифры дня по пунктам, каждый своей строкой — только то, что было: «✔ 3 задачи», «🔁 привычки 3 из 3», «🎮 2 ч», «📝 4 записи», «💸 1 200 ₽»
+ *  (ревью облачков 30.11.2026: трата без минуса, рубли знаком, привычки «из»). */
 export function dayNumbers(d: { tasks: number; habitsDone: number; habits: number; gameSec: number; notes: number; spent: string[] }): string {
   return [
     d.tasks ? `✔ ${d.tasks} ${plural(d.tasks, "задача", "задачи", "задач")}` : "",
-    d.habits ? `🔁 привычки ${d.habitsDone}/${d.habits}` : "",
+    d.habits ? `🔁 привычки ${d.habitsDone} из ${d.habits}` : "",
     d.gameSec >= 60 ? `🎮 ${durationHuman(d.gameSec)}` : "",
     d.notes ? `📝 ${d.notes} ${plural(d.notes, "запись", "записи", "записей")}` : "",
     ...d.spent.map((x) => `💸 ${x}`),
@@ -433,7 +434,7 @@ export class Scheduler {
       habits: habits.length,
       gameSec: activity.reduce((sum, a) => sum + a.games.reduce((g, x) => g + x.sec, 0), 0),
       notes: [...diary].filter(([sec]) => sec !== "summary" && sec !== "tags").reduce((n, [, l]) => n + l.length, 0),
-      spent: moneyTotals(money).filter((t) => t.expense > 0).map((t) => `−${t.expense.toLocaleString("ru-RU")} ${t.currency}`),
+      spent: moneyTotals(money).filter((t) => t.expense > 0).map((t) => `${t.expense.toLocaleString("ru-RU")} ${t.currency === "RUB" ? "₽" : t.currency}`),
     });
     const short = `${head}\n${numbers ? esc(numbers) : "Сегодня записей нет."}`;
     if (!llm) return short;

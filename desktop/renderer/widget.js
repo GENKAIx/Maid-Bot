@@ -471,7 +471,7 @@ function bubbleCard(c) {
   el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${c.detail ? `<span class="card-detail">${esc(c.detail)}</span>` : ""}</span>`;
   return el;
 }
-function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
+function say(text, { kind = "", label = "", buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
   // Спит — молчит (её будит человек; ответы и уведомления сначала будят — см. wakeUp, pollNotices). Идёт экскурсия — говорит
   // только она (tour); уведомления при этом всё равно ложатся в ящик.
   if (napping || (touring && !tour)) return;
@@ -485,6 +485,13 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
   if (text !== "…" && !stay) openForMessage();
   // Ответ на вопрос со ссылками на дни: строку «📅 …» заменяют кнопки дней.
   if (days.length) text = text.replace(/\n📅 .*$/, "");
+  // Вид облачка (ревью облачков 30.11.2026, «Шесть типов»): метка сверху с точкой цвета вида — письмо, вопрос, сводка,
+  // праздник, ошибка; у реплики метки нет. Цвет облачка от эмоции больше не зависит (всегда белое).
+  const k = bubbleKind(kind, buttons, text);
+  if (k === "error") { ms = ms && Math.max(ms, 8000); sound ??= "oops"; }
+  const lb = $("#bubbleLabel");
+  lb.textContent = label || BUBBLE_LABEL[k] || "";
+  lb.classList.toggle("hidden", !lb.textContent || text === "…");
   // Слова с характером (wordfx.js): пометки «[крик]слово[/]» разбираются только в своих репликах — lineItem() ставит перед
   // такой невидимый знак WORDFX_OWN. Дальше text — чистый, marked — с пометками. Чужой текст (ответ сервера, названия) не трогаем.
   const own = text.startsWith(WORDFX_OWN);
@@ -606,7 +613,7 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
           maid.changed();
         } catch (e) {
           play("oops");
-          say(errText(e), { ms: 6000 });
+          say(errText(e), { kind: "error", ms: 6000 });
         }
         return;
       }
@@ -649,11 +656,14 @@ function say(text, { buttons = [], emotion = "neutral", ms = 14000, changes = []
           maid.changed();
         } else hideBubble();
       } catch (e) {
-        say(errText(e), { ms: 6000 });
+        say(errText(e), { kind: "error", ms: 6000 });
       }
     };
   });
   b.className = `bubble ${emotion}`;
+  if (k) b.dataset.kind = k; else delete b.dataset.kind;
+  // Главная кнопка — залитая цветом акцента (ревью облачков: «главная — залитая, остальные серые»): первая обычная кнопка ответа.
+  acts.querySelector("button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])")?.classList.add("main");
   // Превращение облачка (bubblefx.js) — если слова с характером в этой реплике не играют; линии уныния — у каждой грустной.
   const bx = fxAllow && $("#bubbleText").dataset.fx !== "1" ? bubblefxPick({ emotion, heard, plain, weighty }) : null;
   if (bx || $("#bubbleText").dataset.fx === "1") bubblefxUsed();
@@ -792,7 +802,7 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
     try {
       done((await maid.api("POST", `/api/habits/${id}/mark`, { status: "later", day })).text, "bow");
     } catch (e) {
-      say(errText(e), { ms: 6000 });
+      say(errText(e), { kind: "error", ms: 6000 });
     }
   };
   // Второй шаг показан — вместо вопроса «…сегодня сделали?» название привычки и «Через сколько напомнить повторно?».
@@ -1115,7 +1125,7 @@ function startProposal(p) {
         maid.changed();
       } else say(r.text, { ms: 4000 });
     } catch (e) {
-      if (!quiet) say(errText(e), { ms: 6000, emotion: "worried" });
+      if (!quiet) say(errText(e), { kind: "error", ms: 6000, emotion: "worried" });
     }
   };
   acts.querySelectorAll("button[data-p]").forEach((btn) => (btn.onclick = () => decide(btn.dataset.p)));
@@ -1292,10 +1302,10 @@ async function pump() {
     } else if (unsaved(e)) {
       // Много сообщений подряд или лимит дня, а сервер ничего не записал (голос) — оставить в очереди для «Повторить».
       m.state = "failed";
-      say(errText(e), { emotion: "worried", ms: 8000, sound: "oops" });
+      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops" });
     } else {
       outbox = outbox.filter((x) => x !== m);
-      say(errText(e), { emotion: "worried", ms: 8000, sound: "oops" });
+      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops" });
     }
   } finally {
     pumping = false;
@@ -1493,7 +1503,7 @@ $("#chatHist").addEventListener("click", async (e) => {
   } catch (err) {
     b.disabled = false;
     play("oops");
-    say(errText(err), { ms: 6000 });
+    say(errText(err), { kind: "error", ms: 6000 });
   }
 });
 
@@ -1550,7 +1560,7 @@ function clashButtons(r) {
       say(x.text, { ms: 5000, sound: action === "shift" ? "ding" : null });
       maid.changed();
     } catch (e) {
-      say(errText(e), { ms: 6000, emotion: "worried" });
+      say(errText(e), { kind: "error", ms: 6000, emotion: "worried" });
     }
   };
   // «Оставить» заполняется и нажимается сама через cfg.clashWait секунд — молчание и есть «оставить».
@@ -1565,7 +1575,7 @@ function failedButtons(r) {
       else say(x.text, { emotion: x.emotion, changes: x.changes ?? [], refs: x.refs ?? [], days: x.days ?? [], undo: x.undoable ? x.messageId : null, ms: 16000, sound: x.changes?.length ? "ding" : null, proposal: x.proposal, buttons: [...failedButtons(x), ...clashButtons(x)] });
       maid.changed();
     } catch (e) {
-      say(errText(e), { ms: 6000, emotion: "worried" });
+      say(errText(e), { kind: "error", ms: 6000, emotion: "worried" });
     }
   };
   return [{ text: "🔁 Повторить", run: () => act("retry") }, { text: "📝 Оставить заметкой", run: () => act("note") }];
@@ -1823,7 +1833,7 @@ $("#next").addEventListener("click", async (ev) => {
     reactEv("plan_done");
     load();
   } catch (err) {
-    say(`Не вышло: ${String(err?.message ?? err)}`, { emotion: "worried", ms: 6000 });
+    say(`Не вышло: ${errText(err)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
 });
 // ПКМ по плану в ленте «Дальше» (плашка, строки, прошедший план, «Дальше: …») — то же меню, что у карточки в панели планов
@@ -2353,7 +2363,7 @@ async function rowCommit(key) {
   } catch (err) {
     xpUndo(task ? "task" : "habit");
     play("oops");
-    say(errText(err), { ms: 6000 });
+    say(errText(err), { kind: "error", ms: 6000 });
     load();
   }
 }
@@ -2531,7 +2541,7 @@ async function pollNotices() {
     }
     for (const n of rows.reverse()) {
       lastNotice = Math.max(lastNotice, n.id);
-      const emotion = /🎮/.test(n.text) ? "angry" : n.emotion;
+      const emotion = n.kind !== "evening" && /🎮/.test(n.text) ? "angry" : n.emotion;
       // В ящик непрочитанного (значок у головы) и сразу сказать; напоминание с кнопками — звонит в колокольчик.
       // Вопрос о привычке, которую уже отметили (пришёл позже отметки), — ни в ящик, ни в облачко (inbox.js, ibSettled).
       if (!inboxAdd({ ...n, emotion })) continue;
@@ -2539,11 +2549,37 @@ async function pollNotices() {
       if (napping) { missed.push(n); continue; }
       unheardAt = Date.now();
       const buttons = startButtons(n);
-      say(ibShown(n), { buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+      say(ibShown(n), { label: noticeLabel(n), buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
     }
   } catch {
     /* нет связи — молчим */
   }
+}
+
+// --- вид облачка (ревью облачков 30.11.2026) ---
+// Реплика (line) — без метки; письмо (letter) — от сервера; вопрос (ask) — с кнопками ответа; ошибка (error) — красная полоска,
+// звук «ой», висит не меньше 8 с. Сводка и праздник — свои вызовы (kind: "summary" / "party").
+const BUBBLE_LABEL = { error: "Не получилось", party: "Праздник" };
+function bubbleKind(kind, buttons, text) {
+  if (kind) return kind;
+  if (/^(Не вышло|Нет связи с сервером|Сервер не ответил)/.test(text)) return "error";
+  return "";
+}
+/** Метка письма с сервера: «Итог дня · вт, 1 декабря», «Утро · …», «Пора», «Привычка» — по виду письма и кнопкам. */
+function noticeLabel(n) {
+  const day = data?.day ? miniLabelDay(data.day) : "";
+  if (n.kind === "evening") return day ? `Итог дня · ${day}` : "Итог дня";
+  if (n.kind === "morning") return day ? `Утро · ${day}` : "Утро";
+  if (n.kind === "tomorrow") return "Завтра";
+  if (/^⏰ Пора:/.test(n.text ?? "")) return "Пора";
+  if ((n.buttons ?? []).some((x) => /^habit:/.test(x.data ?? ""))) return "Привычка";
+  if ((n.buttons ?? []).some((x) => /^tail:|^task:/.test(x.data ?? ""))) return "Хвосты";
+  return "";
+}
+/** «вт, 1 декабря» для метки облачка. */
+function miniLabelDay(day) {
+  const [dm, wd] = humanDay(day).split(", ");
+  return wd ? `${wd}, ${dm}` : dm;
 }
 
 // Свёрнутая панель: часы, ближайший план и сводка словами, справа кольцо «сделано из всего» (щелчок — развернуть).
@@ -2855,7 +2891,7 @@ $("#miniExtra").addEventListener("click", async (ev) => {
     maid.changed();
   } catch (e) {
     await shown;
-    say(errText(e), { ms: 6000, stay: true });
+    say(errText(e), { kind: "error", ms: 6000, stay: true });
   } finally {
     miniRateBusy = false;
     // Ряд пересобрать (null — такого вида не бывает, даже если в новом виде ряда нет): оценили — ряд уходит, не вышло — снова пустые звёзды.
@@ -3594,7 +3630,7 @@ async function unmarkHabitDay(h) {
     load();
   } catch (err) {
     play("oops");
-    say(errText(err), { ms: 6000 });
+    say(errText(err), { kind: "error", ms: 6000 });
   }
 }
 async function markHabitDay(h, status) {
@@ -3604,7 +3640,7 @@ async function markHabitDay(h, status) {
     maid.changed();
   } catch (err) {
     play("oops");
-    say(errText(err), { ms: 6000 });
+    say(errText(err), { kind: "error", ms: 6000 });
   }
   load();
 }
@@ -3676,7 +3712,7 @@ async function stepHabit(h, step, mark) {
     settle();
     xpBack?.();
     play("oops");
-    say(errText(err), { ms: 6000 });
+    say(errText(err), { kind: "error", ms: 6000 });
     render(); // опрос может прийти тем же, что был, — кольцо вернуть самим
     load();
   }
@@ -3696,7 +3732,7 @@ async function editHabit(h, act, li) {
   } catch (err) {
     li.classList.remove("fly");
     const msg = String(err?.message ?? err);
-    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет менять привычки — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет менять привычки — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
   setTimeout(() => load(), 400);
 }
@@ -3707,7 +3743,7 @@ async function undoHabit(h, undo) {
     say(`Вернула «${h.title}» ✓`, { ms: 3000 });
     maid.changed();
   } catch (err) {
-    say(`Не вышло: ${String(err?.message ?? err)}`, { emotion: "worried", ms: 6000 });
+    say(`Не вышло: ${errText(err)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
   setTimeout(() => load(), 300);
 }
@@ -3783,7 +3819,7 @@ $("#body").addEventListener("click", async (e) => {
   } catch (err) {
     xpBack?.();
     play("oops");
-    say(errText(err), { ms: 6000 });
+    say(errText(err), { kind: "error", ms: 6000 });
     load();
   }
 });
@@ -3802,7 +3838,7 @@ async function reopenTask(id) {
   } catch (err) {
     xpUndo("task", 1);
     play("oops");
-    say(errText(err), { ms: 6000 });
+    say(errText(err), { kind: "error", ms: 6000 });
     load();
   }
 }

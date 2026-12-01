@@ -73,8 +73,8 @@ test("итог дня: слишком длинный ответ обрезает
 test("итог дня: пункты цифр — только то, что было, каждый своей строкой", () => {
   assert.equal(dayNumbers({ tasks: 0, habitsDone: 0, habits: 0, gameSec: 30, notes: 0, spent: [] }), "");
   assert.equal(
-    dayNumbers({ tasks: 3, habitsDone: 3, habits: 3, gameSec: 5400, notes: 1, spent: ["−1 200 RUB"] }),
-    "✔ 3 задачи\n🔁 привычки 3/3\n🎮 1 ч 30 мин\n📝 1 запись\n💸 −1 200 RUB",
+    dayNumbers({ tasks: 3, habitsDone: 3, habits: 3, gameSec: 5400, notes: 1, spent: ["1 200 ₽"] }),
+    "✔ 3 задачи\n🔁 привычки 3 из 3\n🎮 1 ч 30 мин\n📝 1 запись\n💸 1 200 ₽",
   );
 });
 

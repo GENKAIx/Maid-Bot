@@ -157,7 +157,7 @@ async function lpSummaryFetch() {
     lpSummaryShow(await maid.api("GET", "/api/summary"));
   } catch (e) {
     play("oops");
-    say(errText(e), { ms: 6000 });
+    say(errText(e), { kind: "error", ms: 6000 });
   }
 }
 

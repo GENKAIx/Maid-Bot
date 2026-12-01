@@ -258,8 +258,20 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble { display: flex; flex-direction: column; max-height: var(--room, none); box-sizing: border-box; }
 .bubble > .bubble-text, .bubble > .bubble-cards { flex: 0 1 auto; min-height: 0; }
 .bubble > .bubble-actions { flex: none; }
-.bubble.angry { background: #fde6ea; --tail: #fde6ea; }
-.bubble.happy, .bubble.proud { background: #e9f8ef; --tail: #e9f8ef; }
+/* Вид облачка (ревью облачков 30.11.2026): облачко всегда белое — цвет несут метка, значки и главная кнопка, а не эмоция
+   (раньше: розовое у angry, зелёное у happy/proud — итог дня розовел из‑за 🎮). Эмоция — поза и «походка» букв. */
+.b-label { display: flex; align-items: center; gap: 6px; margin: 0 0 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6d6780; }
+.b-label::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #b79cff); }
+.b-label.hidden { display: none; }
+.bubble > .b-label { flex: none; }
+/* Ошибка — красный только здесь: полоска слева, точка метки, один «кивок» в сторону (не тряска). */
+.bubble[data-kind="error"] { box-shadow: inset 3px 0 0 #e0566a, 0 10px 28px rgba(0,0,0,.3); animation: pop .2s ease, bubbleNod .5s .2s ease-out; }
+.bubble[data-kind="error"] .b-label::before { background: #e0566a; }
+@keyframes bubbleNod { 20% { transform: translateX(-4px); } 45% { transform: translateX(3px); } 70% { transform: translateX(-1.5px); } }
+/* Праздник — золотая кайма. */
+.bubble[data-kind="party"] { box-shadow: 0 0 0 2px #f2c14e, 0 10px 28px rgba(0,0,0,.3); }
+.bubble[data-kind="party"] .b-label::before { background: #f2c14e; }
+@media (prefers-reduced-motion: reduce) { .bubble[data-kind="error"] { animation: none; } }
 .bubble-text { max-height: 220px; overflow: auto; white-space: pre-wrap; }
 /* Строки плана в облачке (widget.js, planRows): время колонкой, «весь день» — серым и мельче. */
 .plan-list { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 2px; white-space: normal; }
@@ -530,6 +542,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions button { background: #f0eef5; color: var(--ink); border-color: #e4e1ec; padding: 4px 10px; font-size: 12px; }
 .bubble-actions button:hover { border-color: #c9c2da; }
 .bubble-actions button.ghost { margin-left: auto; background: transparent; border-color: transparent; }
+/* Главная кнопка облачка — залитая тёмным вариантом акцента виджета (белый текст читается), остальные серые. */
+.bubble-actions button.main { background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; border-color: transparent; font-weight: 600; }
+.bubble-actions button.main:hover { background: color-mix(in oklab, var(--accent, #b79cff) 62%, #1d1830); border-color: transparent; }
 /* «⏰ Позже» у вопроса о привычке (widget.js, habitSnoozeStep): второй шаг — те же кнопки; «Выбрать» — поле времени, «Ок», «←»
    и строка ошибки во всю ширину под ними. Пока спрашивает сервер — кнопки шага бледнее и не нажимаются, а ✕ живой. */
 .bubble-actions.busy > :not([data-i="close"]) { opacity: .6; pointer-events: none; }

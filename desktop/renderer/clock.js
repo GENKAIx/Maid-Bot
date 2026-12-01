@@ -520,7 +520,7 @@ async function setPlanStatus(id, status, known) {
     planDone.delete(id);
     drawClock();
     const msg = String(err?.message ?? err);
-    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет отмечать планы — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет отмечать планы — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
     return;
   }
   if (status === "done") react?.("happy", 1800);
@@ -636,7 +636,7 @@ async function copyTask(t, day) {
     maid.changed();
   } catch (err) {
     const msg = String(err?.message ?? err);
-    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет копировать задачи — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет копировать задачи — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
 }
 async function deleteTask(t, li) {
@@ -651,7 +651,7 @@ async function deleteTask(t, li) {
   } catch (err) {
     li.classList.remove("fly");
     const msg = String(err?.message ?? err);
-    say(/Invalid|enum|status/.test(msg) ? "Сервер ещё не умеет удалять задачи — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+    say(/Invalid|enum|status/.test(msg) ? "Сервер ещё не умеет удалять задачи — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
   setTimeout(() => load(), 400);
 }
@@ -662,7 +662,7 @@ async function restoreTask(t, undo) {
     say(`Вернула «${t.title}» ✓`, { ms: 3000 });
     maid.changed();
   } catch (err) {
-    say(`Не вышло: ${String(err?.message ?? err)}`, { emotion: "worried", ms: 6000 });
+    say(`Не вышло: ${errText(err)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
   setTimeout(() => load(), 300);
 }
@@ -676,7 +676,7 @@ async function moveTask(t, day, li) {
     maid.changed();
   } catch (err) {
     li.classList.remove("fly");
-    say(`Не вышло: ${String(err?.message ?? err)}`, { emotion: "worried", ms: 6000 });
+    say(`Не вышло: ${errText(err)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
   setTimeout(() => load(), 400);
 }
@@ -1854,7 +1854,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") endPlanDra
 
 function planDragFailed(err, what) {
   const msg = String(err?.message ?? err);
-  say(/нет такого адреса|404|нужно status/.test(msg) ? `Сервер ещё не умеет ${what} планы — его нужно обновить.` : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+  say(/нет такого адреса|404|нужно status/.test(msg) ? `Сервер ещё не умеет ${what} планы — его нужно обновить.` : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
 }
 async function copyPlan(e, day) {
   const where = humanDay(day);
@@ -1992,7 +1992,7 @@ async function retimePlan(e, start, end, r) {
   } catch (err) {
     if (r) r.when.textContent = r.label;
     const msg = String(err?.message ?? err);
-    say(/нет такого адреса|404|нужно status/.test(msg) ? "Сервер ещё не умеет сдвигать планы по времени — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+    say(/нет такого адреса|404|нужно status/.test(msg) ? "Сервер ещё не умеет сдвигать планы по времени — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
 }
 
@@ -2009,7 +2009,7 @@ async function clearPlanTime(e) {
   } catch (err) {
     turnedTask.delete(e.id);
     const msg = String(err?.message ?? err);
-    say(/время ЧЧ:ММ|нужно status|нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет убирать время — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+    say(/время ЧЧ:ММ|нужно status|нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет убирать время — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
 }
 
@@ -2397,7 +2397,7 @@ async function repeatPlan(e, sp, time) {
     showSeriesMade(e, sp, at, r);
   } catch (err) {
     const msg = String(err?.message ?? err);
-    say(/нет такого адреса|404|repeat/.test(msg) ? "Сервер ещё не умеет так повторять планы — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+    say(/нет такого адреса|404|repeat/.test(msg) ? "Сервер ещё не умеет так повторять планы — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
   }
 }
 // Плашка «на сколько и по каким дням»: пупырка на каждое занятие (первое — этот план), по одной с «чпоком».
@@ -2447,7 +2447,7 @@ function openRename(e, li) {
       maid.changed();
     } catch (err) {
       const msg = String(err?.message ?? err);
-      say(/нужно status/.test(msg) ? "Сервер ещё не умеет переименовывать — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+      say(/нужно status/.test(msg) ? "Сервер ещё не умеет переименовывать — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
     }
     setTimeout(() => load(), 300);
   };
@@ -2519,7 +2519,7 @@ function openNewPlan(anchor, slot) {
       maid.changed();
     } catch (err) {
       const msg = String(err?.message ?? err);
-      say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет создавать планы отсюда — его нужно обновить." : `Не вышло: ${msg}`, { emotion: "worried", ms: 6000 });
+      say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет создавать планы отсюда — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
     }
   };
   for (const input of [title, when]) {
