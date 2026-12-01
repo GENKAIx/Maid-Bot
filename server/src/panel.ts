@@ -69,9 +69,9 @@ export interface Panel {
 
 export type SummaryTab = "day" | "week" | "month";
 /** Строка итога (ревью левой панели, «Итог дня»): значок · что · сколько · чип · столбики. of — «5 из 7» (привычки);
- *  chip — против обычного дня (вкладка «День») или тех же дней прошлой недели / месяца; bars — по дням периода
+ *  bars — по дням периода
  *  (null — данных нет или день ещё не наступил), at — номер сегодняшнего столбика (-1 — нет). */
-export interface SummaryRow { key: string; icon: string; label: string; v: number; fmt: PanelFmt; of?: number; chip?: PanelNumber; bars: (number | null)[]; at: number }
+export interface SummaryRow { key: string; icon: string; label: string; v: number; fmt: PanelFmt; of?: number; bars: (number | null)[]; at: number }
 /** avg — неделя и месяц: сон, шаги и оценка — в среднем за день с записью (виджет пишет это под периодом). */
 export interface SummaryView { from: string; to: string; rows: SummaryRow[]; avg: boolean }
 
@@ -338,17 +338,17 @@ export async function answerPanel(s: Store, u: User, text: string, today: string
 
 // --- итог дня, недели, месяца ---
 // Цифры итога строит код из базы, слова — у Рины в облачке (вечерний итог, scheduler.ts). Вкладки «День · Неделя · Месяц»:
-// неделя и месяц — календарные (пн–вс, 1-е–последнее), сравнение — с тем же числом дней прошлой недели / месяца.
+// неделя и месяц — календарные (пн–вс, 1-е–последнее); без сравнений (решение владельца 01.12.2026).
 
 /** Строки итога: в этом порядке; «только то, что было» — показатель без данных за период строки не получает. */
-const SUMMARY_ROWS: { key: string; icon: string; label: string; fmt: PanelFmt; better: "up" | "down"; avg: boolean }[] = [
-  { key: "sleep", icon: "😴", label: "Сон", fmt: "hm", better: "up", avg: true },
-  { key: "steps", icon: "👣", label: "Шаги", fmt: "int", better: "up", avg: true },
-  { key: "habits", icon: "🔁", label: "Привычки", fmt: "int", better: "up", avg: false },
-  { key: "tasks", icon: "✔", label: "Задачи", fmt: "int", better: "up", avg: false },
-  { key: "games", icon: "🎮", label: "Игры", fmt: "hm", better: "down", avg: false },
-  { key: "money", icon: "💸", label: "Траты", fmt: "rub", better: "down", avg: false },
-  { key: "rating", icon: "⭐", label: "Оценка дня", fmt: "x10", better: "up", avg: true },
+const SUMMARY_ROWS: { key: string; icon: string; label: string; fmt: PanelFmt; avg: boolean }[] = [
+  { key: "sleep", icon: "😴", label: "Сон", fmt: "hm", avg: true },
+  { key: "steps", icon: "👣", label: "Шаги", fmt: "int", avg: true },
+  { key: "habits", icon: "🔁", label: "Привычки", fmt: "int", avg: false },
+  { key: "tasks", icon: "✔", label: "Задачи", fmt: "int", avg: false },
+  { key: "games", icon: "🎮", label: "Игры", fmt: "hm", avg: false },
+  { key: "money", icon: "💸", label: "Траты", fmt: "rub", avg: false },
+  { key: "rating", icon: "⭐", label: "Оценка дня", fmt: "x10", avg: true },
 ];
 const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
 function monthEnd(d: string): string {
@@ -366,8 +366,7 @@ function span(from: string, to: string): string[] {
 /** Итог: строки за сегодня, эту неделю и этот месяц (Panel.summary). tab — вкладка сначала; по умолчанию в воскресенье —
  *  «Неделя» (ревью: вечером воскресенья — неделя против прошлой вместо итога дня). */
 export async function summaryPanel(s: Store, u: User, today: string, at: Date, tab?: SummaryTab, answer = false): Promise<Panel> {
-  const prevMonth = monthStart(addDays(monthStart(today), -1));
-  const from = [prevMonth, addDays(today, -13), addDays(weekStart(today), -7)].sort()[0];
+  const from = [monthStart(today), addDays(today, -(DAYS - 1)), weekStart(today)].sort()[0];
   const metrics = await s.metricsRange(u.id, from, today);
   const sleep = byDay(metrics, "sleep_hours"), steps = byDay(metrics, "steps"), rating = byDay(metrics, "rating_day");
   const money = new Map<string, number>();
@@ -408,11 +407,11 @@ export async function summaryPanel(s: Store, u: User, today: string, at: Date, t
   };
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const known = (key: string, days: string[]) => days.map((d) => dayV(key, d)).filter((v): v is number => v != null);
-  // perDay — вкладка «День»: сравнение с обычным днём (в среднем за день с данными за прошлые 7 дней).
-  const view = (cur: string[], bars: string[], base: string[], perDay: boolean): SummaryView => {
+  // Без сравнений и пометок «+18 мин» (решение владельца 01.12.2026): только сколько и столбики по дням.
+  const view = (cur: string[], bars: string[], perDay: boolean): SummaryView => {
     const rows: SummaryRow[] = [];
     for (const row of SUMMARY_ROWS) {
-      let v: number, of: number | undefined, chip: PanelNumber | undefined;
+      let v: number, of: number | undefined;
       if (row.key === "habits") {
         of = sum(cur.map((d) => due.get(d) ?? 0));
         if (!of) continue;
@@ -421,27 +420,20 @@ export async function summaryPanel(s: Store, u: User, today: string, at: Date, t
         const xs = known(row.key, cur);
         v = row.avg ? avg(xs) : sum(xs);
         if (!xs.length || (!row.avg && v <= 0)) continue;
-        const ys = known(row.key, base);
-        if (ys.length) {
-          const b = row.avg || perDay ? avg(ys) : sum(ys);
-          const d = round(v - b, row.fmt);
-          chip = { label: perDay ? "к обычному" : "к прошлому", v: d, fmt: row.fmt, sign: true, delta: deltaOf(d, row.better) };
-        }
       }
       rows.push({
-        key: row.key, icon: row.icon, label: row.label, v: round(v, row.fmt), fmt: row.fmt, ...(of != null ? { of } : {}), ...(chip ? { chip } : {}),
+        key: row.key, icon: row.icon, label: row.label, v: round(v, row.fmt), fmt: row.fmt, ...(of != null ? { of } : {}),
         bars: bars.map((d) => { const x = dayV(row.key, d); return x == null ? null : round(x, row.fmt); }), at: bars.indexOf(today),
       });
     }
     return { from: cur[0], to: cur.at(-1)!, rows, avg: !perDay };
   };
-  const wk = weekStart(today), wn = span(wk, today).length;
-  const mo = monthStart(today), mn = span(mo, today).length;
+  const wk = weekStart(today), mo = monthStart(today);
   const summary: NonNullable<Panel["summary"]> = {
     tab: tab ?? (new Date(`${today}T12:00:00Z`).getUTCDay() === 0 ? "week" : "day"),
-    day: view([today], daysOf(today, DAYS), daysOf(addDays(today, -1), DAYS), true),
-    week: view(span(wk, today), span(wk, addDays(wk, 6)), span(addDays(wk, -7), addDays(wk, wn - 8)), false),
-    month: view(span(mo, today), span(mo, monthEnd(today)), span(prevMonth, [addDays(prevMonth, mn - 1), monthEnd(prevMonth)].sort()[0]), false),
+    day: view([today], daysOf(today, DAYS), true),
+    week: view(span(wk, today), span(wk, addDays(wk, 6)), false),
+    month: view(span(mo, today), span(mo, monthEnd(today)), false),
   };
   return {
     mode: "summary", open: "self", key: "summary", title: "Итог", period: { from: today, to: today }, numbers: [],

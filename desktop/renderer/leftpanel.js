@@ -101,7 +101,7 @@ function lpNumsHtml(p) {
   return `<div class="lp-nums">${p.numbers.map((n) => `<div class="lp-num"><small>${esc(n.label)}</small><b>${esc(n.delta ? "" : lpFmt(n.v, n.fmt, n.sign) + (n.of != null ? ` из ${lpFmt(n.of, n.fmt)}` : ""))}</b>${lpChip(n)}</div>`).join("")}</div>`;
 }
 // --- итог дня, недели, месяца (режим summary) ---
-// Ревью левой панели, «Итог дня»: строки «значок · что · сколько · чип · столбики», вкладки «День · Неделя · Месяц»; открывается
+// Ревью левой панели, «Итог дня»: строки «значок · что · сколько · столбики» (без чипов и «ср.» — решение 01.12.2026), вкладки «День · Неделя · Месяц»; открывается
 // только руками и сам не закрывается; ящика нет — в свёрнутом виде кнопка в облачке разворачивает виджет сразу в итоге,
 // ✕ сворачивает обратно. Слова Рины — в облачке (вечерний итог), в панели только цифры (решение владельца 01.12.2026).
 const LP_SUM_TABS = [["day", "День"], ["week", "Неделя"], ["month", "Месяц"]];
@@ -109,7 +109,7 @@ const LP_SUM_TITLE = { day: "Итог дня", week: "Итог недели", mo
 const LP_SUM_NONE = { day: "За сегодня записей нет.", week: "За эту неделю записей нет.", month: "За этот месяц записей нет." };
 /** Мини-столбики строки итога: по дням периода, сегодня — акцентом, пустой день — без столбика. */
 function lpSumBars(bars, at) {
-  const w = 44, h = 18, n = Math.max(1, bars.length);
+  const w = 56, h = 18, n = Math.max(1, bars.length);
   const max = Math.max(1, ...bars.map((v) => v ?? 0));
   const slot = w / n, bw = Math.max(1, Math.min(5, slot * 0.66));
   const rects = bars.map((v, i) => {
@@ -124,12 +124,10 @@ function lpSummaryHtml(p) {
   const tab = LP_SUM_TITLE[s.tab] ? s.tab : "day";
   const v = s[tab];
   const tabs = `<div class="lp-tabs" role="tablist">${LP_SUM_TABS.map(([k, t]) => `<button type="button" role="tab" class="lp-tab${k === tab ? " on" : ""}" data-tab="${k}" aria-selected="${k === tab}">${t}</button>`).join("")}</div>`;
-  // Неделя и месяц: сон, шаги и оценка — в среднем за день с записью (подпись у строки), остальное — сумма.
-  const mean = (r) => v.avg && (r.key === "sleep" || r.key === "steps" || r.key === "rating");
   const per = `<div class="lp-period">${esc(lpPeriod(v.from, v.to))}</div>`;
   const rows = v.rows.map((r) => `<div class="lp-srow"><i class="lp-sicon" aria-hidden="true">${esc(r.icon)}</i>`
-    + `<div class="lp-swhat"><small${mean(r) ? ' title="В среднем за день с записью"' : ""}>${esc(r.label)}${mean(r) ? " · ср." : ""}</small><b>${esc(r.of != null ? `${r.v} из ${r.of}` : lpFmt(r.v, r.fmt))}</b></div>`
-    + `${r.chip ? lpChip(r.chip) : "<span></span>"}${lpSumBars(r.bars, r.at)}</div>`).join("");
+    + `<div class="lp-swhat"><small>${esc(r.label)}</small><b>${esc(r.of != null ? `${r.v} из ${r.of}` : lpFmt(r.v, r.fmt))}</b></div>`
+    + `${lpSumBars(r.bars, r.at)}</div>`).join("");
   return `${tabs}${per}${rows ? `<div class="lp-srows">${rows}</div>` : `<div class="lp-empty">${LP_SUM_NONE[tab]}</div>`}`;
 }
 /** Итог — открыть руками: свёрнут — развернуть виджет ради него (✕ свернёт обратно, как щелчок по ящику). */

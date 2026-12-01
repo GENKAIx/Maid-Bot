@@ -121,13 +121,13 @@ const S = ctx.sum ?? {};
 const row = (key, v, fmt, extra = {}) => ({ key, icon: "•", label: key, v, fmt, bars: [1, null, 3], at: 2, ...extra });
 const sumP = { mode: "summary", summary: { tab: "week",
   day: { from: "2026-12-01", to: "2026-12-01", avg: false, rows: [] },
-  week: { from: "2026-11-30", to: "2026-12-01", avg: true, rows: [row("sleep", 450, "hm", { chip: { v: -20, fmt: "hm", sign: true, delta: "bad" } }), row("habits", 3, "int", { of: 4 }), row("money", 1177, "rub")] },
+  week: { from: "2026-11-30", to: "2026-12-01", avg: true, rows: [row("sleep", 450, "hm"), row("habits", 3, "int", { of: 4 }), row("money", 1177, "rub")] },
   month: { from: "2026-12-01", to: "2026-12-01", avg: true, rows: [] } } };
 const sh = S.lpSummaryHtml?.(sumP) ?? "";
 check(/class="lp-tab on" data-tab="week"/.test(sh) && (sh.match(/class="lp-tab[ "]/g) ?? []).length === 3, "итог: вкладки «День · Неделя · Месяц», открыта присланная");
 check(sh.includes("30 ноября – 1 декабря") && (sh.match(/class="lp-srow"/g) ?? []).length === 3, "итог: период и строки");
-check(sh.includes("sleep · ср.") && !sh.includes("money · ср."), "итог недели: сон — в среднем, траты — сумма");
-check(sh.includes("3 из 4") && sh.includes("lp-chip bad"), "итог: привычки «из», чип разницы");
+check(!sh.includes("ср.") && !sh.includes("в среднем"), "итог: без подписей «в среднем» (решение 01.12.2026)");
+check(sh.includes("3 из 4") && !sh.includes("lp-chip"), "итог: привычки «из», без пометок разницы");
 check(S.lpSummaryHtml?.({ ...sumP, summary: { ...sumP.summary, tab: "day" } }).includes("За сегодня записей нет."), "итог: пустой день — строка");
 check((S.lpSumBars?.([1, null, 3], 2).match(/<rect/g) ?? []).length === 2 && S.lpSumBars([1, null, 3], 2).includes('class="today"'), "итог: столбики без пустых дней, сегодня выделен");
 check(a.LP_MODES.has("summary") && a.LP_MODES.has("answer:summary"), "итог — режим панели");

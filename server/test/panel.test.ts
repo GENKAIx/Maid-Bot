@@ -216,7 +216,7 @@ test("ответ на вопрос «сколько я играл?» — пол�
   assert.equal(r.panel?.answer, true);
 });
 
-test("итог: день против обычного, неделя и месяц календарные против тех же дней прошлых; только то, что было", async () => {
+test("итог: день, календарные неделя и месяц, без сравнений; только то, что было", async () => {
   const { store, u } = await setup();
   // DAY — понедельник 30 ноября: неделя — один день (30-е), месяц — 1–30 ноября.
   for (let i = 1; i <= 7; i++) await sleep(store, u.id, addDays(DAY, -i), 8);
@@ -233,22 +233,18 @@ test("итог: день против обычного, неделя и меся
   assert.deepEqual(day.rows.map((r) => r.key), ["sleep", "money", "rating"], "шагов, привычек, задач и игр нет — строк нет");
   const sl = day.rows[0];
   assert.equal(sl.v, 420);
-  assert.deepEqual(sl.chip && { v: sl.chip.v, delta: sl.chip.delta }, { v: -60, delta: "bad" }, "сон на час меньше обычного");
+  assert.equal("chip" in sl, false, "без пометок «к обычному» (решение 01.12.2026)");
   assert.equal(sl.bars.length, 7);
   assert.equal(sl.at, 6);
   const money = day.rows[1];
   assert.equal(money.v, 450);
-  assert.equal(money.chip?.v, 350, "обычный день прошлой недели — 700 / 7 = 100 ₽");
-  assert.equal(money.chip?.delta, "bad");
-  assert.equal(day.rows[2].chip, undefined, "оценок раньше не было — без чипа");
   const week = p.summary!.week;
   assert.deepEqual([week.from, week.to], [DAY, DAY]);
-  assert.equal(week.rows.find((r) => r.key === "money")?.chip?.v, -250, "против прошлого понедельника");
   assert.deepEqual(week.rows.find((r) => r.key === "money")?.bars, [450, null, null, null, null, null, null], "дни недели впереди — пустые");
   const month = p.summary!.month;
   assert.equal(month.from, "2026-11-01");
   assert.equal(month.rows.find((r) => r.key === "sleep")?.v, Math.round((7 * 8 + 7) / 8 * 60), "сон месяца — в среднем за ночь");
-  assert.equal(month.rows.find((r) => r.key === "money")?.chip?.v, 1150 - 1000, "против тех же 30 дней октября");
+  assert.equal(month.rows.find((r) => r.key === "money")?.v, 1150, "траты месяца — сумма");
   assert.equal(month.avg, true);
   assert.equal(month.rows.find((r) => r.key === "money")?.bars.length, 30);
   // Воскресенье — сначала неделя.
