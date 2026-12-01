@@ -44,7 +44,7 @@ export function gameThresholds(u: Pick<User, "game_first_min" | "game_every_min"
 }
 
 /** Сохранить день активности. Уведомление — один раз на каждый пройденный порог игр. */
-export async function recordActivity(store: Store, u: User, input: ActivityInput, send?: Send) {
+export async function recordActivity(store: Store, u: User, input: Omit<ActivityInput, "hours"> & Partial<Pick<ActivityInput, "hours">>, send?: Send) {
   await store.upsertActivity({
     user_id: u.id,
     day_key: input.day,
@@ -53,7 +53,7 @@ export async function recordActivity(store: Store, u: User, input: ActivityInput
     afk_sec: input.afk_sec,
     apps: [...input.apps].sort((a, b) => b.sec - a.sec),
     games: [...input.games].sort((a, b) => b.sec - a.sec),
-    hours: input.hours,
+    hours: input.hours ?? [],
   });
   if (!send || !u.game_alerts) return { alerted: 0 };
   const gameSec = (await store.activityOf(u.id, input.day)).reduce((s, a) => s + a.games.reduce((x, g) => x + g.sec, 0), 0);
