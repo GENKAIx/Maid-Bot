@@ -81,7 +81,7 @@ try {
   };
   vm.createContext(dctx);
   vm.runInContext([fn("taskDragAt"), fn("taskDragEnd"), fn("taskDropOrder")].join("\n"), dctx);
-  d.py = 150; // середина строки на 155 — ниже середины второй (136), выше третьей (162)
+  d.py = 130; // строка 125–145: нижний край прошёл середину второй (136), но не третьей (162)
   dctx.taskDragAt(d);
   check(d.k === 1, `строка встала не после второй: k=${d.k}`);
   check(rows[1].style.transform === "translateY(-26px)" && rows[2].style.transform === "", `соседи: ${rows[1].style.transform} | ${rows[2].style.transform}`);
@@ -102,6 +102,22 @@ try {
   check(up.k === 0 && rows[0].style.transform === "translateY(26px)" && rows[1].style.transform === "translateY(26px)", `верх списка: k=${up.k}`);
   dctx.taskDragEnd(true);
   check(JSON.stringify(sent) === "[3,1,2,9]", `наверх ушёл порядок ${JSON.stringify(sent)}`);
+
+  // Строка в две строки (1.12.2026: «Создать инструмент для парсинга…» не вставала первой): высокую вторую — наверх до упора.
+  sent = null;
+  const tall = [row(1, 100), row(2, 126), row(3, 188)];
+  const tb = [{ top: 100, h: 20 }, { top: 126, h: 56 }, { top: 188, h: 20 }];
+  const t2 = { ...d, rows: tall, li: tall[1], id: 2, from: 1, k: 1, py: 0, step: 62, boxes: tb };
+  dctx.taskDrag = t2;
+  dctx.taskDragAt(t2);
+  check(t2.k === 0 && tall[0].style.transform === "translateY(62px)", `высокая наверх: k=${t2.k}`);
+  t2.py = 999; // и вниз до упора — последней
+  dctx.taskDragAt(t2);
+  check(t2.k === 2 && tall[2].style.transform === "translateY(-62px)", `высокая вниз: k=${t2.k}`);
+  t2.py = 0;
+  dctx.taskDragAt(t2);
+  dctx.taskDragEnd(true);
+  check(JSON.stringify(sent) === "[2,1,3,9]", `высокая наверх ушла как ${JSON.stringify(sent)}`);
 
   // Esc: порядок не уходит.
   sent = null;

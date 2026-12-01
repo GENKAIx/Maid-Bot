@@ -3849,9 +3849,9 @@ function taskDragAt(d) {
   const me = b[d.from];
   const top = Math.min(Math.max(d.py + $("#body").scrollTop - d.grab, b[0].top), b[b.length - 1].top + b[b.length - 1].h - me.h);
   d.li.style.transform = `translateY(${top - me.top}px)`;
-  // k — куда встанет строка: сколько других строк выше её середины.
-  const mid = top + me.h / 2;
-  d.k = b.filter((x, i) => i < d.from ? x.top + x.h / 2 < mid : i > d.from && x.top + x.h / 2 <= mid).length; // у края — до конца
+  // k — куда встанет строка: сколько других строк останутся выше. Строку выше её места обходит верхний край поднятой, ниже —
+  // нижний (по середине соседа): так и строка в две строки встаёт первой или последней — середины у края не сходятся.
+  d.k = b.filter((x, i) => i < d.from ? x.top + x.h / 2 < top : i > d.from && x.top + x.h / 2 <= top + me.h).length;
   d.rows.forEach((r, i) => {
     if (i === d.from) return;
     const o = i < d.from ? i : i - 1; // место среди остальных
