@@ -349,7 +349,7 @@ function hpSound(make) {
     actx ??= new AudioContext();
     const out = actx.createGain();
     out.gain.value = 1.1;
-    out.connect(actx.destination);
+    out.connect(sfxOut());
     make(new MoodSynth(actx, out, actx.currentTime + 0.01));
   } catch {}
 }

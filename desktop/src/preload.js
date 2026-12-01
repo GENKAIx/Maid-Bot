@@ -61,6 +61,6 @@ contextBridge.exposeInMainWorld("maid", {
     keep: (set) => ipcRenderer.invoke("look:keep", set),
   },
   on: (channel, fn) => {
-    if (["grab", "changed", "tracker", "quick-open", "thinking", "reply", "opacity", "down", "down-shown", "beside-hide", "beside-in", "prefs", "tour", "update", "updated", "data"].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
+    if (["grab", "changed", "tracker", "quick-open", "thinking", "reply", "opacity", "down", "down-shown", "beside-hide", "beside-in", "prefs", "tour", "update", "updated", "data", "sound-test"].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

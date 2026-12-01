@@ -20,6 +20,8 @@ export interface WidgetPrefs {
   napAfter?: 0 | 5 | 15 | 30 | 60; napNight?: boolean; napRecap?: boolean; napFold?: boolean; popSound?: Pop;
   xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
   weatherMorning?: boolean; weatherChip?: "noon" | "day" | "off";
+  /** Громкость звуков виджета, % (0…150, 100 — как было до настройки; desktop/renderer/course.js sfxLevel). */
+  volume?: number;
 }
 type Pop = "bubble" | "chime" | "off";
 /** Общее программы на ПК (раньше — только в меню значка у часов). */
@@ -45,6 +47,9 @@ interface Bridge {
   titleBar?(look: BarLook): Promise<BarLook | null>;
   // Значок программы слева сверху (App.tsx): показать виджет рядом с главным окном; выключенный — включить.
   widgetBeside?(): Promise<boolean | null>;
+  // [Тест] громкости: виджет по очереди играет свои звуки (main.js app:widget-sound-test). В прежних версиях нет — тогда нет и
+  // строки «Громкость»: прежняя программа громкость не знает.
+  soundTest?(): Promise<{ ok: boolean; reason?: "mute" | "hidden" } | null>;
 }
 interface Upd { version: string; status: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error" | "dev"; next?: string; percent?: number; error?: string }
 /** Подсказка под «Версия программы» по состоянию обновления. */
@@ -98,7 +103,7 @@ const DEFAULTS: Required<WidgetPrefs> = {
   plans: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal",
   accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim",
   napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", xpBar: "always", fx: "normal",
-  weatherMorning: true, weatherChip: "off",
+  weatherMorning: true, weatherChip: "off", volume: 100,
 };
 const ACCENTS: [Accent, string][] = [["violet", "Сиреневый"], ["blue", "Голубой"], ["green", "Мятный"], ["pink", "Розовый"], ["amber", "Янтарный"]];
 const SECTIONS: [keyof NonNullable<WidgetPrefs["sections"]>, string][] = [["next", "Ближайший план"], ["habits", "Привычки"], ["tasks", "Задачи"]];
@@ -238,6 +243,26 @@ const SAY_AT = (speed: keyof typeof TYPE_CPS, say: string) => {
 };
 
 let actx: AudioContext | null = null;
+let level = 1; // громкость примера — как у виджета (volume, квадратная шкала, course.js sfxLevel); ставит Widget
+/** Выход звуков примера: через узел громкости, как у виджета (course.js sfxOut). */
+function out(ctx: AudioContext): AudioNode {
+  const g = ctx.createGain();
+  g.gain.value = level;
+  g.connect(ctx.destination);
+  return g;
+}
+/** Громкость (0…150 %) → множитель звука, как у виджета (desktop/renderer/course.js sfxLevel). */
+export const volumeLevel = (v: number) => Math.pow(Math.max(0, Math.min(150, v)) / 100, 2);
+/** Что сайт говорит после [Тест] громкости: по ответу программы и громкости. */
+export function soundTestNote(r: { ok: boolean; reason?: string } | null, volume: number): string {
+  if (!r) return "Не получилось: перезапустите программу «Горничная».";
+  if (r.reason === "mute") return "Звуки виджета выключены — включите «Звуки» выше, тогда будет слышно.";
+  if (r.reason === "hidden") return "Виджета нет на экране — включите «Виджет на рабочем столе», тогда проверим звук.";
+  if (!r.ok) return "Не получилось: перезапустите программу «Горничная».";
+  return volume === 0
+    ? "Громкость на нуле — виджет играет, но не слышно."
+    : "Слушайте виджет: облачко, печать, отметка, звоночек, «ой», «Пора», отправка, радость Рины, опыт.";
+}
 /** Тот же «бип», что у виджета при печати (desktop/renderer/widget.js, typeBlip). */
 // Звук появления облачка (настройка «popSound»): «пузырёк» — короткий тон снизу вверх, «колокольчик» — два чистых тона.
 // Тот же синтез, что у виджета (desktop/renderer/moodsound.js, bubbleTone).
@@ -267,7 +292,7 @@ function pop(kind: Pop) {
   if (kind === "off") return;
   try {
     actx ??= new AudioContext();
-    bubbleTone(actx, actx.destination, kind);
+    bubbleTone(actx, out(actx), kind);
   } catch { /* без звука */ }
 }
 function blip(base: number) {
@@ -282,7 +307,7 @@ function blip(base: number) {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.045, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
-    o.connect(f).connect(g).connect(actx.destination);
+    o.connect(f).connect(g).connect(out(actx));
     o.start(t);
     o.stop(t + 0.07);
   } catch { /* без звука */ }
@@ -434,6 +459,8 @@ export function Widget() {
   const [line, setLine] = useState(0); // какая реплика в «Так это выглядит»
   // «Предупредить о дожде за час» — настройка сервера (users.weather_rain), одна на все устройства; город — из «О вас».
   const [wx, setWx] = useState<{ rain: boolean; city: boolean } | null>(null);
+  const [volume, setVolume] = useState(DEFAULTS.volume); // ползунок «Громкость» до отпускания (сохраняется, как «Непрозрачность», по отпусканию)
+  const [heard, setHeard] = useState(""); // что сказал [Тест] громкости — строкой под ползунком
 
   // Виджет показали значком программы в шапке окна (App.tsx showWidget) — переключатель «Виджет на рабочем столе» это видит.
   useEffect(() => {
@@ -448,6 +475,7 @@ export function Widget() {
       const all = fromProgram(w);
       setP(all);
       setOpacity(all.opacity);
+      setVolume(all.volume);
       setError("");
     }).catch((e) => setError((e as Error)?.message || "программа «Горничная» не ответила"));
     void bridge.general?.().then(setGen).catch(() => null);
@@ -458,6 +486,7 @@ export function Widget() {
   if (error && !p) return <LoadError error={error} onRetry={() => { setError(""); setAgain((n) => n + 1); }} />;
   if (!p) return <Spinner />;
   const fail = (text: string) => say({ text, bad: true });
+  level = p.mute ? 0 : volumeLevel(volume);
 
   async function save(patch: WidgetPrefs) {
     setP((x) => ({ ...x!, ...patch, sections: { ...x!.sections, ...patch.sections } }));
@@ -469,6 +498,12 @@ export function Widget() {
     const real = fromProgram(r);
     setP((x) => ({ ...x!, ...Object.fromEntries(refused.map((k) => [k, real[k as keyof WidgetPrefs]])) }));
     fail("Не сохранилось: в этой версии программы «Горничная» такой настройки ещё нет — обновите её.");
+  }
+  // [Тест]: сначала сохранить громкость с ползунка (если ещё не ушла), потом виджет играет круг звуков. Звуки выключены — не играет.
+  async function testSound() {
+    if (p!.mute) return setHeard(soundTestNote({ ok: false, reason: "mute" }, volume));
+    if (volume !== p!.volume) await save({ volume });
+    setHeard(soundTestNote(await bridge!.soundTest!().catch(() => null), volume));
   }
   async function saveRain(rain: boolean) {
     setWx((x) => x && { ...x, rain });
@@ -590,7 +625,15 @@ export function Widget() {
         <section className="card wp-sec reveal">
           <h3>Облачко</h3>
           <Setting title="Звуки" hint="Все звуки виджета"
-            side={<Toggle label="Звуки" on={!p.mute} set={(on) => { void save({ mute: !on }); setPing((n) => n + 1); }} />} />
+            side={<Toggle label="Звуки" on={!p.mute} set={(on) => { void save({ mute: !on }); setPing((n) => n + 1); setHeard(""); }} />} />
+          {bridge.soundTest && <Setting title="Громкость" hint="Все звуки виджета; «Тест» сыграет их по очереди" side={<b className="wp-val">{volume}%</b>}>
+            <div className="wp-vol">
+              <input type="range" min={0} max={150} step={5} value={volume} aria-label="Громкость звуков виджета" onChange={(e) => setVolume(Number(e.target.value))}
+                onPointerUp={() => save({ volume })} onKeyUp={() => save({ volume })} />
+              <button onClick={() => void testSound()}>Тест</button>
+            </div>
+            {heard && <p className="muted small wp-foot" role="status">{heard}</p>}
+          </Setting>}
           <Setting title="Звук облачка" hint="Когда облачко появляется"
             side={<Segment label="Звук облачка" value={p.popSound} onPick={(popSound) => { void save({ popSound }); setPing((n) => n + 1); }} options={[["bubble", "Пузырёк"], ["chime", "Колокольчик"], ["off", "Без звука"]]} />} />
           <Setting title="Текст в облачке">

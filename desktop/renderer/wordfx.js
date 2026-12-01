@@ -354,7 +354,7 @@ function wordfxTone({ f = 660, f2 = null, t = 0, d = 0.09, type = "triangle", g 
     v.gain.setValueAtTime(0.0001, t0);
     v.gain.exponentialRampToValueAtTime(g, t0 + 0.012);
     v.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-    o.connect(v).connect(actx.destination);
+    o.connect(v).connect(sfxOut());
     o.start(t0);
     o.stop(t0 + d + 0.03);
   } catch {}
@@ -370,7 +370,7 @@ function wordfxNoise({ t = 0, d = 0.12, g = 0.05, hp = 1800 } = {}) {
     f.type = "highpass";
     f.frequency.value = hp;
     v.gain.value = g;
-    s.connect(f).connect(v).connect(actx.destination);
+    s.connect(f).connect(v).connect(sfxOut());
     s.start(actx.currentTime + t);
   } catch {}
 }
@@ -383,7 +383,7 @@ function wordfxBell(t, f, vol = 0.03, dur = 0.5) {
     out.gain.value = 1.2;
     lp.type = "lowpass";
     lp.frequency.value = 6500;
-    out.connect(lp).connect(actx.destination);
+    out.connect(lp).connect(sfxOut());
     for (const [ff, len, vv] of [[f, dur, vol], [f * 2.76, dur * 0.5, vol * 0.35]]) {
       const o = actx.createOscillator(), g = actx.createGain(), y = T + len;
       o.frequency.setValueAtTime(ff, T);

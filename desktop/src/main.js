@@ -1517,6 +1517,7 @@ const WIDGET_PREFS = {
   napRecap: (v) => typeof v === "boolean",
   napFold: (v) => typeof v === "boolean",
   popSound: oneOf("bubble", "chime", "off"),
+  volume: (v) => Number.isInteger(v) && v >= 0 && v <= 150, // громкость звуков виджета, % (course.js sfxLevel)
   fx: oneOf("quiet", "normal", "festive"),
   xpBar: oneOf("always", "event", "off"),
   weatherMorning: (v) => typeof v === "boolean",
@@ -1545,6 +1546,15 @@ ipcMain.handle("app:widget-set", (e, patch) => {
   widget?.webContents.send("prefs");
   if ("show" in clean) toggleWidget(clean.show);
   return widgetPrefs();
+});
+// [Тест] у «Громкости» на сайте: виджет по очереди играет свои звуки (widget.js soundTest). Ответ сайту — играет ли: звуки
+// выключены (mute) или виджета нет на экране — не играет, сайт говорит почему. Громкость виджет перечитывает сам перед кругом.
+ipcMain.handle("app:widget-sound-test", (e) => {
+  if (!fromApp(e)) return null;
+  if (settings.widget.mute) return { ok: false, reason: "mute" };
+  if (!widget || widget.isDestroyed()) return { ok: false, reason: "hidden" };
+  widget.webContents.send("sound-test");
+  return { ok: true };
 });
 ipcMain.handle("app:widget-reset", (e) => {
   if (fromApp(e)) resetWidgetPlace();

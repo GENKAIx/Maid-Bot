@@ -207,7 +207,7 @@ function xpChime() {
       g.gain.setValueAtTime(0.0001, t + i * 0.07);
       g.gain.exponentialRampToValueAtTime(0.07, t + i * 0.07 + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.07 + 0.5);
-      o.connect(g).connect(actx.destination);
+      o.connect(g).connect(sfxOut());
       o.start(t + i * 0.07);
       o.stop(t + i * 0.07 + 0.55);
     });

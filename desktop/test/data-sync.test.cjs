@@ -12,7 +12,7 @@ const main = read("src/main.js"), app = read("src/preload-app.js"), pre = read("
 
 check(/dataChanged: \(\) => ipcRenderer\.send\("app:data-changed"\)/.test(app), "сайт не может сказать программе о своей правке");
 check(/onDataChanged: \(cb\) =>[^]*?ipcRenderer\.on\("app:data-changed"/.test(app), "сайт не слышит правки виджета");
-check(/"updated", "data"\]\.includes\(channel\)/.test(pre), "виджету не открыт канал «data»");
+check(/"updated", "data"(, "[a-z-]+")*\]\.includes\(channel\)/.test(pre), "виджету не открыт канал «data»");
 check(/maid\.on\("data", \(\) => load\(\)\)/.test(widget), "виджет не перечитывает день по сигналу сайта");
 check(/ipcMain\.on\("app:data-changed", \(e\) => \{\s*if \(fromApp\(e\)\) dataChanged\(e\.sender\);/.test(main), "сигнал сайта принимается не только от сайта в главном окне");
 

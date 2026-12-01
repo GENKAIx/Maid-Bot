@@ -33,7 +33,7 @@ function bubbleSound() {
   if (cfg.mute || cfg.popSound === "off") return;
   try {
     actx ??= new AudioContext();
-    bubbleTone(actx, actx.destination, cfg.popSound);
+    bubbleTone(actx, sfxOut(), cfg.popSound);
   } catch {
     /* нет звука — не беда */
   }
@@ -55,7 +55,7 @@ function moodSound(n) {
       const lp = actx.createBiquadFilter(); // мягче: без резких верхов
       lp.type = "lowpass";
       lp.frequency.value = 6500;
-      out.connect(lp).connect(actx.destination);
+      out.connect(lp).connect(sfxOut());
       make(new MoodSynth(actx, out, actx.currentTime + 0.01));
     } catch {
       /* нет звука — не беда */

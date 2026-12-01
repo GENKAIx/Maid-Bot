@@ -4,6 +4,26 @@
 
 // --- звук поп-ита: синтез WebAudio, без файлов ---
 let actx = null;
+// Громкость звуков виджета (настройка «volume», 0…150 %, по умолчанию 100 — как было до неё): весь синтез виджета идёт не в
+// actx.destination, а в общий узел sfxOut(), звуки-файлы (widget.js play) берут sfxLevel(). Шкала квадратная — на слух ровнее.
+// applyCfg (widget.js) зовёт sfxApply — новая громкость действует сразу, и на звуки, что уже звучат.
+let sfxGain = null;
+function sfxLevel() {
+  const v = Number(cfg.volume);
+  return Number.isFinite(v) ? Math.pow(Math.max(0, Math.min(150, v)) / 100, 2) : 1;
+}
+function sfxOut() {
+  actx ??= new AudioContext();
+  if (!sfxGain || sfxGain.context !== actx) {
+    sfxGain = actx.createGain();
+    sfxGain.connect(actx.destination);
+  }
+  sfxGain.gain.value = sfxLevel();
+  return sfxGain;
+}
+function sfxApply() {
+  if (sfxGain) sfxGain.gain.value = sfxLevel();
+}
 function popTone(step = 0, { vol = 0.32, soft = false } = {}) {
   if (cfg.mute) return;
   try {
@@ -11,7 +31,7 @@ function popTone(step = 0, { vol = 0.32, soft = false } = {}) {
     const t = actx.currentTime + 0.005;
     const f = 520 * Math.pow(2, step / 12); // каждая следующая пупырка — на полтона выше
     const out = actx.createGain();
-    out.connect(actx.destination);
+    out.connect(sfxOut());
     // Тело: короткий синус, тон падает — «чпок».
     const o = actx.createOscillator();
     const g = actx.createGain();

@@ -69,7 +69,7 @@ function noteWakes(awake, later) {
     ? `Проснулись задачи: ${woke.map((t) => `«${t.title}»`).join(", ")} — срок уже близко ⏰`
     : `Вспомнила про «${woke[0].title}» — ${dueWhen(woke[0].due_date)} ⏰`, { ms: 8000 });
 }
-let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim", napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", fx: "normal" };
+let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim", napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", fx: "normal", volume: 100 };
 const MAID_W = { s: 160, m: 196, l: 236 };
 // Цвет панели (настройка «Цвет»): акцент (ссылки, выделение) и цвет галочек.
 const ACCENTS = { violet: ["#b79cff", "#4fd09a"], blue: ["#8ab8ff", "#5ec8f0"], green: ["#7fd9a8", "#4fd09a"], pink: ["#ff9cc8", "#ff7eb3"], amber: ["#ffc46b", "#f2b84b"] };
@@ -86,8 +86,34 @@ function play(name) {
   const a = SOUNDS[name];
   if (!a || cfg.mute) return;
   fileSoundAt = Date.now(); // звук эмоции рядом промолчит (moodsound.js)
+  a.volume = Math.min(1, 0.45 * sfxLevel()); // громкость виджета (course.js sfxLevel); у файла выше 1 не бывает
   a.currentTime = 0;
   a.play().catch(() => {});
+}
+// [Тест] у «Громкости» на сайте (раздел «Виджет», main.js app:widget-sound-test → канал sound-test): по очереди звуки виджета
+// на выбранной громкости. Каждый — своей функцией, как в жизни; облачко не показывается, данные не трогаются. Звуки выключены —
+// молчит (сайт это уже сказал). Новое нажатие обрывает прежний круг и начинает сначала.
+const SOUND_TEST_GAP = 850;
+const SOUND_TEST = [
+  ["облачко", () => bubbleTone(actx ??= new AudioContext(), sfxOut(), cfg.popSound === "chime" ? "chime" : "bubble")],
+  ["печать", () => [0, 70, 140, 210].forEach((at) => setTimeout(() => !cfg.mute && typeBlip(640), at))], // «Печатает тихо» — промолчит, как в жизни
+  ["отметка", () => popTone(4)],
+  ["звоночек", () => play("ding")],
+  ["«ой»", () => play("oops")],
+  ["«Пора»", () => play("hey")],
+  ["отправка", () => play("send")],
+  ["радость Рины", () => MOOD_SOUNDS.happy(new MoodSynth(actx ??= new AudioContext(), sfxOut(), actx.currentTime + 0.01))],
+  ["опыт", () => xpChime()],
+];
+let soundTestRun = 0;
+function soundTest() {
+  const run = ++soundTestRun;
+  if (cfg.mute) return [];
+  SOUND_TEST.forEach(([, make], i) => setTimeout(() => {
+    if (run !== soundTestRun || cfg.mute) return;
+    try { make(); } catch { /* нет звука — не беда */ }
+  }, i * SOUND_TEST_GAP));
+  return SOUND_TEST.map(([name]) => name);
 }
 
 const KIND = {
@@ -220,7 +246,7 @@ function zapTone() {
     const t0 = actx.currentTime + 0.005, t = t0 + FORGET.zap / 1000;
     const out = actx.createGain();
     out.gain.value = 0.55;
-    out.connect(actx.destination);
+    out.connect(sfxOut());
     const tone = (type, f0, f1, a, b, vol) => {
       const o = actx.createOscillator(), og = actx.createGain();
       o.type = type;
@@ -1147,7 +1173,7 @@ function typeBlip(base) {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.045, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
-    o.connect(f).connect(g).connect(actx.destination);
+    o.connect(f).connect(g).connect(sfxOut());
     o.start(t);
     o.stop(t + 0.07);
   } catch {}
@@ -3528,6 +3554,7 @@ function applyCfg() {
   st.style.setProperty("--accent-2", done);
   for (const id of ["#pins", "#next", "#body"]) $(id).style.zoom = String(TEXT_ZOOM[cfg.textSize] ?? 1);
   xpApplyCfg();
+  sfxApply(); // громкость — сразу, без перезапуска
 }
 async function loadCfg() {
   const s = await maid.settings();
@@ -3535,7 +3562,7 @@ async function loadCfg() {
   cfg = { opacity: w.opacity ?? 0.92, side: w.side === "center" ? "right" : w.side ?? "right", size: w.size ?? "m", sections: { ...cfg.sections, ...w.sections }, clock: dialOff(w.plans ?? "list"), dateLead: w.dateLead ?? "1", doneTasks: w.doneTasks === "hide" ? "hide" : "keep", laterTasks: w.laterTasks === "show" ? "show" : "hide", proposalWait: secs(w.proposalWait, 12), clashWait: secs(w.clashWait, 10), mute: Boolean(w.mute), typing: ["quiet", "off"].includes(w.typing) ? w.typing : "sound", typeSpeed: ["slow", "fast"].includes(w.typeSpeed) ? w.typeSpeed : "normal", accent: ACCENTS[w.accent] ? w.accent : "violet", textSize: TEXT_ZOOM[w.textSize] ? w.textSize : "m", taskCount: Number.isInteger(w.taskCount) && w.taskCount >= 1 && w.taskCount <= 500 ? w.taskCount : 100, nextCount: [1, 3, 5].includes(w.nextCount) ? w.nextCount : 3, doneHabits: w.doneHabits === "hide" ? "hide" : "dim",
     napAfter: [0, 5, 15, 30, 60].includes(w.napAfter) ? w.napAfter : 15, napNight: w.napNight !== false, napRecap: w.napRecap !== false, napFold: w.napFold !== false,
     popSound: ["chime", "off"].includes(w.popSound) ? w.popSound : "bubble", xpBar: ["event", "off"].includes(w.xpBar) ? w.xpBar : "always",
-    fx: ["quiet", "festive"].includes(w.fx) ? w.fx : "normal",
+    fx: ["quiet", "festive"].includes(w.fx) ? w.fx : "normal", volume: Number.isInteger(w.volume) && w.volume >= 0 && w.volume <= 150 ? w.volume : 100,
     weatherMorning: w.weatherMorning !== false, weatherChip: ["noon", "day"].includes(w.weatherChip) ? w.weatherChip : "off" }; // «plans» — с тех пор, как появился список (старое «clock» не переносим: по умолчанию теперь список)
   if (w.bedtime !== undefined || w.morning !== undefined) oldSleep = { bed: w.bedtime, wake: w.morning };
   // «Звуки выключены» раньше жили в localStorage виджета — переносим в настройки один раз.
@@ -3676,6 +3703,8 @@ maid.on("reply", (r) => {
   afterTyping(() => { lpOpen(r); sleepAskMount(r); });
 });
 maid.on("opacity", (o) => { cfg.opacity = o; applyCfg(); });
+// [Тест] громкости с сайта: настройки перечитать (громкость могли поменять только что), потом сыграть круг звуков.
+maid.on("sound-test", async () => { await loadCfg(); soundTest(); });
 // Состояние обновления программы — значок-шестерёнка, когда вышла новая версия (inbox.js).
 maid.on("update", inboxUpdate);
 // Программа обновилась (main.js, updatedFrom): сказать об этом один раз, когда виджет огляделся.
