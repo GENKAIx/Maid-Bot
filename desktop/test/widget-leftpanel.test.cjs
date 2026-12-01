@@ -89,6 +89,27 @@ check((ns.match(/class="lp-tick"/g) ?? []).length === 5 && /text-anchor="start">
 const mini = a.lpNightsSvg(nights, { w: 150, mini: true });
 check(/class="lp-night today grow"/.test(mini) && />1:10</.test(mini) && />8:30</.test(mini) && !/обычно/.test(mini) && !/class="lp-tick"|class="lp-grid"/.test(mini) && /lp-mini/.test(mini), "ящик: сегодняшняя ночь на 24 часах, время по бокам, без «обычно» и без отметок шкалы");
 check(!/style=/.test(ns + mini), "без style=");
+// 02.12.2026: ночь 7:00–16:00 в ящике — «16:00» прижималась к краю и ложилась на полосу. Время всегда снаружи полосы и в
+// пределах графика, где бы ни была ночь (ширина цифры — с запасом: 0,6 шрифта, двоеточие — 0,3).
+const textW = (s, px) => [...s].reduce((sum, c) => sum + (c === ":" ? 0.3 : 0.6) * px, 0);
+function noOverlap(svg, w, px, what) {
+  const bars = [...svg.matchAll(/<rect class="lp-night[^"]*" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)].map((m) => ({ x1: +m[1], x2: +m[1] + +m[3] }));
+  const texts = [...svg.matchAll(/<text class="lp-(?:val|ntime)[^"]*" x="([\d.-]+)" y="[\d.]+" text-anchor="(start|end)">([^<]+)</g)].map((m) => ({ x: +m[1], end: m[2] === "end", s: m[3] }));
+  check(bars.length && texts.length === bars.length * 2, `${what}: у полосы не два времени (${texts.length} на ${bars.length})`);
+  bars.forEach((b, i) => {
+    const [l, r] = [texts[i * 2], texts[i * 2 + 1]];
+    if (!l || !r) return;
+    const span = (t) => (t.end ? [t.x - textW(t.s, px), t.x] : [t.x, t.x + textW(t.s, px)]);
+    const lx = span(l), rx = span(r);
+    check(lx[1] <= b.x1 && rx[0] >= b.x2, `${what}: время ${l.s}/${r.s} наезжает на полосу ${b.x1.toFixed(0)}–${b.x2.toFixed(0)}`);
+    check(lx[0] >= 0 && rx[1] <= w, `${what}: время ${l.s}/${r.s} вылезает за край (${lx[0].toFixed(0)}…${rx[1].toFixed(0)} из ${w})`);
+  });
+}
+for (const [a1, b1] of [[13, 22], [0.5, 23.8], [6, 14.5], [0, 24], [12, 12.1]]) {
+  const one = { ...nights, points: [{ day: "2026-11-30", v: 500, a: a1, b: b1 }] };
+  noOverlap(a.lpNightsSvg(one, { w: 160, mini: true }), 160, 9.5, `ящик ${a.lpClock(a1 + 18)}–${a.lpClock(b1 + 18)}`);
+  noOverlap(a.lpChartSvg(one), 254, 8.5, `панель ${a.lpClock(a1 + 18)}–${a.lpClock(b1 + 18)}`);
+}
 check(/\.lp-cgraph\.wide \{ width: 160px; \}/.test(css) && /w: night \? 160 : 150/.test(panel) && /\.lp-cnum b \{[^}]*white-space: nowrap;/.test(css), "ящик сна: график шире, число не переносится (цифры не слипаются)");
 check((a.lpChartSvg({ ...nights, todayFrom: undefined }).match(/class="lp-night[^"]*rise/g) ?? []).length === 2, "ответ: полосы встают по очереди");
 check(!/lp-times|Ложусь|usual/.test(panel + charts), "строк «Ложусь / Встаю» и «обычно» нет");

@@ -152,11 +152,14 @@ const LP_NIGHT0 = 18; // ночи — в часах от 18:00 накануне 
 // Запись: сегодняшняя полоса вытягивается вправо от отбоя; ответ — полосы встают по очереди.
 // В ящике свёрнутого виджета (mini) — одна сегодняшняя ночь на тех же 24 часах, время по бокам полосы, без отметок шкалы.
 const LP_DAY_TICKS = [0, 6, 12, 18, 24]; // от 18:00: 18:00, 0:00, 6:00, 12:00, 18:00
+// Место под время ночи у каждого края шкалы: «18:00» (≈26 px при 9,5 px в ящике, ≈23 px при 8,5 px в панели) и зазор до полосы.
+const LP_TIME_PAD = 27, LP_TIME_PAD_MINI = 31;
 function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
   if (mini) return lpNightMini(ch, { w, h: h || 46 });
   const pts = ch.points;
-  const left = 24, right = 4, head = 13, row = 16;
-  const x = (t) => left + (t / 24) * (w - left - right);
+  // По краям шкалы — место под время ночи (LP_TIME_PAD): полоса у самого края не загоняет «16:00» на себя.
+  const left = 24, right = 4, head = 13, row = 16, pad = LP_TIME_PAD;
+  const x = (t) => left + pad + (t / 24) * (w - left - right - 2 * pad);
   const H = head + pts.length * row + 2;
   const record = ch.todayFrom != null;
   const out = [`<svg class="lp-chart lp-nights" viewBox="0 0 ${w} ${H}" role="img">`];
@@ -179,9 +182,8 @@ function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
     const bed = lpClock(p.a + LP_NIGHT0), wake = lpClock(p.b + LP_NIGHT0);
     const cls = ["lp-night", today ? "today" : "", today && record ? "grow" : "", !record ? "rise" : ""].filter(Boolean).join(" ");
     out.push(`<rect class="${cls}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="${i}" tabindex="0"><title>${esc(lpDayName(p.day))}: ${bed}–${wake}${p.v != null ? `, ${esc(lpFmt(p.v, ch.fmt))}` : ""}</title></rect>`);
-    // Время по бокам полосы: отбой — слева, подъём — справа (у края шкалы — внутрь, чтобы не вылезало).
-    const tl = Math.max(left + 22, x1 - 3), tr = Math.min(w - 22, x2 + 3);
-    out.push(`<text class="lp-ntime${today ? " today" : ""}" x="${tl.toFixed(1)}" y="${ty}" text-anchor="end">${bed}</text><text class="lp-ntime${today ? " today" : ""}" x="${tr.toFixed(1)}" y="${ty}" text-anchor="start">${wake}</text>`);
+    // Время по бокам полосы, всегда снаружи: отбой — слева, подъём — справа (место под него оставлено у краёв шкалы).
+    out.push(`<text class="lp-ntime${today ? " today" : ""}" x="${(x1 - 3).toFixed(1)}" y="${ty}" text-anchor="end">${bed}</text><text class="lp-ntime${today ? " today" : ""}" x="${(x2 + 3).toFixed(1)}" y="${ty}" text-anchor="start">${wake}</text>`);
   });
   out.push("</svg>");
   return out.join("");
@@ -191,13 +193,15 @@ function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
 function lpNightMini(ch, { w, h }) {
   const t = ch.points.find((p) => p.day === ch.today && p.a != null && p.b != null);
   if (!t) return "";
-  const x = (v) => 1 + (v / 24) * (w - 2);
+  // Дорожка — между местами под время (02.12.2026: ночь 7:00–16:00 упиралась в край, и «16:00» ложилась на полосу).
+  const pad = LP_TIME_PAD_MINI;
+  const x = (v) => pad + (v / 24) * (w - 2 * pad);
   const bh = 10, by = Math.round((h - bh) / 2);
   const out = [`<svg class="lp-chart lp-nights lp-mini" viewBox="0 0 ${w} ${h}" role="img">`];
-  out.push(`<rect class="lp-track" x="1" y="${by + bh / 2 - 1}" width="${w - 2}" height="2" rx="1"/>`);
+  out.push(`<rect class="lp-track" x="${pad}" y="${by + bh / 2 - 1}" width="${w - 2 * pad}" height="2" rx="1"/>`);
   const x1 = x(t.a), x2 = Math.max(x1 + 2, x(t.b));
   out.push(`<rect class="lp-night today${ch.todayFrom != null ? " grow" : " rise"}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="0"/>`);
-  out.push(`<text class="lp-val today" x="${Math.max(22, x1 - 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="end">${lpClock(t.a + LP_NIGHT0)}</text><text class="lp-val today" x="${Math.min(w - 22, x2 + 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="start">${lpClock(t.b + LP_NIGHT0)}</text>`);
+  out.push(`<text class="lp-val today" x="${(x1 - 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="end">${lpClock(t.a + LP_NIGHT0)}</text><text class="lp-val today" x="${(x2 + 4).toFixed(1)}" y="${by + bh - 1}" text-anchor="start">${lpClock(t.b + LP_NIGHT0)}</text>`);
   out.push("</svg>");
   return out.join("");
 }
