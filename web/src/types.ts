@@ -17,6 +17,8 @@ export interface TaskRow {
   due_date: string | null;
   notes: string;
   status: string;
+  /** Свой порядок (перетащили в виджете, POST /api/tasks/order): меньше — выше; null — не расставляли. */
+  pos?: number | null;
 }
 /** Заметка «на потом» (экран «Заметки»): полка shelf, оценка rating — у готовой. */
 export interface NoteRow {

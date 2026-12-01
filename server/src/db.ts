@@ -847,6 +847,11 @@ ALTER TABLE users ADD COLUMN quiet_hours INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE users ADD COLUMN steps_goal INTEGER NOT NULL DEFAULT 10000;
 ALTER TABLE users ADD COLUMN weight_goal {real};
 `,
+  // Шаг 46: свой порядок задач (01.12.2026) — перетащили строку в списке «Задачи» виджета (POST /api/tasks/order).
+  // NULL — задача ещё не стояла в своём порядке (новая): она выше расставленных, те — по pos.
+  `
+ALTER TABLE tasks ADD COLUMN pos INTEGER;
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -1067,6 +1072,8 @@ export interface TaskRow {
   done_at: string | null;
   /** Когда закрыли (сделано, отменено, не буду, сбежал); null — открыта. */
   closed_at?: string | null;
+  /** Место в своём порядке (перетащили в виджете), меньше — выше; null — не расставляли (новая — над расставленными). */
+  pos?: number | null;
 }
 export interface DateRow {
   id: number;
@@ -1877,6 +1884,15 @@ export class Store {
       userId, since, ...(pick?.dates ?? []),
     );
     return { tasks, events, notes, dates };
+  }
+  /** Свой порядок задач (перетащили в виджете): ids сверху вниз получают pos 0, 1, 2…; чужие и закрытые не трогаются.
+   *  Сколько строк поставили. */
+  async orderTasks(userId: number, ids: number[]): Promise<number> {
+    let n = 0;
+    await this.transaction(async () => {
+      for (const [i, id] of ids.entries()) n += await this.run("UPDATE tasks SET pos = ? WHERE id = ? AND user_id = ? AND status = 'open'", i, id, userId);
+    });
+    return n;
   }
   allTasks(userId: number): Promise<TaskRow[]> {
     return this.all<TaskRow>("SELECT * FROM tasks WHERE user_id = ? ORDER BY id", userId);

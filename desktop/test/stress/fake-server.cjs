@@ -295,6 +295,14 @@ function create() {
     if (req.method === "GET" && p === "/api/events") return finish(200, []);
     // Погода (weather.js): что задано через /__ctl {"weather": {...}}; без города — null.
     if (req.method === "GET" && p === "/api/weather") return finish(200, { weather: srv.weather ?? null });
+    // Свой порядок задач (перетащили строку в виджете): ids сверху вниз → pos 0, 1, 2… (как server/src/api.ts).
+    if (req.method === "POST" && p === "/api/tasks/order") {
+      const ids = Array.isArray(body?.ids) ? body.ids : [];
+      if (!ids.length) return finish(400, { error: "нужно ids" });
+      let n = 0;
+      for (const t of srv.state.tasks ?? []) { const i = ids.indexOf(t.id); if (i >= 0) { t.pos = i; n++; } }
+      return finish(200, { ok: true, ordered: n });
+    }
     let m;
     if (req.method === "POST" && (m = p.match(/^\/api\/tasks\/(\d+)$/))) {
       const id = Number(m[1]);

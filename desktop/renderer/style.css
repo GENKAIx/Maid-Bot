@@ -1928,3 +1928,10 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
   .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; }
   .card.lp-chip-step { transition: none; }
 }
+
+/* Свой порядок задач (widget.js, taskDragStart): строка едет за мышью, соседи расступаются. */
+.w .list.t-sorting li[data-tid] { transition: transform .15s cubic-bezier(.2, .8, .2, 1); }
+.w .list.t-sorting li.t-drag { position: relative; z-index: 3; transition: none; cursor: grabbing; border-radius: 8px;
+  background: var(--panel-2); box-shadow: 0 0 0 4px var(--panel-2), 0 0 0 5px var(--line), 0 6px 18px rgba(0, 0, 0, .35); }
+.w .list.t-sorting, .w .list.t-sorting * { cursor: grabbing; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .w .list.t-sorting li[data-tid] { transition: none; } }

@@ -1318,6 +1318,15 @@ export function createApi(deps: ApiDeps) {
       });
       return { ...(await store.event(id))!, undo };
     }
+    // Свой порядок задач: перетащили строку в списке «Задачи» виджета — ids открытых задач сверху вниз (pos 0, 1, 2…).
+    // Новые задачи (pos пусто) встают над расставленными. Без журнала отмены: порядок возвращается тем же перетаскиванием.
+    if (m === "POST" && p === "/api/tasks/order") {
+      const { ids } = parseBody(z.object({ ids: z.array(z.number().int().positive()).min(1).max(2000) }), await readJson(req));
+      if (new Set(ids).size !== ids.length) throw new HttpError(400, "id повторяются");
+      const n = await store.orderTasks(u.id, ids);
+      pipeline.changed(u);
+      return { ok: true, ordered: n };
+    }
     const task = p.match(/^\/api\/tasks\/(\d+)$/);
     if (m === "POST" && task) {
       // Разбор хвостов в виджете: failed — «не буду делать», dodged — закрыл крестиком, не ответив (сбежал от задачи);

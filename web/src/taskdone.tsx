@@ -7,6 +7,18 @@ import type { TaskRow } from "./types";
 // Отметка задачи — одна на «Сегодня» и «Планы» (28.11.2026; docs/ДИЗАЙН.md 4.3): квадрат .box, строка зачёркнута, плашка
 // «Отменить» на 8 секунд (POST /api/undo с номером из ответа), при сбое отметка снимается и видна причина.
 
+/** Порядок задач — тот же, что в виджете (desktop/renderer/widget.js, taskOrder): расставленные перетаскиванием (pos) — по pos
+ *  ниже нерасставленных; те — просроченные (старые первыми), со сроком сегодня, дальше новые сверху. Перетаскивания на сайте нет. */
+export function taskListOrder(tasks: TaskRow[], day: string): TaskRow[] {
+  const over = (t: TaskRow) => (t.due_date !== null && t.due_date < day ? 1 : 0);
+  return [...tasks].sort((a, b) => {
+    const pa = a.pos ?? null, pb = b.pos ?? null;
+    if (pa !== null || pb !== null) return pa === null ? -1 : pb === null ? 1 : pa - pb || b.id - a.id;
+    return over(b) - over(a) || (over(a) ? a.due_date!.localeCompare(b.due_date!) : 0)
+      || Number(b.due_date === day) - Number(a.due_date === day) || b.id - a.id;
+  });
+}
+
 /** tasks — открытые задачи экрана. closing — отмеченные, пока сервер не прислал список без них. */
 export function useTaskDone(tasks: TaskRow[], onChanged: () => void) {
   const [closing, setClosing] = useState<Set<number>>(new Set());

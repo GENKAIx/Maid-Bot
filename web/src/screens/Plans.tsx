@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { get } from "../api";
 import { Card, Chip, Empty, NoteBar, Spinner } from "../components";
 import { WEEKDAYS, addDays, shortDay, todayKey } from "../format";
-import { TaskBox, useTaskDone } from "../taskdone";
+import { TaskBox, taskListOrder, useTaskDone } from "../taskdone";
 import type { EventRow, TaskRow } from "../types";
 import { Dates } from "./Dates";
 
@@ -36,7 +36,7 @@ function Week({ version, onChanged }: { version: number; onChanged: () => void }
       get<TaskRow[]>("/api/tasks"),
     ]).then(([e, l, t]) => {
       if (!alive) return;
-      setEvents(e); setLater(l); setTasks(t);
+      setEvents(e); setLater(l); setTasks(taskListOrder(t, today)); // порядок — как в виджете
     }).catch((e) => alive && setError((e as Error).message));
     return () => { alive = false; };
   }, [start, version]);

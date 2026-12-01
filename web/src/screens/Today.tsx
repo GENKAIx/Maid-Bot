@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { get, post } from "../api";
 import { Card, Chip, Empty, NoteBar, Spinner, undoNote, useNote } from "../components";
 import { failNote } from "../notice";
-import { TaskBox, useTaskDone } from "../taskdone";
+import { TaskBox, taskListOrder, useTaskDone } from "../taskdone";
 import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, parts, plainReply, shortDay } from "../format";
 import { markTip } from "../habitview";
 import { navigate } from "../router";
@@ -162,11 +162,6 @@ function awakeTasks(tasks: TaskRow[], day: string) {
   return tasks.filter((t) => !t.due_date || daysFrom(day, t.due_date) <= TASK_WAKE);
 }
 
-/** Просроченное сверху (старое первым), потом сегодня и ближайшие сроки, без срока — в конце. */
-function sortTasks(tasks: TaskRow[]) {
-  return [...tasks].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.id - b.id);
-}
-
 function dueTag(due: string, day: string) {
   const n = daysFrom(day, due);
   const [, m, dd] = due.split("-").map(Number);
@@ -203,9 +198,9 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
     }
   }
 
-  const awake = sortTasks(awakeTasks(d.tasks, d.day));
+  const awake = taskListOrder(awakeTasks(d.tasks, d.day), d.day); // как в виджете, со своим порядком
   const later = d.tasks.length - awake.length;
-  const shown = all ? sortTasks(d.tasks) : awake.slice(0, 8);
+  const shown = all ? taskListOrder(d.tasks, d.day) : awake.slice(0, 8);
   const hidden = d.tasks.length - shown.length;
 
   return (

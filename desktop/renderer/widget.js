@@ -33,7 +33,10 @@ const MONTH_SHORT = ["янв", "февр", "марта", "апр", "мая", "и
 const overdue = (t) => Boolean(t.due_date) && daysFrom(data.day, t.due_date) < 0;
 // Порядок задач: просроченные (самые старые сверху), только что проснувшиеся, со сроком сегодня — дальше новые сверху (id растёт
 // с записью): записанное в чате или Telegram сразу видно, а не уходит в конец под обрезку «Сколько задач».
+// Свой порядок (перетащили строку, pos с сервера) главнее: расставленные — по pos ниже нерасставленных (новых), те — как выше.
 function taskOrder(a, b) {
+  const pa = a.pos ?? null, pb = b.pos ?? null;
+  if (pa !== null || pb !== null) return pa === null ? -1 : pb === null ? 1 : pa - pb || b.id - a.id;
   return overdue(b) - overdue(a) || (overdue(a) ? a.due_date.localeCompare(b.due_date) : 0)
     || wokeFresh(b) - wokeFresh(a)
     || (b.due_date === data.day) - (a.due_date === data.day)
@@ -1917,6 +1920,8 @@ $("#next").addEventListener("contextmenu", (ev) => {
 });
 
 function render() {
+  // Строку задачи тянут мышью — список не пересобирать под ней, дорисовать после (taskDragEnd).
+  if (taskDrag?.on) return void (taskDrag.redraw = true);
   // Строка улетает или список смыкается — не пересобирать его посреди анимации (иначе строка прыгает назад), дорисовать после.
   if (Date.now() < animUntil) {
     clearTimeout(animWait);
@@ -2050,6 +2055,7 @@ function render() {
   noteArrivals(allTasks);
   const habitsGone = noteHabitArrivals(data.habits ?? []);
   const openTasks = tasks.filter((t) => !doneNow.has(t.id));
+  taskIdsShown = openTasks.map((t) => t.id);
   const shownTasks = openTasks.slice(0, cfg.taskCount + tasksMore);
   const moreTasks = sec.tasks ? openTasks.length - shownTasks.length : 0;
   shownTaskIds = new Set(sec.tasks ? shownTasks.map((t) => t.id) : []);
@@ -2069,8 +2075,8 @@ function render() {
       return go
         ? `<li class="${rowLeaving(go)}" data-key="t${t.id}"><span class="check done" data-done="${t.id}" title="Отменить">${UNDO_MARK}</span><span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span></li>`
         : wokeFresh(t)
-          ? `<li class="woke" data-woke="${t.id}"><span class="check" data-done="${t.id}"></span><span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span><span class="wake-tag">⏰ ${esc(dueWhen(t.due_date))}</span></li>`
-          : `<li${arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""}><span class="check" data-done="${t.id}"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
+          ? `<li class="woke" data-woke="${t.id}" data-tid="${t.id}"><span class="check" data-done="${t.id}"></span><span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span><span class="wake-tag">⏰ ${esc(dueWhen(t.due_date))}</span></li>`
+          : `<li${arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""} data-tid="${t.id}"><span class="check" data-done="${t.id}"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
     }),
     ...(moreTasks > 0 ? [`<li class="more-tasks"><button type="button" id="moreTasks">Ещё ${Math.min(TASKS_STEP, moreTasks)}</button></li>`] : []),
     // Сделанное: в режиме «прятать» — только пока открыт счётчик.
@@ -2556,6 +2562,7 @@ async function load() {
     daySleepSync(data); // подъём и отбой из «Персонализации»
     wxLoad(); // погода на сегодня (weather.js): раз в полчаса или при смене дня
     setLineCall(data.call); // обращение из «Персонализации» (lines.js): «хозяйка» или имя вместо «хозяин»
+    applyTaskPos(data.tasks); // свой порядок, ещё не подтверждённый сервером, — поверх снимка
     forgetReopened(data.tasks);
     takeServerDone(data.done_today);
     habitHold(data, seq); // шаги ×N в пути — поверх снимка (до hpSync: «все привычки дня» и серии считают по показанному)
@@ -3784,6 +3791,125 @@ $("#body").addEventListener("contextmenu", (e) => {
   e.preventDefault();
   openTaskMenu({ task: true, id: t.id, title: t.title, date_iso: t.due_date ?? data.day }, li, e.clientX, e.clientY, () => tick.click());
 });
+// --- Свой порядок задач: строку тянут мышью, как карточку плана (clock.js): нажал и повёл дальше TASK_DRAG_SLOP ---
+// Строка едет за курсором по вертикали, соседние расступаются (.15 с; «меньше движения» — сразу), у края списка он сам
+// прокручивается. Отпустил — все открытые задачи списка (и те, что за «Ещё») получают места сверху вниз: POST /api/tasks/order.
+// Новые задачи (без места) потом встают над расставленными. Esc или потеря мыши — строка возвращается. Пока тянут, render ждёт.
+const TASK_DRAG_SLOP = 6;
+let taskDrag = null;
+let taskIdsShown = []; // id открытых задач в порядке списка (render), с теми, что за «Ещё»
+const taskPosWait = new Map(); // id → { pos, ok }: отправленный порядок; опрос со старым не откатывает строку, пока сервер не вернёт его
+/** Новый порядок: id встаёт перед before (null или нет в списке — в конец). */
+function taskDropOrder(ids, id, before) {
+  const out = ids.filter((x) => x !== id);
+  const i = before == null ? -1 : out.indexOf(before);
+  out.splice(i < 0 ? out.length : i, 0, id);
+  return out;
+}
+/** Отправленный порядок поверх снимка с сервера; сервер вернул тот же — ждать больше нечего. */
+function applyTaskPos(tasks) {
+  if (!taskPosWait.size || !Array.isArray(tasks)) return;
+  const have = new Set(tasks.map((t) => t.id));
+  for (const id of taskPosWait.keys()) if (!have.has(id)) taskPosWait.delete(id);
+  for (const t of tasks) {
+    const w = taskPosWait.get(t.id);
+    if (!w) continue;
+    if (w.ok && t.pos === w.pos) taskPosWait.delete(t.id);
+    else t.pos = w.pos;
+  }
+}
+$("#body").addEventListener("pointerdown", (ev) => {
+  const li = ev.target.closest("ul.list li[data-tid]");
+  if (ev.button !== 0 || !li || taskDrag || ev.target.closest(".check, button, input, a") || li.matches(".leaving, .undo-row, .bin-out")) return;
+  taskDrag = { id: Number(li.dataset.tid), li, x: ev.clientX, y: ev.clientY, py: ev.clientY, on: false };
+});
+function taskDragStart(d) {
+  const body = $("#body");
+  d.on = true;
+  d.ul = d.li.parentElement;
+  d.rows = [...d.ul.children].filter((r) => r.dataset.tid);
+  d.from = d.k = d.rows.indexOf(d.li);
+  d.s0 = body.scrollTop;
+  d.boxes = d.rows.map((r) => { const b = r.getBoundingClientRect(); return { top: b.top + d.s0, h: b.height }; });
+  d.step = d.li.offsetHeight + (parseFloat(getComputedStyle(d.ul).rowGap) || 0);
+  d.grab = d.y + d.s0 - d.boxes[d.from].top;
+  d.ul.classList.add("t-sorting");
+  d.li.classList.add("t-drag");
+  const scroll = () => {
+    if (taskDrag !== d) return;
+    const r = body.getBoundingClientRect();
+    const edge = d.py < r.top + 24 ? -6 : d.py > r.bottom - 24 ? 6 : 0;
+    if (edge) { body.scrollTop += edge; taskDragAt(d); }
+    d.raf = requestAnimationFrame(scroll);
+  };
+  d.raf = requestAnimationFrame(scroll);
+}
+function taskDragAt(d) {
+  const b = d.boxes;
+  const me = b[d.from];
+  const top = Math.min(Math.max(d.py + $("#body").scrollTop - d.grab, b[0].top), b[b.length - 1].top + b[b.length - 1].h - me.h);
+  d.li.style.transform = `translateY(${top - me.top}px)`;
+  // k — куда встанет строка: сколько других строк выше её середины.
+  const mid = top + me.h / 2;
+  d.k = b.filter((x, i) => i < d.from ? x.top + x.h / 2 < mid : i > d.from && x.top + x.h / 2 <= mid).length; // у края — до конца
+  d.rows.forEach((r, i) => {
+    if (i === d.from) return;
+    const o = i < d.from ? i : i - 1; // место среди остальных
+    const shift = i < d.from && o >= d.k ? d.step : i > d.from && o < d.k ? -d.step : 0;
+    r.style.transform = shift ? `translateY(${shift}px)` : "";
+  });
+}
+document.addEventListener("pointermove", (ev) => {
+  const d = taskDrag;
+  if (!d) return;
+  if (!d.on) {
+    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < TASK_DRAG_SLOP) return;
+    clearTimeout(taskDayTimer);
+    taskDragStart(d);
+  }
+  d.py = ev.clientY;
+  taskDragAt(d);
+});
+function taskDragEnd(drop) {
+  const d = taskDrag;
+  taskDrag = null;
+  if (!d?.on) return;
+  cancelAnimationFrame(d.raf);
+  d.ul.classList.remove("t-sorting");
+  d.li.classList.remove("t-drag");
+  for (const r of d.rows) r.style.transform = "";
+  // Щелчок, который браузер пришлёт после отпускания, не должен открыть день задачи.
+  const eat = (e) => { e.stopPropagation(); e.preventDefault(); };
+  window.addEventListener("click", eat, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", eat, { capture: true }), 0);
+  if (!drop || d.k === d.from) return void (d.redraw && render());
+  const others = d.rows.filter((r) => r !== d.li).map((r) => Number(r.dataset.tid));
+  let before = others[d.k];
+  if (before === undefined) { // ниже последней показанной — перед следующей за ней (за «Ещё»), если такая есть
+    const rest = taskIdsShown.filter((x) => x !== d.id);
+    before = rest[rest.indexOf(others[others.length - 1]) + 1] ?? null;
+  }
+  saveTaskOrder(taskDropOrder(taskIdsShown, d.id, before));
+}
+document.addEventListener("pointerup", () => taskDragEnd(true));
+document.addEventListener("pointercancel", () => taskDragEnd(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") taskDragEnd(false); });
+async function saveTaskOrder(ids) {
+  const sent = new Map(ids.map((id, i) => [id, { pos: i, ok: false }]));
+  for (const [id, w] of sent) taskPosWait.set(id, w);
+  applyTaskPos(data?.tasks);
+  render();
+  try {
+    await maid.api("POST", "/api/tasks/order", { ids });
+    for (const w of sent.values()) w.ok = true;
+  } catch (err) {
+    for (const [id, w] of sent) if (taskPosWait.get(id) === w) taskPosWait.delete(id);
+    lastJson = ""; // следующий опрос вернёт порядок с сервера
+    load();
+    const msg = String(err?.message ?? err);
+    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет менять порядок задач — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => saveTaskOrder(ids), emotion: "worried", ms: 6000 });
+  }
+}
 // ПКМ по привычке: отметить или пропустить сегодня, переименовать, напоминания, закончить, удалить.
 // «Закончить» — больше не появляется в новых днях, в истории остаётся со всеми отметками; «Удалить» — пропадает отовсюду,
 // отметки в базе остаются. Всё через журнал отмены (POST /api/habits/:id): «↩ Вернуть» / «Отменить».

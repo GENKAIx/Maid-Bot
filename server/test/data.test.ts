@@ -250,7 +250,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await store.driver.exec("ALTER TABLE users DROP COLUMN maid_hair; ALTER TABLE users DROP COLUMN maid_eyes;" +
       " ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
     await store.kvSet("schema_version", "18");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -265,7 +265,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.deepEqual([u.address, u.city, u.wake, u.bed, u.ask], ["master", "", 7, "auto", ""]);
     await store.driver.exec("ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
     await store.kvSet("schema_version", "19");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -501,3 +501,57 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     }
   });
 }
+
+// Свой порядок задач (шаг 46, tasks.pos): перетащили строку в списке «Задачи» виджета — POST /api/tasks/order. На обеих базах:
+// порядок пишется и читается после «перезапуска» (новый Store над той же базой), чужие и закрытые не трогаются.
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: свой порядок задач — pos по ids сверху вниз, новые без pos, чужие и закрытые не трогаются`, async () => {
+    const { store, u } = await setup(open);
+    const add = (title: string, user = u.id) => store.addTask({ user_id: user, title, priority: "normal", category: "", due_date: null, notes: "", message_id: null });
+    const [a, b, c] = [await add("А"), await add("Б"), await add("В")];
+    const other = await add("Чужая", (await store.ensureUser("200", "Чужой", TZ)).id);
+    const closed = await add("Сделана");
+    await store.updateTask(closed, { status: "done" });
+    assert.equal((await store.task(a))!.pos, null, "до перетаскивания pos пуст");
+    assert.equal(await store.orderTasks(u.id, [c, a, b, other, closed]), 3);
+    const again = await Store.over(store.driver);
+    const pos = async (id: number) => (await again.task(id))!.pos;
+    assert.deepEqual([await pos(c), await pos(a), await pos(b)], [0, 1, 2]);
+    assert.equal(await pos(other), null, "чужую не трогаем");
+    assert.equal(await pos(closed), null, "закрытую не трогаем");
+    assert.equal((await again.task(await add("Новая")))!.pos, null, "новая — без места, встанет сверху");
+    await again.orderTasks(u.id, [b, c]);
+    assert.deepEqual([await pos(b), await pos(c), await pos(a)], [0, 1, 1], "второй раз — только переданные");
+    await again.close();
+  });
+}
+
+test("POST /api/tasks/order: ставит порядок своим открытым задачам; пусто, повтор и не числа — 400", async () => {
+  const store = await Store.open(":memory:");
+  const u = await store.ensureUser("100", "Тест", TZ);
+  await store.updateUser(u.id, { login: "owner", password_hash: await hashPassword("secret-pass-1") });
+  const add = (title: string) => store.addTask({ user_id: u.id, title, priority: "normal", category: "", due_date: null, notes: "", message_id: null });
+  const [a, b] = [await add("А"), await add("Б")];
+  const server = createApi({ store, pipeline: new Pipeline(store, async () => "{}") }).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (p: string, body: unknown, token?: string) => {
+    const r = await fetch(base + p, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+  };
+  try {
+    const token = (await call("/api/login", { login: "owner", password: "secret-pass-1", label: "test" })).json.token as string;
+    assert.equal((await call("/api/tasks/order", { ids: [b, a] })).status, 401);
+    const r = await call("/api/tasks/order", { ids: [b, a, 999] }, token);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ordered, 2);
+    assert.deepEqual([(await store.task(b))!.pos, (await store.task(a))!.pos], [0, 1]);
+    const list = (await (await fetch(`${base}/api/tasks`, { headers: { Authorization: `Bearer ${token}` } })).json()) as { id: number; pos: number | null }[];
+    assert.deepEqual(list.sort((x, y) => x.id - y.id).map((t) => [t.id, t.pos]), [[a, 1], [b, 0]], "pos уходит клиентам в списке задач");
+    assert.equal((await call("/api/tasks/order", { ids: [] }, token)).status, 400);
+    assert.equal((await call("/api/tasks/order", { ids: [a, a] }, token)).status, 400);
+    assert.equal((await call("/api/tasks/order", { ids: ["x"] }, token)).status, 400);
+  } finally {
+    server.close();
+    await store.close();
+  }
+});
