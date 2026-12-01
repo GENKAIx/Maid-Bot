@@ -69,7 +69,7 @@ function noteWakes(awake, later) {
     ? `Проснулись задачи: ${woke.map((t) => `«${t.title}»`).join(", ")} — срок уже близко ⏰`
     : `Вспомнила про «${woke[0].title}» — ${dueWhen(woke[0].due_date)} ⏰`, { ms: 8000 });
 }
-let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim", napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", fx: "normal", volume: 100 };
+let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim", napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", fx: "normal", volume: 50 };
 const MAID_W = { s: 160, m: 196, l: 236 };
 // Цвет панели (настройка «Цвет»): акцент (ссылки, выделение) и цвет галочек.
 const ACCENTS = { violet: ["#b79cff", "#4fd09a"], blue: ["#8ab8ff", "#5ec8f0"], green: ["#7fd9a8", "#4fd09a"], pink: ["#ff9cc8", "#ff7eb3"], amber: ["#ffc46b", "#f2b84b"] };
@@ -3562,7 +3562,7 @@ async function loadCfg() {
   cfg = { opacity: w.opacity ?? 0.92, side: w.side === "center" ? "right" : w.side ?? "right", size: w.size ?? "m", sections: { ...cfg.sections, ...w.sections }, clock: dialOff(w.plans ?? "list"), dateLead: w.dateLead ?? "1", doneTasks: w.doneTasks === "hide" ? "hide" : "keep", laterTasks: w.laterTasks === "show" ? "show" : "hide", proposalWait: secs(w.proposalWait, 12), clashWait: secs(w.clashWait, 10), mute: Boolean(w.mute), typing: ["quiet", "off"].includes(w.typing) ? w.typing : "sound", typeSpeed: ["slow", "fast"].includes(w.typeSpeed) ? w.typeSpeed : "normal", accent: ACCENTS[w.accent] ? w.accent : "violet", textSize: TEXT_ZOOM[w.textSize] ? w.textSize : "m", taskCount: Number.isInteger(w.taskCount) && w.taskCount >= 1 && w.taskCount <= 500 ? w.taskCount : 100, nextCount: [1, 3, 5].includes(w.nextCount) ? w.nextCount : 3, doneHabits: w.doneHabits === "hide" ? "hide" : "dim",
     napAfter: [0, 5, 15, 30, 60].includes(w.napAfter) ? w.napAfter : 15, napNight: w.napNight !== false, napRecap: w.napRecap !== false, napFold: w.napFold !== false,
     popSound: ["chime", "off"].includes(w.popSound) ? w.popSound : "bubble", xpBar: ["event", "off"].includes(w.xpBar) ? w.xpBar : "always",
-    fx: ["quiet", "festive"].includes(w.fx) ? w.fx : "normal", volume: Number.isInteger(w.volume) && w.volume >= 0 && w.volume <= 150 ? w.volume : 100,
+    fx: ["quiet", "festive"].includes(w.fx) ? w.fx : "normal", volume: Number.isInteger(w.volume) && w.volume >= 0 && w.volume <= 150 ? w.volume : 50,
     weatherMorning: w.weatherMorning !== false, weatherChip: ["noon", "day"].includes(w.weatherChip) ? w.weatherChip : "off" }; // «plans» — с тех пор, как появился список (старое «clock» не переносим: по умолчанию теперь список)
   if (w.bedtime !== undefined || w.morning !== undefined) oldSleep = { bed: w.bedtime, wake: w.morning };
   // «Звуки выключены» раньше жили в localStorage виджета — переносим в настройки один раз.

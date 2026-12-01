@@ -4,13 +4,13 @@
 
 // --- звук поп-ита: синтез WebAudio, без файлов ---
 let actx = null;
-// Громкость звуков виджета (настройка «volume», 0…150 %, по умолчанию 100 — как было до неё): весь синтез виджета идёт не в
+// Громкость звуков виджета (настройка «volume», 0…150 %, по умолчанию 50 — решение владельца 01.12.2026; 100 — громкость, как была до настройки): весь синтез виджета идёт не в
 // actx.destination, а в общий узел sfxOut(), звуки-файлы (widget.js play) берут sfxLevel(). Шкала квадратная — на слух ровнее.
 // applyCfg (widget.js) зовёт sfxApply — новая громкость действует сразу, и на звуки, что уже звучат.
 let sfxGain = null;
 function sfxLevel() {
   const v = Number(cfg.volume);
-  return Number.isFinite(v) ? Math.pow(Math.max(0, Math.min(150, v)) / 100, 2) : 1;
+  return Math.pow(Math.max(0, Math.min(150, Number.isFinite(v) ? v : 50)) / 100, 2);
 }
 function sfxOut() {
   actx ??= new AudioContext();

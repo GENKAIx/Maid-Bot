@@ -20,7 +20,7 @@ export interface WidgetPrefs {
   napAfter?: 0 | 5 | 15 | 30 | 60; napNight?: boolean; napRecap?: boolean; napFold?: boolean; popSound?: Pop;
   xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
   weatherMorning?: boolean; weatherChip?: "noon" | "day" | "off";
-  /** Громкость звуков виджета, % (0…150, 100 — как было до настройки; desktop/renderer/course.js sfxLevel). */
+  /** Громкость звуков виджета, % (0…150, по умолчанию 50; 100 — как было до настройки; desktop/renderer/course.js sfxLevel). */
   volume?: number;
 }
 type Pop = "bubble" | "chime" | "off";
@@ -103,7 +103,7 @@ const DEFAULTS: Required<WidgetPrefs> = {
   plans: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal",
   accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim",
   napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", xpBar: "always", fx: "normal",
-  weatherMorning: true, weatherChip: "off", volume: 100,
+  weatherMorning: true, weatherChip: "off", volume: 50,
 };
 const ACCENTS: [Accent, string][] = [["violet", "Сиреневый"], ["blue", "Голубой"], ["green", "Мятный"], ["pink", "Розовый"], ["amber", "Янтарный"]];
 const SECTIONS: [keyof NonNullable<WidgetPrefs["sections"]>, string][] = [["next", "Ближайший план"], ["habits", "Привычки"], ["tasks", "Задачи"]];

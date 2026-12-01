@@ -27,11 +27,12 @@ test("громкость: шкала как у виджета, строка то
   const { volumeLevel, soundTestNote } = await import("../src/screens/Widget.tsx");
   assert.equal(volumeLevel(100), 1, "100 % — как было до настройки");
   assert.equal(volumeLevel(0), 0);
+  assert.match(src, /weatherChip: "off", volume: 50,/, "по умолчанию 50 %, как у виджета (решение владельца 01.12.2026)");
   assert.equal(volumeLevel(50), 0.25);
   assert.equal(volumeLevel(150), 2.25);
   assert.equal(volumeLevel(400), 2.25, "выше 150 не бывает");
   const course = readFileSync(new URL("../../desktop/renderer/course.js", import.meta.url), "utf8");
-  assert.match(course, /Math\.pow\(Math\.max\(0, Math\.min\(150, v\)\) \/ 100, 2\)/, "та же шкала в виджете");
+  assert.match(course, /Math\.pow\(Math\.max\(0, Math\.min\(150, Number\.isFinite\(v\) \? v : 50\)\) \/ 100, 2\)/, "та же шкала в виджете");
   assert.match(soundTestNote({ ok: false, reason: "mute" }, 100), /Звуки виджета выключены/);
   assert.match(soundTestNote({ ok: false, reason: "hidden" }, 100), /Виджета нет на экране/);
   assert.match(soundTestNote(null, 100), /перезапустите/);

@@ -43,8 +43,9 @@ vm.runInContext(courseHead + "\n" + mood + "\nthis.api = { sfxLevel, sfxOut, sfx
 const a = ctx.api;
 // Дошёл ли узел до громкости: идём по подключениям до узла sfxOut.
 const reaches = (node, target, seen = new Set()) => node === target || (!seen.has(node) && (seen.add(node), (node.to ?? []).some((x) => reaches(x, target, seen))));
+ctx.cfg.volume = 100;
 check(a.sfxLevel() === 1, "100 % — как было до настройки");
-for (const [v, want] of [[0, 0], [50, 0.25], [150, 2.25], [999, 2.25], [-3, 0], [undefined, 1]]) {
+for (const [v, want] of [[0, 0], [50, 0.25], [150, 2.25], [999, 2.25], [-3, 0], [undefined, 0.25]]) {
   ctx.cfg.volume = v;
   check(a.sfxLevel() === want, `громкость ${v} → ${a.sfxLevel()}, ждали ${want}`);
 }
@@ -71,7 +72,7 @@ ctx.cfg.mute = false;
 
 // --- 3. звуки-файлы и настройка ---
 check(/a\.volume = Math\.min\(1, 0\.45 \* sfxLevel\(\)\);/.test(widget), "play(): громкость файла — 0.45 × sfxLevel, не выше 1");
-check(/volume: Number\.isInteger\(w\.volume\) && w\.volume >= 0 && w\.volume <= 150 \? w\.volume : 100/.test(widget), "loadCfg: громкость 0…150, иначе 100");
+check(/volume: Number\.isInteger\(w\.volume\) && w\.volume >= 0 && w\.volume <= 150 \? w\.volume : 50/.test(widget) && /fx: "normal", volume: 50 \};/.test(widget), "loadCfg: громкость 0…150, иначе и по умолчанию 50");
 check(/xpApplyCfg\(\);\n  sfxApply\(\);/.test(widget), "applyCfg применяет громкость сразу");
 check(/volume: \(v\) => Number\.isInteger\(v\) && v >= 0 && v <= 150/.test(main), "main.js принимает громкость 0…150");
 check(/"sound-test"\]\.includes\(channel\)/.test(preload), "канал sound-test открыт виджету");
