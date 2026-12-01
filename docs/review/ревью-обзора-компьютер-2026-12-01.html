@@ -144,6 +144,30 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
 .tile b { font-size: 14px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile span { font-size: 12px; opacity: .92; white-space: nowrap; } .tile small { font-size: 11px; opacity: .8; }
 .vtabs .new { font-size: 10px; font-weight: 700; color: #6fdca4; background: #173a2a; border-radius: 5px; padding: 0 5px; vertical-align: 1px; }
+.hcard h4 { font-size: 16px; }
+.htop { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: center; }
+.rb-h { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.rb-h .mini-seg { margin-left: auto; } .mini-seg button { padding: 2px 10px; font-size: 12.5px; }
+.hsum .hs { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 0; }
+.hsum .hs .dot { width: 11px; height: 11px; } .hsum .hs > b { font-size: 26px; font-weight: 780; letter-spacing: -.02em; white-space: nowrap; } .hsum .hs > span { color: var(--a-muted); font-size: 13.5px; }
+.pick { display: flex; align-items: center; gap: 10px; min-height: 64px; margin: 16px 0 6px; padding: 10px 12px; border-radius: 12px; background: var(--a-panel2); font-size: 13.5px; }
+.pick.on { background: #4a2fa0; box-shadow: inset 0 0 0 1px #6b4fd0; }
+.pick button { border: 0; background: rgba(255,255,255,.08); color: var(--a-text); border-radius: 8px; width: 30px; height: 30px; flex: none; font-size: 16px; }
+.pick button:hover { background: rgba(255,255,255,.16); }
+.pick-b { flex: 1; min-width: 0; } .pick-b > b { font-size: 15px; }
+.pick-n { display: flex; flex-wrap: wrap; gap: 2px 16px; color: #ddd5f5; } .pick-n b { color: #fff; } .pick-n .dot { margin-right: 5px; }
+.hb { cursor: pointer; } .hb .hl { fill: transparent; } .hb:hover .hl { fill: #29233a; } .hb.on .hl { fill: #3a2c66; } .hb.off > rect:not(.hl) { opacity: .45; }
+.hlists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 18px; }
+h5.sub { margin: 0 0 6px; font-size: 13px; color: var(--a-muted); font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+ul.hl { list-style: none; margin: 0; padding: 0; }
+ul.hl li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 5px 0; font-size: 13.5px; }
+ul.hl .ai { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; }
+ul.hl .nm { min-width: 0; } ul.hl .nt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.hl small { display: block; color: var(--a-muted); font-size: 11px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.hl .bar { display: block; height: 4px; border-radius: 2px; background: var(--a-ring); margin-top: 4px; overflow: hidden; } ul.hl .bar i { display: block; height: 100%; border-radius: 2px; }
+ul.hl .t { color: var(--a-muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12.5px; }
+ul.hl select { font: inherit; font-size: 12px; background: var(--a-panel2); color: var(--a-text); border: 1px solid var(--a-line); border-radius: 7px; padding: 2px 4px; max-width: 108px; }
+.hint { display: block; margin-top: 3px; border: 0; background: #43301a; color: #ffb871; font-size: 11px; font-weight: 600; border-radius: 6px; padding: 0 6px; }
 .streak { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
 /* вариант D */
 .say { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -178,6 +202,9 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
   .cal { gap: 3px; } .cal .c { padding: 2px 3px; border-radius: 6px; } .cal .c span { display: none; }
   .vtabs button small { display: none; }
   .ringrow { grid-template-columns: 1fr; gap: 8px; }
+  .htop, .hlists { grid-template-columns: 1fr; }
+  .hsum .hs > b { font-size: 22px; }
+  .pick { flex-wrap: wrap; } .pick-b { order: -1; flex-basis: 100%; }
   .minis { gap: 2px; }
   .tile { padding: 3px 5px; border-radius: 7px; } .tile b { font-size: 12px; }
   .ctl { position: static; }
@@ -189,8 +216,8 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
   <div class="hero">
     <div>
       <div class="kick">Ревью · 1 декабря 2026 · только макет, код программы не менялся</div>
-      <h1>Обзор → Компьютер: семь новых видов</h1>
-      <p>Сейчас страница честно показывает цифры, но не отвечает на простые вопросы: «много это или мало?», «на что ушло время?», «стало лучше или хуже?». Ниже — семь вариантов (Д, Е, Ж добавлены во второй версии; в А за один день теперь кольцо), каждый живой: переключайте День / Неделя / Месяц и «сколько данных».</p>
+      <h1>Обзор → Компьютер: восемь вариантов</h1>
+      <p>Сейчас страница честно показывает цифры, но не отвечает на простые вопросы: «много это или мало?», «на что ушло время?», «стало лучше или хуже?». Ниже — восемь вариантов (Д, Е, Ж — вторая версия; <b>З · Сборный — третья, по вашим замечаниям</b>: роза часов + столбики из программы + выбор дня + «программа / игра»), каждый живой: переключайте День / Неделя / Месяц и «сколько данных».</p>
       <div class="probs">
         <div><b>«за ПК в день» при одном дне</b>Похоже на среднее, хотя день всего один.</div>
         <div><b>Месяц почти пустой</b>30 серых пустых столбиков и один настоящий.</div>
@@ -218,16 +245,30 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
     </table></div>
   </section>
 
+  <section id="tabs">
+    <h2>Можно ли видеть вкладку (YouTube и т. п.)?</h2>
+    <p class="lead">Да, без расширения для браузера — по <b>заголовку окна</b>. Сейчас сборщик берёт только имя программы (chrome). Windows отдаёт и заголовок окна, а у браузера это заголовок открытой вкладки: «Как собрать замок — YouTube — Google Chrome».</p>
+    <div class="tbl-wrap"><table>
+      <tr><th>Способ</th><th>Что видно</th><th>Плюсы</th><th>Минусы</th></tr>
+      <tr><td><b>Заголовок окна</b> (совет)</td><td>Название вкладки: «… — YouTube», «… / Twitch»</td><td class="yes">Работает в Chrome, Edge, Яндексе, Firefox; ничего ставить не нужно; правка только в сборщике (одна функция Windows рядом с той, что уже есть)</td><td class="part">Не видно адреса; если вкладка с видео в соседнем окне или «картинка в картинке», а активно другое окно — время уйдёт активному окну</td></tr>
+      <tr><td>Расширение для браузера</td><td>Точный адрес сайта</td><td>Точно, видно и фоновое видео</td><td class="no">Нужно отдельно ставить в каждый браузер; сложнее и тревожнее для пользователя</td></tr>
+    </table></div>
+    <div class="honest" style="border-left:3px solid var(--warn);background:var(--panel);border-radius:0 12px 12px 0;padding:10px 14px;font-size:14px;color:var(--soft);margin-top:14px;max-width:84ch">
+      <b style="color:var(--text)">Приватность.</b> Заголовки — личное (письма, переписки, поиски). Поэтому на ПК заголовок сразу сверяется со списком сайтов (YouTube, Twitch, VK Видео, Rutube, Кинопоиск, Netflix…) и <b style="color:var(--text)">хранится только найденное слово</b> — «YouTube». Сам заголовок никуда не уходит и не пишется в файл. Список сайтов и вид «развлечение / работа» пользователь может править. Учебное видео на YouTube можно пометить «программа» тем же выпадающим списком.
+    </div>
+  </section>
+
   <section id="mock">
     <h2>Макет</h2>
     <p class="lead">Первый день в демо — настоящие цифры со скриншота (1 декабря). Остальные дни придуманы, чтобы показать неделю и месяц. «Как сейчас» — данные только за 1 день, как у вас в программе.</p>
     <div class="ctl">
       <div><span class="lbl">Вариант</span>
         <div class="seg vtabs" id="vtabs">
-          <button data-v="A" aria-pressed="true">А · Итог словами<small>сравнение + группы</small></button>
+          <button data-v="A" aria-pressed="false">А · Итог словами<small>сравнение + группы</small></button>
           <button data-v="B" aria-pressed="false">Б · Лента суток<small>когда и сколько</small></button>
           <button data-v="C" aria-pressed="false">В · Цели и серии<small>лимит на игры</small></button>
           <button data-v="D" aria-pressed="false">Г · Рина рассказывает<small>выводы и факты</small></button>
+          <button data-v="H" aria-pressed="true">З · Сборный <span class="new">v3</span><small>роза + столбики + выбор дня</small></button>
           <button data-v="E" aria-pressed="false">Д · Кольцо <span class="new">новое</span><small>круговая диаграмма</small></button>
           <button data-v="F" aria-pressed="false">Е · Плитки <span class="new">новое</span><small>площадь = время</small></button>
           <button data-v="G" aria-pressed="false">Ж · Циферблат <span class="new">новое</span><small>сутки по кругу</small></button>
@@ -259,15 +300,21 @@ svg text { fill: var(--a-muted); font-size: 11px; font-family: inherit; }
   <section>
     <h2>Сравнение вариантов</h2>
     <div class="tbl-wrap"><table>
-      <tr><th></th><th>А · Итог словами</th><th>Б · Лента суток</th><th>В · Цели и серии</th><th>Г · Рина рассказывает</th><th>Д · Кольцо</th><th>Е · Плитки</th><th>Ж · Циферблат</th></tr>
-      <tr><td>Понятно с первого взгляда</td><td class="yes">да: одна фраза + сравнение</td><td class="part">картинка понятна, вывод — сам</td><td class="yes">да: «в норме / перебор»</td><td class="yes">да, но длиннее читать</td><td class="yes">да, привычная «пицца»</td><td class="part">главное — да, мелкое теряется</td><td class="part">красиво, нужно привыкнуть</td></tr>
-      <tr><td>Интересно возвращаться</td><td class="part">средне</td><td class="yes">видно свой режим</td><td class="yes">серии, хочется не сорвать</td><td class="yes">каждый день новый текст</td><td class="part">средне; месяц из колец — мило</td><td class="part">средне</td><td class="yes">видно привычки</td></tr>
-      <tr><td>Пустой месяц</td><td class="yes">«копим данные» + точки дней</td><td class="part">почти пустая карта часов</td><td class="yes">календарь сам по себе красивый</td><td class="yes">Рина объясняет</td><td class="yes">пунктирные кольца</td><td class="yes">плитки за один день</td><td class="part">одна дуга</td></tr>
-      <tr><td>Данные</td><td class="yes">все уже есть</td><td class="no">нужен новый сбор по времени</td><td class="yes">есть; нужна настройка цели</td><td class="part">есть; перерывы — после сбора</td><td class="yes">все уже есть</td><td class="yes">все уже есть</td><td class="no">нужен новый сбор по времени</td></tr>
-      <tr><td>Работы</td><td>мало–средне (экран + словарь групп)</td><td>много (сборщик, сервер, экран)</td><td>средне (настройка + календарь)</td><td>средне (тексты-шаблоны)</td><td>мало–средне</td><td>средне</td><td>много (как Б)</td></tr>
+      <tr><th></th><th>А · Итог словами</th><th>Б · Лента суток</th><th>В · Цели и серии</th><th>Г · Рина рассказывает</th><th>Д · Кольцо</th><th>Е · Плитки</th><th>Ж · Циферблат</th><th>З · Сборный</th></tr>
+      <tr><td>Понятно с первого взгляда</td><td class="yes">да: одна фраза + сравнение</td><td class="part">картинка понятна, вывод — сам</td><td class="yes">да: «в норме / перебор»</td><td class="yes">да, но длиннее читать</td><td class="yes">да, привычная «пицца»</td><td class="part">главное — да, мелкое теряется</td><td class="part">красиво, нужно привыкнуть</td><td class="yes">да: роза + цифры дня в одном месте</td></tr>
+      <tr><td>Интересно возвращаться</td><td class="part">средне</td><td class="yes">видно свой режим</td><td class="yes">серии, хочется не сорвать</td><td class="yes">каждый день новый текст</td><td class="part">средне; месяц из колец — мило</td><td class="part">средне</td><td class="yes">видно привычки</td><td class="yes">выбор дня, привычки по часам</td></tr>
+      <tr><td>Пустой месяц</td><td class="yes">«копим данные» + точки дней</td><td class="part">почти пустая карта часов</td><td class="yes">календарь сам по себе красивый</td><td class="yes">Рина объясняет</td><td class="yes">пунктирные кольца</td><td class="yes">плитки за один день</td><td class="part">одна дуга</td><td class="yes">«копим данные» + роза одного дня</td></tr>
+      <tr><td>Данные</td><td class="yes">все уже есть</td><td class="no">нужен новый сбор по времени</td><td class="yes">есть; нужна настройка цели</td><td class="part">есть; перерывы — после сбора</td><td class="yes">все уже есть</td><td class="yes">все уже есть</td><td class="no">нужен новый сбор по времени</td><td class="part">столбики и списки — есть; роза и вкладки — доработка сбора</td></tr>
+      <tr><td>Работы</td><td>мало–средне (экран + словарь групп)</td><td>много (сборщик, сервер, экран)</td><td>средне (настройка + календарь)</td><td>средне (тексты-шаблоны)</td><td>мало–средне</td><td>средне</td><td>много (как Б)</td><td>в три шага</td></tr>
     </table></div>
     <div class="rec">
-      <h3>Совет: А с кольцом за день + цель из В + одна фраза Рины из Г</h3>
+      <h3>Совет (v3): З · Сборный, по шагам</h3>
+      <ol style="margin:0 0 14px">
+        <li><b>Сейчас, без доработки сбора:</b> столбики с выбором дня и полосой цифр над графиком, крупное кольцо по видам, выбор «программа / развлечение / игра» у строк, подсказка «похоже на игру» (Fortnite).</li>
+        <li><b>Сбор по времени</b> (отрезки по 5 минут) → роза часов вместо кольца, «чаще всего за ПК / игры обычно».</li>
+        <li><b>Заголовок окна</b> → YouTube, Twitch и др. отдельно как развлечения; хранится только название сайта.</li>
+      </ol>
+      <h3>Совет из прошлой версии: А с кольцом за день + цель из В + одна фраза Рины из Г</h3>
       <p style="margin:0;color:var(--soft)">Вариант А решает все четыре проблемы на данных, которые уже есть. Из В взять одну цель «игры не больше N ч» и серию дней — это даёт повод заходить. Из Г — одну строку Рины над итогом вместо целого блока. Кольцо (Д) встроено в А для режима «День» — это и есть круговая диаграмма; если хочется больше картинки, вместо А можно взять Д целиком. Плитки (Е) — хорошая замена списку программ, когда программ много. Лента суток (Б) и циферблат (Ж) — красивые, но сначала нужно научить сборщик запоминать время; это отдельная задача на потом.</p>
       <ol>
         <li>Понятные имена и группы (словарь) + «Прочее» вместо «?».</li>
@@ -357,7 +404,7 @@ function makeDay(d) {
 }
 const DAYS = {}; for (let i = 0; i < 70; i++) { const d = addD(TODAY, -i); DAYS[key(d)] = makeDay(d); }
 
-const state = { v: "A", r: "month", data: "full" };
+const state = { v: "H", r: "month", data: "full", sel: null, hv: "rose" };
 const has = (d) => (state.data === "one" ? key(d) === key(TODAY) : d <= TODAY && d > addD(TODAY, -70)) && DAYS[key(d)];
 const dayOf = (d) => has(d) ? DAYS[key(d)] : null;
 
@@ -718,7 +765,129 @@ function viewG(p) {
     ${a.n === 1 ? `<div style="margin-top:12px">${sparseNote(a, p, "«роза» построена по одному дню")}</div>` : `<p class="muted small" style="margin:12px 0 0">Длина лепестка — сколько минут в этот час обычно за компьютером. Как роза ветров, только для привычек.</p>`}</div></div>`;
 }
 
+// ---------- вариант З: сборный (роза + столбики приложения + выбор дня + вид программ) ----------
+const KCOL = { app: "#a688f5", fun: "#f2a54a", game: "#e0566a" };
+const KNAME = { app: "Программы", fun: "Развлечения", game: "Игры" };
+const KIND = { Hearthstone: "game", cs2: "game", deadlock: "game", YouTube: "fun", Twitch: "fun" };
+const kindOf = (a) => KIND[a] || "app";
+Object.assign(APPS, {
+  Fortnite:     { t: "Fortnite",         s: "FortniteClient-Win64-Shipping", g: "game", c: "#4fb3e0" },
+  CastleBattle: { t: "Castle Battle",    s: "своя игра в разработке",        g: "work", c: "#6b6680" },
+  cs2:          { t: "Counter-Strike 2", s: "cs2",                           g: "game", c: "#e98a2e" },
+  YouTube:      { t: "YouTube",          s: "вкладка в Chrome",              g: "net",  c: "#e03a3a", tab: true },
+  Twitch:       { t: "Twitch",           s: "вкладка в Chrome",              g: "net",  c: "#9146ff", tab: true },
+});
+const hS = (a) => a === "chrome" ? "остальные сайты" : APPS[a].s;
+const WDF = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+// ноябрь — итоги как на скриншоте программы (минуты за месяц), по дням разложены случайно
+const NOV = { chrome: 5615, claude: 3382, Telegram: 2083, Fortnite: 1849, "Горничная": 712, CastleBattle: 636, Unity: 623, Figma: 431, explorer: 600, Code: 500, Discord: 400, "?": 300, Hearthstone: 1155, cs2: 295, deadlock: 18 };
+const DH = {};
+(function () {
+  const r = rng(77), days = Array.from({ length: 30 }, (_, i) => new Date(2026, 10, i + 1));
+  const w = days.map((_, i) => i === 13 ? .15 : i === 7 ? 1.55 : .75 + r() * .5);
+  for (const d of days) DH[key(d)] = { d, apps: {} };
+  for (const [a, tot] of Object.entries(NOV)) {
+    const ws = days.map((_, i) => a === "deadlock" ? (i === 20 ? 1 : 0) : a === "cs2" ? (r() < .2 ? r() : 0) : a === "Hearthstone" ? (r() < .7 ? w[i] * (.3 + r()) : 0) : a === "Fortnite" ? (r() < .45 ? w[i] * (.5 + r()) : 0) : w[i] * (.7 + r() * .6));
+    const s = ws.reduce((x, y) => x + y, 0) || 1;
+    days.forEach((d, i) => { const m = Math.round(tot * ws[i] / s); if (m > 0) DH[key(d)].apps[a] = m; });
+  }
+  for (const d of days) { const x = DH[key(d)].apps; if (!x.chrome) continue; const yt = Math.round(x.chrome * (.2 + r() * .3)), tw = r() < .3 ? Math.round(x.chrome * .08) : 0; x.chrome -= yt + tw; x.YouTube = yt; if (tw) x.Twitch = tw; }
+  DH[key(TODAY)] = { d: TODAY, apps: { ...REAL, chrome: 105, YouTube: 45 } };
+})();
+const dayH = (d) => (state.data === "one" ? key(d) === key(TODAY) : d <= TODAY) ? DH[key(d)] || null : null;
+function kt(x) { const t = { app: 0, fun: 0, game: 0 }; for (const a in x.apps) t[kindOf(a)] += x.apps[a]; t.total = t.app + t.fun + t.game; return t; }
+const segMemo = new Map();
+function segsH(x) {
+  const sig = key(x.d) + JSON.stringify(KIND); if (segMemo.has(sig)) return segMemo.get(sig);
+  const r = rng(x.d.getDate() * 97 + x.d.getMonth() * 7 + 3), day = [], eve = [];
+  for (const [a, m] of Object.entries(x.apps)) { let left = m; while (left > 0) { const len = Math.min(left, Math.round(25 + r() * 50)); (kindOf(a) === "game" ? eve : day).push({ k: kindOf(a), len, o: kindOf(a) === "fun" ? r() + .6 : r() }); left -= len; } }
+  day.sort((p, q) => p.o - q.o);
+  const all = [...day, ...eve].reduce((q, c) => q + c.len, 0);
+  let t = Math.max(7 * 60, Math.min(Math.round((9.5 + r() * 2) * 60), Math.round(25.5 * 60 - all * 1.12))); const segs = [];
+  let eveDone = !eve.length;
+  const putEve = () => { for (const c of eve) { segs.push({ s: t, e: t + c.len, k: c.k }); t += c.len + (r() < .2 ? 10 : 0); } eveDone = true; };
+  for (const c of day) { if (!eveDone && t >= 19.5 * 60) putEve(); segs.push({ s: t, e: t + c.len, k: c.k }); t += c.len; if (r() < .3) t += Math.round(5 + r() * 20); }
+  if (!eveDone) { t = Math.max(t + 10, 20 * 60 + Math.round(r() * 40)); putEve(); }
+  segMemo.set(sig, segs); return segs;
+}
+function roseH(list, label) {
+  const S = 340, c = S / 2, R0 = 46, R1 = 150, n = list.length || 1;
+  const hrs = Array.from({ length: 24 }, () => ({ app: 0, fun: 0, game: 0 }));
+  for (const x of list) for (const g of segsH(x)) for (let m = g.s; m < g.e; m += 5) hrs[Math.floor(m / 60) % 24][g.k] += 5;
+  const tot = (h) => h.app + h.fun + h.game, mx = Math.max(...hrs.map(tot), 1);
+  let s = `<svg viewBox="-26 -26 ${S + 52} ${S + 52}" style="max-width:440px;margin:0 auto">${clockFace(S, R0, R1)}<circle cx="${c}" cy="${c}" r="${R1}" fill="none" stroke="#2c2640"/><circle cx="${c}" cy="${c}" r="${R0}" fill="none" stroke="#2c2640"/>`;
+  hrs.forEach((h, i) => { const a0 = MA(i * 60) + .025, a1 = MA(i * 60 + 60) - .025; let r = R0;
+    for (const k of ["app", "fun", "game"]) { if (!h[k]) continue; const r2 = r + (R1 - R0) * h[k] / mx;
+      s += `<path d="${arc(c, c, r, r2, a0, a1)}" fill="${KCOL[k]}"><title>${i}:00–${(i + 1) % 24}:00 · ${KNAME[k]}: ${Math.round(h[k] / n)} мин${n > 1 ? " в среднем" : ""}</title></path>`; r = r2; } });
+  s += `<text x="${c}" y="${c + 4}" text-anchor="middle" style="font-size:11px">${label}</text></svg>`;
+  const peak = (f) => { const b = hrs.map((h, i) => [f(h), i]).sort((x, y) => y[0] - x[0])[0]; return b[0] ? `${b[1]}:00–${(b[1] + 1) % 24}:00` : "—"; };
+  return { svg: s, pc: peak(tot), game: peak((h) => h.game) };
+}
+function barsH(days, sel) {
+  const W = 760, H = 190, n = days.length, bw = (W - 34) / n, vals = days.map(dayH);
+  const max = Math.max(600, ...vals.map((v) => v ? kt(v).total : 0)), withD = vals.filter(Boolean);
+  let s = `<svg viewBox="0 0 ${W} ${H + 22}" role="img" aria-label="Время по дням">`;
+  for (const h of [4, 8, 12, 16]) { const y = H - h * 60 / max * H; if (y > 4) s += `<line x1="34" x2="${W}" y1="${y}" y2="${y}" stroke="#352e49" stroke-dasharray="2 4"/><text x="0" y="${y + 4}">${h} ч</text>`; }
+  days.forEach((d, i) => {
+    const x = 34 + i * bw, v = vals[i], k = key(d), on = sel === k, w = bw * .68, bx = x + bw * .16;
+    if (!v) { s += `<rect x="${bx}" y="${H - 3}" width="${w}" height="3" rx="1.5" fill="${d > TODAY ? "transparent" : "#2c2640"}" ${d > TODAY ? 'stroke="#352e49" stroke-dasharray="2 2"' : ""}/>`; }
+    else { const t = kt(v); s += `<g class="hb${on ? " on" : ""}${sel && !on ? " off" : ""}" data-day="${k}"><rect class="hl" x="${x + 1}" y="0" width="${bw - 2}" height="${H}" rx="6"/>`;
+      let y = H; for (const kk of ["game", "fun", "app"]) { if (!t[kk]) continue; const hh = t[kk] / max * H; y -= hh; s += `<rect x="${bx}" y="${y}" width="${w}" height="${Math.max(hh - 1, .5)}" rx="2.5" fill="${KCOL[kk]}"/>`; }
+      s += `</g>`; }
+    if (n <= 7 || i % 3 === 0 || on) s += `<text x="${x + bw / 2}" y="${H + 16}" text-anchor="middle" ${on ? 'style="fill:#ece9f5;font-weight:700"' : ""}>${n <= 7 ? WD[d.getDay()] + " " + d.getDate() : d.getDate()}</text>`;
+  });
+  if (withD.length > 1) { const avg = withD.reduce((q, v) => q + kt(v).total, 0) / withD.length, y = H - avg / max * H; s += `<line x1="34" x2="${W}" y1="${y}" y2="${y}" stroke="#ece9f5" stroke-opacity=".5" stroke-dasharray="6 4" pointer-events="none"/><text x="${W}" y="${y - 5}" text-anchor="end" style="fill:#ece9f5">обычно ${durS(avg)}</text>`; }
+  return s + `</svg>`;
+}
+function listsH(apps, k) {
+  return `<div class="hlists">${["app", "fun", "game"].map((kind) => {
+    const items = Object.keys(apps).filter((a) => kindOf(a) === kind).sort((x, y) => apps[y] - apps[x]), mx = apps[items[0]] || 1;
+    return `<div><h5 class="sub"><i class="dot" style="background:${KCOL[kind]}"></i>${KNAME[kind]} ${kind === "fun" ? '<span class="todo">по вкладкам</span>' : ""}</h5>${items.length ? `<ul class="hl">${items.map((a) => `<li>
+      <span class="ai" style="background:${APPS[a].c}">${APPS[a].t[0]}</span>
+      <span class="nm"><span class="nt">${APPS[a].t}</span><small>${hS(a)}</small>${a === "Fortnite" && kind === "app" ? `<button class="hint" data-mk="${a}">похоже на игру → в игры</button>` : ""}<span class="bar"><i style="width:${apps[a] / mx * 100}%;background:${KCOL[kind]}"></i></span></span>
+      <span class="t">${dur(apps[a] / k)}</span>
+      <select data-kind="${a}" aria-label="Что это: ${APPS[a].t}">${["app", "fun", "game"].map((o) => `<option value="${o}"${o === kind ? " selected" : ""}>${{ app: "программа", fun: "развлечение", game: "игра" }[o]}</option>`).join("")}</select></li>`).join("")}</ul>` : `<p class="muted small">${kind === "game" ? "Игр не было" : "Пусто"}</p>`}</div>`;
+  }).join("")}</div>`;
+}
+function viewH(p) {
+  const days = p.days, list = days.map(dayH).filter(Boolean);
+  if (!list.length) return `<div class="card">Нет данных трекера</div>`;
+  const one = state.r === "day", n = list.length, k = one ? 1 : n;
+  const sel = !one && state.sel && list.some((x) => key(x.d) === state.sel) ? state.sel : null;
+  const selX = sel && list.find((x) => key(x.d) === sel);
+  const T = { app: 0, fun: 0, game: 0, total: 0 }, apps = {};
+  for (const x of list) { const t = kt(x); for (const q in T) T[q] += t[q]; for (const a in x.apps) apps[a] = (apps[a] || 0) + x.apps[a]; }
+  const per = n > 1 ? " в день" : "";
+  const roseP = selX ? roseH(list, "") : null;
+  const rose = roseH(selX ? [selX] : list, selX ? `${selX.d.getDate()} ${RU_MG[selX.d.getMonth()]}` : n > 1 ? "обычный день" : one ? "сегодня" : "1 день");
+  const ringAlt = donut(["app", "fun", "game"].filter((q) => (selX ? kt(selX) : T)[q]).map((q) => ({ v: (selX ? kt(selX) : T)[q], c: KCOL[q], t: KNAME[q], g: q })), { size: 300, max: 360, center: dur((selX ? kt(selX).total : T.total / k)).replace(" мин", "м"), sub: selX ? "за этот день" : n > 1 ? "в среднем за день" : "за компьютером", k: selX ? 1 : k });
+  const hv = state.hv || "rose";
+  const roseTitle = selX ? `${selX.d.getDate()} ${RU_MG[selX.d.getMonth()]} по часам` : one ? "Сегодня по часам" : n > 1 ? "Обычный день по часам" : "По часам";
+  const pick = one ? "" : selX ? (() => { const t = kt(selX); return `<div class="pick on"><button data-step="-1" aria-label="Предыдущий день">‹</button>
+      <div class="pick-b"><b>${selX.d.getDate()} ${RU_MG[selX.d.getMonth()]}, ${WDF[selX.d.getDay()]}</b>
+      <div class="pick-n"><span><i class="dot" style="background:${KCOL.app}"></i>за ПК <b>${dur(t.total)}</b> · ${pct(t.total, 1440)}% суток</span><span><i class="dot" style="background:${KCOL.fun}"></i>развлечения <b>${dur(t.fun)}</b></span><span><i class="dot" style="background:${KCOL.game}"></i>игры <b>${dur(t.game)}</b> · ${pct(t.game, t.total)}% от ПК</span></div></div>
+      <button data-step="1" aria-label="Следующий день">›</button><button data-clear aria-label="Снять выбор">✕</button></div>`; })()
+    : `<div class="pick"><span>👆</span><span class="muted">Нажмите на столбик — день появится здесь, а круг покажет его часы. Стрелками ‹ › можно листать дни.</span></div>`;
+  return `<div class="card hcard"><h4>Компьютер и игры <span class="r">${n} дн. с данными</span></h4>
+    <div class="htop"><div class="rosebox"><div class="rb-h"><b>${roseTitle}</b>${hv === "rose" ? '<span class="todo">нужно доработать сбор</span>' : '<span class="todo ok">можно уже сейчас</span>'}
+        <div class="rseg mini-seg"><button data-hv="rose" aria-pressed="${hv === "rose"}">Часы</button><button data-hv="ring" aria-pressed="${hv === "ring"}">Кольцо</button></div></div>
+      ${hv === "rose" ? rose.svg : ringAlt}
+      <div class="legend" style="justify-content:center;margin-top:6px">${["app", "fun", "game"].map((q) => `<span><i class="dot" style="background:${KCOL[q]}"></i>${KNAME[q]}</span>`).join("")}</div></div>
+    <div class="hsum">
+      <div class="muted small" style="margin-bottom:2px">${one ? "Сегодня" : n > 1 ? `${state.r === "week" ? "Неделя" : RU_M[p.days[0].getMonth()][0].toUpperCase() + RU_M[p.days[0].getMonth()].slice(1)} в среднем` : "Пока один день"}${selX ? " · выбранный день — в полосе над столбиками" : ""}</div>
+      <div class="hs"><i class="dot" style="background:${KCOL.app}"></i><b>${dur(T.total / k)}</b><span>за ПК${per}${n > 1 ? "" : one ? "" : " — пока один день"}</span></div>
+      <div class="hs"><i class="dot" style="background:${KCOL.fun}"></i><b>${dur(T.fun / k)}</b><span>развлечения${per} <span class="todo">по вкладкам</span></span></div>
+      <div class="hs"><i class="dot" style="background:${KCOL.game}"></i><b>${dur(T.game / k)}</b><span>в играх${per}</span></div>
+      <div class="facts"><div class="fact">Чаще всего за ПК <span class="todo">часы</span><b>${(roseP || rose).pc}</b></div><div class="fact">Игры обычно <span class="todo">часы</span><b>${(roseP || rose).game}</b></div><div class="fact">Доля суток<b>${pct(T.total / k, 1440)}%</b></div></div>
+      ${n === 1 && !one ? `<div style="margin-top:12px">${sparseNote({ n }, p, "«в день» и «обычно» ещё не считаются")}</div>` : ""}
+    </div></div>
+    ${one ? "" : pick + barsH(days, sel)}
+    ${listsH(selX ? selX.apps : apps, selX ? 1 : k)}
+    <p class="muted small" style="margin:10px 0 0">${selX ? `Списки — за ${selX.d.getDate()} ${RU_MG[selX.d.getMonth()]}.` : n > 1 ? "Списки — в среднем за день." : ""} Выпадающий список справа — что это: программа, развлечение или игра. Выбор запоминается и меняет все дни сразу.</p></div>`;
+}
+
 const NOTES = {
+  H: { what: ["Роза часов (понравилась) — крупно на месте маленького кольца; переключатель «Часы / Кольцо»: кольцо можно уже сейчас, часы — после доработки сбора.", "Столбики как в программе, но день выбирается нажатием: его цифры — всегда в одной полосе над графиком, стрелки ‹ › листают дни, роза и списки показывают выбранный день.", "Три вида вместо двух: программы, развлечения (YouTube, Twitch), игры — у каждой строки выбор «программа / развлечение / игра». Fortnite сейчас среди программ — подсказка «похоже на игру»."], data: "Столбики, списки и выбор вида — на уже собранных данных. Роза — нужен сбор по времени. Развлечения по вкладкам — нужно читать заголовок окна (см. раздел про вкладки).", cost: "Шаг 1 (сейчас) — средне. Шаг 2 (часы) и шаг 3 (вкладки) — доработка сборщика." },
   E: { what: ["Большое кольцо за день: внутри группы, снаружи — программы.", "Наведите на группу — она подсвечивается на кольце; нажмите — раскроются программы.", "Неделя — 7 маленьких колец, месяц — календарь из колец; пустые дни — пунктирные кольца."], data: "Всё уже есть.", cost: "Мало–средне: тот же словарь групп + кольцо." },
   F: { what: ["Плитки: площадь = время, цвет = группа.", "Сразу видно главное и «мелочь» (много программ по 5 минут).", "Факты: самая большая плитка, мелочь, доля игр."], data: "Всё уже есть.", cost: "Средне: раскладка плиток." },
   G: { what: ["Сутки как часы: полночь сверху, цветные дуги — когда был за ПК.", "Неделя — 7 колец друг в друге.", "Месяц — «роза»: в какие часы обычно сидишь и играешь."], data: "Нужно доработать сбор (как в Б): отрезки по времени.", cost: "Много: сборщик, сервер, экран." },
@@ -730,7 +899,15 @@ const NOTES = {
 function render() {
   const p = period();
   document.getElementById("title").textContent = p.title;
-  document.getElementById("view").innerHTML = { A: viewA, B: viewB, C: viewC, D: viewD, E: viewE, F: viewF, G: viewG }[state.v](p);
+  document.getElementById("view").innerHTML = { A: viewA, B: viewB, C: viewC, D: viewD, E: viewE, F: viewF, G: viewG, H: viewH }[state.v](p);
+  // вариант З: выбор дня, листание, вид программы, часы/кольцо
+  const V = document.getElementById("view"), withD = p.days.filter((d) => dayH(d)).map(key);
+  V.querySelectorAll("[data-day]").forEach((el) => el.onclick = () => { state.sel = state.sel === el.dataset.day ? null : el.dataset.day; render(); });
+  V.querySelectorAll("[data-step]").forEach((el) => el.onclick = () => { const i = withD.indexOf(state.sel) + +el.dataset.step; if (i >= 0 && i < withD.length) { state.sel = withD[i]; render(); } });
+  V.querySelectorAll("[data-clear]").forEach((el) => el.onclick = () => { state.sel = null; render(); });
+  V.querySelectorAll("select[data-kind]").forEach((el) => el.onchange = () => { KIND[el.dataset.kind] = el.value; render(); });
+  V.querySelectorAll("[data-mk]").forEach((el) => el.onclick = () => { KIND[el.dataset.mk] = "game"; render(); });
+  V.querySelectorAll("[data-hv]").forEach((el) => el.onclick = () => { state.hv = el.dataset.hv; render(); });
   // подсветка группы на кольце / плитках
   const hl = (g) => document.querySelectorAll("#view [data-g]").forEach((el) => el.classList.toggle("dim", !!g && el.dataset.g !== g));
   document.querySelectorAll("#view [data-hg]").forEach((el) => { el.onmouseenter = () => hl(el.dataset.hg); el.onmouseleave = () => hl(null); });
@@ -740,7 +917,7 @@ function render() {
 }
 function bind(id, attr, field) {
   document.querySelectorAll(`#${id} button`).forEach((b) => b.onclick = () => {
-    state[field] = b.dataset[attr];
+    state[field] = b.dataset[attr]; if (field !== "v") state.sel = null;
     document.querySelectorAll(`#${id} button`).forEach((x) => x.setAttribute("aria-pressed", x === b));
     render();
   });
