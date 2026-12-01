@@ -1,6 +1,10 @@
 // Запросы к серверу. Ключ входа — в localStorage; без него любой запрос ведёт на экран входа.
 
+import { noteSync, ownChange } from "./sync";
+
 const KEY = "maid.token";
+// Запросы, что данных не меняют (как SYNC_QUIET на сервере), — виджет ими не будим.
+const QUIET = /^\/api\/(events\/usage|usage|crashes|activity|album|push\/|login|logout|sync)/;
 
 // Ключ сервера — только латиница, цифры и знаки. Испорченный (например, из старой программы на ПК) fetch не отправит —
 // вместо «Нет связи: … non ISO-8859-1 code point» стираем его, и сайт показывает вход.
@@ -45,6 +49,10 @@ export async function api<T = unknown>(method: "GET" | "POST" | "DELETE", path: 
     setToken("");
     onUnauthorized?.();
   }
+  // Версия данных (sync.ts): своя правка — запомнить, чужая — перечитать экран; своя удачная правка будит виджет ПК.
+  const own = method !== "GET";
+  noteSync(res.headers?.get?.("X-Maid-Sync") ?? null, own);
+  if (res.ok && own && !QUIET.test(path)) ownChange();
   if (!res.ok) throw new ApiError(res.status, data.error ?? `сервер ${res.status}`, data && typeof data === "object" ? (data as Record<string, unknown>) : {});
   return data as T;
 }

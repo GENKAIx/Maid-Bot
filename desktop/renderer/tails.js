@@ -6,6 +6,14 @@
 const TAIL_ROWS = 3;
 /** Поза Рины на ответ (набор Рины: task_tail_*); выключенное событие — без позы. */
 const tailPose = (ev) => { const m = rinaMood(ev); if (m) react(m); };
+// Открытый список хвостов: { ids, redraw }. Задачу из него закрыли или удалили где-то ещё (сайт, Telegram) — список
+// перерисовывается без неё (tailsSettled, зовёт askSettled в widget.js при каждом обновлении данных; 01.12.2026).
+let tailOpen = null;
+function tailsSettled() {
+  if (!tailOpen || $("#bubble").classList.contains("hidden") || !$("#bubbleCards").querySelector(".tail-list")) return (tailOpen = null);
+  const have = new Set((data?.tasks ?? []).map((x) => x.id));
+  if (tailOpen.ids.some((id) => !have.has(id))) tailOpen.redraw();
+}
 function askTail(t) {
   const first = t;
   maid.track?.("widget.tails");
@@ -42,6 +50,7 @@ function askTail(t) {
     say(n === 1 ? `Осталась одна задача — срок был ${tailWhen(all[0].due_date)}. Что с ней?` : `Остались ${n} ${plural(n, "задача", "задачи", "задач")} с прошлых дней. Что с ними?`,
       { ms: 0, label: `Хвосты · ${n}` });
     $("#bubble").dataset.ask = n === 1 ? `t:${all[0].id}` : ""; // одна — закрыли её в списке, облачко закроется (answeredInList)
+    tailOpen = { ids: all.slice(0, TAIL_ROWS).map((x) => x.id), redraw: list };
     $("#bubbleCards").innerHTML = `<div class="tail-list">${all.slice(0, TAIL_ROWS).map((t) => `<div class="tail-row" data-id="${t.id}">`
       + `<span class="tail-what"><b>${esc(t.title)}</b><small>${esc(tailWhen(t.due_date))}</small></span>`
       + `<button type="button" class="tail-yes" data-choice="done" title="Сделано" aria-label="Сделано: ${esc(t.title)}">✓</button>`
@@ -55,6 +64,8 @@ function askTail(t) {
         const row = btn.closest(".tail-row");
         const t = all.find((x) => x.id === Number(row.dataset.id));
         const c = btn.dataset.choice;
+        // Задачу уже закрыли или удалили где-то ещё — не трогать её (иначе она «воскресла» бы сделанной), строка просто уходит.
+        if (!(data.tasks ?? []).some((x) => x.id === t.id)) return gone(row, list);
         if (c === "move") return pick(t);
         row.classList.add("busy");
         if (c === "done") {

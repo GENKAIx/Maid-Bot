@@ -53,6 +53,7 @@ import { createTicket, SupportError, supportOf, ticketAction, ticketCard, ticket
 import { AnnounceError, announcementsView, createAnnouncement, deliverToWidget, siteAnnouncements, toggleAnnouncement } from "./announce.ts";
 import { prognosisView } from "./prognosis.ts";
 import { healthRange, noteActive, noteHttp, serverLoad } from "./server-metrics.ts";
+import { bumpSync, SYNC_QUIET, syncOf } from "./sync.ts";
 import { OpenRouterBill, OpenRouterBillError } from "./openrouter-bill.ts";
 
 // HTTP: API для веб-приложения, десктопа и айфона (Bearer-ключ после входа, /token в боте или DESKTOP_TOKEN)
@@ -757,6 +758,8 @@ export function createApi(deps: ApiDeps) {
     // Клиент для счётчиков фич: виджет и быстрая запись — «desktop», без заголовка — «other» (feature-events.ts).
     const client = featureClient(clientMeta(req.headers).client);
     askedBy.set(req, { user: u, client });
+    // Версия данных (sync.ts): сайт спрашивает её раз в несколько секунд и перечитывает экран, если правили где-то ещё.
+    if (m === "GET" && p === "/api/sync") return { v: syncOf(u.id) };
     // Программа на ПК этой версии была у человека сегодня (crashes.ts desktop_days): база доли людей с падением по версии.
     if (client === "desktop") await noteDesktopDay(store, u, clientMeta(req.headers).version, new Date(), await knownDesktopVersion());
     if (p.startsWith("/api/admin/")) {
@@ -1333,8 +1336,13 @@ export function createApi(deps: ApiDeps) {
       // обе закрывают задачу невыполненной; deleted — удалить задачу (ПКМ или × на карточке). due_date — перенос на день.
       const b = parseBody(z.object({ status: z.enum(["open", "done", "cancelled", "failed", "dodged", "deleted"]).optional(), due_date: Day.optional(), title: z.string().trim().min(1).max(200).optional() }), await readJson(req));
       const t = await store.task(Number(task[1]));
-      if (!t || t.user_id !== u.id) throw new HttpError(404, "нет задачи");
+      if (!t || t.user_id !== u.id || t.status === "purged") throw new HttpError(404, "нет задачи");
       if (!b.status && !b.due_date && !b.title) throw new HttpError(400, "нужно status, due_date или title");
+      // Старая кнопка или облачко (виджет, push) по задаче, которую уже убрали где-то ещё: закрыть её из корзины или из плана
+      // нельзя — иначе она «воскресает» сделанной (01.12.2026, сверка синхронизации). Вернуть из корзины — status open.
+      if (t.status === "planned") throw new HttpError(409, "задача уже стала планом");
+      if ((t.status === "deleted" || t.status === "cancelled") && b.status && b.status !== "open" && b.status !== t.status)
+        throw new HttpError(409, "задача уже удалена — вернуть её можно в «Корзине»");
       // В журнал отмены: «Отменить» (и «Вернуть» после удаления) откатывает правку мышью.
       const what = b.status === "deleted" ? "🗑" : b.status === "done" ? "✓" : b.status || b.title ? "✎" : "↪";
       const undo = await pipeline.manual(u, `${what} ${t.title}`, async (log) => {
@@ -1421,7 +1429,10 @@ export function createApi(deps: ApiDeps) {
       if (b.end_time !== undefined && !b.time) throw new HttpError(400, "end_time — только вместе с time");
       if (b.time && b.end_time && b.end_time <= b.time) throw new HttpError(400, "конец раньше начала");
       const e = await store.event(Number(ev[1]));
-      if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
+      if (!e || e.user_id !== u.id || e.status === "purged") throw new HttpError(404, "нет плана");
+      // План уже стал задачей или удалён где-то ещё — старая кнопка не отмечает его и не возвращает вторым экземпляром.
+      if (e.status === "tasked") throw new HttpError(409, "план уже стал задачей");
+      if (e.status === "deleted" && b.status === "done") throw new HttpError(409, "план уже удалён — вернуть его можно в «Корзине»");
       const what = b.status === "done" ? "✓" : b.status === "cancelled" ? "✕" : b.status || b.title ? "✎" : "↪";
       const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
         await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title });
@@ -1775,8 +1786,11 @@ export function createApi(deps: ApiDeps) {
       const used = who && featureOfApi(req.method ?? "GET", new URL(req.url ?? "/", "http://local").pathname);
       const again = typeof out === "object" && out !== null && "messageId" in out && (out as { duplicate?: boolean }).duplicate === true;
       if (who && used && !again) countFeature(who.user, who.client, used);
+      // Удачная правка (не GET и не счётчики) — новая версия данных; в ответе — уже новая, чтобы сайт не перечитывал свою же правку.
+      const path = new URL(req.url ?? "/", "http://local").pathname;
+      if (who && req.method !== "GET" && !SYNC_QUIET.test(path)) bumpSync(who.user.id);
       if (out === undefined) return;
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", ...(who ? { "X-Maid-Sync": syncOf(who.user.id) } : {}) });
       res.end(JSON.stringify(out));
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;

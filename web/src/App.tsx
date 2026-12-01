@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { get, getToken, post, setToken, whenUnauthorized } from "./api";
 import { Composer } from "./Composer";
 import { hubs, navCount, oldPath, whereAmI } from "./nav";
+import { onRemoteChange } from "./sync";
 import { navigate, parsePath, usePath } from "./router";
 import { Album } from "./screens/Album";
 import { Diary } from "./screens/Diary";
@@ -75,6 +76,9 @@ export function App() {
   useEffect(() => {
     if (feature) track(feature);
   }, [feature]);
+  // Правили где-то ещё (виджет ПК, Telegram, телефон, другая вкладка) — перечитать экран (sync.ts: версия данных с сервера,
+  // в программе на ПК виджет говорит сразу).
+  useEffect(() => (authed ? onRemoteChange(onChanged, () => get("/api/sync")) : undefined), [authed, onChanged]);
   // Вернулись в приложение (вкладка снова видна) — обновить.
   useEffect(() => {
     const on = () => document.visibilityState === "visible" && onChanged();

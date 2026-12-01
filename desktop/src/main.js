@@ -1064,7 +1064,20 @@ function broadcast(channel, data) {
 // Клиент — по окну, которое спросило: виджет, быстрая запись; остальное (и фоновые запросы) — desktop.
 const clientOfWin = (wc) =>
   (widget && !widget.isDestroyed() && wc === widget.webContents ? "widget" : quick && !quick.isDestroyed() && wc === quick.webContents ? "quick" : "desktop");
-ipcMain.handle("api", (e, method, p, body) => api(method, p, body, false, clientOfWin(e.sender)));
+// Правка из виджета или быстрой записи прошла — сайт в главном окне перечитывает экран сразу (web/src/sync.ts), а не ждёт опроса.
+// Обратно: правка на сайте в главном окне — виджет сразу перечитывает данные дня («app:data-changed» ниже).
+const DATA_QUIET = /^\/api\/(events\/usage|usage|crashes|activity|album|push\/|login|logout|sync)/;
+ipcMain.handle("api", async (e, method, p, body) => {
+  const client = clientOfWin(e.sender);
+  const out = await api(method, p, body, false, client);
+  if (method !== "GET" && client !== "desktop" && !DATA_QUIET.test(String(p))) dataChanged(e.sender);
+  return out;
+});
+/** Данные поменялись в окне from: остальные окна программы перечитывают (сайт — «app:data-changed», виджет — «data»). */
+function dataChanged(from) {
+  if (mainWin && !mainWin.isDestroyed() && mainWin.webContents !== from && !mainWin.isLocal) mainWin.webContents.send("app:data-changed");
+  for (const w of [widget, quick]) if (w && !w.isDestroyed() && w.webContents !== from) w.webContents.send("data", null);
+}
 // «⭐ Оформить подписку» (widget.js payButtons, quick.js): открыть счёт Telegram в системе. Ссылка — из последнего 402
 // или свежая с сервера; открывается только https://t.me/…. Ответ окну — "" или текст, почему не открылось.
 ipcMain.handle("pay-open", async (e) => {
@@ -1539,6 +1552,9 @@ ipcMain.handle("app:widget-reset", (e) => {
 // Значок программы слева сверху в главном окне: показать виджет рядом с ним («виджет рядом с главным окном», выше). Выключенный
 // включается тем же путём, что из меню у часов (toggleWidget: настройка show, меню), и встаёт на место, как только его окно
 // загрузится; видимый — просто переезжает.
+ipcMain.on("app:data-changed", (e) => {
+  if (fromApp(e)) dataChanged(e.sender);
+});
 ipcMain.handle("app:widget-beside", (e) => {
   if (!fromApp(e)) return null;
   if (widget && !widget.isDestroyed()) placeBeside();

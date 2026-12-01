@@ -4,7 +4,7 @@ import type { LlmCall, Picture } from "./llm.ts";
 import type { DrawCall } from "./draw.ts";
 import { asUser, extractJson, llmErrorCode } from "./llm.ts";
 import { buildPrompt, normalize, type Parsed, type Section } from "./parse.ts";
-import { finishPatch, habitBefore, habitsOfDay, markClosed, markRefusal, perDayOf, reopenPatch, scheduleText } from "./habits.ts";
+import { finishPatch, habitBefore, habitsOfDay, isAutoMinus, markClosed, markRefusal, perDayOf, reopenPatch, scheduleText } from "./habits.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
 import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
@@ -20,6 +20,7 @@ import { countFeature } from "./feature-events.ts";
 import { RATE_AGAIN, type AiGate, type Refusal, type Taken, type Verdict } from "./access.ts";
 import { SHELVES, notesData, sameNote } from "./notes.ts";
 import { noteQueue } from "./server-metrics.ts";
+import { bumpSync } from "./sync.ts";
 import { dateCard, diaryCard, eventCard, habitCard, memoryCard, metricCard, moneyCard, noteCard, taskCard, traitCard } from "./cards.ts";
 import {
   ALREADY_UNDONE, CorrectSchema, KIND_CHANGE, NOT_UNDERSTOOD, addLine, addOf, alive, answerCards, answerRows, applyPlanned, cardOf, changeLine, correctPrompt, editable,
@@ -372,6 +373,7 @@ export class Pipeline {
   /** Последнее отложенное «Записать в профиль?» — тесты ждут его. */
   aboutJob: Promise<void> | null = null;
   changed(u: User) {
+    bumpSync(u.id); // сайт и виджет перечитают данные (sync.ts) — правка из Telegram, push или разбора сообщения
     try { this.onChange?.(u); } catch (e) { console.error("[pipeline] onChange", e); }
   }
 
@@ -1409,6 +1411,12 @@ export class Pipeline {
     // Быстрый ответ без записи; что стало у дня, считает stepMark в транзакции (два нажатия сразу не дадут оба «2/3»).
     if (step === 1 && was?.status === "done") return `${h.title} — уже отмечено${of(need)}.`;
     if (step === -1 && !was) return `${h.title} — отметок нет.`;
+    // Кнопка вопроса «… — сегодня сделали?» (Telegram, push, облачко), а день уже отметили где-то ещё (01.12.2026, сверка
+    // синхронизации): ответ на вопрос не переписывает отметку — ни «сделано» в пропуск, ни время отметки. Поменять — в списке.
+    if (step === null && (source === "push" || source === "telegram")) {
+      const had = (await s.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id && markClosed(x) && !isAutoMinus(x)); // полуночный минус ответ перекрывает
+      if (had) return had.status === act ? `${h.title} — уже отмечено.` : `${h.title} — уже отмечено: ${had.status === "done" ? "сделано" : "пропуск"}. Поменять можно в списке привычек.`;
+    }
     const { message } = await s.saveMessage({
       userId: u.id, source, sourceId: `mark:${habitId}:${day}:${Date.now()}`,
       text: step === -1 ? `↩ ${h.title}` : `${act === "skipped" ? "➖" : "✅"} ${h.title}`, dayKey: day,

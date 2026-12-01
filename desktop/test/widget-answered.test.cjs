@@ -34,6 +34,7 @@ const ctx = {
   say: (t, o) => said.push({ t, o }),
   inboxRead: (id) => read.push(id),
   lineItem: () => ({ t: "Поняла, вижу-вижу ✓", m: "happy" }),
+  tailsSettled: () => {}, // список хвостов — tails.js (проверка — widget-sync-audit.test.cjs)
 };
 vm.createContext(ctx);
 try {

@@ -203,7 +203,8 @@ function inboxTidy() {
     const b = $("#bubble");
     if (b?.dataset && planGone.includes(b.dataset.notice) && !b.classList.contains("hidden")) hideBubble();
   }
-  inbox = inbox.filter((n) => noticeGroup(n) !== "alarm" || ibDay(n) >= yesterday);
+  // Напоминания и даты (🎂 «… — завтра», «— сегодня»: слова про день письма) старше вчерашнего гаснут сами (даты — с 01.12.2026).
+  inbox = inbox.filter((n) => !["alarm", "date"].includes(noticeGroup(n)) || ibDay(n) >= yesterday);
   const last = new Map();
   for (const n of inbox) if (ibPlanKey(n)) last.set(ibPlanKey(n), n.id);
   inbox = inbox.filter((n) => !ibPlanKey(n) || last.get(ibPlanKey(n)) === n.id);

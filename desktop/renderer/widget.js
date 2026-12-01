@@ -2159,6 +2159,7 @@ function askSettled() {
   if (m && habitAnswered(Number(m[1]), m[2])) return answeredInList(ask); // и вчерашний вопрос, отмеченный за вчера
   m = /^t:(\d+)$/.exec(ask);
   if (m && !(data.tasks ?? []).some((t) => t.id === Number(m[1]))) answeredInList(ask);
+  tailsSettled(); // список из нескольких хвостов: закрытые где-то ещё строки уходят (tails.js)
 }
 
 // --- Задачи, отменённые или удалённые не здесь (в чате, в Telegram, с телефона) ---
@@ -2712,8 +2713,9 @@ function poraSnooze(n) {
   const hit = started.filter((e) => (n.text ?? "").includes(e.title));
   for (const e of hit.length ? hit : started.slice(-1)) quench(e, Date.now() + PORA_SNOOZE_MIN * 60000);
   setTimeout(() => {
+    // Сверка — как у ящика (inbox.js, ibPlanSettled): за 10 минут план могли отметить, удалить или перенести на другое время.
     const open = (data?.events ?? []).some((e) => (n.text ?? "").includes(e.title) && (!e.status || e.status === "active"));
-    if (open) sayNotice(n);
+    if (open && !ibPlanSettled({ ...n, at: Date.now() })) sayNotice(n);
   }, PORA_SNOOZE_MIN * 60000);
 }
 const PORA_SNOOZE_MIN = 10;
@@ -3664,6 +3666,8 @@ maid.on("grab", (on) => {
   $("#stage").classList.toggle("grab", on);
 });
 maid.on("changed", () => { loadCfg(); load(); });
+// Отметили или поправили что-то на сайте в главном окне (или в быстрой записи) — перечитать день сразу, не ждать опроса (5 с).
+maid.on("data", () => load());
 maid.on("thinking", (on) => { wakeUp(); setState(on ? "think" : restState()); });
 maid.on("reply", (r) => {
   if (wakeUp() || remember(r.heard ?? "", r)) return;

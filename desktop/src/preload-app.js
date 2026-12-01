@@ -61,6 +61,14 @@ contextBridge.exposeInMainWorld("maidDesktop", {
   // /admin (main.js settings:enter-test проверит, что ключ тестового) — и вернуться в свой. Ответ — { ok, error? }.
   enterTest: (token) => ipcRenderer.invoke("settings:enter-test", token),
   switchBack: () => ipcRenderer.invoke("settings:switch-back").then(() => ({ ok: true }), (e) => ({ ok: false, error: String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "") })),
+  // Правка на сайте прошла — виджет перечитает данные сразу (web/src/sync.ts ownChange).
+  dataChanged: () => ipcRenderer.send("app:data-changed"),
+  // Правка в виджете или быстрой записи — сайт перечитывает экран; возвращает отписку.
+  onDataChanged: (cb) => {
+    const fn = () => cb();
+    ipcRenderer.on("app:data-changed", fn);
+    return () => ipcRenderer.removeListener("app:data-changed", fn);
+  },
   onUpdate: (cb) => {
     const fn = (_e, s) => cb(s);
     ipcRenderer.on("app:update", fn);
