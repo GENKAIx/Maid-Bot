@@ -82,11 +82,13 @@ test("push: «Через 30 мин» у привычки на деле откл�
 test("push: отложенное письмо о закономерности приходит с исходным текстом и подписями кнопок, вид — заметка", async () => {
   const s = await setup();
   try {
+    // Закономерность ещё не решена (иначе отложенное не придёт — scheduler.ts letterSettled).
+    const tid = await s.store.addTrait({ user_id: s.u.id, kind: "debuff", category: "other", title: "Поздний отбой", note: "", source: "pattern", status: "suggested", evidence: "[]", message_id: null });
     const text = "🔍 Заметила закономерность: <b>Поздний отбой</b>\n3 раза: пн, ср, пт.\nДобавить в дебафы профиля?";
     const { send } = makeSend({ store: s.store, push: { send: async () => 0 } });
-    await send(s.u, text, "surprised", traitButtons(12), "note");
+    await send(s.u, text, "surprised", traitButtons(tid), "note");
     await send(s.u, "☀️ Доброе утро", "happy", undefined, "morning");
-    const shown = s.push.buttons(s.u, traitButtons(12));
+    const shown = s.push.buttons(s.u, traitButtons(tid));
     const before = Date.now();
     const r = await s.act(s.push.sign(s.u.id, shown), shown.findIndex((b) => b.data === "snooze"));
     assert.equal(r.json.text, "Напомню через 30 мин.");
@@ -99,7 +101,7 @@ test("push: отложенное письмо о закономерности п
     const again = sent.filter((x) => x.buttons?.some((b) => b.data.startsWith("trait:")));
     assert.equal(again.length, 1);
     assert.equal(again[0].text, text, "текст письма — исходный, а не «Напоминаю»");
-    assert.deepEqual(again[0].buttons, traitButtons(12), "подписи — «✅ Добавить» и «✖ Не надо», а не trait:12:yes");
+    assert.deepEqual(again[0].buttons, traitButtons(tid), "подписи — «✅ Добавить» и «✖ Не надо», а не trait:12:yes");
     assert.equal(again[0].kind, "note");
 
     // Письма с такими кнопками в ленте нет — честный отказ, пустое «Напоминаю» не ставится.

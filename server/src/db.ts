@@ -1285,7 +1285,8 @@ export const ACCOUNT_DETACH_TABLES = ["payments", "billing_events", "llm_usage",
 export const ACCOUNT_ACTOR_TABLES = ["admin_log", "tariff_history"] as const;
 /** Ключи kv с номером человека: ровно «<префикс>:<id>» и «<префикс>:<id>:…». series:<id>:<день> — раскладка серий человека, а
  *  series:<план>:laid — по номеру плана (ниже, по строкам events): у первых хвост — день, «laid» не трогается. */
-export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", "persona-first"] as const;
+// tgcopies — вопросы с кнопками в Telegram, ещё не решённые (bot.ts tidyCopies).
+export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", "persona-first", "tgcopies"] as const;
 export const USER_KV_PREFIX = [
   "game", "subend", "backup", "rain", "morning", "tomorrow", "evening", "escapes", "habitMinus", "patterns", "series", "youoffer", "wx:snow",
 ] as const;

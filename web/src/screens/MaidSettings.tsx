@@ -1,3 +1,4 @@
+import { useRemoteReload } from "../remote";
 import { useEffect, useState } from "react";
 import { get, post } from "../api";
 import { Card, Empty, NoteBar, Spinner, useNote } from "../components";
@@ -149,7 +150,7 @@ function EventReminders({ me, busy, onSave }: { me: Me; busy: boolean; onSave: (
   );
 }
 
-export function MaidSettings() {
+export function MaidSettings({ version }: { version?: number } = {}) {
   const [me, setMe] = useState<Me | null>(null);
   const [personas, setPersonas] = useState<PersonaInfo[] | null>(null);
   const [msg, sayMsg] = useNote();
@@ -164,11 +165,12 @@ export function MaidSettings() {
     return () => clearTimeout(t);
   }, [lookNote]);
 
-  useEffect(() => {
-    Promise.all([get<Me>("/api/me"), get<PersonaInfo[]>("/api/personas")])
-      .then(([m, p]) => { setMe(m); setPersonas(p); })
-      .catch((e) => setError((e as Error).message));
-  }, []);
+  const load = () => Promise.all([get<Me>("/api/me"), get<PersonaInfo[]>("/api/personas")])
+    .then(([m, p]) => { setMe(m); setPersonas(p); setError(""); })
+    .catch((e) => setError((e as Error).message));
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- первый показ
+  // Характер сменили кнопкой в Telegram (или в другой вкладке) — перечитать, не мешая вводу (remote.ts).
+  useRemoteReload(version, () => void load());
 
   if (error) return <Empty>Нет связи: {error}</Empty>;
   if (!me || !personas) return <Spinner />;

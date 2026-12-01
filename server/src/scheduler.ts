@@ -15,6 +15,7 @@ import { METRICS } from "./parse.ts";
 import { findPatterns, patternText, traitButtons } from "./profile.ts";
 import { prompt } from "./prompts.ts";
 import { extendSeries } from "./repeat.ts";
+import { bumpSync } from "./sync.ts";
 import { addDays, dayKey, durationHuman, humanDay, timeOf, zonedToUtc } from "./time.ts";
 import { quietEnd, quietNow } from "./you.ts";
 
@@ -214,6 +215,24 @@ export async function habitAnswered(store: Store, buttons: Button[] | undefined)
   return (await store.marksOf(h.user_id, m[2], m[2])).some((x) => x.habit_id === h.id && markClosed(x));
 }
 
+/** Письмо с кнопками решения (закономерность trait:ID, вопрос «добавить?» prop:ID), отложенное «⏰ Через 30 мин» или тихими
+ *  часами, а решение уже приняли где-то ещё (сайт, Telegram, виджет) — повторять его незачем (01.12.2026, синхронизация). */
+export async function letterSettled(store: Store, userId: number, buttons: Button[] | undefined): Promise<boolean> {
+  for (const b of buttons ?? []) {
+    const trait = /^trait:(\d+):/.exec(b.data ?? "");
+    if (trait) {
+      const t = await store.trait(Number(trait[1]));
+      return !t || t.user_id !== userId || t.status !== "suggested";
+    }
+    const prop = /^prop:(\d+)(?::|$)/.exec(b.data ?? "");
+    if (prop) {
+      const p = await store.proposal(Number(prop[1]));
+      return !p || p.user_id !== userId || p.status !== "open";
+    }
+  }
+  return false;
+}
+
 /** Вид напоминания для письма, придержанного тихими часами до подъёма (Scheduler.say); после двоеточия — вид письма (notices.ts). */
 export const QUIET_REF = "quiet:";
 
@@ -282,7 +301,8 @@ export class Scheduler {
         // Напоминание о плане, который уже отметили, удалили или сделали задачей: отметка снимает ждущие (cancelReminders), но
         // путь без этого (или гонка с тактом) не должен прислать «⏰ Пора» о закрытом плане.
         const planClosed = r.ref_kind === "event" && (await this.store.event(r.ref_id))?.status !== "active";
-        const stale = late || planClosed || (day !== undefined && day < dayKey(now, u.tz)) || (await habitAnswered(this.store, buttons)) ||
+        const decided = r.ref_kind !== "habit" && (await letterSettled(this.store, r.user_id, buttons));
+        const stale = late || planClosed || decided || (day !== undefined && day < dayKey(now, u.tz)) || (await habitAnswered(this.store, buttons)) ||
           others.some((x) => Number(x.id) > Number(r.id));
         if (!stale) for (const x of others) await this.store.markReminder(x.id, "cancelled");
         // Отложенный «Позже» вопрос: кнопки — по часам отправки (сервер мог опоздать, и 15 минут до полуночи уже не успеть).
@@ -396,6 +416,7 @@ export class Scheduler {
       const y = addDays(today, -1);
       // Отмеченное не всё (×N) остаётся как есть: не сделано, но отметки дня не стираются.
       for (const d of await habitsOfDay(s, u, y)) if (!d.status && !d.count) await s.markHabit(d.habit.id, y, "skipped", null);
+      bumpSync(u.id); // минусы видны на сайте и в виджете сразу (sync.ts)
     }
     // Закономерности в самочувствии: раз в день днём — предложить дебаф (добавится, только если человек согласится).
     const llm = this.llmOf(u, now);
@@ -409,6 +430,7 @@ export class Scheduler {
       for (const e of await s.allEvents(u.id)) {
         if (e.repeat) await extendSeries(s, u, e, today, now).catch((err) => console.error("[series]", e.id, err));
       }
+      bumpSync(u.id); // новые повторы — сайт и виджет перечитают
     }
   }
 

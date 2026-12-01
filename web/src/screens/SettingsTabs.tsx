@@ -6,7 +6,7 @@ import { desktop, Widget } from "./Widget";
 // вход, копия — Settings); прежние /widget, /maid, /settings/persona ведут куда надо (nav.ts oldPath). Сами вкладки
 // («Виджет», «Программа», «Корзина») — в шапке раздела «Настройки» (App.tsx, nav.ts hubs; 27.11.2026).
 
-export function SettingsTabs({ tab, onLogout }: { tab?: string; onLogout: () => void }) {
+export function SettingsTabs({ tab, version, onLogout }: { tab?: string; version?: number; onLogout: () => void }) {
   const on = settingsTab(tab, Boolean(desktop()));
-  return <div className="screen">{on === "widget" ? <Widget /> : <Settings onLogout={onLogout} />}</div>;
+  return <div className="screen">{on === "widget" ? <Widget /> : <Settings version={version} onLogout={onLogout} />}</div>;
 }

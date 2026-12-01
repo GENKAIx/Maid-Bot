@@ -3,6 +3,7 @@ import * as webpush from "web-push";
 import type { Store, User } from "./db.ts";
 import type { Emotion } from "./personas.ts";
 import { snoozeOptions, type Button } from "./scheduler.ts";
+import { copyKey } from "./settled.ts";
 import { switchOn } from "./switches.ts";
 
 // Web Push на телефон и ПК: сервер шлёт короткий JSON, service worker показывает уведомление с кнопками.
@@ -90,7 +91,9 @@ export class Push {
     const body = (nl > 0 ? plain.slice(nl + 1).trim() : "").slice(0, 600);
     const all = this.buttons(u, buttons, now);
     return {
-      title, body, tag: `maid-${Date.now()}`, url: "/",
+      // Метка — о чём письмо (settled.ts): повтор о том же («Через 1 ч» → «Пора», отложенный вопрос) заменяет прежнее уведомление,
+      // а сайт закрывает уже решённые. Письмо ни о чём — своя метка.
+      title, body, tag: `maid-${copyKey(text, buttons) || Date.now()}`, url: "/",
       actions: all.slice(0, 3).map((b, i) => ({ action: String(i), title: b.text })),
       act: all.length ? this.sign(u.id, all) : "",
     };

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { get, getToken, post, setToken, whenUnauthorized } from "./api";
 import { Composer } from "./Composer";
 import { hubs, navCount, oldPath, whereAmI } from "./nav";
+import { closeSettled } from "./push";
 import { onRemoteChange } from "./sync";
 import { navigate, parsePath, usePath } from "./router";
 import { Album } from "./screens/Album";
@@ -79,6 +80,11 @@ export function App() {
   // Правили где-то ещё (виджет ПК, Telegram, телефон, другая вкладка) — перечитать экран (sync.ts: версия данных с сервера,
   // в программе на ПК виджет говорит сразу).
   useEffect(() => (authed ? onRemoteChange(onChanged, () => get("/api/sync")) : undefined), [authed, onChanged]);
+  // Уведомления на этом устройстве о том, что уже решено (отмечено здесь или где-то ещё), — закрыть: при входе, возврате во вкладку
+  // и каждом обновлении данных (push.ts closeSettled).
+  useEffect(() => {
+    if (authed) closeSettled().catch(() => {});
+  }, [authed, version]);
   // Вернулись в приложение (вкладка снова видна) — обновить.
   useEffect(() => {
     const on = () => document.visibilityState === "visible" && onChanged();
@@ -122,12 +128,12 @@ export function App() {
     : tab === "plans" ? <Plans tab={arg} version={version} onChanged={onChanged} />
     : tab === "notes" ? <Notes version={version} onChanged={onChanged} />
     : tab === "profile" ? <Profile version={version} onChanged={onChanged} />
-    : tab === "persona" ? <Persona onChanged={onChanged} />
+    : tab === "persona" ? <Persona version={version} onChanged={onChanged} />
     : tab === "health" ? <Health version={version} />
     : tab === "stats" ? <Stats section={arg} version={version} />
     : tab === "search" ? <Search query={arg} version={version} />
     : tab === "trash" ? <Trash version={version} onChanged={onChanged} />
-    : tab === "settings" ? <SettingsTabs tab={arg} onLogout={logout} />
+    : tab === "settings" ? <SettingsTabs tab={arg} version={version} onLogout={logout} />
     : tab === "history" ? <History filter={arg} version={version} />
     : tab === "album" ? <Album version={version} />
     : tab === "features" ? <Features />

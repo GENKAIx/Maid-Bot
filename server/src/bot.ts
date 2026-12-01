@@ -25,6 +25,8 @@ import { activeModel, asUser, IMAGE_MAX_BYTES, IMAGE_TYPES, isOpenRouter, LITE_M
 import { asksForList, WIDGET_CAPTION, WIDGET_HTML, widgetQuery, widgetState } from "./widget.ts";
 import { countFeature, countPersona } from "./feature-events.ts";
 import { noteActive } from "./server-metrics.ts";
+import { bumpSync } from "./sync.ts";
+import { copyKey, copySettled } from "./settled.ts";
 
 // Telegram: обычный текст — запись (без режимов), команды — просмотр и настройки.
 
@@ -245,7 +247,11 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     if (u) void notePresence(store, u, "telegram");
     if (u) noteActive(u.id); // «активных за минуту» для «Здоровья сервера» — только число
     if (u) countBot(u, ctx);
-    return u ? asUser(u.id, next) : next();
+    if (!u) return next();
+    await asUser(u.id, next);
+    // Кнопка под сообщением (характер, «о вас», оценка дня, закономерность…) пишет мимо pipeline.changed — сайт и виджет всё равно
+    // должны перечитать данные (sync.ts). Сообщения словами меняют версию сами, через разбор.
+    if (ctx.callbackQuery) bumpSync(u.id);
   });
   /** Счётчики фич (feature-events.ts): команда, кнопка под сообщением (голосовое — после распознавания, ниже). Незнакомое имя
    *  белый список отбросит. */
@@ -299,6 +305,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     refreshTimers.set(u.id, setTimeout(() => {
       refreshTimers.delete(u.id);
       void refreshList(u).then(() => cheer(u)).catch((e) => console.error("[bot] widget refresh", e));
+      void tidyCopies(u).catch((e) => console.error("[bot] copies", e));
     }, 1000));
   };
   async function refreshList(u: User) {
@@ -709,12 +716,38 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
       });
     }
     const img = emotionImage(u.persona, emotion);
-    if (img && text.length <= 1000) {
-      await bot.api.sendPhoto(u.chat_id, new InputFile(img), { caption: text, parse_mode: "HTML", reply_markup: markup });
-    } else {
-      await bot.api.sendMessage(u.chat_id, text, { parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } });
-    }
+    const sent = img && text.length <= 1000
+      ? await bot.api.sendPhoto(u.chat_id, new InputFile(img), { caption: text, parse_mode: "HTML", reply_markup: markup })
+      : await bot.api.sendMessage(u.chat_id, text, { parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } });
+    // Вопрос с кнопками (привычка, закономерность) — запомнить: решат где-то ещё — кнопки снимутся (tidyCopies).
+    const key = buttons?.length ? copyKey(text, buttons) : "";
+    if (key) await keepCopy(u, { k: key, chat: sent.chat.id, msg: sent.message_id, at: Date.now() }).catch((e) => console.error("[bot] copy", e));
   };
+
+  // Сообщения-вопросы с кнопками, ещё не решённые (kv tgcopies:<id>): не больше COPIES_MAX, старше COPIES_DAYS — забываются.
+  type Copy = { k: string; chat: number; msg: number; at: number };
+  const COPIES_MAX = 30, COPIES_DAYS = 3;
+  const copiesKey = (u: User) => `tgcopies:${u.id}`;
+  async function copiesOf(u: User): Promise<Copy[]> {
+    try { return JSON.parse((await store.kvGet(copiesKey(u))) ?? "[]") as Copy[]; } catch { return []; }
+  }
+  async function keepCopy(u: User, c: Copy) {
+    await store.kvSet(copiesKey(u), JSON.stringify([...(await copiesOf(u)), c].slice(-COPIES_MAX)));
+  }
+  /** Вопрос решили где-то ещё (сайт, виджет, push, словами) — у его сообщений в Telegram снимаются кнопки: старой кнопкой
+   *  уже нечего отвечать (01.12.2026, синхронизация). Зовётся после каждой правки (pipeline.onChange). */
+  async function tidyCopies(u: User) {
+    const all = await copiesOf(u);
+    if (!all.length) return;
+    const old = Date.now() - COPIES_DAYS * 864e5;
+    const keep: Copy[] = [];
+    for (const c of all) {
+      if (c.at < old) continue;
+      if (!(await copySettled(store, u, c.k))) { keep.push(c); continue; }
+      await bot.api.editMessageReplyMarkup(c.chat, c.msg, { reply_markup: { inline_keyboard: [] } }).catch(() => {}); // уже снята или сообщение удалено
+    }
+    if (keep.length !== all.length) await store.kvSet(copiesKey(u), JSON.stringify(keep));
+  }
 
   /** Файл в чат (резервная копия). */
   const sendFile = async (u: User, name: string, data: Buffer, caption: string) => {

@@ -50,3 +50,20 @@ export async function unsubscribe() {
   await post("/api/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => {});
   await sub.unsubscribe();
 }
+
+/** Уведомления этого устройства, что уже решены где-то ещё (вопрос о привычке отмечен, план отмечен или перенесён, закономерность
+ *  решена), — закрыть. Метки maid-<ключ> ставит сервер (server/src/settled.ts), он же говорит, какие решены (POST /api/push/settled).
+ *  Тихих push ради этого не шлём (Chrome показал бы «сайт обновлён в фоне», iPhone отписал бы), поэтому — когда сайт открыт:
+ *  при входе, возврате во вкладку и правках где-то ещё (App.tsx). Сколько закрыто — ответ. */
+export async function closeSettled(): Promise<number> {
+  if (!pushSupported()) return 0;
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) return 0;
+  const shown = (await reg.getNotifications()).filter((n) => n.tag.startsWith("maid-") && n.tag !== "maid-ack");
+  if (!shown.length) return 0;
+  const { settled } = await post<{ settled: string[] }>("/api/push/settled", { tags: [...new Set(shown.map((n) => n.tag))].slice(0, 50) });
+  const gone = new Set(settled);
+  let n = 0;
+  for (const x of shown) if (gone.has(x.tag)) { x.close(); n++; }
+  return n;
+}

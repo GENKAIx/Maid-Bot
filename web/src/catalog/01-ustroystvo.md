@@ -64,7 +64,10 @@ lead: Из чего состоит горничная, где что живёт 
   (409, вернуть — `status: open`), удалённое навсегда (`purged`) — 404; `POST /api/events/:id` не трогает план, ставший задачей, и не
   отмечает состоявшимся удалённый (409); кнопка вопроса о привычке (Telegram, push) не меняет отметку, поставленную где-то ещё
   («— уже отмечено», полуночный минус ответ перекрывает; `markHabitOne` в `pipeline.ts`). Поменять отметку можно в списке.
-- Проверка — `server/test/sync.test.ts`, `server/test/remind.test.ts`, `desktop/test/widget-inbox-plan.test.cjs`,
+- **Копии вне ленты** — уведомление push и сообщение Telegram с кнопками — знают, о чём они (`server/src/settled.ts`): решённое
+  сайт закрывает на устройстве, у Telegram снимаются кнопки (глава «Уведомления»). Версию данных меняют и планировщик (минус за
+  вчера, повторы), и кнопки Telegram; экраны с формами на сайте перечитываются, не мешая вводу (`web/src/remote.ts`).
+- Проверка — `server/test/sync.test.ts`, `server/test/settled.test.ts`, `server/test/remind.test.ts`, `desktop/test/widget-inbox-plan.test.cjs`,
   `desktop/test/widget-sync-audit.test.cjs`, `desktop/test/data-sync.test.cjs`.
 
 ## Где работает сервер

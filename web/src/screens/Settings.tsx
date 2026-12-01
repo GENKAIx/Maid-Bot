@@ -1,3 +1,4 @@
+import { useRemoteReload } from "../remote";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { clientHeaders, get, getToken, post } from "../api";
 import { daysLeft, isPayUrl, planView, promoAllowed, resetText, todayBars, type Access } from "../billing";
@@ -45,7 +46,7 @@ function Row({ title, hint, children }: { title: ReactNode; hint?: ReactNode; ch
   );
 }
 
-export function Settings({ onLogout }: { onLogout: () => void }) {
+export function Settings({ version, onLogout }: { version?: number; onLogout: () => void }) {
   const [me, setMe] = useState<Me | null>(null);
   const [push, setPush] = useState<PushInfo | null>(null);
   const [here, setHere] = useState<string | null>(null);
@@ -66,6 +67,7 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
     }
   }
   useEffect(() => { void load(); }, []);
+  useRemoteReload(version, () => void load()); // поменяли где-то ещё (Telegram, другая вкладка) — перечитать, не мешая вводу
   // Оглавление подсвечивает группу, которая сейчас вверху экрана.
   useEffect(() => {
     const root = body.current;

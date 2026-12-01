@@ -1,3 +1,4 @@
+import { useRemoteReload } from "../remote";
 import { YOU_CHANGED } from "./RinaDay";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { get, post } from "../api";
@@ -165,7 +166,7 @@ function CitySearch({ onPick }: { onPick: (c: City) => void }) {
 }
 
 /** onChanged — после каждого сохранения: меню перечитывает счётчик «2/7» (App.tsx). */
-export function AboutYou({ onChanged }: { onChanged?: () => void }) {
+export function AboutYou({ version, onChanged }: { version?: number; onChanged?: () => void }) {
   const [you, setYou] = useState<You | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -181,6 +182,8 @@ export function AboutYou({ onChanged }: { onChanged?: () => void }) {
     window.addEventListener(YOU_CHANGED, load);
     return () => window.removeEventListener(YOU_CHANGED, load);
   }, []);
+  // Поменяли в Telegram (пояс, обращение — кнопки «о вас») или в другой вкладке — перечитать, не мешая вводу (remote.ts).
+  useRemoteReload(version, () => window.dispatchEvent(new Event(YOU_CHANGED)));
   // «Сохранено.» гаснет само, ошибка висит до следующей правки.
   useEffect(() => {
     if (!note || note.bad) return;

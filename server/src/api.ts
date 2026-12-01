@@ -54,6 +54,7 @@ import { AnnounceError, announcementsView, createAnnouncement, deliverToWidget, 
 import { prognosisView } from "./prognosis.ts";
 import { healthRange, noteActive, noteHttp, serverLoad } from "./server-metrics.ts";
 import { bumpSync, SYNC_QUIET, syncOf } from "./sync.ts";
+import { copySettled } from "./settled.ts";
 import { OpenRouterBill, OpenRouterBillError } from "./openrouter-bill.ts";
 
 // HTTP: API для веб-приложения, десктопа и айфона (Bearer-ключ после входа, /token в боте или DESKTOP_TOKEN)
@@ -947,6 +948,13 @@ export function createApi(deps: ApiDeps) {
       }), await readJson(req));
       await store.addPushSub({ endpoint: b.endpoint, userId: u.id, keys: b.keys, label: b.label ?? "web" });
       return { ok: true };
+    }
+    // Уведомления, что ещё висят на этом устройстве (метки maid-<ключ>, settled.ts): какие уже решены где-то ещё — сайт их закроет.
+    if (m === "POST" && p === "/api/push/settled") {
+      const { tags } = parseBody(z.object({ tags: z.array(z.string().max(300)).max(50) }), await readJson(req));
+      const out: string[] = [];
+      for (const t of new Set(tags)) if (t.startsWith("maid-") && (await copySettled(store, u, t.slice(5)))) out.push(t);
+      return { settled: out };
     }
     if (m === "POST" && p === "/api/push/unsubscribe") {
       const b = parseBody(z.object({ endpoint: z.string().max(2000) }), await readJson(req));
