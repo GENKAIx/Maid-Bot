@@ -1,7 +1,7 @@
 // Разбор хвостов: задачи со сроком в прошлом остались открытыми. Сама горничная о них не спрашивает — хвосты лежат под
 // будильником (inbox.js); щелчок по строке списка открывает разбор.
 // Список (ревью облачков 30.11.2026, макет 5, «Все хвосты за раз»): до TAIL_ROWS задач в облачке, выбранная — первой; у каждой
-// «✓» (сделано), «📅» (перенести — выбор дня, «← Назад» — к списку), «✕» (не буду делать, failed). Разобранная строка гаснет
+// «✓» (сделано), «📅» (перенести — общий выбор дня, movepick.js; «← Назад» — к списку), «✕» (не буду делать, failed). Разобранная строка гаснет
 // и смыкается, на её место встаёт следующий хвост; все разобраны — «Все хвосты разобраны ✓». ✕ внизу — закрыть, хвосты остаются.
 const TAIL_ROWS = 3;
 /** Поза Рины на ответ (набор Рины: task_tail_*); выключенное событие — без позы. */
@@ -70,29 +70,19 @@ function askTail(t) {
     });
   };
 
+  // «📅» — общий выбор дня (movepick.js): у задачи только день, выбран сегодняшний; «← Назад» — к списку.
   const pick = (t) => {
     popTone(1);
-    say(`Выберите день для «${t.title}» 📅`, { ms: 0, label: "Хвосты", mood: rinaMood("task_tail_pick") });
-    $("#bubble").dataset.ask = `t:${t.id}`;
-    const days = Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => dayAfter(data.day, i));
-    $("#bubbleCards").innerHTML = `<div class="tail-days">${days.map((day, i) => {
-      const d = new Date(`${day}T12:00:00Z`);
-      const wd = d.toLocaleDateString("ru-RU", { weekday: "short", timeZone: "UTC" });
-      const n = plansOf(day).length;
-      const off = d.getUTCDay() === 0 || d.getUTCDay() === 6;
-      return `<button type="button" class="tail-day${i ? "" : " today"}${off ? " off" : ""}" data-day="${day}" title="Перенести на ${esc(humanDay(day))}${n ? ` · планов: ${n}` : ""}">`
-        + `<b>${d.getUTCDate()}</b>${esc(wd)}<span>${n ? `(${n})` : ""}</span></button>`;
-    }).join("")}</div>`;
-    $("#bubbleActions").innerHTML = `<button data-tail="back">← К списку</button>` + close;
-    $("#bubbleActions [data-tail=back]").onclick = list;
-    $("#bubbleActions [data-tail=close]").onclick = hideBubble;
-    $("#bubbleCards").querySelectorAll("[data-day]").forEach((btn) => {
-      btn.onclick = async () => {
+    const st = moveAsk({
+      title: t.title, label: "Хвосты · перенос", from: t.due_date, day: data.day, back: list, mood: rinaMood("task_tail_pick"),
+      go: async (day) => {
         popTone(2);
         tailPose("task_tail_moved");
-        if (await settle(t, { due_date: btn.dataset.day })) list();
-      };
+        if (await settle(t, { due_date: day })) list();
+      },
     });
+    $("#bubble").dataset.ask = `t:${t.id}`;
+    return st;
   };
 
   list();

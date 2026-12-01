@@ -69,10 +69,10 @@ const ctx = {
   MOODS: ["happy", "worried", "remind", "tea", "excited", "thumbsup", "done"],
   daySleep: { wakeMin: 7 * 60 }, cfg: { weatherMorning: true, weatherChip: "noon", fx: "normal" }, data: { day: "2026-11-21" }, napping: false,
 };
-const cards = { innerHTML: "", querySelectorAll: () => [] };
+const cards = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
 vm.createContext(ctx);
 vm.runInContext(common.slice(common.indexOf("const MONTHS"), common.indexOf("function dur(")), ctx); // MONTHS, WD, humanDay — как в окне
-vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.wxMoveTo = wxMoveTo; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
+vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${read("desktop/renderer/movepick.js")}\n${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.mv = { wxPick, moveSave, moveDraw }; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
   this.consts = { WX_FX_MS, WX_FX_FADE };`, ctx);
 const { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw } = ctx.fns;
 
@@ -98,25 +98,33 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   ctx.set(STORM);
   check(!wxGreetDue(at(9)), "и после перезапуска виджета — нет (день в localStorage)");
 
-  // «Перенести» — выбор дня и времени в облачке; перенос с концом плана и «↩ Отменить».
+  // «Перенести» — общий выбор дня и времени в облачке (movepick.js); перенос с концом плана и «↩ Отменить».
   ctx.data.events = [{ id: 7, title: "Шиномонтаж", date_iso: "2026-11-21", time: "18:00", end_time: "19:00" }];
   said[0].buttons[0].run();
+  const st = ctx.mv.wxPick(STORM.plan);
   const pick = said.at(-1);
   check(pick.text === "Куда перенести «Шиномонтаж»?" && pick.label === "Погода · перенос" && pick.ms === 0, `выбор: ${JSON.stringify(pick)}`);
   check(pick.buttons.map((b) => b.text).join("|") === "Перенести|← Назад" && pick.buttons.every((b) => b.keep), "кнопки выбора");
-  check(/data-day="2026-11-22"[^>]*>/.test(cards.innerHTML) && / on"[^>]*data-day="2026-11-22"/.test(cards.innerHTML) && (cards.innerHTML.match(/data-day=/g) ?? []).length === 7
-    && /class="wx-time" value="18:00"/.test(cards.innerHTML) && !/style=/.test(cards.innerHTML), `7 дней, выбран завтрашний, время плана: ${cards.innerHTML}`);
-  await ctx.wxMoveTo(STORM.plan, "2026-11-23", "10:30");
-  check(JSON.stringify(posted[0]) === JSON.stringify(["POST", "/api/events/7", { date: "2026-11-23", time: "10:30", end_time: "11:30" }]), `перенос: ${JSON.stringify(posted[0])}`);
+  check(/ on"[^>]*data-day="2026-11-22"/.test(cards.innerHTML) && (cards.innerHTML.match(/data-day=/g) ?? []).length === 7 && /data-mv="month"/.test(cards.innerHTML)
+    && /class="mv-time" value="18:00"/.test(cards.innerHTML) && /Завтра, 22 ноября, Вс/.test(cards.innerHTML) && !/style=/.test(cards.innerHTML), `7 дней и календарь, выбран завтрашний, время плана: ${cards.innerHTML}`);
+  // Календарь: месяц с понедельника, прошлые дни закрыты, ‹ на текущем месяце закрыта.
+  st.view = "month";
+  ctx.mv.moveDraw(st);
+  check(/Ноябрь 2026/.test(cards.innerHTML) && (cards.innerHTML.match(/<i><\/i>/g) ?? []).length === 6 && (cards.innerHTML.match(/class="mv-d[^"]*" data-day="[^"]+" disabled/g) ?? []).length === 20
+    && /data-mv="prev" disabled/.test(cards.innerHTML) && /mv-d today[^"]*" data-day="2026-11-21"/.test(cards.innerHTML) && /← Неделя/.test(cards.innerHTML), `месяц: ${cards.innerHTML}`);
+  // Без времени и ничего не поменяв — не отправляет.
+  const n0 = posted.length;
+  ctx.mv.moveSave(st);
+  st.day = "2026-11-21";
+  check(posted.length === n0, "без времени / без перемены — не отправляет");
+  await st.o.go("2026-11-23", "10:30");
+  check(JSON.stringify(posted[n0]) === JSON.stringify(["POST", "/api/events/7", { date: "2026-11-23", time: "10:30", end_time: "11:30" }]), `перенос: ${JSON.stringify(posted[n0])}`);
   const moved = said.at(-1);
   check(/^Перенесла «Шиномонтаж» на 23 ноября, Пн, в 10:30\.$/.test(moved.text) && moved.buttons[0].text === "↩ Отменить", `сказала, куда перенесла: ${moved.text}`);
   await moved.buttons[0].run();
-  check(JSON.stringify(posted[1]) === JSON.stringify(["POST", "/api/undo", { messageId: 55 }]), `отмена — /api/undo: ${JSON.stringify(posted[1])}`);
-  await ctx.wxMoveTo(STORM.plan, "2026-11-22", "18:00");
+  check(JSON.stringify(posted[n0 + 1]) === JSON.stringify(["POST", "/api/undo", { messageId: 55 }]), `отмена — /api/undo: ${JSON.stringify(posted[n0 + 1])}`);
+  await st.o.go("2026-11-22", "18:00");
   check(/^Перенесла «Шиномонтаж» на завтра, в 18:00\.$/.test(said.at(-1).text), "на завтра — словом");
-  const n0 = posted.length;
-  await ctx.wxMoveTo(STORM.plan, "2026-11-22", "");
-  check(posted.length === n0 && said.at(-1).kind === "error", "без времени — не отправляет");
 
   // Без опасности — без кнопок; выключено — без фразы; другой день — без погоды.
   ctx.set({ ...STORM, kind: "rain", move: false, pose: "remind", emotion: "sad" });

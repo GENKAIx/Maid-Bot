@@ -7,7 +7,7 @@
 //     её фразы о погоде (утренней или ответа на «какая погода?»): WX_FX_MS, потом угасание WX_FX_FADE, и слоя больше нет;
 //     нет при «Эффекты: тихо», «Уменьшить движение» в системе, свёрнутом виджете и во сне;
 //   • значок ☂/🌨/⚠ у плана в «Ближайшем», который задевает погода;
-//   • в опасную погоду (метель, гроза, гололёд, сильный ветер) — «Перенести» (выбор дня и времени в облачке, wxPick) / «Оставить»,
+//   • в опасную погоду (метель, гроза, гололёд, сильный ветер) — «Перенести» (общий выбор дня и времени, movepick.js) / «Оставить»,
 //     после переноса — «↩ Отменить».
 // Города нет или сеть молчит — сервер отдаёт null, и погоды в виджете просто нет.
 
@@ -72,65 +72,14 @@ function wxButtons() {
   return [{ text: "Перенести", keep: true, run: () => wxPick(plan) }, { text: "Оставить", run: () => reactEv("weather_keep") }];
 }
 
-// Перенос плана из облачка погоды (01.12.2026, владелец: «перенести» — выбор даты и времени, а не готовое «на завтра»):
-// семь дней (сегодня и DAYS_AHEAD вперёд, как у хвостов; выбран завтрашний), время — поле со временем плана. «Перенести» —
-// POST /api/events/:id {date, time, end_time} (длительность сохраняется), «← Назад» — снова фраза о погоде.
-function wxPick(plan, day = dayAfter(wxNow?.day ?? data.day, 1), time = plan.time) {
-  say(`Куда перенести «${plan.title}»?`, { ms: 0, label: "Погода · перенос", buttons: [
-    { text: "Перенести", keep: true, run: () => wxMoveTo(plan, $("#bubbleCards .tail-day.on")?.dataset.day ?? day, $("#bubbleCards .wx-time")?.value || time) },
-    { text: "← Назад", keep: true, run: () => say(wxNow.text, { label: "Погода · сегодня", block: wxBlock(wxNow), ms: 0, buttons: wxButtons() }) },
-  ] });
-  const from = wxNow?.day ?? data.day;
-  const days = Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => dayAfter(from, i));
-  $("#bubbleCards").innerHTML = `<div class="tail-days">${days.map((d, i) => {
-    const x = new Date(`${d}T12:00:00Z`);
-    const n = plansOf(d).length;
-    const off = x.getUTCDay() === 0 || x.getUTCDay() === 6;
-    return `<button type="button" class="tail-day${i ? "" : " today"}${off ? " off" : ""}${d === day ? " on" : ""}" data-day="${d}" title="${esc(humanDay(d))}${n ? ` · планов: ${n}` : ""}">`
-      + `<b>${x.getUTCDate()}</b>${esc(x.toLocaleDateString("ru-RU", { weekday: "short", timeZone: "UTC" }))}<span>${n ? `(${n})` : ""}</span></button>`;
-  }).join("")}</div><label class="wx-at">Во сколько <input type="time" class="wx-time" value="${esc(time ?? "")}" required></label>`;
-  $("#bubbleCards").querySelectorAll("[data-day]").forEach((btn) => {
-    btn.onclick = (ev) => {
-      ev.stopPropagation();
-      popTone(1);
-      $("#bubbleCards").querySelectorAll(".tail-day.on").forEach((x) => x.classList.remove("on"));
-      btn.classList.add("on");
-    };
+// Перенос из облачка погоды — общий выбор дня и времени (movepick.js, moveAsk); выбран завтрашний, «← Назад» — снова погода.
+function wxPick(plan) {
+  const e = (data?.events ?? []).find((x) => x.id === plan.id) ?? { ...plan, date_iso: wxNow?.day ?? data.day };
+  return moveAsk({
+    title: plan.title, label: "Погода · перенос", from: e.date_iso, day: dayAfter(data.day, 1), time: plan.time,
+    go: (day, time) => planMoveTo(e, day, time, () => reactEv("weather_move")),
+    back: () => say(wxNow.text, { label: "Погода · сегодня", block: wxBlock(wxNow), ms: 0, buttons: wxButtons() }),
   });
-}
-
-// Сохранить перенос: тот же день и время — ничего не делать; конец плана сдвигается вместе с началом.
-async function wxMoveTo(plan, day, time) {
-  if (!/^\d{2}:\d{2}$/.test(time ?? "")) return say("Укажите время.", { kind: "error", ms: 4000, buttons: [{ text: "← К выбору", keep: true, run: () => wxPick(plan, day) }] });
-  const was = (data?.events ?? []).find((e) => e.id === plan.id);
-  const fromDay = was?.date_iso ?? wxNow?.day ?? data.day;
-  if (day === fromDay && time === plan.time) return wxPick(plan, day, time);
-  const len = was?.end_time && minutesOf(was.end_time) > minutesOf(plan.time) ? minutesOf(was.end_time) - minutesOf(plan.time) : 0;
-  const end = len && minutesOf(time) + len < 24 * 60 ? hhmm(minutesOf(time) + len) : null;
-  let r;
-  try {
-    r = await maid.api("POST", `/api/events/${plan.id}`, { date: day, time, ...(end ? { end_time: end } : {}) });
-  } catch (e) {
-    play("oops");
-    return say(errText(e), { kind: "error", retry: () => wxMoveTo(plan, day, time), ms: 6000 });
-  }
-  hideBubble();
-  reactEv("weather_move");
-  const when = day === fromDay ? "сегодня" : day === dayAfter(fromDay, 1) ? "завтра" : humanDay(day);
-  say(`Перенесла «${plan.title}» на ${when}, в ${time}.`, { ms: 10000, buttons: r?.undo ? [{ text: "↩ Отменить", run: () => wxUndo(plan, r.undo) }] : [] });
-  maid.changed();
-  load();
-}
-async function wxUndo(plan, undo) {
-  try {
-    await maid.api("POST", "/api/undo", { messageId: undo });
-    say(`Вернула «${plan.title}» на ${plan.time}.`, { ms: 5000 });
-  } catch (e) {
-    play("oops");
-    say(errText(e), { kind: "error", retry: () => wxUndo(plan, undo), ms: 6000 });
-  }
-  maid.changed();
-  load();
 }
 
 // Сказать утреннюю фразу (один раз в день). Облачко уже занято — подождём следующего случая. true — сказала.

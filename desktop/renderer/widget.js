@@ -407,7 +407,8 @@ function napRecapView(news, away) {
     const h = poraHero(n);
     const e = (data?.events ?? []).find((x) => h && x.title && h.title.includes(esc(x.title)));
     row(h ? `<b>${esc(h.time)}</b> ${tgHtml(h.title)}` : tgHtml(ibShown(n).split("\n")[0]), "прошло, пока вас не было", "Перенести",
-      () => (e && data ? togglePlansOn(data.day, `[data-id="${e.id}"]`, true) : plansTodayShow()));
+      // «Перенести» — общий выбор дня и времени в облачке (movepick.js); план не нашёлся — «Планы дня».
+      () => (e?.time ? moveAsk({ title: e.title, label: "Перенос", from: e.date_iso, day: dayAfter(data.day, 1), time: e.time, go: (day, time) => planMoveTo(e, day, time) }) : plansTodayShow()));
   }
   if (habits.length) {
     const k = habits.length;

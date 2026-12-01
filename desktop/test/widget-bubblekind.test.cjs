@@ -136,7 +136,7 @@ ${pora ?? ""}${rec ?? ""}; this.f = napRecapView;`, c3);
   check(r2.phrase === "С возвращением!" && r2.label === "Пока вас не было · 30 мин", `без «Пора»: ${r2.phrase} / ${r2.label}`);
   const tails = fs.readFileSync(path.join(dir, "tails.js"), "utf8");
   check(/const TAIL_ROWS = 3;/.test(tails) && /data-choice="done"[^]*data-choice="move"[^]*data-choice="failed"/.test(tails) && /ещё \$\{n - TAIL_ROWS\} — в списке под ⏰/.test(tails), "хвосты не списком с ✓ 📅 ✕");
-  check(/label: `Хвосты · \$\{n\}`/.test(tails) && !/Давай/.test(tails) && /← К списку/.test(tails), "хвосты: метка, «вы», возврат к списку");
+  check(/label: `Хвосты · \$\{n\}`/.test(tails) && !/Давай/.test(tails) && /moveAsk\(\{[^]*label: "Хвосты · перенос"[^]*back: list/.test(tails), "хвосты: метка, «вы», общий выбор дня и возврат к списку");
 }
 
 setTimeout(() => {
