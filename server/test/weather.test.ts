@@ -127,6 +127,11 @@ test("погода дня: город из «О вас», один запрос 
   assert.equal(w?.plan?.title, "Шиномонтаж");
   assert.equal(w?.text, "С пяти вечера дождь. А у вас шиномонтаж в 18:00 — зонт не забудьте ☂");
   assert.match(w!.facts, /дождь с 17:00 до 24:00/);
+  // Облачко погоды в виджете: шесть часов с текущего, окно дождя, ветер.
+  assert.deepEqual(w!.strip.map((x) => x.h), [7, 8, 9, 10, 11, 12]);
+  assert.ok(w!.strip.every((x) => !x.wet && /°$/.test(x.t)), "утром сухо");
+  assert.deepEqual(w!.span, { from: 17, to: 24 });
+  assert.equal(typeof w!.wind, "number");
   await weatherFor(store, u, at);
   assert.equal(n(), 1, "второй раз — из памяти");
   assert.equal(await weatherFor(store, { ...u, city: "" }, at), null);

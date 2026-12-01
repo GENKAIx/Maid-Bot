@@ -62,7 +62,7 @@ const ctx = {
   $: (q) => (q === "#bubble" ? { classList: { contains: () => bubbleHidden }, getBoundingClientRect: () => bubbleRect ?? box(0, 0, 0, 0) } : q === "#stage" ? stage : q === "#w" ? panel : q === "#maid" ? maidEl : q === "#day" ? dayEl : q === "#head" ? headEl : q === "#wxChip" ? chipEl : null),
   setTimeout: fakeSet, clearTimeout: fakeClear, matchMedia: () => ({ matches: reduced }),
   touring: false, collapsed: false,
-  say: (text, o = {}) => said.push({ text, ...o }), react: (m) => reacted.push(m), play: () => {}, errText: (e) => String(e.message),
+  say: (text, o = {}) => said.push({ text, ...o }), react: (m) => reacted.push(m), play: () => {}, errText: (e) => String(e.message), esc: (s) => String(s),
   load: () => {}, maid: { api: async (m, p, b) => { posted.push([m, p, b]); return {}; }, changed: () => {} },
   MOODS: ["happy", "worried", "remind", "tea", "excited", "thumbsup", "done"],
   daySleep: { wakeMin: 7 * 60 }, cfg: { weatherMorning: true, weatherChip: "noon", fx: "normal" }, data: { day: "2026-11-21" }, napping: false,
@@ -86,7 +86,11 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   bubbleHidden = true;
   check(wxGreet(at(8)), "сказала");
   check(said[0].text === STORM.text && said[0].mood === "worried" && said[0].ms === 0, `фраза, поза и без самозакрытия: ${JSON.stringify(said[0])}`);
-  check(said[0].buttons.map((b) => b.text).join("|") === "Перенести на завтра|Оставить", "кнопки в метель");
+  check(said[0].buttons.map((b) => b.text).join("|") === "На завтра, 18:00|Оставить", "кнопки в метель");
+  // Облачко погоды: метка, пилюли; полоска часов — только когда сервер прислал часы и окно непогоды.
+  check(said[0].label === "Погода · сегодня" && /<span class="b-pill">🌬 −4°<\/span>/.test(said[0].block) && !/b-hours/.test(said[0].block), `облачко погоды без часов: ${said[0].block}`);
+  const hours = ctx.wxBlock({ ...STORM, danger: "метель", span: { from: 13, to: 16 }, wind: 12, strip: [10, 11, 12, 13, 14, 15].map((h) => ({ h, t: "−4°", wet: h >= 13 })) });
+  check(/Метель 13:00–16:00/.test(hours) && /ветер 12 м\/с/.test(hours) && (hours.match(/<i class="wet">/g) ?? []).length === 3 && !/style=/.test(hours), `полоска часов: ${hours}`);
   check(!wxGreet(at(9)) && said.length === 1 && store["maid.wxSaid"] === "2026-11-21", "второй раз за день — нет");
   ctx.set(STORM);
   check(!wxGreetDue(at(9)), "и после перезапуска виджета — нет (день в localStorage)");

@@ -232,6 +232,12 @@ export interface WeatherView extends WeatherSay {
   move: boolean;
   /** Сухие факты для модели (утренний список пишет строку погоды своими словами): только числа из прогноза. */
   facts: string;
+  /** Облачко погоды в виджете (ревью облачков, макет 3): шесть часов с текущего — час, градусы, мокрый ли (осадки или опасность). */
+  strip: { h: number; t: string; wet: boolean }[];
+  /** Часы непогоды «с — до» (дождь, снег, опасность, туман); иначе null. */
+  span: { from: number; to: number } | null;
+  /** Самый сильный ветер дня, м/с. */
+  wind: number;
 }
 
 const KIND_WORD: Record<WxKind, string> = { clear: "ясно", rain: "дождь", snow: "снег", frost: "мороз", storm: "опасная погода", heat: "жара", fog: "туман", gray: "пасмурно, без осадков" };
@@ -269,6 +275,9 @@ export async function weatherFor(store: Store, u: User, at = new Date()): Promis
     ...s, text: callAs(s.text, u), city: c.name, day: today, kind: w.kind, danger: w.danger, icon: w.icon, temp: w.temp, sky: w.sky, parts: w.parts,
     plan: d.plan ? { id: d.plan.id, title: d.plan.title, time: d.plan.time! } : null, task_id: d.task?.id ?? null,
     move: w.kind === "storm" && Boolean(d.plan), facts: weatherFacts(c.name, w, d, now, first),
+    strip: hours.filter((x) => x.h >= now).slice(0, 6).map((x) => ({ h: x.h, t: degrees(x.t), wet: wet(x) || danger(x) !== null })),
+    span: ["storm", "rain", "snow", "fog"].includes(w.kind) ? { from: Math.max(w.from, now), to: Math.min(w.to, 24) } : null,
+    wind: Math.round(w.wind),
   };
 }
 

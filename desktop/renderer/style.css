@@ -292,6 +292,22 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .b-bar.grow i { animation: barGrow .9s cubic-bezier(.3, .8, .3, 1) both; }
 @keyframes barGrow { from { width: var(--from, 0%); } }
 .b-note { font-size: 11.5px; color: #6d6780; font-variant-numeric: tabular-nums; }
+/* Утро (макет 2): строки планов «время · что» — сразу, без печати; пилюли с главным. Погода (макет 3): пилюли и шесть часов. */
+.b-plans { display: flex; flex-direction: column; gap: 3px; }
+.b-plan { display: grid; grid-template-columns: 44px 1fr; gap: 6px; align-items: baseline; font-size: 12.5px; }
+.b-plan b { font-weight: 680; font-variant-numeric: tabular-nums; }
+.b-plan span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.b-pill { max-width: 100%; padding: 2px 8px; border-radius: 999px; background: #f0eef5; font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.b-hours { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+.b-hours i { display: flex; flex-direction: column; align-items: center; gap: 2px; font-style: normal; }
+.b-hours b { width: 100%; height: 8px; border-radius: 3px; background: #ece9f3; }
+.b-hours i.wet b { background: #6aa8ff; animation: hourFill .3s ease-out both; }
+.b-hours small { font-size: 10px; color: #6d6780; font-variant-numeric: tabular-nums; }
+.b-hours i:nth-child(2) b { animation-delay: .08s; } .b-hours i:nth-child(3) b { animation-delay: .16s; } .b-hours i:nth-child(4) b { animation-delay: .24s; }
+.b-hours i:nth-child(5) b { animation-delay: .32s; } .b-hours i:nth-child(6) b { animation-delay: .4s; }
+@keyframes hourFill { from { transform: scaleX(0); transform-origin: left; } }
+@media (prefers-reduced-motion: reduce) { .b-hours i.wet b { animation: none; } }
 /* Новый уровень (xp.js, xpLevelParty): золотой значок выпрыгивает с поворотом, лучи расходятся и гаснут; кайма вспыхивает. */
 .b-lvl { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: #6d6780; font-variant-numeric: tabular-nums; }
 .b-badge { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe08a, #f2c14e 60%, #d99a1e); color: #4a3200; font-style: normal; font-size: 15px; font-weight: 800; animation: lvlBadge .7s cubic-bezier(.3, 1.6, .5, 1) .25s both; }

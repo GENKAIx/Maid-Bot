@@ -68,7 +68,8 @@ function wxGreetDue(now = new Date()) {
 function wxButtons() {
   if (!wxNow?.move || !wxNow.plan) return [];
   const plan = wxNow.plan;
-  return [{ text: "Перенести на завтра", run: () => wxMove(plan) }, { text: "Оставить", run: () => reactEv("weather_keep") }];
+  // На главной кнопке — куда именно перенесёт (ревью облачков, макет 3).
+  return [{ text: `На завтра, ${plan.time}`, run: () => wxMove(plan) }, { text: "Оставить", run: () => reactEv("weather_keep") }];
 }
 
 // Сказать утреннюю фразу (один раз в день). Облачко уже занято — подождём следующего случая. true — сказала.
@@ -82,8 +83,24 @@ function wxGreet(now = new Date()) {
 
 // Фраза о погоде и сразу её сцена — тот же путь у утренней фразы и у показа погоды в «Витрине» админки (server/preview/control.js).
 function wxSay(w, buttons = []) {
-  say(w.text, { emotion: w.emotion || "neutral", mood: MOODS.includes(w.pose) ? w.pose : null, ms: buttons.length ? 0 : 12000, buttons });
+  say(w.text, { label: "Погода · сегодня", block: wxBlock(w), emotion: w.emotion || "neutral", mood: MOODS.includes(w.pose) ? w.pose : null, ms: buttons.length ? 0 : 12000, buttons });
   wxFx(w);
+}
+
+// Облачко погоды (ревью облачков, макет 3): пилюли «☁ +4°», «Гроза 13:00–16:00», «ветер 9 м/с»; при осадках и непогоде —
+// шесть часов полоской, мокрые закрашены (заполняются слева направо). Старый сервер без strip/span — только градусы.
+const WX_SPAN_WORD = { rain: "Дождь", snow: "Снег", fog: "Туман" };
+const wxHour = (h) => `${String(h % 24).padStart(2, "0")}:00`;
+function wxBlock(w) {
+  const pills = [`${w.icon ?? ""} ${w.temp ?? ""}`.trim()];
+  if (w.span) {
+    const what = w.kind === "storm" ? (w.danger ? w.danger[0].toUpperCase() + w.danger.slice(1) : "Непогода") : WX_SPAN_WORD[w.kind];
+    if (what) pills.push(`${what} ${wxHour(w.span.from)}–${wxHour(w.span.to)}`);
+  }
+  if (w.wind >= 7) pills.push(`ветер ${w.wind} м/с`);
+  const strip = w.span && w.strip?.some((x) => x.wet)
+    ? `<div class="b-hours">${w.strip.map((x) => `<i class="${x.wet ? "wet" : ""}"><b></b><small>${x.h}</small></i>`).join("")}</div>` : "";
+  return `<div class="b-pills">${pills.filter(Boolean).map((p) => `<span class="b-pill">${esc(p)}</span>`).join("")}</div>${strip}`;
 }
 
 async function wxMove(plan) {

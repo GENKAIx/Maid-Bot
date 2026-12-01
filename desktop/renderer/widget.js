@@ -2591,11 +2591,51 @@ async function failFlush() {
 
 /** Письмо с сервера — облачком: метка вида, «Пора» — крупным временем, вопрос о привычке — с серией квадратиками. */
 function sayNotice(n, emotion = n.emotion) {
+  // Утро (макет 2): коротко — фраза, до трёх строк планов, задача и градусы пилюлями; письмо целиком — кнопкой и в ящике.
+  const am = n.kind === "morning" ? morningParse(n.text) : null;
+  if (am) {
+    const buttons = [{ text: "Открыть день ←", run: plansTodayShow }, { text: "Всё письмо", run: () => say(ibShown(n), { label: noticeLabel(n), notice: n.id, ms: 20000 }) }];
+    return say(am.phrase, { label: noticeLabel(n), block: am.block, buttons, emotion, ms: 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+  }
   const buttons = startButtons(n);
   const block = habitAskBlock(n);
   // Серия квадратиками — «(серия 5 🔥)» в тексте уже не нужна.
   const text = block ? ibShown(n).replace(/\s*\(серия \d+ 🔥\)/, "") : ibShown(n);
   say(text, { label: noticeLabel(n), hero: poraHero(n), block, buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+}
+/** Утреннее письмо (server/src/morning.ts morningText) → { phrase, block }: «Доброе утро! Сегодня 3 плана и 1 задача.», строки
+ *  «10:00 Созвон» (до трёх, дальше «ещё N»), пилюли — первая задача на сегодня и погода «☁ +4°». Не похоже на утро — null. */
+function morningParse(text) {
+  const lines = String(text ?? "").split("\n").map((l) => l.trim());
+  if (!/Доброе утро/.test(lines[0] ?? "")) return null;
+  const at = (re) => lines.findIndex((l) => re.test(l));
+  const iPlans = at(/^<b>Планы<\/b>$/), iTasks = at(/^<b>Задачи<\/b>$/);
+  const plans = [], tasks = [];
+  if (iPlans >= 0) for (const l of lines.slice(iPlans + 1)) {
+    const m = /^• (весь день|\d{1,2}:\d{2})(?:–\d{1,2}:\d{2})? — (.+)$/.exec(l);
+    if (!m) break;
+    plans.push({ time: m[1] === "весь день" ? "день" : m[1], title: m[2] });
+  }
+  if (iTasks >= 0) for (const l of lines.slice(iTasks + 1)) {
+    if (!l.startsWith("• ")) break;
+    tasks.push(l.slice(2));
+  }
+  const wx = lines.slice(1, iPlans >= 0 ? iPlans : undefined).find((l) => /[+−-]?\d+°/.test(l));
+  const deg = wx ? `${wx.match(/^\S+/)[0].replace(/[\p{L}\d+−-].*$/u, "")} ${wx.match(/[+−-]?\d+°/)[0]}`.trim() : "";
+  // Число и слово — неразрывно («1 задача» не рвётся на две строки).
+  const count = [plans.length ? `${plans.length} ${plural(plans.length, "план", "плана", "планов")}` : "", tasks.length ? `${tasks.length} ${plural(tasks.length, "задача", "задачи", "задач")}` : ""].filter(Boolean);
+  const phrase = count.length ? `Доброе утро! Сегодня ${count.join(" и ")}.` : "Доброе утро! Сегодня свободно.";
+  const rows = plans.slice(0, 3).map((p) => `<div class="b-plan"><b>${esc(p.time)}</b><span>${tgHtml(p.title)}</span></div>`).join("")
+    + (plans.length > 3 ? `<div class="b-note">ещё ${plans.length - 3} — в «Планах дня»</div>` : "");
+  const pills = [tasks[0] ? `<span class="b-pill">${tgHtml(tasks[0].replace(/\s*\((сегодня|вчера|[^)]*просроч[^)]*)\)$/, ""))}${tasks.length > 1 ? ` · ещё ${tasks.length - 1}` : ""}</span>` : "",
+    deg ? `<span class="b-pill">${esc(deg)}</span>` : ""].join("");
+  return { phrase, block: `${rows ? `<div class="b-plans">${rows}</div>` : ""}${pills ? `<div class="b-pills">${pills}</div>` : ""}` };
+}
+/** «Открыть день ←»: «Планы дня» слева на сегодня (там галочки, перенос, корзина). */
+function plansTodayShow() {
+  if (!data) return;
+  showClock(data.day, { open: true });
+  loadFar();
 }
 /** «⏰ Пора: 19:00–20:00 — Йога» → крупное «19:00», «Йога», ниже «1 ч · следующий план в 21:00». Не «Пора» — null. */
 function poraHero(n) {

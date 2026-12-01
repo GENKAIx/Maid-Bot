@@ -48,8 +48,15 @@ check(/\.bubble\[data-kind="error"\] \{ box-shadow: inset 3px 0 0 #e0566a/.test(
   vm.createContext(c);
   vm.runInContext(`const esc = (s) => String(s), tgHtml = (s) => s;
 const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
-${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN };`, c);
-  const { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN } = c.t;
+${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN, morningParse };`, c);
+  const { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN, morningParse } = c.t;
+  // Утро (макет 2): фраза со счётом, до трёх строк планов, задача и градусы пилюлями.
+  const am = morningParse("☀️ Доброе утро.\n\n<b>2 декабря, ср</b>\nВ этот день в 1867 году…\n☁ +4°, облачно, к обеду дождь\n\n<b>Планы</b>\n• 10:00 — Созвон с Олей\n• 13:30–14:30 — Стоматолог\n• 19:00 — Йога\n• весь день — Дача\n\n<b>Задачи</b>\n• ❗ Оплатить интернет (сегодня)\n\n💭 Мысль");
+  check(am && am.phrase === "Доброе утро! Сегодня 4 плана и 1 задача.", `утро, фраза: ${am?.phrase}`);
+  check(am && (am.block.match(/class="b-plan"/g) ?? []).length === 3 && /<b>13:30<\/b><span>Стоматолог<\/span>/.test(am.block) && /ещё 1 — в «Планах дня»/.test(am.block), `утро, строки: ${am?.block}`);
+  check(am && /<span class="b-pill">❗ Оплатить интернет<\/span>/.test(am.block) && /<span class="b-pill">☁ \+4°<\/span>/.test(am.block), `утро, пилюли: ${am?.block}`);
+  check(morningParse("☀️ Доброе утро.\n\n<b>2 декабря</b>\n\nПланов на сегодня нет.\n\n💭 Мысль").phrase === "Доброе утро! Сегодня свободно.", "утро без планов");
+  check(morningParse("Итог дня") === null, "не утро — как было");
   const h = poraHero({ text: "⏰ Пора: 19:00–20:00 — Йога" });
   check(h && h.time === "19:00" && h.title === "Йога" && h.sub === "1 ч · следующий план в 21:00", `«Пора»: ${JSON.stringify(h)}`);
   check(poraHero({ text: "⏰ Через 10 мин: 19:00 — Йога" }) === null && poraHero({ text: "Привет" }) === null, "не «Пора» — без крупного времени");
