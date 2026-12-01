@@ -471,7 +471,7 @@ function bubbleCard(c) {
   el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${c.detail ? `<span class="card-detail">${esc(c.detail)}</span>` : ""}</span>`;
   return el;
 }
-function say(text, { kind = "", label = "", hero = null, block = "", buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
+function say(text, { kind = "", label = "", hero = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
   // Спит — молчит (её будит человек; ответы и уведомления сначала будят — см. wakeUp, pollNotices). Идёт экскурсия — говорит
   // только она (tour); уведомления при этом всё равно ложатся в ящик.
   if (napping || (touring && !tour)) return;
@@ -489,6 +489,15 @@ function say(text, { kind = "", label = "", hero = null, block = "", buttons = [
   // праздник, ошибка; у реплики метки нет. Цвет облачка от эмоции больше не зависит (всегда белое).
   const k = bubbleKind(kind, buttons, text);
   if (k === "error") { ms = ms && Math.max(ms, 8000); sound ??= "oops"; }
+  // Ошибка с повтором (решение владельца 44): «Повторить» — главной кнопкой, облачко висит до ответа; нет связи — повторю сама,
+  // как только связь вернётся (failFlush), и облачко сменится на «Связь вернулась — сделала ✓».
+  let queued = false;
+  if (k === "error" && retry && !/^Сервер ещё не умеет/.test(text)) { // старый сервер — повтор не поможет
+    queued = failOffline(text);
+    if (queued) { failQueue.push(retry); text = FAIL_LATER; }
+    buttons = [{ text: "Повторить", run: () => failRetryNow(retry) }, ...buttons];
+    ms = 0;
+  }
   const lb = $("#bubbleLabel");
   lb.textContent = label || BUBBLE_LABEL[k] || "";
   lb.classList.toggle("hidden", !lb.textContent || text === "…");
@@ -673,12 +682,13 @@ function say(text, { kind = "", label = "", hero = null, block = "", buttons = [
           maid.changed();
         } else hideBubble();
       } catch (e) {
-        say(errText(e), { kind: "error", ms: 6000 });
+        say(errText(e), { kind: "error", retry: () => btn.onclick(), ms: 6000 });
       }
     };
   });
   b.className = `bubble ${emotion}`;
   if (k) b.dataset.kind = k; else delete b.dataset.kind;
+  b.dataset.failq = queued ? "1" : "";
   // Главная кнопка — залитая цветом акцента (ревью облачков: «главная — залитая, остальные серые»): первая обычная кнопка ответа.
   acts.querySelector("button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])")?.classList.add("main");
   // Превращение облачка (bubblefx.js) — если слова с характером в этой реплике не играют; линии уныния — у каждой грустной.
@@ -2548,6 +2558,37 @@ function startButtons(n) {
   return [{ text: "Иду", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
 }
 
+// --- ошибка с повтором (ревью облачков, макет 9) ---
+// Повторяется само только «нет связи» — запрос до сервера не дошёл, второй раз не задвоит; «сервер не ответил» — только кнопкой.
+const FAIL_LATER = "Нет связи с сервером — сделаю сама, как только она вернётся.";
+const FAIL_MAX = 20;
+let failQueue = [];
+let failFlushing = false;
+const failOffline = (text) => /нет связи с сервером/i.test(text);
+/** «Повторить» в облачке ошибки: убрать из очереди, повторить; ошибка снова — действие само скажет её; прошло молча — «Готово ✓». */
+async function failRetryNow(retry) {
+  failQueue = failQueue.filter((f) => f !== retry);
+  hideBubble();
+  try { await retry(); } catch { /* своё облачко ошибки — у самого действия */ }
+  if ($("#bubble").classList.contains("hidden")) say("Готово ✓", { ms: 2500 });
+}
+/** Связь вернулась: повторить отложенное по порядку. Облачко «сделаю сама» ещё висит — сменить на «Связь вернулась — сделала ✓». */
+async function failFlush() {
+  if (!failQueue.length || failFlushing) return;
+  failFlushing = true;
+  const list = failQueue.splice(0, FAIL_MAX);
+  failQueue = [];
+  const b = $("#bubble");
+  try {
+    for (const f of list) {
+      try { await f(); } catch { /* своё облачко ошибки — у самого действия */ }
+    }
+  } finally {
+    failFlushing = false;
+  }
+  if (b.dataset.failq === "1" && !b.classList.contains("hidden") && !failQueue.length) say("Связь вернулась — сделала ✓", { ms: 4000 });
+}
+
 /** Письмо с сервера — облачком: метка вида, «Пора» — крупным временем, вопрос о привычке — с серией квадратиками. */
 function sayNotice(n, emotion = n.emotion) {
   const buttons = startButtons(n);
@@ -2620,6 +2661,7 @@ function habitDayBlock(id, day) {
 async function pollNotices() {
   try {
     const rows = await maid.api("GET", `/api/notices?after=${lastNotice}`);
+    failFlush(); // связь есть — отложенное из‑за «нет связи» повторить
     if (!lastNotice) {
       // Первый запрос — только запомнить, где мы; старое не показываем.
       lastNotice = rows[0]?.id ?? 0;
@@ -3715,7 +3757,7 @@ async function unmarkHabitDay(h) {
     load();
   } catch (err) {
     play("oops");
-    say(errText(err), { kind: "error", ms: 6000 });
+    say(errText(err), { kind: "error", retry: () => unmarkHabitDay(h), ms: 6000 });
   }
 }
 async function markHabitDay(h, status) {
@@ -3725,7 +3767,7 @@ async function markHabitDay(h, status) {
     maid.changed();
   } catch (err) {
     play("oops");
-    say(errText(err), { kind: "error", ms: 6000 });
+    say(errText(err), { kind: "error", retry: () => markHabitDay(h, status), ms: 6000 });
   }
   load();
 }
@@ -3817,7 +3859,7 @@ async function editHabit(h, act, li) {
   } catch (err) {
     li.classList.remove("fly");
     const msg = String(err?.message ?? err);
-    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет менять привычки — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
+    say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет менять привычки — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => editHabit(h, act, li), emotion: "worried", ms: 6000 });
   }
   setTimeout(() => load(), 400);
 }
@@ -3828,7 +3870,7 @@ async function undoHabit(h, undo) {
     say(`Вернула «${h.title}» ✓`, { ms: 3000 });
     maid.changed();
   } catch (err) {
-    say(`Не вышло: ${errText(err)}`, { kind: "error", emotion: "worried", ms: 6000 });
+    say(`Не вышло: ${errText(err)}`, { kind: "error", retry: () => undoHabit(h, undo), emotion: "worried", ms: 6000 });
   }
   setTimeout(() => load(), 300);
 }
@@ -3923,7 +3965,7 @@ async function reopenTask(id) {
   } catch (err) {
     xpUndo("task", 1);
     play("oops");
-    say(errText(err), { kind: "error", ms: 6000 });
+    say(errText(err), { kind: "error", retry: () => reopenTask(id), ms: 6000 });
     load();
   }
 }

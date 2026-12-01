@@ -223,6 +223,22 @@ function xpLevelUp() {
   void l.offsetWidth;
   l.classList.add("up");
   xpPeek(XP_SHOW_MS * 2);
+  xpLevelParty(xpShown?.level);
+}
+
+// Облачко-праздник нового уровня (ревью облачков, макет 7; решение владельца 44 — без наград): золотая кайма, значок с числом
+// выпрыгивает с поворотом, лучи расходятся. Не чаще раза в 10 минут (иначе только прыжок «ур. N»); вопрос с кнопками не перебивает.
+const XP_PARTY_GAP = 10 * 60_000;
+let xpPartyAt = 0;
+function xpLevelParty(level) {
+  if (!level || Date.now() - xpPartyAt < XP_PARTY_GAP || typeof say !== "function") return;
+  const b = $("#bubble");
+  if (!b || (!b.classList?.contains("hidden") && b.dataset?.choices === "1")) return;
+  xpPartyAt = Date.now();
+  const s = xpShown;
+  const rest = s ? ` · ${s.into} / ${s.need} ✦` : "";
+  say(`Уровень ${level}! Так держать.`, { kind: "party", label: "Новый уровень", emotion: "happy", ms: 6000,
+    block: `<div class="b-lvl"><i class="b-badge">${level}</i><span>ур. ${level - 1} → ур. ${level}${rest}</span></div>` });
 }
 
 // «По событию»: показать полосу на время. В режиме «всегда» — просто ярче на это время.

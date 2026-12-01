@@ -222,7 +222,7 @@ check(Boolean(noticeSrc), "в widget.js нет NOTICE_EV / noticeMood");
 // Письмо — облачком через sayNotice (метка, «Пора», серия привычки — свои проверки в widget-bubblekind.test.cjs).
 const sayNoticeSrc = wsrc.match(/\nfunction sayNotice\([^]*?\n\}\r?\n/)?.[0] ?? "";
 check(Boolean(sayNoticeSrc), "в widget.js нет sayNotice");
-vm.runInContext(`let lastNotice = 1, napping = false, missed = [], unheardAt = 0; const noticeLabel = () => "", poraHero = () => null, habitAskBlock = () => "";${sayNoticeSrc}${noticeSrc}${poll?.[0] ?? ""};globalThis.t2 = { pollNotices, get missed() { return missed; }, set napping(v) { napping = v; } };`, ctx);
+vm.runInContext(`let lastNotice = 1, napping = false, missed = [], unheardAt = 0; const noticeLabel = () => "", poraHero = () => null, habitAskBlock = () => "", failFlush = () => {};${sayNoticeSrc}${noticeSrc}${poll?.[0] ?? ""};globalThis.t2 = { pollNotices, get missed() { return missed; }, set napping(v) { napping = v; } };`, ctx);
 const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня сделали? (серия 3 🔥)", emotion: "neutral", kind: "habit", buttons: [{ text: "Да", data: `habit:9:${day}:done` }] });
 (async () => {
   ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "none" }];

@@ -93,7 +93,7 @@ async function wxMove(plan) {
     say(`«${plan.title}» — на завтра${plan.time ? `, в ${plan.time}` : ""}.`, { ms: 10000, buttons: [{ text: "↩ Отменить", run: () => wxBack(plan) }] });
   } catch (e) {
     play("oops");
-    say(errText(e), { kind: "error", ms: 6000 });
+    say(errText(e), { kind: "error", retry: () => wxMove(plan), ms: 6000 });
   }
   maid.changed();
   load();
@@ -104,7 +104,7 @@ async function wxBack(plan) {
     say(`Вернула «${plan.title}» на сегодня.`, { ms: 5000 });
   } catch (e) {
     play("oops");
-    say(errText(e), { kind: "error", ms: 6000 });
+    say(errText(e), { kind: "error", retry: () => wxBack(plan), ms: 6000 });
   }
   maid.changed();
   load();

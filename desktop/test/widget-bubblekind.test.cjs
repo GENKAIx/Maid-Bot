@@ -68,5 +68,42 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   check(/\{ text: "Иду", run: [^]*?\{ text: "\+10 мин", run: \(\) => poraSnooze\(n\) \}/.test(widget), "у «Пора» нет «Иду» и «+10 мин»");
 }
 
-console.log(fails ? `${fails} из ${all} не прошли` : `все ${all} проверок прошли`);
-process.exit(fails ? 1 : 0);
+// Ошибка с повтором: «Повторить» — главной, «нет связи» — в очередь и повтор, когда pollNotices прошёл (решение владельца 44).
+{
+  const src = widget.match(/\n\/\/ --- ошибка с повтором[^]*?\n(?=\/\*\* Письмо с сервера)/)?.[0];
+  check(Boolean(src), "в widget.js нет блока «ошибка с повтором»");
+  const said = [];
+  const bub = { classList: { contains: () => !c2.shown }, dataset: {} };
+  const c2 = { shown: true, said, $: () => bub, hideBubble: () => { c2.shown = false; }, say: (t, o) => { said.push(t); c2.shown = true; } };
+  vm.createContext(c2);
+  vm.runInContext(`${src ?? ""}; this.t = { failOffline, failFlush, failRetryNow, get q() { return failQueue; }, set q(v) { failQueue = v; }, FAIL_LATER };`, c2);
+  const t = c2.t;
+  check(t.failOffline("Нет связи с сервером — не получилось.") && t.failOffline("Не вышло: Нет связи с сервером — …") && !t.failOffline("Сервер не ответил — не получилось."), "«нет связи» — в очередь, «не ответил» — нет (мог дойти)");
+  (async () => {
+    let runs = 0;
+    const ok = async () => { runs++; };
+    t.q = [ok, ok];
+    bub.dataset.failq = "1";
+    await t.failFlush();
+    check(runs === 2 && t.q.length === 0 && said.at(-1) === "Связь вернулась — сделала ✓", `повтор после связи: ${runs}, ${said.at(-1)}`);
+    c2.shown = true;
+    await t.failRetryNow(async () => { runs++; });
+    check(runs === 3 && said.at(-1) === "Готово ✓", "«Повторить» прошло молча — «Готово ✓»");
+  })().catch((e) => check(false, String(e)));
+  check(/if \(k === "error" && retry && !\/\^Сервер ещё не умеет\/\.test\(text\)\) \{[^]*?buttons = \[\{ text: "Повторить", run: \(\) => failRetryNow\(retry\) \}, \.\.\.buttons\];\n\s*ms = 0;/.test(widget), "say: у ошибки с повтором нет «Повторить» или она не висит");
+  check(/failFlush\(\); \/\/ связь есть/.test(widget), "pollNotices не повторяет отложенное");
+  const clock = fs.readFileSync(path.join(dir, "clock.js"), "utf8");
+  check((clock.match(/retry: \(\) => /g) ?? []).length === 8 && (widget.match(/retry: \(\) => /g) ?? []).length === 6, "повтор привязан не ко всем действиям");
+}
+// Новый уровень — облачко-праздник без наград, не чаще раза в 10 мин, вопрос не перебивает.
+{
+  const xp = fs.readFileSync(path.join(dir, "xp.js"), "utf8");
+  check(/xpLevelParty\(xpShown\?\.level\);/.test(xp) && /const XP_PARTY_GAP = 10 \* 60_000;/.test(xp), "уровень без облачка или чаще 10 мин");
+  check(/say\(`Уровень \$\{level\}! Так держать\.`, \{ kind: "party", label: "Новый уровень"/.test(xp) && !/Открыта/.test(xp), "облачко уровня не по решению 44");
+  check(/\.b-badge \{[^}]*animation: lvlBadge/.test(css) && /@keyframes lvlRays/.test(css), "у значка уровня нет выпрыгивания и лучей");
+}
+
+setTimeout(() => {
+  console.log(fails ? `${fails} из ${all} не прошли` : `все ${all} проверок прошли`);
+  process.exit(fails ? 1 : 0);
+}, 50);
