@@ -12,8 +12,9 @@ const handlers = {}, log = [];
 const app = { id: "app" }, stranger = { id: "widget" };
 const st = { saved: 0, changed: 0, dropped: 0, crashDropped: 0 };
 const settings = { server: "https://maid.example", token: "tok-prog" };
+const closed = []; // ключи, закрытые на сервере (dropKey)
 const box = new Function(
-  "ipcMain", "fromApp", "token", "settings", "maidLog", "saveSettings", "refreshTray", "broadcast", "usage", "crashes",
+  "ipcMain", "fromApp", "token", "settings", "maidLog", "saveSettings", "refreshTray", "broadcast", "usage", "crashes", "dropKey", "serverBase",
   // sitePending (main.js siteUse): программа сама сменила сайту ключ — здесь не меняла.
   "let loginStale = false, tokenEnc = '', sitePending = false;" + code + "; return { get stale() { return loginStale; }, setEnc(v) { tokenEnc = v; } };",
 )(
@@ -21,6 +22,7 @@ const box = new Function(
   (...a) => log.push(a.join(" ")), () => st.saved++, () => {}, (ch) => ch === "changed" && st.changed++,
   { drop: () => st.dropped++ },
   { drop: () => st.crashDropped++ },
+  async (b, k) => closed.push([b, k]), () => settings.server,
 );
 // Как в Electron: ответ окну уходит при первом присваивании returnValue, дальше присваивания не доходят.
 const get = (sender) => {
@@ -41,6 +43,7 @@ try {
   check(log.some((l) => l.includes("вошли на сайте")), "вход на сайте: нет записи в журнале");
   check(st.dropped === 1, "вход другим ключом: несданный счёт фич не выброшен");
   check(st.crashDropped === 1, "вход другим ключом: несданные падения не выброшены");
+  check(closed.length === 1 && closed[0][0] === "https://maid.example" && closed[0][1] === "tok-prog", `вход на сайте поверх живого ключа: прежний не закрыт (${JSON.stringify(closed)})`);
   keep(stranger, "");
   check(settings.token === "tok-site", "чужое окно смогло выйти из программы");
   keep(app, "x".repeat(5000));
@@ -54,6 +57,7 @@ try {
   check(st.saved === 2 && st.dropped === 2, "повторный выход пересохранил настройки; выход должен выбросить счёт фич один раз");
   keep(app, "tok-again");
   check(settings.token === "tok-again" && !box.stale, "повторный вход на сайте не вернул программу");
+  check(closed.length === 1, "вход после выхода: закрывать нечего");
 } catch (e) {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 }

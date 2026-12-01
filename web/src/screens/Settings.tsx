@@ -4,7 +4,10 @@ import { clientHeaders, get, getToken, post } from "../api";
 import { daysLeft, isPayUrl, planView, promoAllowed, resetText, todayBars, type Access } from "../billing";
 import { promoInput } from "../announce";
 import { SupportCard } from "./Support";
-import { LoadError, NoteBar, Ring, Spinner, useNote } from "../components";
+import { AskSheet, LoadError, NoteBar, Ring, Spinner, useNote } from "../components";
+import { plural } from "../habitpanel";
+
+const sessionsText = (n: number) => `${n} ${plural(n, "вход", "входа", "входов")}`;
 import { backupName, backupProblem, failNote } from "../notice";
 import { currentSubscription, isIos, pushSupported, standalone, subscribe, unsubscribe } from "../push";
 import { getTheme, setTheme, type Theme } from "../theme";
@@ -55,6 +58,9 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
   const [error, setError] = useState("");
   const [theme, pickTheme] = useState<Theme>(getTheme());
   const [at, setAt] = useState<GroupId>("tariff");
+  // Открытый лист с вопросом: выйти на одном устройстве или на всех остальных.
+  const [ask, setAsk] = useState<{ one: Me["sessions"][number] } | { all: true } | null>(null);
+  const [busy, setBusy] = useState(false);
   const body = useRef<HTMLDivElement>(null);
 
   async function load() {
@@ -111,14 +117,36 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
       say(failNote("Не получилось проверить уведомления", e));
     }
   }
+  // Выход на другом устройстве и «на всех остальных» — после вопроса листом (решение 19), без confirm().
+  const others = me.sessions.filter((s) => !s.current).length;
   async function dropSession(s: Me["sessions"][number]) {
-    if (!me || !confirm(`Выйти на «${s.label || "устройство"}»? Там придётся войти заново.`)) return;
+    if (!me) return;
+    setBusy(true);
     say(null);
     try {
       const r = await post<{ sessions: Me["sessions"] }>("/api/sessions/drop", { id: s.id });
       setMe({ ...me, sessions: r.sessions.map((x) => ({ ...x, current: me.sessions.find((y) => y.id === x.id)?.current })) });
+      say({ text: `Вышли на «${s.label || "устройство"}».` });
     } catch (e) {
       say(failNote(`Не получилось выйти на «${s.label || "устройство"}»`, e));
+    } finally {
+      setBusy(false);
+      setAsk(null);
+    }
+  }
+  async function dropOthers() {
+    if (!me) return;
+    setBusy(true);
+    say(null);
+    try {
+      const r = await post<{ dropped: number; sessions: Me["sessions"] }>("/api/sessions/drop-others");
+      setMe({ ...me, sessions: r.sessions.map((x) => ({ ...x, current: me.sessions.find((y) => y.id === x.id)?.current })) });
+      say({ text: r.dropped ? `Закрыто: ${sessionsText(r.dropped)}. Здесь вход остался.` : "Других входов уже нет." });
+    } catch (e) {
+      say(failNote("Не получилось выйти на остальных устройствах", e));
+    } finally {
+      setBusy(false);
+      setAsk(null);
     }
   }
   // Копия: сервер отказал или связи нет — файл не скачивается (иначе в нём оказался бы текст ошибки), причина — в плашке.
@@ -185,16 +213,26 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
           </div>
         </Group>
 
-        <Group id="devices" title="Вход и устройства">
+        <Group id="devices" title="Вход и устройства"
+          action={others > 1 ? <button type="button" onClick={() => setAsk({ all: true })}>Выйти на всех остальных</button> : undefined}>
           <div className="card set-card">
             <Row title={me.login ?? me.name} hint={`Часовой пояс ${me.tz} · вход, которым не пользовались 90 дней, закрывается сам`} />
             {me.sessions.map((s) => (
               <Row key={s.id} title={<>{s.label || "устройство"}{s.current && <span className="set-here"> ✓ вы здесь</span>}</>}
                 hint={`был ${new Date(s.last_seen).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}`}>
-                {!s.current && <button onClick={() => void dropSession(s)}>Выйти там</button>}
+                {!s.current && <button type="button" onClick={() => setAsk({ one: s })}>Выйти там</button>}
               </Row>
             ))}
           </div>
+          {ask && "one" in ask && (
+            <AskSheet title={`Выйти на «${ask.one.label || "устройство"}»?`} text="Там придётся войти заново. Записи останутся."
+              yes="Выйти там" busy={busy} onYes={() => void dropSession(ask.one)} onClose={() => !busy && setAsk(null)} />
+          )}
+          {ask && "all" in ask && (
+            <AskSheet title="Выйти на всех остальных устройствах?"
+              text={<><p>Закроются {sessionsText(others)} — везде, кроме этого устройства. Там придётся войти заново.</p><p>Записи останутся.</p></>}
+              yes="Выйти на остальных" busy={busy} onYes={() => void dropOthers()} onClose={() => !busy && setAsk(null)} />
+          )}
           <UpdateCard />
         </Group>
 

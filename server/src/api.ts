@@ -854,6 +854,13 @@ export function createApi(deps: ApiDeps) {
       if (!(await store.dropSessionOf(u.id, b.id))) throw new HttpError(404, "нет такого входа");
       return { ok: true, sessions: await store.sessionsOf(u.id) };
     }
+    // Выйти на всех остальных устройствах (старые входы копятся). Вошли запасным DESKTOP_TOKEN — своего входа нет: 409, иначе
+    // закрылись бы все входы человека, включая сайт, на котором он сейчас.
+    if (m === "POST" && p === "/api/sessions/drop-others") {
+      if (auth.via !== "session") throw new HttpError(409, "этот вход — ключ из настроек сервера, выйти на остальных из него нельзя");
+      const dropped = await store.dropOtherSessions(u.id, tokenHash(token));
+      return { ok: true, dropped, sessions: await store.sessionsOf(u.id) };
+    }
     if (m === "POST" && p === "/api/settings") {
       const Time = z.string().refine(isTime, "время ЧЧ:ММ");
       const b = parseBody(z.object({

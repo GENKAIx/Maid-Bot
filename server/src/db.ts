@@ -1624,6 +1624,10 @@ export class Store {
     for (const r of hit) await this.dropSession(r.token_hash);
     return hit.length;
   }
+  /** Выйти на всех устройствах, кроме этого (keepHash — хеш ключа, с которым пришли). Сколько входов закрыто. */
+  async dropOtherSessions(userId: number, keepHash: string): Promise<number> {
+    return this.run("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, keepHash);
+  }
 
   // --- сообщения ---
   /** Сохранить входящее. Повтор того же source_id возвращает уже сохранённое (created = false). */

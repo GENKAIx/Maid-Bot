@@ -1217,6 +1217,8 @@ ipcMain.handle("settings:login", async (e, form) => {
   // Вошли логином и паролем тестового аккаунта (27.11.2026) — свой ключ откладывается, как при входе из админки (testTurn): в ту же
   // запись на диск, что и новый ключ. Не узнать, тестовый ли (нет связи), или свой ключ некуда отложить — отказ, новый ключ закрыт.
   return inTurn(async () => {
+    // Прежний живой ключ программы (вошли заново, не выходя): закрыть на сервере, иначе в «Вход и устройства» копятся лишние входы.
+    const prev = settings.token && settings.token !== key ? { key: settings.token, base: settings.server } : null;
     const turned = await testTurn(origin, key).catch(async (err) => { await dropKey(origin, key); throw err; });
     settings.server = origin;
     settings.token = key;
@@ -1231,6 +1233,7 @@ ipcMain.handle("settings:login", async (e, form) => {
     broadcast("changed", null);
     // Прежний тестовый ключ — закрыть после того, как сайт получил новый (иначе его запросы с прежним ключом поймали бы 401).
     if (turned?.old) await dropKey(turned.oldBase, turned.old);
+    else if (prev && !turned) await dropKey(prev.base, prev.key); // переход в тест — свой ключ отложен (testTurn), его не закрывать
     return shown();
   });
 });
@@ -1475,6 +1478,8 @@ ipcMain.on("site-login:keep", (e, t) => {
   }
   if (t) {
     if (t === settings.token) return;
+    // Сайт вошёл заново, а у программы был свой живой ключ — прежний закрыть на сервере (лишний вход в «Вход и устройства»).
+    if (settings.token) void dropKey(serverBase(), settings.token);
     settings.token = t;
     loginStale = false;
     maidLog("вошли на сайте — это и вход программы");

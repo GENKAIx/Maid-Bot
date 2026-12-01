@@ -67,6 +67,20 @@ test("вход, которым не пользовались 90 дней, пер
     assert.equal((await call("/api/me", "laptop")).status, 401);
     assert.equal((await call("/api/me", "pc")).status, 200);
     assert.equal((await call("/api/sessions/drop", "pc", { id: "0".repeat(16) })).status, 404);
+
+    // «Выйти на всех остальных»: закрыты все входы, кроме того, с которым пришли; чужие входы не тронуты.
+    await store.addSession(tokenHash("old1"), u.id, "desktop");
+    await store.addSession(tokenHash("old2"), u.id, "Программа на ПК: сайт");
+    const other = await store.ensureUser("2", "", "Europe/Moscow");
+    await store.addSession(tokenHash("stranger"), other.id, "web");
+    const r = await call("/api/sessions/drop-others", "pc", {});
+    assert.equal(r.status, 200);
+    assert.equal(r.json.dropped, 2);
+    assert.deepEqual(r.json.sessions.map((s: any) => s.label), ["ПК"]);
+    assert.equal((await call("/api/me", "old1")).status, 401);
+    assert.equal((await call("/api/me", "pc")).status, 200);
+    assert.equal((await call("/api/me", "stranger")).status, 200, "чужой вход не тронут");
+    assert.equal((await call("/api/sessions/drop-others", "pc", {})).json.dropped, 0, "второй раз закрывать нечего");
   } finally {
     server.close();
     await store.close();

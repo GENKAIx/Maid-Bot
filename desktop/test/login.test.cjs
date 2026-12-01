@@ -16,6 +16,7 @@ const log = [];
 const handlers = {};
 const settingsPage = { id: "settings" }, widgetWc = { id: "widget" }, stranger = { id: "site" };
 const st = { settings: { server: "", token: "" }, saved: 0 };
+const dropped = []; // какие ключи программа закрыла на сервере (dropKey)
 const { loginOnServer } = new Function(
   "maidLog", "ipcMain", "isSettingsPage", "widget", "settings", "serverBase", "canEncrypt", "safeStorage", "saveSettings", "refreshTray", "broadcast", "shown", "mainWin", "app",
   // Тестовый аккаунт (переход и возврат — test-switch.test.cjs на стенде): здесь — обычный аккаунт, тест не меняется.
@@ -25,7 +26,7 @@ const { loginOnServer } = new Function(
   (...a) => log.push(a.join(" ")), { handle: (name, fn) => (handlers[name] = fn) }, (wc) => wc === settingsPage, { webContents: widgetWc }, st.settings,
   (s) => { try { const u = new URL(String(s)); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } },
   () => false, null, () => st.saved++, () => {}, () => {}, () => ({ ok: true }), null, { getVersion: () => "0.1.89" },
-  (fn) => Promise.resolve().then(fn), async () => false, async () => {}, () => {}, null, null,
+  (fn) => Promise.resolve().then(fn), async () => false, async (b, k) => { dropped.push([b, k]); }, () => {}, null, null,
 );
 
 const bodies = [];
@@ -87,6 +88,16 @@ server.listen(0, "127.0.0.1", async () => {
     const wrong = await errOf(login({ sender: widgetWc }, { server: closed, login: "vasya", password: "secret" }));
     check(/Нет связи с сервером/.test(wrong) && st.settings.server === base, "виджет: неверный адрес из поля — «нет связи», настройки не тронуты");
     check(/Неверный логин или пароль/.test(await errOf(login({ sender: widgetWc }, { login: "vasya", password: "nope" }))), "виджет: неверный пароль — не та ошибка");
+
+    // Вошли заново, не выходя: прежний ключ программы закрывается на сервере (иначе в «Вход и устройства» копятся входы).
+    st.settings.token = "old-key";
+    st.settings.server = base;
+    dropped.length = 0;
+    await login({ sender: settingsPage }, { server: base, login: "vasya", password: "secret" });
+    check(dropped.length === 1 && dropped[0][0] === base && dropped[0][1] === "old-key", `вход поверх живого: прежний не закрыт (${JSON.stringify(dropped)})`);
+    dropped.length = 0;
+    await login({ sender: settingsPage }, { server: base, login: "vasya", password: "secret" });
+    check(dropped.length === 0, "тот же ключ: закрывать нечего");
 
     // Переадресация (как Caddy: http://IP → 308 → https://домен). fetch подменён: настоящий https в тесте не поднять.
     const realFetch = globalThis.fetch;

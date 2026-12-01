@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { post } from "./api";
 import { Icon } from "./icons";
 import { type Note, failNote, noteMs, noteRole } from "./notice";
@@ -93,6 +93,40 @@ export async function undoNote(id: number, say: (n: Note | null) => void, onChan
   } catch (e) {
     say(failNote("Не получилось отменить", e));
   }
+}
+
+/** Вопрос перед необратимым (решение 19, docs/ДИЗАЙН.md 4.1): свой лист вместо confirm(). Справа (на телефоне — снизу),
+ *  role="dialog", фокус — на «Не надо», Tab не уходит из листа, Esc и щелчок мимо — закрыть; после — фокус туда, где был. */
+export function AskSheet({ title, text, yes, busy = false, onYes, onClose }: {
+  title: string; text: ReactNode; yes: string; busy?: boolean; onYes: () => void; onClose: () => void;
+}) {
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const was = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLButtonElement>("button.sheet-no")?.focus();
+    return () => was?.focus?.();
+  }, []);
+  const keys = (e: KeyboardEvent) => {
+    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+    if (e.key !== "Tab" || !box.current) return;
+    const all = [...box.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
+    if (!all.length) return;
+    const [first, last] = [all[0], all[all.length - 1]];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  return (
+    <div className="sheet-scrim" onClick={onClose}>
+      <aside ref={box} className="sheet" role="dialog" aria-modal="true" aria-labelledby="ask-sheet-t" onKeyDown={keys} onClick={(e) => e.stopPropagation()}>
+        <h4 id="ask-sheet-t">{title}</h4>
+        <div className="sheet-text">{text}</div>
+        <div className="sheet-acts">
+          <button type="button" className="sheet-no" onClick={onClose}>Не надо</button>
+          <button type="button" className="primary" disabled={busy} onClick={onYes}>{busy ? "…" : yes}</button>
+        </div>
+      </aside>
+    </div>
+  );
 }
 
 export function Spinner() {

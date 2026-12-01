@@ -526,6 +526,21 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
   });
 }
 
+// «Выйти на всех остальных» (dropOtherSessions): на обеих базах закрывает входы человека, кроме своего; чужие не трогает.
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: выйти на всех остальных — свой вход и чужие входы остаются`, async () => {
+    const { store, u } = await setup(open);
+    const other = await store.ensureUser("201", "Чужой", TZ);
+    for (const k of ["here", "a", "b"]) await store.addSession(`h-${k}`, u.id, k);
+    await store.addSession("h-x", other.id, "x");
+    assert.equal(await store.dropOtherSessions(u.id, "h-here"), 2);
+    assert.deepEqual((await store.sessionsOf(u.id)).map((s) => s.label), ["here"]);
+    assert.equal((await store.sessionsOf(other.id)).length, 1);
+    assert.equal(await store.dropOtherSessions(u.id, "h-here"), 0);
+    await store.close();
+  });
+}
+
 test("POST /api/tasks/order: ставит порядок своим открытым задачам; пусто, повтор и не числа — 400", async () => {
   const store = await Store.open(":memory:");
   const u = await store.ensureUser("100", "Тест", TZ);
