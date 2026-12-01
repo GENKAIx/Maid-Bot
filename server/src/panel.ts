@@ -314,7 +314,7 @@ export async function tasksPanel(s: Store, u: User, today: string, at: Date): Pr
 }
 
 /** О чём вопрос — по словам самого вопроса (поля «о каком числе» в разборе пока нет; ревью, волна 3). null — без графика. */
-export function askTopic(text: string): "steps" | "games" | "tasks" | "sleep" | "summary" | null {
+export function askTopic(text: string): "steps" | "games" | "tasks" | "sleep" | "summary" | "weight" | null {
   const t = text.toLowerCase().replace(/ё/g, "е");
   if (/(^|[^а-я])итог(и|а)?([^а-я]|$)|как прош(ел|ла|ло)\s+(мой\s+|моя\s+|этот\s+|эта\s+)?(день|недел|месяц)/.test(t)) return "summary";
   // \b в JS не знает кириллицы — граница слова вручную.
@@ -322,14 +322,16 @@ export function askTopic(text: string): "steps" | "games" | "tasks" | "sleep" | 
   if (/игра(л|ла|ю|ешь)|(^|[^а-я])игр(ы|ах|ам)([^а-я]|$)|в игр/.test(t)) return "games";
   if (/задач/.test(t) && /(сделал|выполнил|закрыл|сделано|выполнено)/.test(t)) return "tasks";
   if (/(как|сколько).{0,20}(спал|сон|сплю)/.test(t)) return "sleep";
+  if (/(^|[^а-я])вес([^а-я]|$)|сколько.{0,12}вешу|похудел|поправил(ся|ась)/.test(t)) return "weight";
   return null;
 }
 
-/** График к ответу на вопрос: шаги, игры, задачи, сон. Не о них — без панели. */
+/** График к ответу на вопрос: шаги, игры, задачи, сон, вес, итог. Не о них — без панели. */
 export async function answerPanel(s: Store, u: User, text: string, today: string, at: Date): Promise<Panel | null> {
   const topic = askTopic(text);
   if (topic === "steps") return metricPanel(s, u, "steps", today, [], true);
   if (topic === "sleep") return metricPanel(s, u, "sleep_hours", today, [], true);
+  if (topic === "weight") return metricPanel(s, u, "weight", today, [], true);
   if (topic === "games") return gamesPanel(s, u, today);
   if (topic === "tasks") return tasksPanel(s, u, today, at);
   if (topic === "summary") return summaryPanel(s, u, today, at, summaryTabOf(text), true);

@@ -191,6 +191,10 @@ test("вопрос: тема по словам; игры и задачи — 7 �
   assert.equal(askTopic("сколько я играл на этой неделе?"), "games");
   assert.equal(askTopic("сколько задач я сделал?"), "tasks");
   assert.equal(askTopic("как я спал на неделе"), "sleep");
+  assert.equal(askTopic("покажи мой вес"), "weight");
+  assert.equal(askTopic("сколько я вешу"), "weight");
+  assert.equal(askTopic("весело было"), null);
+  assert.equal(askTopic("весь день гулял"), null);
   assert.equal(askTopic("когда болело сердце?"), null);
   const { store, u } = await setup();
   await store.upsertActivity({ user_id: u.id, day_key: addDays(DAY, -1), source: "pc", active_sec: 7200, afk_sec: 0, apps: [], games: [{ name: "Игра", sec: 5400 }] });

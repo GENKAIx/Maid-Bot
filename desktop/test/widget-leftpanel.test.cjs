@@ -47,7 +47,7 @@ check(a.lpStepsOf({ panel: { mode: "weird", key: "weird" } }).length === 0, "н�
 check(["metric:weight", "money", "habit"].every((k) => a.LP_MODES.has(k)) && !a.LP_MODES.has("metric:rating_day"), "режимы записи: вес, траты, привычка; оценки дня нет");
 check(a.lpStepsOf({ panel: { mode: "habit", key: "habit:7" } }).length === 1, "привычка — режим по любому id");
 // Пачка 3: ответы на вопрос — шаги, сон, игры, задачи.
-check(["answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks"].every((k) => a.LP_MODES.has(k)), "режимы ответа включены");
+check(["answer:metric:steps", "answer:metric:sleep_hours", "answer:metric:weight", "answer:games", "answer:tasks"].every((k) => a.LP_MODES.has(k)), "режимы ответа включены");
 check(a.lpStepsOf({ panel: { mode: "activity", key: "games", answer: true } }).length === 1 && a.lpStepsOf({ panel: { mode: "metric", key: "metric:steps" } }).length === 0, "игры — ответом; шаги после записи — без панели");
 check(/querySelectorAll\("\[data-count\]\[data-from\]"\)/.test(panel), "подпись столбика не попадает в общий счёт чисел (было «—» в ответе)");
 // Пачка 4: очередь «несколько дел» (Вариант А).

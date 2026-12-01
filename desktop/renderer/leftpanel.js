@@ -50,7 +50,7 @@ function lpFinalMs(p, folded, still) {
 // Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи; 2 — вес, траты, привычка после записи;
 // 3 — ответы на вопрос (шаги, сон, игры, задачи); 4 — очередь «несколько дел» (Вариант А), план — шагом только в ней.
 // Ключ — p.key; у привычки — «habit», у ответа на вопрос — «answer:» + ключ. Очередь «несколько дел» (panels) — LP_QUEUE.
-const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:games", "answer:tasks", "plans", "summary", "answer:summary"]);
+const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:metric:weight", "answer:games", "answer:tasks", "plans", "summary", "answer:summary"]);
 const LP_QUEUE = true;
 const lpModeKey = (p) => (p.answer ? "answer:" : "") + (p.mode === "habit" ? "habit" : p.key);
 /** Шаги из ответа сервера: panels (очередь) или panel; не больше LP_MAX, невключённые режимы — мимо. */
