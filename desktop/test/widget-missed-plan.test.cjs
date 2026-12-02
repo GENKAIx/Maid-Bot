@@ -50,7 +50,7 @@ try {
 
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
 check(/missedPlan\(data\.events, planAcks\)/.test(render), "render не берёт прошедший план");
-const missedRow = render.match(/nx-missed[^]*?<\/div><\/div>/)?.[0] ?? "";
+const missedRow = render.match(/nx-missed[^]*?<\/div>` \}\);/)?.[0] ?? "";
 check(missedRow, "в ленте нет строки прошедшего плана");
 // Решение 54: у строки прошедшего плана нет ✓ — отметить в панели планов или правым щелчком.
 check(!/<button/.test(missedRow) && !/hero-act/.test(widget), "у строки прошедшего плана снова кнопка ✓");

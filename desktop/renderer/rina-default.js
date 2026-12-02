@@ -428,7 +428,7 @@ window.RINA_DEFAULT = {
       "plan_clash": {"group":"tasks","title":"Время занято","where":"План в панели дня лёг на занятое время","src":"clock.js: sayUnlessClash","kind":"bubble"},
       "plan_repeat": {"group":"tasks","title":"Повтор плана","where":"Включили повтор плана","src":"clock.js: showSeriesMade","kind":"bubble"},
       "plan_repeat_off": {"group":"tasks","title":"Повтор снят","where":"Сняли повтор плана","src":"clock.js: repeatPlan","kind":"bubble"},
-      "plan_burn": {"group":"tasks","title":"План загорелся","where":"Плашка ближайшего плана перешла из «тлеет» в «горит» у вас на глазах","src":"widget.js: render","kind":"react"},
+      "plan_burn": {"group":"tasks","title":"План начался без ответа","where":"Ближайший план начался, а на «⏰ Пора» не ответили 5 мин (у вас на глазах)","src":"widget.js: render","kind":"react"},
       "plan_done": {"group":"tasks","title":"План состоялся","where":"Нажали ✓ на горящей плашке плана","src":"widget.js: щелчок по плашке плана","kind":"react"},
       "plan_snooze": {"group":"tasks","title":"План отложен","where":"Нажали ⏰ на горящей плашке плана","src":"widget.js: щелчок по плашке плана","kind":"react"},
       "habit_done": {"group":"habits","title":"Привычка отмечена","where":"Галочка привычки в списке, в меню или набрана норма ×N","src":"widget.js: щелчок по списку, stepHabit, markHabitDay","kind":"react"},

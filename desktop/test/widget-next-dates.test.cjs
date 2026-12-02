@@ -58,10 +58,10 @@ check(/\.w \.head \.hol-chip:hover \.hol-pop/.test(css), "наведение н�
 check(/\$\("#holChip"\)\?\.addEventListener\("click"[^]*?togglePlansOn\(el\.dataset\.day, `\[data-date=/.test(widget), "щелчок по значку не открывает панель дня даты");
 check(/if \(el\.dataset\.sig === sig\) return;/.test(widget), "опрос раз в 5 с пересобирает открытый список праздников");
 // Ближайший план — крупная строка без плашки: час справа, «через N мин» и полоска; горит — ✓ и ⏰ вместо часа.
-check(/<b class="hero-tm">\$\{esc\(h\.time\)\}<\/b>/.test(render) && /<span class="hero-when">/.test(render) && /<span class="hero-bar"><i data-w=/.test(render), "у ближайшего плана нет часа, «через» или полоски");
+check(/<b class="hero-tm">\$\{esc\(h\.time\)\}<\/b>/.test(render) && /<span class="hero-when">/.test(render) && !/hero-bar/.test(widget), "у ближайшего плана нет крупного часа или «через», или вернулась полоска (К3 — без неё)");
 // Решение 53: кнопок ✓ и ⏰ у ближайшего нет и когда он горит — действия в панели планов по щелчку; линия — от его точки.
 check(!/hero-acts|data-act="snooze"/.test(render), "у ближайшего плана снова ✓ и ⏰");
-check(/\.w \.next \.nx-hero:has\(\+ \.nx-rows\)::before \{[^}]*top: 19px; bottom: -13px;/.test(css), "линия от точки ближайшего не доходит до строк");
+check(/\.w \.next \.nx-hero:not\(:last-child\)::after \{[^}]*top: 20px; bottom: 0;/.test(css), "линия от точки ближайшего не доходит до строк");
 // Шапка без подсказки «Тащите, чтобы передвинуть» (она всплывала над значком праздников); список праздников — во всю ширину.
 check(!/Тащите, чтобы передвинуть/.test(html), "у шапки снова подсказка «Тащите…»");
 check(/\.w \.head \.hol-pop \{[^}]*left: 8px; right: 8px;/.test(css), "список праздников узкий — имена обрезаются");
@@ -69,9 +69,9 @@ check(/\.w \.head \.hol-pop \{[^}]*left: 8px; right: 8px;/.test(css), "спис�
 check(/data-fold="habits"/.test(render) && /data-fold="tasks"/.test(render) && /closest\("h4\[data-fold\]"\)[^]*?toggleFold\(/.test(widget), "заголовки не сворачивают списки");
 check(/localStorage\.setItem\("maid\.folded"/.test(widget) && /\.w h4\.folded \+ \.list/.test(css), "свёрнутое не запоминается или список не прячется");
 check(!/\.w \.next \.nx-hero \{[^}]*background:/.test(css), "у ближайшего плана снова подложка");
-// Решение 54: горит — кольцо от точки вместо искр над ней.
-check(!/heatSparks/.test(css) && /\.nx-hero\.burn::after \{[^}]*animation: emberRing/.test(css) && /@keyframes emberRing/.test(css), "горящий план — снова искры, а не кольцо от точки");
-check(/\.w \.next \.nx-hero \{ display: grid; grid-template-columns: 20px minmax\(0, 1fr\) auto;/.test(css), "строка ближайшего не в колонках ленты");
+// Решение 55: «горения» у строки нет — ни искр, ни колец, ни цвета углей; начался без ответа — как идущий.
+check(!/heatSparks|emberRing|emberDot|nx-hero\.heat|nx-hero\.burn/.test(css) && !/heat \$\{heat\.level\}/.test(render), "у ближайшего снова «горение»");
+check(/class="nx nx-row nx-hero/.test(render) && /\.w \.next \.nx-row \{[^}]*grid-template-columns: 20px 54px minmax\(0, 1fr\);/.test(css), "строка ближайшего не в колонках ленты (К3: 20 · 54 · название)");
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

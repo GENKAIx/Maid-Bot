@@ -1857,15 +1857,15 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-pin b { color: #ffc45c; font-weight: 700; }
 .wv-next { display: grid; gap: 6px; }
 /* Ближайший план без плашки (решение 52): крупная первая строка, справа час, под ней «через 50 мин» и полоска до начала. */
-.wv-hero { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 6px; padding-right: 6px; }
-.wv-hero i { width: 10px; height: 10px; margin-left: 3px; border-radius: 50%; background: var(--accent); }
-.wv-hero span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 15.5px; }
-.wv-hero b { font-weight: 700; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.wv-hero em { grid-column: 2 / 4; font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--accent); }
-.wv-hero u { grid-column: 2 / 4; height: 3px; margin-top: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; text-decoration: none; }
-.wv-hero s { display: block; width: 72%; height: 100%; background: var(--accent); }
+.wv-hero { align-items: start; padding: 4px 0 5px; }
+.wv-row.wv-hero i { width: 10px; height: 10px; margin: 6px 0 0 3px; }
+.wv-row.wv-hero b { font-size: 18px; line-height: 22px; font-weight: 750; }
+.wv-hero > span { display: grid; }
+.wv-hero > span > span { font-weight: 650; font-size: 15px; line-height: 22px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-hero em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); }
+.wv-hero + .wv-row::before { top: -16px; height: 23px; }
 .wv-rows { display: grid; padding-right: 6px; }
-.wv-row { position: relative; display: grid; grid-template-columns: 20px 40px 1fr; align-items: center; column-gap: 6px; padding: 3px 0; font-size: 13px; }
+.wv-row { position: relative; display: grid; grid-template-columns: 20px 54px minmax(0, 1fr); align-items: center; column-gap: 6px; padding: 3px 0; font-size: 13px; }
 .wv-row + .wv-row::before { content: ""; position: absolute; left: 7px; top: -7px; width: 2px; height: 14px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
 .wv-row i { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: var(--c, var(--accent)); }
 .wv-row b { font-weight: 650; font-variant-numeric: tabular-nums; }

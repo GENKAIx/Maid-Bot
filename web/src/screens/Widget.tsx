@@ -556,8 +556,9 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             </div>
             <div className="wv-zoom" style={{ zoom: TEXT_ZOOM[p.textSize] }}>
               {s.next !== false && <div className="wv-next">
-                <div className="wv-hero"><i /><span>Врач</span><b>11:30</b><em>через 50 мин</em><u><s /></u></div>
-                {p.nextCount > 1 && <div className="wv-rows">{EX_PLANS.slice(1, p.nextCount).map(([t, w, c]) => <div key={t} className="wv-row" style={{ "--c": c } as CSSProperties}><i /><b>{t}</b><span>{w}</span></div>)}</div>}
+                <div className="wv-rows">
+                <div className="wv-row wv-hero"><i /><b>11:30</b><span><span>Врач</span><em>через 50 мин</em></span></div>
+                {p.nextCount > 1 && <>{EX_PLANS.slice(1, p.nextCount).map(([t, w, c]) => <div key={t} className="wv-row" style={{ "--c": c } as CSSProperties}><i /><b>{t}</b><span>{w}</span></div>)}</>}</div>
                 <div className="wv-later">Дальше: завтра · 08:00 Спорт</div>
               </div>}
               {s.habits !== false && <>

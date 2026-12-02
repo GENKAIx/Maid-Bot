@@ -1912,6 +1912,11 @@ function dayLoose(events, tasks, day, done) {
     tasks: (tasks ?? []).filter((t) => t.due_date === day && !done.has(t.id)),
   };
 }
+/** Подпись черты дня в ленте (решение 55, З1): «Завтра, чт 3», дальше — «пт 4». */
+function daySep(iso, day) {
+  const wd = `${WD_SHORT[wdOf(iso)]} ${Number(iso.slice(8))}`;
+  return daysFrom(day, iso) === 1 ? `Завтра, ${wd}` : wd;
+}
 const HEAT_SMOLDER = 5, HEAT_BURN = 15, HEAT_SOON = 10;
 let planAcks = {};
 try { planAcks = JSON.parse(localStorage.getItem("maid.planAck") ?? "{}") ?? {}; } catch {}
@@ -1941,10 +1946,8 @@ function missedPlan(events, acks) {
 const heatSeen = new Map(); // id → последний показанный уровень: тревога горничной — по разу
 // Разовые вспышки плашки — по часам, чтобы перерисовка (раз в 5 с) не обрывала их: всплеск «скоро» и дымок погашенного огня.
 const HERO_FLASH = 1400;
-const heroFlash = new Map(); // id → { kind: "soon" | "puff", at }
+const heroFlash = new Map(); // id → { kind: "soon", at }
 function quench(e, until) {
-  const lv = planHeat(e)?.level;
-  if (lv && lv !== "soon") heroFlash.set(e.id, { kind: "puff", at: Date.now() });
   ackPlan(e, until);
   render();
 }
@@ -2054,80 +2057,82 @@ function render() {
   const shown = [...today, ...nextDays].slice(0, cfg.nextCount);
   $("#next").dataset.day = (shown[0] ?? week[0])?.date_iso ?? "";
   const inMin = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`);
-  let nextHtml = "";
-  let rows = [];
-  let todayRows = 0; // сколько строк ленты — сегодняшние планы (за ними встают дела дня без времени)
   const inHours = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч`);
+  // Решение 55 (ревью ленты v4, К3 + З1 + У1): вся лента — одна сетка «точка · час 54 px · название» и одна линия: прошедший
+  // неотмеченный план, ближайший (крупный час), планы дня, дела дня без времени, черта «Завтра, чт 3», планы следующего дня.
   const row = (e, lead) => `<div class="nx nx-row${lead ? " nx-lead" : ""}" data-day="${esc(e.date_iso)}" data-id="${e.id}">`
     + `<i class="nx-dot" data-c="${e.time ? colorOf(e) : UNTIMED_COLOR}"></i><b class="nx-t${e.time ? "" : " none"}">${esc(e.time ?? "—")}</b><span class="nx-title">${esc(e.title)}</span>`
     + `${lead && e.time ? `<span class="nx-in">через ${esc(inHours(minutesUntil(e)))}</span>` : ""}</div>`;
+  const feed = []; // { day, html } по порядку ленты; черта дня встаёт перед первым планом не сегодня
+  let hero = null;
   if (shown.length) {
     const m = minutesUntil(shown[0]);
-    const hero = m !== null && m <= HERO_FAR ? shown[0] : null;
+    hero = m !== null && m <= HERO_FAR ? shown[0] : null;
     const rest = hero ? shown.slice(1) : shown;
     if (hero) {
       const h = hero;
       const when = m <= 0 ? "сейчас" : `через ${inMin(m)}`;
       const heat = planHeat(h);
-      const lit = heat && heat.level !== "soon";
       const was = heatSeen.get(h.id);
       heatSeen.set(h.id, heat?.level ?? null);
-      // Загорелось на глазах (а не после перезапуска посреди огня) — горничная волнуется.
+      // Начался, а на «⏰ Пора» не ответили 5 мин — горничная волнуется (один раз). Строка при этом не «горит» (решение 55).
       if (heat?.level === "burn" && was === "smolder" && !napping) reactEv("plan_burn");
       if (heat?.level === "soon" && was !== "soon") heroFlash.set(h.id, { kind: "soon", at: Date.now() });
       const flash = heroFlash.get(h.id);
       const flashing = flash && Date.now() - flash.at < HERO_FLASH ? ` ${flash.kind}` : "";
-      const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — тёплая точка с дыханием
-      // Решение 52 (ревью ленты v2, Б1): без плашки — первая строка ленты крупнее: точка цвета плана, название, справа час
-      // (кнопок нет — решение 53: отметить и отложить — в панели планов по щелчку), под названием «через 33 мин» / «сейчас»
-      // и тонкая полоска: сколько прошло из HERO_FAR до начала.
-      const fill = m > 0 ? Math.max(4, Math.round((1 - m / HERO_FAR) * 100)) : 100;
-      nextHtml += `<div class="nx nx-hero${live ? " live" : ""}${lit ? ` heat ${heat.level}` : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
-        + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i><span class="hero-name"><span class="hero-txt">${esc(h.title)}</span></span>`
-        + `<b class="hero-tm">${esc(h.time)}</b>`
-        + `<span class="hero-when">${esc(when)}</span><span class="hero-bar"><i data-w="${fill}"></i></span></div>`;
+      const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — тёплая точка с дыханием и «сейчас»
+      const far = m > 60; // до начала больше часа — «через 2 ч» тихим цветом
+      // К3: крупный час слева в колонке часа, справа название и под ним «через 3 мин» / «сейчас». Полоски и кнопок нет.
+      feed.push({ day: h.date_iso, html: `<div class="nx nx-row nx-hero${live ? " live" : ""}${far ? " far" : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
+        + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i><b class="hero-tm">${esc(h.time)}</b>`
+        + `<span class="hero-tx"><span class="hero-txt">${esc(h.title)}</span><span class="hero-when">${esc(when)}</span></span></div>` });
     }
-    rows = rest.map((e, i) => row(e, !hero && i === 0));
-    todayRows = rest.filter((e) => e.date_iso === data.day).length;
+    rest.forEach((e, i) => feed.push({ day: e.date_iso, html: row(e, !hero && i === 0) }));
   }
-  // Дела дня без времени — сразу за сегодняшними планами, перед планами следующего дня.
-  // Решение 52 (Л1): пустая точка-колечко, колонка часа пустая, без галочки и подложки. Кнопок нет (решение 53): отметить —
-  // ПКМ (меню) или в панели планов по щелчку.
+  // Дела дня без времени — сразу за сегодняшними планами, перед чертой «Завтра» (У1). Колечко, название — с колонки часа
+  // (без пустой колонки), кнопок нет (решение 53): отметить — ПКМ (меню) или в панели планов по щелчку.
   const looseRows = [
     ...loose.plans.map((e) => `<div class="nx nx-row nx-loose" data-day="${esc(e.date_iso)}" data-id="${e.id}">`
-      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title">${esc(e.title)}</span></div>`),
+      + `<i class="nx-dot nx-ring"></i><span class="nx-title">${esc(e.title)}</span></div>`),
     ...loose.tasks.map((t) => `<div class="nx nx-row nx-loose nx-task" data-day="${esc(data.day)}" data-id="t${t.id}" data-task="${t.id}">`
-      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></div>`),
+      + `<i class="nx-dot nx-ring"></i><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></div>`),
   ];
-  rows.splice(todayRows, 0, ...looseRows);
+  const todayEnd = feed.filter((x) => x.day === data.day).length;
+  feed.splice(todayEnd, 0, ...looseRows.map((html) => ({ day: data.day, html })));
+  // Прошедший неотмеченный план — первой бледной строкой на той же линии, без кнопок (решение 54): отметить — в панели
+  // планов по щелчку или правым щелчком (меню плана). Надписи «прошёл» нет — её принимали за кнопку.
+  const missed = missedPlan(data.events, planAcks);
+  if (missed) feed.unshift({ day: data.day, html: `<div class="nx nx-row nx-missed" data-day="${esc(missed.date_iso)}" data-id="${missed.id}">`
+    + `<i class="nx-dot" data-c="${colorOf(missed)}"></i><b class="nx-t">${esc(missed.time)}</b><span class="nx-title">${esc(missed.title)}</span></div>` });
+  // Черта дня (З1): перед первым планом следующего дня — «Завтра, чт 3» (дальше — «пт 4»), линия ленты идёт сквозь неё.
+  const rows = [];
+  let lastDay = data.day;
+  for (const x of feed) {
+    if (x.day !== lastDay) rows.push(`<div class="nx-row nx-day" data-day="${esc(x.day)}"><i class="nx-dot nx-ring"></i><span>${esc(daySep(x.day, data.day))}</span></div>`);
+    lastDay = x.day;
+    rows.push(x.html);
+  }
+  let nextHtml = "";
   // Ни одного плана со временем в сутках — бледная строка «Дальше: …» с ближайшим планом недели, под делами дня.
   let laterHtml = "";
   if (!shown.length && week[0]) {
     const e = week[0];
     laterHtml = `<div class="nx nx-later" data-day="${esc(e.date_iso)}" data-id="${e.id}">Дальше: ${esc(`${WD_SHORT[wdOf(e.date_iso)]} ${Number(e.date_iso.slice(8))}`)}`
       + ` · ${e.time ? `${esc(e.time)} ` : ""}${esc(e.title)}</div>`;
-    if (!rows.length) { nextHtml += laterHtml; laterHtml = ""; }
   }
   // Планов нет — «+ План»: панель дня на сегодня с формой нового плана (clock.js, addPlanToday).
-  const missed = missedPlan(data.events, planAcks);
-  if (!nextHtml && !rows.length && !missed) nextHtml = `<div class="nx-none"><span class="muted">Планов нет</span><button type="button" class="next-add" data-addplan title="Добавить план на сегодня">+ План</button></div>`;
+  if (rows.length) nextHtml = `<div class="nx-rows">${rows.join("")}</div>${laterHtml}`;
+  else nextHtml = laterHtml || `<div class="nx-none"><span class="muted">Планов нет</span><button type="button" class="next-add" data-addplan title="Добавить план на сегодня">+ План</button></div>`;
   // Важные даты в ленте больше не стоят (решение 52): впереди — значок 🎂 в шапке (holChip), в сам день — плашка над планами.
   const hol = holChip(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
   drawHolChip(hol);
-  if (rows.length) nextHtml += `<div class="nx-rows">${rows.join("")}</div>${laterHtml}`;
-  // Прошедший неотмеченный план — первой бледной строкой «19:00 Название», без кнопок (решение 54): отметить — в панели
-  // планов по щелчку или правым щелчком (меню плана). Надписи «прошёл» нет — её принимали за кнопку.
-  if (missed) nextHtml = `<div class="nx-rows"><div class="nx nx-row nx-missed" data-day="${esc(missed.date_iso)}" data-id="${missed.id}">`
-    + `<i class="nx-dot" data-c="${colorOf(missed)}"></i><b class="nx-t">${esc(missed.time)}</b><span class="nx-title">${esc(missed.title)}</span></div></div>${nextHtml}`;
   const nextKey = (el) => el.dataset.id;
   const nextWas = snapRows($("#next"), ".nx[data-id]", nextKey, "next");
   $("#next").innerHTML = nextHtml;
   for (const d of $("#next").querySelectorAll(".nx-dot[data-c]")) d.style.background = d.dataset.c; // style="" запрещает CSP
-  for (const b of $("#next").querySelectorAll(".hero-bar i[data-w]")) b.style.width = `${b.dataset.w}%`;
   settleRows($("#next"), ".nx[data-id]", nextKey, nextWas, { name: "next" });
   // Блик бежит по краю без рывков при перерисовке: фаза анимации — от часов, а не от момента сборки плашки.
   const heroEl = $("#next").querySelector(".nx-hero");
-  heroEl?.style.setProperty("--heat-phase", `-${Date.now() % 12000}ms`);
   const fl = heroEl && heroFlash.get(Number(heroEl.dataset.id));
   if (fl) heroEl.style.setProperty("--flash-at", `-${Date.now() - fl.at}ms`);
   // Важная дата в сам её день — плашкой над планами (убрать — в списке планов); заранее — значок в шапке (holChip).

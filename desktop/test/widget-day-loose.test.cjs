@@ -41,7 +41,7 @@ check(/const loose = dayLoose\(data\.events, sec\.next \? data\.tasks : \[\], da
 
 // Лента: планы без времени больше не попадают в лимит, задачи дня — строками с галочкой, «Задачи» их не показывают.
 check(/const today = data\.events\.filter\(\(e\) => e\.time && minutesUntil\(e\) > -30\)/.test(js), "в лимит cfg.nextCount идут только планы со временем");
-check(/rows\.splice\(todayRows, 0, \.\.\.looseRows\)/.test(js), "дела дня — сразу за сегодняшними планами");
+check(/const todayEnd = feed\.filter\(\(x\) => x\.day === data\.day\)\.length;\s*feed\.splice\(todayEnd, 0, \.\.\.looseRows/.test(js), "дела дня — сразу за сегодняшними планами, перед чертой «Завтра»");
 // Решение 52: без галочки и подложки — пустая точка-колечко, ✓ справа только при наведении.
 check(/nx-loose nx-task[^`]*`\s*\+ `<i class="nx-dot nx-ring"><\/i>/.test(js) && !/nx-check/.test(js), "задача дня — не колечком или осталась галочка-квадратик");
 // Решение 53: кнопок у дел без времени нет — отметить через ПКМ (меню задачи / плана) или в панели планов.
@@ -49,7 +49,7 @@ check(!/nx-ok/.test(js) && !/nx-ok/.test(css), "у дел без времени 
 check(/const listed = awake\.filter\(\(t\) => !inPlans\(t\)\)/.test(js) && /const tasks = \[\.\.\.listed\]\.sort\(taskOrder\)/.test(js), "задача дня не убрана из списка «Задачи»");
 check(/renderMini\(\[\.\.\.awake\]\.sort\(taskOrder\)/.test(js), "свёрнутая карточка должна считать и задачи дня");
 check(/!shown\.length && !looseRows\.length/.test(js), "панель с делами дня не должна считаться пустой");
-check(/if \(!nextHtml && !rows\.length && !missed\)/.test(js), "«Планов нет» — только когда строк нет совсем");
+check(/if \(rows\.length\) nextHtml = [^\n]*\n\s*else nextHtml = laterHtml \|\| `<div class="nx-none">/.test(js), "«Планов нет» — только когда строк нет совсем");
 // Отметка, меню, панель дня.
 check(/openTaskMenu\([^]*?\(\) => doneDayTask\(t\.id, null\)\)/.test(js), "«Сделано» в меню задачи дня не отмечает её");
 check(/nx\.dataset\.task[^]*?openTaskMenu\(/.test(js), "ПКМ по задаче дня — не меню задачи");
