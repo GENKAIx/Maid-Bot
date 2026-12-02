@@ -10,6 +10,7 @@ const { iconKey, newIcons } = require("./icons.js");
 const { createUpdates } = require("./updates.js");
 const { createUsage, USAGE_EVERY_MS } = require("./usage.js");
 const { createCrashes, CRASH_EVERY_MS } = require("./crashes.js");
+const { QUICK_OPTS, hwndOf, nativeWin32, createQuickFocus } = require("./quickwin.js");
 
 // Сервер по умолчанию (23.11.2026): установленная программа сразу смотрит на настоящий сервер, в разработке — на свой.
 // Раньше у новой установки был localhost:3000, и вход из виджета (без поля адреса) всегда писал «Нет связи с сервером».
@@ -946,26 +947,26 @@ function toggleWidget(show = !widget) {
   refreshTray();
 }
 
-// --- быстрый ввод ---
+// --- быстрый ввод --- (quickwin.js: поверх любых окон, на экране под курсором; закрыли — фокус обратно в прежнюю программу)
+const quickFocus = createQuickFocus({
+  native: nativeWin32(),
+  area: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+  own: (h) => BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && hwndOf(w.getNativeWindowHandle()) === h),
+  log: (m) => console.warn(m),
+});
 function showQuick() {
   countUse("widget.quick");
   if (!quick) {
-    const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    quick = new BrowserWindow({
-      width: 560, height: 132, x: Math.round(a.x + (a.width - 560) / 2), y: Math.round(a.y + a.height * 0.28),
-      frame: false, transparent: true, resizable: false, skipTaskbar: true, alwaysOnTop: true, show: false, webPreferences: prefs,
-    });
-    quick.setAlwaysOnTop(true, "screen-saver");
+    quick = new BrowserWindow({ ...QUICK_OPTS, webPreferences: prefs });
     quick.loadFile(page("quick.html"));
-    quick.on("blur", () => quick?.hide());
+    quick.on("blur", () => quickFocus.blurred(quick));
     quick.on("closed", () => (quick = null));
-    quick.once("ready-to-show", () => quick.show());
-  } else {
-    quick.show();
+    quick.once("ready-to-show", () => quick && quickFocus.show(quick));
+    return;
   }
-  quick.focus();
-  quick.webContents.send("quick-open");
+  quickFocus.show(quick);
 }
+const hideQuick = () => quickFocus.close(quick);
 
 function refreshTray() {
   if (!tray) return;
@@ -1670,7 +1671,7 @@ ipcMain.on("open-main", (e) => {
   if (clientOfWin(e.sender) === "widget") countUse("widget.main");
   showMain();
 });
-ipcMain.on("quick-hide", () => quick?.hide());
+ipcMain.on("quick-hide", hideQuick);
 ipcMain.on("grab", (_e, on) => setGrab(on));
 ipcMain.on("hover", () => {});
 ipcMain.on("regions", (_e, list) => { regions = Array.isArray(list) ? list : []; });
