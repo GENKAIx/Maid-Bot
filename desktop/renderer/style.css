@@ -899,7 +899,21 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .check:active, .w .mark:active { transform: scale(.85); }
 
 /* --- быстрый ввод --- */
-body.quick { background: transparent; }
+body.quick { background: transparent; margin: 0; overflow: hidden; }
+/* Окошко быстрой записи (quick.js): полоска 540 px по центру окна, вокруг поле 30 px — тень полоски целиком внутри окна.
+   Горничная сверху справа: стоит за полоской (низ спрятан под ней на 28 px). Открыли — .on: полоска проявляется и чуть
+   поднимается (.25 с), горничная выезжает вверх из-за верхнего края полоски (.4 с); закрыли — .on снимается: горничная
+   уходит вниз за полоску (.3 с), полоска гаснет следом (.2 с после .12 с), потом окно прячется (main.js quickwin). */
+.qwrap { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 30px; }
+.quick .q { flex: none; width: 540px; margin: 0; background: rgb(29, 24, 48); /* непрозрачная: горничная за ней не просвечивает */ position: relative; z-index: 1; box-shadow: 0 8px 22px rgba(0,0,0,.45), 0 0 0 3px rgba(183,156,255,.18);
+  opacity: 0; transform: translateY(8px); transition: opacity .2s ease-in .12s, transform .2s ease-in .12s; }
+.qmaid { flex: none; width: 540px; height: 150px; margin-bottom: -28px; overflow: hidden; position: relative; z-index: 0; pointer-events: none; }
+.qmaid img { position: absolute; right: 18px; bottom: 0; width: 140px; height: auto; transform: translateY(105%); transition: transform .3s cubic-bezier(.5, 0, .9, .4); }
+.qwrap.on .q { opacity: 1; transform: none; transition: opacity .25s cubic-bezier(.2, .8, .2, 1), transform .25s cubic-bezier(.2, .8, .2, 1); }
+.qwrap.on .qmaid img { transform: none; transition: transform .4s cubic-bezier(.2, .8, .2, 1) .05s; }
+@media (prefers-reduced-motion: reduce) {
+  .quick .q, .qwrap.on .q, .qmaid img, .qwrap.on .qmaid img { transition: none; }
+}
 .q { margin: 10px; padding: 10px; border-radius: 16px; background: rgba(29, 24, 48, .97); border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(0,0,0,.45), 0 0 0 3px rgba(183,156,255,.18); }
 .q input { font-size: 17px; padding: 10px 12px; background: transparent; border-color: transparent; }
 .q input:focus { border-color: transparent; }

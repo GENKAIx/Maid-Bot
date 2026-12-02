@@ -2,7 +2,44 @@
 const t = $("#t");
 const out = $("#out");
 let last = null;
-maid.on("quick-open", () => { t.value = ""; out.textContent = ""; attach(null); syncMarks(); t.focus(); });
+// Горничная справа от полоски: открыли — выезжает снизу (поза «слушает»), пишет — думает, ответ — записала или тревога;
+// Esc, отправка или ушли в другое окно — уезжает вниз (LEAVE_MS), потом main прячет окно и возвращает фокус (quickwin.js).
+const wrap = $("#qwrap");
+const face = $("#qface");
+const LEAVE_MS = 320; // .qmaid img: уход .3 с
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let look = ""; // набор цветов горничной (как в виджете), "" — свои
+let faces = {}; // поза → адрес картинки в нынешних цветах
+let leaving = 0; // номер ухода; новое открытие отменяет недоигранный
+async function pose(n) {
+  if (!faces[n]) {
+    const bytes = look ? await maid.quickMaid?.(n).catch(() => null) : null;
+    faces[n] = bytes ? URL.createObjectURL(new Blob([bytes], { type: "image/webp" })) : `../assets/maid/${n}.webp`;
+  }
+  face.src = faces[n];
+}
+function setLook(key) {
+  if ((key ?? "") === look) return;
+  for (const u of Object.values(faces)) if (u.startsWith("blob:")) URL.revokeObjectURL(u);
+  faces = {};
+  look = key ?? "";
+}
+function leave() {
+  if (!wrap.classList.contains("on")) return;
+  const my = ++leaving;
+  wrap.classList.remove("on");
+  setTimeout(() => my === leaving && maid.hideQuick(), still() ? 0 : LEAVE_MS);
+}
+maid.on("quick-open", (d) => {
+  leaving++;
+  setLook(d?.look);
+  t.value = ""; out.textContent = ""; attach(null); syncMarks(); t.focus();
+  wrap.classList.remove("on");
+  void pose("listen");
+  void wrap.offsetWidth; // с нижней точки, даже если уход не доигран
+  wrap.classList.add("on");
+});
+maid.on("quick-leave", leave);
 // Метки (marks.js): пока пишешь — какой день, время и сумму поняла строка, на месте строки ответа; стёрли текст — снова ответ.
 // День — на часах компьютера: у окна быстрой записи нет данных дня с сервера.
 // Набрано не в той раскладке (layout.js) — на этом месте плашка с русским текстом, щелчок заменяет строку; меток тогда нет.
@@ -40,7 +77,7 @@ t.addEventListener("paste", (e) => {
 });
 document.addEventListener("drop", (e) => attachFile(imageFrom(e.dataTransfer)));
 document.addEventListener("keydown", async (e) => {
-  if (e.key === "Escape") return picture ? (attach(null), (out.textContent = ""), syncMarks()) : maid.hideQuick();
+  if (e.key === "Escape") return picture ? (attach(null), (out.textContent = ""), syncMarks()) : leave();
   if (e.key === "z" && e.ctrlKey && last?.undoable && !t.value) {
     const r = await maid.api("POST", "/api/undo", { messageId: last.messageId });
     out.textContent = r.text;
@@ -58,6 +95,7 @@ $("#f").onsubmit = async (e) => {
   out.textContent = image ? "📷 Смотрю…" : "…";
   showOut();
   maid.thinking(true);
+  void pose("think");
   try {
     last = await maid.api("POST", "/api/input", { text, image, id: crypto.randomUUID() });
     attach(null);
@@ -66,8 +104,11 @@ $("#f").onsubmit = async (e) => {
     t.value = "";
     syncMarks();
     maid.changed();
-    setTimeout(() => !t.value && maid.hideQuick(), 4000);
+    void pose("write");
+    const my = leaving; // открыли заново за эти 4 с — новое окошко не закрывать
+    setTimeout(() => my === leaving && !t.value && leave(), 4000);
   } catch (err) {
+    void pose("worried");
     const raw = String(err.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
     // Сервер ничего не записал (main.js KEEP_MARK U+2064: картинка без подписи) — строку и картинку не трогаем.
     const kept = /^\u2063?\u2064/.test(raw);

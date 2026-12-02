@@ -4,8 +4,15 @@
 // Эксклюзивный полноэкранный режим DirectX перекрыть нельзя: такая игра сама сворачивается, когда фокус уходит, — после
 // закрытия окошка она разворачивается обратно (restore).
 
-const QUICK_W = 560;
-const QUICK_H = 132;
+// Полоска записи 540 px и поле 30 px вокруг под её тень; сверху справа над полоской — горничная: выглядывает из-за верхнего
+// края при открытии и прячется за него при закрытии (quick.js, style.css .qmaid).
+const QUICK_BAR = 540;
+const QUICK_PAD = 30; // поле под тень полоски
+const QUICK_MAID = 122; // сколько горничной видно над полоской (150 − 28 под полоской)
+const QUICK_W = QUICK_BAR + 2 * QUICK_PAD;
+const QUICK_H = 270; // поле снизу 30 + полоска (до ~118 с метками) + горничная 122
+// Окно прячется после того, как горничная уехала вниз (quick.js LEAVE_MS 320 мс); страница не ответила — всё равно прячем.
+const QUICK_LEAVE_MAX = 700;
 // Параметры окна: без рамки и панели задач, нельзя свернуть, развернуть, растянуть и сделать полноэкранным.
 const QUICK_OPTS = Object.freeze({
   width: QUICK_W, height: QUICK_H, frame: false, transparent: true, resizable: false, movable: false,
@@ -14,9 +21,14 @@ const QUICK_OPTS = Object.freeze({
 // Уровень «поверх всех»: выше обычных topmost-окон и полноэкранного браузера (на Windows — HWND_TOPMOST и moveTop).
 const QUICK_LEVEL = "screen-saver";
 
-/** Место окна: по центру рабочей области экрана под курсором, на 28 % высоты сверху. */
+/** Место окна: полоска по центру рабочей области экрана под курсором, её низ там же, где был у прежнего окна 560×132
+ *  (28 % высоты + 122). */
 function quickPlace(area) {
-  return { x: Math.round(area.x + (area.width - QUICK_W) / 2), y: Math.round(area.y + area.height * 0.28), width: QUICK_W, height: QUICK_H };
+  return {
+    x: Math.round(area.x + (area.width - QUICK_W) / 2),
+    y: Math.round(area.y + area.height * 0.28) + 122 + QUICK_PAD - QUICK_H,
+    width: QUICK_W, height: QUICK_H,
+  };
 }
 
 /** HWND из getNativeWindowHandle() (Buffer 8 или 4 байта) — число. */
@@ -55,16 +67,25 @@ function nativeWin32() {
 
 /**
  * Показ и скрытие окна быстрой записи. win — BrowserWindow (или подмена в тесте), native — функции Windows (null — без них:
- * просто показать и спрятать), area() — рабочая область экрана под курсором, own(hwnd) — окно нашей программы.
- * show() — запомнить программу на переднем плане, поставить окно на экран под курсором, поверх всех, дать фокус строке.
- * close() — вернуть фокус запомненной программе (свернулась — развернуть), потом спрятать окно.
- * blurred() — человек сам ушёл в другое окно: спрятать, фокус не трогать.
+ * просто показать и спрятать), area() — рабочая область экрана под курсором, own(hwnd) — окно нашей программы,
+ * look() — набор цветов горничной для страницы.
+ * show() — запомнить программу на переднем плане, поставить окно на экран под курсором, поверх всех, дать фокус строке;
+ *   страница получает quick-open — полоска появляется, горничная выезжает снизу.
+ * close() — страница доиграла уход (Esc, отправка, ушли в другое окно): вернуть фокус запомненной программе (свернулась —
+ *   развернуть), потом спрятать окно.
+ * blurred() — человек сам ушёл в другое окно: фокус не трогаем, страница играет уход (quick-leave) и зовёт close();
+ *   не позвала за QUICK_LEAVE_MAX — прячем сами.
  */
-function createQuickFocus({ native, area, own = () => false, log = () => {} }) {
+function createQuickFocus({ native, area, own = () => false, look = () => "", log = () => {}, timer = setTimeout, clear = clearTimeout }) {
   let prev = 0; // программа, из которой открыли окошко
   let prevIconic = false; // она уже была свёрнута — не разворачивать
+  let closing = false; // идёт close(): blur от возврата фокуса — не уход
+  let leaveTimer = null;
+  const stopLeave = () => { if (leaveTimer) clear(leaveTimer); leaveTimer = null; };
+  const alive = (win) => win && !win.isDestroyed();
   return {
     show(win) {
+      stopLeave();
       const h = native ? native.foreground() : 0;
       // Повторное нажатие при открытом окошке (впереди наше окно) — прежнюю программу не забываем.
       if (h && !own(h)) {
@@ -77,24 +98,35 @@ function createQuickFocus({ native, area, own = () => false, log = () => {} }) {
       win.moveTop();
       win.focus();
       win.webContents.focus();
-      win.webContents.send("quick-open");
+      win.webContents.send("quick-open", { look: look() });
     },
     close(win) {
+      stopLeave();
       const h = prev;
       prev = 0;
-      if (h && native && native.isWindow(h)) {
-        // Игра или видео свернулись, когда окошко взяло фокус, — развернуть обратно.
-        if (native.isIconic(h) && !prevIconic) native.restore(h);
-        if (!native.setForeground(h)) log("быстрая запись: фокус не вернулся");
+      closing = true;
+      try {
+        if (h && native && native.isWindow(h)) {
+          // Игра или видео свернулись, когда окошко взяло фокус, — развернуть обратно.
+          if (native.isIconic(h) && !prevIconic) native.restore(h);
+          if (!native.setForeground(h)) log("быстрая запись: фокус не вернулся");
+        }
+        if (alive(win) && win.isVisible()) win.hide();
+      } finally {
+        closing = false;
       }
-      if (win && !win.isDestroyed() && win.isVisible()) win.hide();
     },
     blurred(win) {
+      if (closing || !alive(win) || !win.isVisible() || leaveTimer) return;
       prev = 0;
-      if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+      win.webContents.send("quick-leave");
+      leaveTimer = timer(() => {
+        leaveTimer = null;
+        if (alive(win) && win.isVisible()) win.hide();
+      }, QUICK_LEAVE_MAX);
     },
     get prev() { return prev; },
   };
 }
 
-module.exports = { QUICK_OPTS, QUICK_LEVEL, QUICK_W, QUICK_H, quickPlace, hwndOf, nativeWin32, createQuickFocus };
+module.exports = { QUICK_OPTS, QUICK_LEVEL, QUICK_W, QUICK_H, QUICK_BAR, QUICK_PAD, QUICK_MAID, QUICK_LEAVE_MAX, quickPlace, hwndOf, nativeWin32, createQuickFocus };

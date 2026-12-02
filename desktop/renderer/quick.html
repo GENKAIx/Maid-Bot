@@ -2,10 +2,14 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="quick">
+  <!-- Полоска записи; горничная сверху справа выглядывает из-за верхнего края полоски при открытии и прячется за него при
+       закрытии (quick.js, класс on). Вокруг полоски — поле под тень, чтобы край окна её не обрезал. -->
+  <div class="qwrap" id="qwrap">
+  <div class="qmaid" aria-hidden="true"><img id="qface" alt="" /></div>
   <form class="q" id="f">
     <div class="qrow"><img id="pic" class="hidden" alt="" title="Картинка уйдёт вместе с записью — Esc убрать" /><input id="t" placeholder="Записать… (Ctrl+V — картинка, Enter — отправить, Esc — закрыть)" autocomplete="off" /></div>
     <!-- Пока пишешь — метки дня, времени и суммы (marks.js) на месте строки ответа, в один ряд (окно 132 px). -->
@@ -14,6 +18,7 @@
     <div class="draft-marks hidden" id="marks" data-rows="1"></div>
     <div class="out" id="out"></div>
   </form>
+  </div>
   <script src="common.js"></script>
   <script src="marks.js"></script>
   <script src="layout.js"></script>

@@ -952,6 +952,7 @@ const quickFocus = createQuickFocus({
   native: nativeWin32(),
   area: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
   own: (h) => BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && hwndOf(w.getNativeWindowHandle()) === h),
+  look: () => lookCurrent,
   log: (m) => console.warn(m),
 });
 function showQuick() {
@@ -1128,6 +1129,13 @@ ipcMain.handle("look:asset", (e, name, keep) => {
   if (!fromWidget(e) || !LOOK_NAME.test(String(name))) return null;
   try { return fs.readFileSync(path.join(__dirname, "..", "assets", keep ? "maid-keep" : "maid", `${name}.webp`)); } catch { return null; }
 });
+// Горничная в окошке быстрой записи (quick.js) — в тех же цветах, что в виджете: перекрашенная из кэша нынешнего набора;
+// своих цветов или нет файла — null, страница берёт исходник из assets.
+let lookCurrent = "";
+ipcMain.handle("quick:maid", (e, name) => {
+  if (!quick || quick.isDestroyed() || e.sender !== quick.webContents || !lookCurrent || !LOOK_NAME.test(String(name))) return null;
+  try { const b = fs.readFileSync(path.join(lookDir(), lookCurrent, `${name}.webp`)); return isWebp(b) ? b : null; } catch { return null; }
+});
 ipcMain.handle("look:get", (e, set, name) => {
   if (!fromWidget(e) || !LOOK_SET.test(String(set)) || !LOOK_NAME.test(String(name))) return null;
   try { const b = fs.readFileSync(path.join(lookDir(), set, `${name}.webp`)); return isWebp(b) ? b : null; } catch { return null; }
@@ -1150,6 +1158,7 @@ ipcMain.handle("look:put", (e, set, name, bytes) => {
 });
 ipcMain.handle("look:keep", (e, set) => {
   if (!fromWidget(e) || (set !== null && !LOOK_SET.test(String(set)))) return false;
+  lookCurrent = set ?? ""; // готовый набор цветов — его же берёт горничная в окошке быстрой записи (quick:maid)
   try {
     for (const d of fs.readdirSync(lookDir())) if (d !== set) fs.rmSync(path.join(lookDir(), d), { recursive: true, force: true });
   } catch {}
