@@ -69,6 +69,8 @@ check(/\.w \.head \.hol-pop \{[^}]*left: 8px; right: 8px;/.test(css), "спис�
 check(/data-fold="habits"/.test(render) && /data-fold="tasks"/.test(render) && /closest\("h4\[data-fold\]"\)[^]*?toggleFold\(/.test(widget), "заголовки не сворачивают списки");
 check(/localStorage\.setItem\("maid\.folded"/.test(widget) && /\.w h4\.folded \+ \.list/.test(css), "свёрнутое не запоминается или список не прячется");
 check(!/\.w \.next \.nx-hero \{[^}]*background:/.test(css), "у ближайшего плана снова подложка");
+// Решение 54: горит — кольцо от точки вместо искр над ней.
+check(!/heatSparks/.test(css) && /\.nx-hero\.burn::after \{[^}]*animation: emberRing/.test(css) && /@keyframes emberRing/.test(css), "горящий план — снова искры, а не кольцо от точки");
 check(/\.w \.next \.nx-hero \{ display: grid; grid-template-columns: 20px minmax\(0, 1fr\) auto;/.test(css), "строка ближайшего не в колонках ленты");
 
 console.log(`${n - bad}/${n}`);

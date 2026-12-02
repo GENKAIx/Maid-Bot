@@ -54,7 +54,7 @@ check(/if \(!nextHtml && !rows\.length && !missed\)/.test(js), "«Планов �
 check(/openTaskMenu\([^]*?\(\) => doneDayTask\(t\.id, null\)\)/.test(js), "«Сделано» в меню задачи дня не отмечает её");
 check(/nx\.dataset\.task[^]*?openTaskMenu\(/.test(js), "ПКМ по задаче дня — не меню задачи");
 check(/function doneDayTask[^]*?POST", `\/api\/tasks\/\$\{id\}`, \{ status: "done" \}[^]*?forgetDone\(id\)/.test(js), "doneDayTask: сервер и откат при ошибке");
-check(/closest\("\.hero-act"\)\) return;/.test(clock), "щелчок по ✓ прошедшего плана не должен открывать панель дня");
+check(!/hero-act/.test(clock), "в clock.js осталась проверка кнопки ✓ ленты (кнопок там больше нет)");
 check(/nx\?\.dataset\.task \? `\[data-task=/.test(clock), "щелчок по строке задачи — её карточка в панели дня");
 check(/\.w \.next \.nx-ring \{/.test(css), "нет стиля колечка .nx-ring");
 

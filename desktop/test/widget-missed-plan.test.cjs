@@ -52,12 +52,10 @@ const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? ""
 check(/missedPlan\(data\.events, planAcks\)/.test(render), "render не берёт прошедший план");
 const missedRow = render.match(/nx-missed[^]*?<\/div><\/div>/)?.[0] ?? "";
 check(missedRow, "в ленте нет строки прошедшего плана");
-check(/data-act="done"/.test(missedRow), "у строки прошедшего плана нет ✓");
+// Решение 54: у строки прошедшего плана нет ✓ — отметить в панели планов или правым щелчком.
+check(!/<button/.test(missedRow) && !/hero-act/.test(widget), "у строки прошедшего плана снова кнопка ✓");
 check(!/прошёл|nx-in/.test(missedRow), "у строки прошедшего плана осталась надпись «прошёл» (её принимали за кнопку)");
 check(!/data-act="skip"|Не было/.test(render), "кнопка «Не было» (пользователь её не хотел)");
-// ✓ на строке «прошёл» — тот же обработчик, что у горящей плашки: отметка «сделано» на сервере.
-const click = widget.match(/\$\("#next"\)\.addEventListener\("click"[^]*?\n\}\);/)?.[0] ?? "";
-check(/closest\("\.nx\[data-id\]"\)/.test(click), "✓ строки «прошёл» не находит свой план");
 check(/\.nx-missed\b/.test(css), "нет стиля строки «прошёл»");
 
 console.log(`${n - bad}/${n}`);

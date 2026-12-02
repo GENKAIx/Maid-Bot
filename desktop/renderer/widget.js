@@ -1912,7 +1912,7 @@ function dayLoose(events, tasks, day, done) {
     tasks: (tasks ?? []).filter((t) => t.due_date === day && !done.has(t.id)),
   };
 }
-const HEAT_SMOLDER = 5, HEAT_BURN = 15, HEAT_SOON = 10, HEAT_SNOOZE = 10;
+const HEAT_SMOLDER = 5, HEAT_BURN = 15, HEAT_SOON = 10;
 let planAcks = {};
 try { planAcks = JSON.parse(localStorage.getItem("maid.planAck") ?? "{}") ?? {}; } catch {}
 const ackKey = (e) => `${e.date_iso}:${e.id}`;
@@ -1954,25 +1954,6 @@ function ackStarted(text) {
   const hit = started.filter((e) => text.includes(e.title));
   for (const e of hit.length ? hit : started.slice(-1)) quench(e);
 }
-// Кнопки горящей плашки: ✓ — план состоялся, ⏰ — напомнить через HEAT_SNOOZE мин (плашка затихает и снова затлеет).
-$("#next").addEventListener("click", async (ev) => {
-  const act = ev.target.closest(".hero-act");
-  const id = act && Number(act.closest(".nx[data-id]").dataset.id); // горящая плашка или строка прошедшего плана
-  const e = id && [...data.events, ...data.upcoming].find((x) => x.id === id); // плашка бывает и планом следующего дня
-  if (!e) return;
-  if (act.dataset.act === "snooze") {
-    reactEv("plan_snooze");
-    return quench(e, Date.now() + HEAT_SNOOZE * 60000);
-  }
-  quench(e);
-  try {
-    await maid.api("POST", `/api/events/${e.id}`, { status: "done" });
-    reactEv("plan_done");
-    load();
-  } catch (err) {
-    say(`Не вышло: ${errText(err)}`, { kind: "error", emotion: "worried", ms: 6000 });
-  }
-});
 // ПКМ по плану в ленте «Дальше» (плашка, строки, прошедший план, «Дальше: …») — то же меню, что у карточки в панели планов
 // (clock.js openPlanMenu): повтор, время, перенести или копия на завтра, переименовать, «✓ Состоялось», «× Убрать из планов».
 // Строки важных дат — без меню (data-date). Планы следующего дня в ленте — из data.upcoming.
@@ -2134,11 +2115,10 @@ function render() {
   const hol = holChip(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
   drawHolChip(hol);
   if (rows.length) nextHtml += `<div class="nx-rows">${rows.join("")}</div>${laterHtml}`;
-  // Прошедший неотмеченный план — первой бледной строкой: «19:00 Название ✓» (✓ — сделано, как на горящей плашке;
-  // надписи «прошёл» нет — её принимали за кнопку).
+  // Прошедший неотмеченный план — первой бледной строкой «19:00 Название», без кнопок (решение 54): отметить — в панели
+  // планов по щелчку или правым щелчком (меню плана). Надписи «прошёл» нет — её принимали за кнопку.
   if (missed) nextHtml = `<div class="nx-rows"><div class="nx nx-row nx-missed" data-day="${esc(missed.date_iso)}" data-id="${missed.id}">`
-    + `<i class="nx-dot" data-c="${colorOf(missed)}"></i><b class="nx-t">${esc(missed.time)}</b><span class="nx-title">${esc(missed.title)}</span>`
-    + `<button type="button" class="hero-act" data-act="done" title="Сделано">✓</button></div></div>${nextHtml}`;
+    + `<i class="nx-dot" data-c="${colorOf(missed)}"></i><b class="nx-t">${esc(missed.time)}</b><span class="nx-title">${esc(missed.title)}</span></div></div>${nextHtml}`;
   const nextKey = (el) => el.dataset.id;
   const nextWas = snapRows($("#next"), ".nx[data-id]", nextKey, "next");
   $("#next").innerHTML = nextHtml;
