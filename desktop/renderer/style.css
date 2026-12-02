@@ -909,6 +909,9 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
   opacity: 0; transform: translateY(8px); transition: opacity .2s ease-in .12s, transform .2s ease-in .12s; }
 .qmaid { flex: none; width: 540px; height: 150px; margin-bottom: -28px; overflow: hidden; position: relative; z-index: 0; pointer-events: none; }
 .qmaid img { position: absolute; right: 18px; bottom: 0; width: 140px; height: auto; transform: translateY(105%); transition: transform .3s cubic-bezier(.5, 0, .9, .4); }
+/* Подсказка короткая и по центру; набранный текст — слева, как обычно. */
+.quick .q .out:empty { display: none; } /* пустая строка ответа не держит место — подсказка ровно посередине полоски */
+.quick .q input::placeholder { text-align: center; color: rgba(233, 230, 245, .45); letter-spacing: .01em; }
 .qwrap.on .q { opacity: 1; transform: none; transition: opacity .25s cubic-bezier(.2, .8, .2, 1), transform .25s cubic-bezier(.2, .8, .2, 1); }
 .qwrap.on .qmaid img { transform: none; transition: transform .4s cubic-bezier(.2, .8, .2, 1) .05s; }
 @media (prefers-reduced-motion: reduce) {

@@ -183,6 +183,8 @@ const out = Number(css.match(/\.qmaid img \{[^}]*transition: transform \.(\d+)s/
 const bar = css.match(/\.quick \.q \{[^}]*transition: opacity \.(\d+)s ease-in \.(\d+)s/);
 ok(bar && LEAVE_MS >= Number(bar[1]) * 100 + Number(bar[2]) * 10, "полоска гаснет после горничной и успевает до скрытия окна");
 ok(LEAVE_MS >= out && LEAVE_MS < QUICK_LEAVE_MAX, `окно прячется после ухода (${out} мс ≤ ${LEAVE_MS} < ${QUICK_LEAVE_MAX})`);
+ok(/placeholder="Что записать\?"/.test(qhtml) && /\.quick \.q input::placeholder \{ text-align: center/.test(css), "подсказка короткая и по центру");
+ok(/\.quick \.q \.out:empty \{ display: none/.test(css), "пустая строка ответа не держит место");
 ok(/id="qwrap"/.test(qhtml) && /id="qface"/.test(qhtml) && /img-src 'self' data: blob:/.test(qhtml), "разметка: полоска и горничная, картинки blob");
 ok(/\.qwrap\.on \.qmaid img \{ transform: none/.test(css) && /\.qmaid \{[^}]*margin-bottom: -\d+px[^}]*overflow: hidden[^}]*z-index: 0/.test(css) && /\.quick \.q \{[^}]*z-index: 1/.test(css), "горничная выезжает из-за верхнего края полоски (стоит за ней)");
 ok(/\.qmaid img \{[^}]*right: \d+px/.test(css) && qhtml.indexOf('class="qmaid"') < qhtml.indexOf('id="f"'), "горничная сверху справа");
