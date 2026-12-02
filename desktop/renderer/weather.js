@@ -1,8 +1,8 @@
 // Погода утром (21.11.2026): прогноз с сервера (GET /api/weather — Open-Meteo по городу из «Персонализации → О вас»,
 // фраза и задетый план выбирает server/src/weather.ts). Здесь — что видно в виджете:
 //   • первый ответ дня после подъёма (daySleep.wakeMin) — фраза о погоде вместо «С возвращением» (cfg.weatherMorning);
-//   • плашка «☂ +3°» в шапке рядом с датой — нет (по умолчанию), до полудня или весь день (cfg.weatherChip); пока плашка видна,
-//     дата в шапке короче («29 нояб., Вс», wxDay), чтобы шапка осталась в одну строку;
+//   • плашка «☂ +3°» в шапке под датой (рядом со значком праздников, решение 52) — нет (по умолчанию), до полудня или весь день
+//     (cfg.weatherChip); дата над ней — целиком;
 //   • сцена погоды (26.11.2026, по макету docs/review/погода-утром-2026-11-20.html, «Шесть утр», колонка «Новое») — только после
 //     её фразы о погоде (утренней или ответа на «какая погода?»): WX_FX_MS, потом угасание WX_FX_FADE, и слоя больше нет;
 //     нет при «Эффекты: тихо», «Уменьшить движение» в системе, свёрнутом виджете и во сне;
@@ -26,8 +26,6 @@ let wxNow = null; // ответ /api/weather: { day, kind, icon, temp, text, pos
 let wxAt = 0; // когда спросили
 let wxFxRun = null; // играющая сцена: { scene, layer, timers, ro }
 let wxSaidDay = ""; // память о WX_SAID_KEY, чтобы не читать localStorage на каждое движение мыши
-// Месяцы для даты рядом с плашкой: сокращения с точкой, короткие названия — как есть.
-const WX_MONTHS = ["янв.", "февр.", "марта", "апр.", "мая", "июня", "июля", "авг.", "сент.", "окт.", "нояб.", "дек."];
 
 // Опрос из load(): не чаще WX_POLL_MS, или сразу, если сменился день.
 async function wxLoad(force = false) {
@@ -48,12 +46,10 @@ function wxShowing(now = new Date()) {
   return cfg.weatherChip === "day" || now.getHours() < 12;
 }
 
-// Дата в шапке: рядом с плашкой — короче («29 нояб., Вс»), без плашки — целиком («29 ноября, Вс»).
-function wxDay(day, now = new Date()) {
-  const full = humanDay(day);
-  if (!wxShowing(now)) return full;
-  const [, m, d] = day.split("-").map(Number);
-  return `${d} ${WX_MONTHS[m - 1]}, ${full.split(", ")[1]}`;
+// Дата в шапке — всегда целиком («29 ноября, Вс»): с 02.12.2026 (решение 52) значки погоды и праздников стоят под датой,
+// а не рядом, и сокращать её больше незачем.
+function wxDay(day) {
+  return humanDay(day);
 }
 
 // Пора сказать утреннюю фразу: включено, сегодня ещё не говорила, подъём уже был, а полдень с запасом — ещё нет.
@@ -122,14 +118,15 @@ function wxDraw(now = new Date()) {
     chip = document.createElement("span");
     chip.id = "wxChip";
     chip.className = "wx-chip";
-    $("#day")?.after(chip);
+    const chips = $("#hdChips"); // шапка в две строки (решение 52): значки под датой
+    if (chips) chips.prepend(chip);
+    else $("#day")?.after(chip);
   }
   chip.classList.toggle("hidden", !on);
   $("#head")?.classList.toggle("wx-on", on);
   const dayEl = $("#day");
   if (dayEl && data) {
-    dayEl.textContent = wxDay(data.day, now);
-    dayEl.title = on ? humanDay(data.day) : ""; // у короткой даты подсказка — дата целиком; без плашки — подсказка шапки
+    dayEl.textContent = wxDay(data.day);
   }
   // Плашку видно — раз в день в счётчик фич (у неё нет щелчка: счёт — «показалась»).
   if (on && wxCountedDay !== wxNow.day) {

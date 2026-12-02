@@ -1832,7 +1832,11 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 /* Как .w .head.has-xp в style.css: под строкой часов место для полосы опыта, «ур. N» не наезжает на кнопки шапки. */
 .wv-w:not(.xp-off) .wv-head { padding-bottom: 19px; }
 .wv-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.wv-day { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
+.wv-date { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; align-self: center; }
+.wv-chips { display: flex; gap: 5px; }
+.wv-day { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
+.wv-hol { flex: none; font-size: 12px; line-height: 1; padding: 3px 7px; border-radius: 999px; color: #ffc45c; font-weight: 650; background: rgba(255, 196, 92, .1); box-shadow: inset 0 0 0 1px rgba(255, 196, 92, .35); }
+.wv-hol.hot { background: rgba(255, 196, 92, .22); box-shadow: inset 0 0 0 1px rgba(255, 196, 92, .7); }
 .wv-wx { flex: none; align-self: center; font-size: 12px; line-height: 1; padding: 3px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); }
 .wv-gear { align-self: center; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--muted); }
 .wv-gear + .wv-gear { margin-left: -6px; }
@@ -1852,11 +1856,14 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-pin { background: rgba(255, 196, 92, .1); border-left: 3px solid #ffc45c; border-radius: 4px 10px 10px 4px; padding: 7px 10px; font-size: 13px; }
 .wv-pin b { color: #ffc45c; font-weight: 700; }
 .wv-next { display: grid; gap: 6px; }
-.wv-hero { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-.wv-hero span { flex: 1; min-width: 0; font-weight: 600; }
-.wv-hero b { color: var(--accent); }
-.wv-hero em { font-style: normal; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.wv-hero i { font-style: normal; color: var(--muted); font-size: 18px; line-height: 1; margin-top: -2px; }
+/* Ближайший план без плашки (решение 52): крупная первая строка, справа час, под ней «через 50 мин» и полоска до начала. */
+.wv-hero { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 6px; padding-right: 6px; }
+.wv-hero i { width: 10px; height: 10px; margin-left: 3px; border-radius: 50%; background: var(--accent); }
+.wv-hero span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 15.5px; }
+.wv-hero b { font-weight: 700; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wv-hero em { grid-column: 2 / 4; font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--accent); }
+.wv-hero u { grid-column: 2 / 4; height: 3px; margin-top: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; text-decoration: none; }
+.wv-hero s { display: block; width: 72%; height: 100%; background: var(--accent); }
 .wv-rows { display: grid; padding-right: 6px; }
 .wv-row { position: relative; display: grid; grid-template-columns: 20px 40px 1fr; align-items: center; column-gap: 6px; padding: 3px 0; font-size: 13px; }
 .wv-row + .wv-row::before { content: ""; position: absolute; left: 7px; top: -7px; width: 2px; height: 14px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
@@ -1889,7 +1896,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-list li.hdone { opacity: .45; }
 .wv-due { margin-left: auto; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, .06); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
 .wv-due.near { color: #ffd76a; }
-.wv-list li.arrive, .wv-pin.arrive { animation: wvArrive .7s cubic-bezier(.2, .9, .3, 1.25) both; }
+.wv-list li.arrive, .wv-pin.arrive, .wv-hol.arrive { animation: wvArrive .7s cubic-bezier(.2, .9, .3, 1.25) both; }
 .wv-list li.arrive::before { content: ""; position: absolute; inset: -2px -6px; border-radius: 6px; pointer-events: none; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 38%, transparent), transparent); animation: wvShine 1.6s ease-out both; }
 @keyframes wvArrive { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
 @keyframes wvShine { from { opacity: 1; } to { opacity: 0; } }

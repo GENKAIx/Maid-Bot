@@ -1865,14 +1865,44 @@ function minutesUntil(e) {
 // ⏰ «Через 10 мин» на плашке, отметка в панели планов) гасит огонь. Ответы — в localStorage «maid.planAck»: {"дата:id": "ok" | до-когда-отложено}.
 const HERO_FAR = 180; // мин до начала: ближе — ближайший план выделенной плашкой, дальше — первой строкой ленты
 const NEXT_WINDOW = 24; // ч: столько вперёд смотрит список ближайших планов
-const NEXT_DATES = 2; // важных дат в ленте «Дальше» — сверх cfg.nextCount
-/** Важные даты для ленты «Дальше»: впереди до 7 дней, позже срока плашки над планами (lead — cfg.dateLead), не убранные; ближайшие первыми. */
-function feedDates(all, day, lead, hidden) {
-  return all.filter((d) => {
+const HOL_DAYS = 14; // дней вперёд у значка праздников в шапке
+/** Значок праздников в шапке (решение 52, ревью ленты v2, Ш1): важные даты с завтра на HOL_DAYS дней вперёд, не убранные, ближайшие
+ *  первыми. Ближайшая не дальше lead дней (cfg.dateLead, «Важные даты» в настройках; 0 — «в тот день») — значок яркий и пишет
+ *  «завтра» / «через 3 дн.», иначе — сколько дат впереди. Сегодняшняя дата — плашкой над планами, не здесь. Пусто — null. */
+function holChip(all, day, lead, hidden) {
+  const list = (all ?? []).filter((d) => {
     const n = daysFrom(day, d.on);
-    return n > lead && n <= 7 && !hidden.has(dateKey(d));
-  }).sort((a, b) => a.on.localeCompare(b.on)).slice(0, NEXT_DATES);
+    return n >= 1 && n <= HOL_DAYS && !hidden.has(dateKey(d));
+  }).sort((a, b) => a.on.localeCompare(b.on));
+  if (!list.length) return null;
+  const n = daysFrom(day, list[0].on);
+  const hot = n <= lead;
+  return { list, hot, icon: DATE_ICON[list[0].type] ?? DATE_ICON.other, text: hot ? (n === 1 ? "завтра" : `через ${n} дн.`) : String(list.length) };
 }
+// Значок 🎂 в шапке под датой, рядом с погодой: наведение — список на HOL_DAYS дней (.hol-pop), щелчок — панель планов на день
+// ближайшей даты, её карточка вспыхивает (clock.js togglePlansOn).
+function drawHolChip(hol) {
+  const el = $("#holChip");
+  if (!el) return;
+  el.classList.toggle("hidden", !hol);
+  $("#head")?.classList.toggle("hol-on", Boolean(hol));
+  if (!hol) return void (el.dataset.sig = "");
+  const sig = JSON.stringify([hol.text, hol.hot, hol.list.map(dateKey)]);
+  if (el.dataset.sig === sig) return; // опрос раз в 5 с — не пересобирать открытый список
+  el.dataset.sig = sig;
+  el.classList.toggle("hot", hol.hot);
+  el.dataset.day = hol.list[0].on;
+  el.dataset.date = dateKey(hol.list[0]);
+  const when = (d) => {
+    const n = daysFrom(data.day, d.on);
+    return n === 1 ? "завтра" : n < 7 ? `${WD_SHORT[wdOf(d.on)]} ${Number(d.on.slice(8))}` : `${Number(d.on.slice(8))} ${MONTH_SHORT[Number(d.on.slice(5, 7)) - 1]}`;
+  };
+  el.innerHTML = `${esc(hol.icon)} ${esc(hol.text)}<span class="hol-pop">${hol.list.map((d) => `<span class="hol-r"><b>${esc(when(d))}</b><span>${DATE_ICON[d.type] ?? DATE_ICON.other} ${esc(d.title)}</span></span>`).join("")}</span>`;
+}
+$("#holChip")?.addEventListener("click", (ev) => {
+  const el = ev.currentTarget;
+  if (el.dataset.day) togglePlansOn(el.dataset.day, `[data-date="${el.dataset.date}"]`, true);
+});
 /** Дела дня без времени для ленты планов (решение 51): планы на сегодня без часа (не отмеченные и не отменённые) и открытые
  *  задачи со сроком ровно «сегодня» (без только что отмеченных — done). Висят в конце планов дня до конца дня, вне лимита
  *  cfg.nextCount; задачи из списка «Задачи» в этот день уходят. Просроченные остаются в «Задачах». */
@@ -1926,7 +1956,7 @@ function ackStarted(text) {
 }
 // Кнопки горящей плашки: ✓ — план состоялся, ⏰ — напомнить через HEAT_SNOOZE мин (плашка затихает и снова затлеет).
 $("#next").addEventListener("click", async (ev) => {
-  const tick = ev.target.closest(".nx-check[data-tdone]");
+  const tick = ev.target.closest(".nx-ok[data-tdone]");
   if (tick) return doneDayTask(Number(tick.dataset.tdone), tick);
   const act = ev.target.closest(".hero-act");
   const id = act && Number(act.closest(".nx[data-id]").dataset.id); // горящая плашка или строка прошедшего плана
@@ -1957,7 +1987,7 @@ $("#next").addEventListener("contextmenu", (ev) => {
     if (!t) return;
     ev.preventDefault();
     return openTaskMenu({ task: true, id: t.id, title: t.title, date_iso: t.due_date ?? data.day }, nx, ev.clientX, ev.clientY,
-      () => doneDayTask(t.id, nx.querySelector(".nx-check")));
+      () => doneDayTask(t.id, nx.querySelector(".nx-ok")));
   }
   const e = [...(data.events ?? []), ...(data.upcoming ?? [])].find((x) => x.id === Number(nx.dataset.id));
   if (!e) return;
@@ -2022,14 +2052,13 @@ function render() {
   $("#day").textContent = wxDay(data.day);
   $("#miniClock").title = miniDay(data.day);
   // Ближайшие планы — одним списком на сутки вперёд: сегодняшние (не начавшиеся больше 30 мин назад) и планы со временем
-  // из следующих дней в пределах NEXT_WINDOW ч. Ближайший, если до него не больше HERO_FAR мин или он идёт, — выделенной
-  // плашкой «Через 44 мин · …» / «Сейчас · …» (без часа справа); дальше — первой строкой ленты, чуть крупнее, с тихим
-  // «через 9 ч». Остальные — лентой «● 16:00 Название», без подписи дня. Всего до cfg.nextCount. В сутках пусто — бледная строка
-  // «Дальше: вс 15 · 11:15 …» с ближайшим планом недели. Щелчок — панель планов на этот день. Под планами — важные даты
-  // недели (feedDates), строками той же ленты сверх cfg.nextCount: золотая точка, «ср 18», значок и название; в свой срок
-  // (cfg.dateLead) дата уходит из ленты в плашку над планами.
-  // Дела дня без времени (dayLoose) — планы без часа и задачи со сроком «сегодня» — строками «—» в конце планов дня, сверх
-  // cfg.nextCount: план — с точкой, задача — с квадратиком-галочкой (щелчок — сделано, ПКМ — меню задачи).
+  // из следующих дней в пределах NEXT_WINDOW ч. Ближайший, если до него не больше HERO_FAR мин или он идёт, — первой строкой
+  // крупнее (решение 52, без плашки): название, справа час, под ним «через 44 мин» / «сейчас» и полоска до начала; дальше
+  // HERO_FAR — первой строкой ленты с тихим «через 9 ч». Остальные — лентой «● 16:00 Название», без подписи дня. Всего до
+  // cfg.nextCount. В сутках пусто — бледная строка «Дальше: вс 15 · 11:15 …» с ближайшим планом недели. Щелчок — панель планов
+  // на этот день. Важных дат в ленте нет: впереди — значок в шапке (holChip), в сам день — плашка над планами.
+  // Дела дня без времени (dayLoose) — планы без часа и задачи со сроком «сегодня» — в конце планов дня, сверх cfg.nextCount:
+  // пустая точка-колечко, без часа и без галочки; ✓ справа при наведении (задача — сделано, план — состоялся), ПКМ — меню.
   const today = data.events.filter((e) => e.time && minutesUntil(e) > -30);
   const loose = dayLoose(data.events, sec.next ? data.tasks : [], data.day, doneNow);
   const week = data.upcoming.filter((e) => daysFrom(data.day, e.date_iso) <= 6);
@@ -2050,7 +2079,7 @@ function render() {
     const rest = hero ? shown.slice(1) : shown;
     if (hero) {
       const h = hero;
-      const when = m <= 0 ? "Сейчас" : `Через ${inMin(m)}`;
+      const when = m <= 0 ? "сейчас" : `через ${inMin(m)}`;
       const heat = planHeat(h);
       const lit = heat && heat.level !== "soon";
       const was = heatSeen.get(h.id);
@@ -2060,20 +2089,29 @@ function render() {
       if (heat?.level === "soon" && was !== "soon") heroFlash.set(h.id, { kind: "soon", at: Date.now() });
       const flash = heroFlash.get(h.id);
       const flashing = flash && Date.now() - flash.at < HERO_FLASH ? ` ${flash.kind}` : "";
-      const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — золотая обводка
-      nextHtml += `<div class="nx nx-hero${live ? " live" : ""}${lit ? ` heat ${heat.level}` : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}"><span class="hero-txt"><b>${esc(when)}</b> · ${esc(h.title)}</span>`
+      const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — тёплая точка с дыханием
+      // Решение 52 (ревью ленты v2, Б1): без плашки — первая строка ленты крупнее: точка цвета плана, название, справа час
+      // (горит — ✓ и ⏰ вместо часа), под названием «через 33 мин» / «сейчас» и тонкая полоска: сколько прошло из HERO_FAR до начала.
+      const fill = m > 0 ? Math.max(4, Math.round((1 - m / HERO_FAR) * 100)) : 100;
+      nextHtml += `<div class="nx nx-hero${live ? " live" : ""}${lit ? ` heat ${heat.level}` : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
+        + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i><span class="hero-name"><span class="hero-txt">${esc(h.title)}</span></span>`
         + (lit
-          ? `<button type="button" class="hero-act" data-act="done" title="Сделано">✓</button><button type="button" class="hero-act" data-act="snooze" title="Напомнить через ${HEAT_SNOOZE} мин">⏰</button>`
-          : `<span class="hero-go">›</span>`) + `</div>`;
+          ? `<span class="hero-acts"><button type="button" class="hero-act" data-act="done" title="Сделано">✓</button><button type="button" class="hero-act" data-act="snooze" title="Напомнить через ${HEAT_SNOOZE} мин">⏰</button></span>`
+          : `<b class="hero-tm">${esc(h.time)}</b>`)
+        + `<span class="hero-when">${esc(when)}</span><span class="hero-bar"><i data-w="${fill}"></i></span></div>`;
     }
     rows = rest.map((e, i) => row(e, !hero && i === 0));
     todayRows = rest.filter((e) => e.date_iso === data.day).length;
   }
   // Дела дня без времени — сразу за сегодняшними планами, перед планами следующего дня.
+  // Решение 52 (Л1): пустая точка-колечко, колонка часа пустая, без галочки и подложки; ✓ справа — при наведении.
   const looseRows = [
-    ...loose.plans.map((e) => row(e, false)),
-    ...loose.tasks.map((t) => `<div class="nx nx-row nx-task" data-day="${esc(data.day)}" data-id="t${t.id}" data-task="${t.id}">`
-      + `<span class="check nx-check" data-tdone="${t.id}" title="Сделано"></span><b class="nx-t none">—</b><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></div>`),
+    ...loose.plans.map((e) => `<div class="nx nx-row nx-loose" data-day="${esc(e.date_iso)}" data-id="${e.id}">`
+      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title">${esc(e.title)}</span>`
+      + `<button type="button" class="hero-act nx-ok" data-act="done" title="Состоялось">✓</button></div>`),
+    ...loose.tasks.map((t) => `<div class="nx nx-row nx-loose nx-task" data-day="${esc(data.day)}" data-id="t${t.id}" data-task="${t.id}">`
+      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>`
+      + `<button type="button" class="nx-ok" data-tdone="${t.id}" title="Сделано">✓</button></div>`),
   ];
   rows.splice(todayRows, 0, ...looseRows);
   // Ни одного плана со временем в сутках — бледная строка «Дальше: …» с ближайшим планом недели, под делами дня.
@@ -2087,9 +2125,9 @@ function render() {
   // Планов нет — «+ План»: панель дня на сегодня с формой нового плана (clock.js, addPlanToday).
   const missed = missedPlan(data.events, planAcks);
   if (!nextHtml && !rows.length && !missed) nextHtml = `<div class="nx-none"><span class="muted">Планов нет</span><button type="button" class="next-add" data-addplan title="Добавить план на сегодня">+ План</button></div>`;
-  const dates = feedDates(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
-  rows.push(...dates.map((d) => `<div class="nx nx-row nx-date" data-day="${esc(d.on)}" data-id="d${esc(dateKey(d))}" data-date="${esc(dateKey(d))}">`
-    + `<i class="nx-dot"></i><b class="nx-t">${esc(`${WD_SHORT[wdOf(d.on)]} ${Number(d.on.slice(8))}`)}</b><span class="nx-title">${DATE_ICON[d.type] ?? DATE_ICON.other} ${esc(d.title)}</span></div>`));
+  // Важные даты в ленте больше не стоят (решение 52): впереди — значок 🎂 в шапке (holChip), в сам день — плашка над планами.
+  const hol = holChip(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
+  drawHolChip(hol);
   if (rows.length) nextHtml += `<div class="nx-rows">${rows.join("")}</div>${laterHtml}`;
   // Прошедший неотмеченный план — первой бледной строкой: «19:00 Название ✓» (✓ — сделано, как на горящей плашке;
   // надписи «прошёл» нет — её принимали за кнопку).
@@ -2100,14 +2138,15 @@ function render() {
   const nextWas = snapRows($("#next"), ".nx[data-id]", nextKey, "next");
   $("#next").innerHTML = nextHtml;
   for (const d of $("#next").querySelectorAll(".nx-dot[data-c]")) d.style.background = d.dataset.c; // style="" запрещает CSP
+  for (const b of $("#next").querySelectorAll(".hero-bar i[data-w]")) b.style.width = `${b.dataset.w}%`;
   settleRows($("#next"), ".nx[data-id]", nextKey, nextWas, { name: "next" });
   // Блик бежит по краю без рывков при перерисовке: фаза анимации — от часов, а не от момента сборки плашки.
   const heroEl = $("#next").querySelector(".nx-hero");
   heroEl?.style.setProperty("--heat-phase", `-${Date.now() % 12000}ms`);
   const fl = heroEl && heroFlash.get(Number(heroEl.dataset.id));
   if (fl) heroEl.style.setProperty("--flash-at", `-${Date.now() - fl.at}ms`);
-  // Важные даты — над ближайшим планом (за cfg.dateLead дней; убрать — в списке планов).
-  const pins = datesOf(data.day);
+  // Важная дата в сам её день — плашкой над планами (убрать — в списке планов); заранее — значок в шапке (holChip).
+  const pins = datesOf(data.day).filter((d) => d.on === data.day);
   const pinKey = (el) => `${el.dataset.day}:${el.textContent}`;
   const pinsWas = snapRows($("#pins"), ".pin", pinKey, "pins");
   $("#pins").innerHTML = pins.map((d) => `<div class="pin" data-day="${d.on}">${dateText(d, data.day)}</div>`).join("");
@@ -2197,7 +2236,7 @@ function render() {
     (habitItems.length ? `<h4>Привычки · ${daily.filter((h) => h.status).length}/${daily.length}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
     (sec.tasks ? `<h4>Задачи${counter}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showingDone() ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
-  $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !dates.length && !habitItems.length && !items.length && !allDone && !$("#pins").childElementCount);
+  $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !habitItems.length && !items.length && !allDone && !$("#pins").childElementCount);
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
   flipHabits(habitWas);
   settleRows($("#body"), ".habit-list li", habitKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });

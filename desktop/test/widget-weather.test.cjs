@@ -5,8 +5,8 @@
 // через WX_FX_MS угасает и снимается (часы поддельные), повтор — с начала, «тихо» / меньше движения / свёрнут / спит — нет.
 // Этап 15 (26.11.2026): опасная погода — сцена по danger (снег вбок только в метель), слой и над облачком, края над прозрачным
 // окном гаснут маской, путь частиц — до низа слоя (--fh), место — заново после раскрытия виджета, признак погоды из быстрой записи.
-// Погода в шапке по умолчанию выключена (29.11.2026): плашки нет — дата целиком («29 ноября, Вс»); плашка видна — дата короче
-// («29 нояб., Вс», wxDay) и шапка в одну строку; прежний выбор у старых установок сбрасывается один раз (main.js weatherChipVer).
+// Погода в шапке по умолчанию выключена (29.11.2026); прежний выбор у старых установок сбрасывается один раз (main.js weatherChipVer).
+// С 02.12.2026 (решение 52) плашка стоит под датой, рядом со значком праздников, и дата всегда целиком.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -142,27 +142,22 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(wxShowing(at(11, 59)) && !wxShowing(at(12)), "до полудня");
   ctx.cfg.weatherChip = "day";
   check(wxShowing(at(18)), "весь день");
-  // Дата в шапке: плашка видна — короче («29 нояб., Вс»), чтобы шапка осталась в одну строку; плашки нет — целиком, как раньше.
+  // Дата в шапке (решение 52, 02.12.2026): значки погоды и праздников — под датой, дата всегда целиком; плашка — в .hd-chips.
   ctx.data.day = "2026-11-29";
   ctx.set({ ...STORM, day: "2026-11-29" });
-  check(wxDay("2026-11-29", at(18)) === "29 нояб., Вс", `плашка видна — дата короче: ${wxDay("2026-11-29", at(18))}`);
-  const shortAll = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => wxDay(`2026-${String(m).padStart(2, "0")}-01`, at(18)).split(" ")[1]).join(" ");
-  check(shortAll === "янв., февр., марта, апр., мая, июня, июля, авг., сент., окт., нояб., дек.,", `короткие месяцы: ${shortAll}`);
+  check(wxDay("2026-11-29") === "29 ноября, Вс", `плашка видна — дата всё равно целиком: ${wxDay("2026-11-29")}`);
   wxDraw(at(18));
-  check(dayEl.textContent === "29 нояб., Вс" && chipEl && !chipEl.classList.contains("hidden") && chipEl.textContent === "🌬 −4°" && headEl.classList.contains("wx-on"),
-    `wxDraw: плашка и короткая дата (${dayEl.textContent} · ${chipEl?.textContent})`);
-  check(dayEl.title === "29 ноября, Вс", `у короткой даты подсказка — дата целиком: ${dayEl.title}`);
+  check(dayEl.textContent === "29 ноября, Вс" && chipEl && !chipEl.classList.contains("hidden") && chipEl.textContent === "🌬 −4°" && headEl.classList.contains("wx-on"),
+    `wxDraw: плашка и дата целиком (${dayEl.textContent} · ${chipEl?.textContent})`);
   ctx.cfg.weatherChip = "noon";
-  check(wxDay("2026-11-29", at(11)) === "29 нояб., Вс" && wxDay("2026-11-29", at(12)) === "29 ноября, Вс", "до полудня: после полудня плашки нет — дата целиком");
+  check(wxShowing(at(11)) && !wxShowing(at(12)), "до полудня: после полудня плашки нет");
   ctx.cfg.weatherChip = "off";
   check(!wxShowing(at(8)), "нет");
-  check(wxDay("2026-11-29", at(8)) === "29 ноября, Вс", `плашка выключена — дата целиком: ${wxDay("2026-11-29", at(8))}`);
   wxDraw(at(8));
   check(dayEl.textContent === "29 ноября, Вс" && chipEl.classList.contains("hidden") && !headEl.classList.contains("wx-on"), `wxDraw без плашки: ${dayEl.textContent}`);
-  check(dayEl.title === "", `дата целиком — своей подсказки нет: «${dayEl.title}»`);
   ctx.cfg.weatherChip = "day";
   ctx.set(null);
-  check(wxDay("2026-11-29", at(8)) === "29 ноября, Вс", "включено, но погоды нет (нет города) — дата целиком");
+  check(wxDay("2026-11-29") === "29 ноября, Вс", "включено, но погоды нет (нет города) — дата целиком");
   ctx.data.day = "2026-11-21";
   ctx.cfg.weatherChip = "off";
   ctx.set(null);

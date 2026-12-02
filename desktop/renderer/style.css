@@ -728,6 +728,26 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .head:hover { background: rgba(255, 255, 255, .03); }
 .w .head.dragging, .maid.dragging { cursor: grabbing; }
 .w .head #day { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Решение 52 (ревью ленты v2, Ш1): справа от часов дата сверху, под ней значки — погода (#wxChip) и праздники впереди (#holChip).
+   Значков нет — дата на линии часов, как раньше; есть — колонка по центру часов, шапка чуть выше, полоска опыта под значками. */
+.w .head .hd-date { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.w .head .hd-chips { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.w .head:not(.wx-on):not(.hol-on) .hd-chips { display: none; }
+.w .head.wx-on .hd-date, .w .head.hol-on .hd-date { align-self: center; }
+.w .head.wx-on, .w .head.hol-on { padding-bottom: 10px; }
+.w .head .hol-chip { flex: none; font: inherit; font-size: 12px; line-height: 1; padding: 3px 7px; border-radius: 999px; border: 0; cursor: pointer; white-space: nowrap;
+  color: #ffc45c; font-weight: 650; background: rgba(255, 196, 92, .1); box-shadow: inset 0 0 0 1px rgba(255, 196, 92, .35); }
+.w .head .hol-chip:hover { background: rgba(255, 196, 92, .18); border-color: transparent; }
+.w .head .hol-chip.hot { background: rgba(255, 196, 92, .22); box-shadow: inset 0 0 0 1px rgba(255, 196, 92, .7); }
+.w .head .hol-chip.hidden { display: none; }
+/* Наведение — праздники на 2 недели: всплывает под значком поверх ленты. */
+/* Список — от шапки (у неё position: relative), во всю ширину под датой: панель обрезает всё, что шире неё. */
+.w .head .hol-pop { display: none; position: absolute; left: 60px; right: 8px; top: calc(100% - 4px); z-index: 6; padding: 8px 10px; border-radius: 12px;
+  background: #2b2440; border: 1px solid var(--line); box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .7); text-align: left; font-weight: 500; color: var(--text); cursor: default; }
+.w .head .hol-chip:hover .hol-pop, .w .head .hol-chip:focus-visible .hol-pop { display: grid; gap: 5px; }
+.w .head .hol-r { display: grid; grid-template-columns: 52px 1fr; gap: 6px; font-size: 12.5px; line-height: 1.3; }
+.w .head .hol-r b { color: #ffc45c; font-weight: 600; }
+.w .head .hol-r span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w .gear { align-self: center; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 9px; background: transparent; border-color: transparent; color: var(--muted); cursor: pointer; }
 .w .fold-btn + .gear { margin-left: -6px; }
 .w .gear:hover, .w .gear.on { background: var(--panel-2); color: var(--text); }
@@ -739,65 +759,66 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 /* Ближайшие планы: сегодняшний ближайший — плашкой, остальные сегодня — лентой с точками цвета плана, другие дни — одной строкой «Дальше». */
 .w .next { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-.w .next .nx-hero { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 12px; border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-.w .next .nx-hero:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.w .next .hero-txt { flex: 1; min-width: 0; font-weight: 600; }
-.w .next .hero-txt b { color: var(--accent); }
-.w .next .hero-go { flex: none; color: var(--muted); font-size: 18px; line-height: 1; margin-top: -2px; }
+/* Ближайший план (решение 52, ревью ленты v2, Б1) — без плашки: первая строка ленты крупнее. Точка цвета плана в колонке точек,
+   название, справа час; под названием «через 33 мин» / «сейчас» и тонкая полоска до начала. */
+.w .next .nx-hero { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 6px; padding: 1px 6px 2px 0; cursor: pointer; border-radius: 8px; }
+.w .next .nx-hero:hover .hero-txt { color: #fff; }
+.w .next .hero-dot { width: 10px; height: 10px; margin-left: 3px; }
+.w .next .hero-name { display: flex; align-items: center; min-width: 0; }
+.w .next .hero-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 15.5px; }
+.w .next .hero-tm { font-weight: 700; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.w .next .hero-acts { display: flex; gap: 4px; }
+.w .next .hero-when { grid-column: 2 / 4; color: var(--accent); font-size: 12.5px; font-weight: 600; line-height: 1.3; }
+.w .next .hero-bar { grid-column: 2 / 4; height: 3px; margin-top: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.w .next .hero-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .6s ease; }
+/* Линия ленты тянется от точки ближайшего к первой строке под ним. */
+.w .next .nx-hero + .nx-rows > .nx-row:first-child::before { content: ""; position: absolute; left: 7px; top: -9px; width: 2px; height: 14px; border-radius: 1px;
+  background: color-mix(in srgb, var(--accent) 35%, transparent); }
 /* «Горение» плашки (widget.js, planHeat): начался без ответа — тлеет (блик медленно ползёт по краю), через 5 мин горит
    (блик ярче и быстрее, искры вверх), после 15 мин — ровная оранжевая обводка. Наведение успокаивает до тления.
    Фаза блика (--heat-phase) — от часов: перерисовка плашки его не дёргает. */
 /* Идёт сейчас (и на «⏰ Пора» уже ответили) — тёплая обводка с медленно дышащим свечением, пока план не кончился;
    так же — свёрнутая карточка (#mini.live). */
-.w .next .nx-hero.live:not(.heat) { box-shadow: inset 0 0 0 1px #ff9a4d; animation: liveGlow 3.2s ease-in-out infinite; }
+.w .next .nx-hero.live:not(.heat) .hero-dot { background: #ff9a4d !important; animation: liveDot 3.2s ease-in-out infinite; }
+.w .next .nx-hero.live:not(.heat) .hero-when { color: #ffb87a; }
+.w .next .nx-hero.live:not(.heat) .hero-bar i { background: #ff9a4d; }
+@keyframes liveDot { 50% { box-shadow: 0 0 0 4px rgba(255, 154, 77, .18), 0 0 12px rgba(255, 154, 77, .65); } }
 .stage.folded .mini.live { border-color: #ff9a4d; animation: liveGlowMini 3.2s ease-in-out infinite; }
-@keyframes liveGlow { 50% { box-shadow: inset 0 0 0 1px #ff9a4d, 0 0 16px -4px rgba(255, 154, 77, .65); } }
 @keyframes liveGlowMini { 50% { box-shadow: 0 0 12px -4px rgba(255, 154, 77, .65); } }
-@property --heat-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .w .next .nx-hero { position: relative; isolation: isolate; }
-/* Бегущий огонёк — кольцо поверх фона плашки (z-index 1): под полупрозрачным фоном края сглаживались по-разному и на стыках
-   прямых краёв со скруглениями проступали точки (20.11.2026). Кольцо — только полоска по краю, кнопки и текст не задевает. */
-.w .next .nx-hero.heat { --ember: #ff9a4d; background: color-mix(in srgb, var(--ember) 14%, color-mix(in srgb, var(--accent) 10%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 45%, transparent); }
-.w .next .nx-hero.heat .hero-txt b { color: var(--ember); }
-.w .next .nx-hero.heat::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; padding: 1.5px; pointer-events: none;
-  background: conic-gradient(from var(--heat-a), transparent 0 58%, color-mix(in srgb, var(--ember) 60%, transparent) 74%, #ffd27a 84%, transparent 94%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-  animation: heatRun 6s linear infinite; animation-delay: var(--heat-phase, 0ms); opacity: .8; }
-.w .next .nx-hero.burn { background: color-mix(in srgb, var(--ember) 22%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 65%, transparent), 0 0 14px -4px color-mix(in srgb, var(--ember) 70%, transparent); }
-.w .next .nx-hero.burn::before { animation-duration: 3s; opacity: 1; padding: 2px; }
-/* Искры: три точки поднимаются над верхним краем и гаснут, каждая со своим сдвигом. */
-.w .next .nx-hero.burn::after { content: ""; position: absolute; left: 18%; right: 18%; top: -2px; height: 14px; pointer-events: none;
-  background: radial-gradient(circle 2.2px at 12% 100%, #ffd27a 99%, transparent), radial-gradient(circle 1.8px at 55% 70%, #ffb05c 99%, transparent),
-    radial-gradient(circle 2px at 88% 85%, #ffd27a 99%, transparent);
+/* «Горение» без рамки (решение 52): начался без ответа — цвет углей у точки, «сейчас» и полоски; тлеет — точка медленно дышит,
+   горит — быстрее, со свечением и искрами над точкой; после 15 мин — ровный цвет углей. Справа ✓ и ⏰ вместо часа. */
+.w .next .nx-hero.heat { --ember: #ff9a4d; }
+.w .next .nx-hero.heat .hero-dot { background: var(--ember) !important; animation: emberDot 3s ease-in-out infinite; animation-delay: var(--heat-phase, 0ms); }
+.w .next .nx-hero.heat .hero-when { color: var(--ember); }
+.w .next .nx-hero.heat .hero-bar i { background: var(--ember); }
+.w .next .nx-hero.burn .hero-dot { animation-duration: 1.4s; }
+.w .next .nx-hero.burn .hero-txt { text-shadow: 0 0 12px color-mix(in srgb, var(--ember) 45%, transparent); }
+.w .next .nx-hero.burn::after { content: ""; position: absolute; left: 0; top: -8px; width: 18px; height: 14px; pointer-events: none;
+  background: radial-gradient(circle 1.8px at 30% 100%, #ffd27a 99%, transparent), radial-gradient(circle 1.5px at 60% 70%, #ffb05c 99%, transparent),
+    radial-gradient(circle 1.6px at 85% 85%, #ffd27a 99%, transparent);
   animation: heatSparks 1.8s ease-out infinite; animation-delay: var(--heat-phase, 0ms); }
-.w .next .nx-hero.burn:hover { background: color-mix(in srgb, var(--ember) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 50%, transparent); }
-.w .next .nx-hero.burn:hover::before { animation-duration: 6s; opacity: .8; padding: 1.5px; }
 .w .next .nx-hero.burn:hover::after { display: none; }
-.w .next .nx-hero.settled { box-shadow: inset 0 0 0 1.5px var(--ember); }
-.w .next .nx-hero.settled::before { display: none; }
+.w .next .nx-hero.settled .hero-dot { animation: none; }
+@keyframes emberDot { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ember) 22%, transparent), 0 0 12px color-mix(in srgb, var(--ember) 70%, transparent); } }
 .w .next .hero-act { flex: none; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 8px; font: inherit; font-size: 13px; line-height: 24px; cursor: pointer;
   color: inherit; background: color-mix(in srgb, var(--ember) 20%, transparent); transition: background .15s, transform .15s; }
 .w .next .hero-act:hover { background: color-mix(in srgb, var(--ember) 38%, transparent); transform: scale(1.06); }
 .w .next .hero-act:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
 .w .next .hero-act[data-act="done"] { color: #ffd9b8; font-weight: 800; }
 /* Разовые вспышки (--flash-at — сколько уже прошло): «скоро» — мягкий всплеск фона, погасили — дымок вверх. */
-.w .next .nx-hero.soon { animation: heroSoon 1.2s ease-out 1 both; animation-delay: var(--flash-at, 0ms); }
-.w .next .nx-hero.soon .hero-txt b { color: color-mix(in srgb, var(--accent) 70%, #fff); }
+.w .next .nx-hero.soon .hero-dot { animation: heroSoon 1.2s ease-out 1 both; animation-delay: var(--flash-at, 0ms); }
+.w .next .nx-hero.soon .hero-when { color: color-mix(in srgb, var(--accent) 70%, #fff); }
 .w .next .nx-hero.puff::after { content: ""; position: absolute; right: 8px; top: 50%; width: 46px; height: 30px; margin-top: -15px; pointer-events: none;
   border-radius: 50%; background: radial-gradient(closest-side, rgba(220, 210, 230, .55), transparent);
   animation: heroPuff 1.1s ease-out 1 both; animation-delay: var(--flash-at, 0ms); }
-@keyframes heatRun { to { --heat-a: 360deg; } }
 @keyframes heatSparks { 0% { transform: translateY(6px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
-@keyframes heroSoon { 0% { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
-  45% { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent); } 100% { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); } }
+@keyframes heroSoon { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 60% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 0%, transparent); } 100% { box-shadow: none; } }
 @keyframes heroPuff { 0% { transform: translateY(4px) scale(.5); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(-22px) scale(1.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .w .next .nx-hero.heat::before, .w .next .nx-hero.burn::after, .w .next .nx-hero.puff::after { display: none; }
-  .w .next .nx-hero.heat { box-shadow: inset 0 0 0 1.5px var(--ember); }
-  .w .next .nx-hero.soon, .w .next .nx-hero.live, .stage.folded .mini.live { animation: none; }
+  .w .next .nx-hero.burn::after, .w .next .nx-hero.puff::after { display: none; }
+  .w .next .nx-hero .hero-dot, .stage.folded .mini.live { animation: none !important; }
+  .w .next .hero-bar i { transition: none; }
 }
 .w .next .nx-rows { display: grid; padding-right: 6px; } /* точки — ровно под центрами галочек привычек и задач, текст — с их текстом */
 .w .next .nx-row { position: relative; display: grid; grid-template-columns: 20px 40px 1fr; align-items: center; column-gap: 6px; padding: 3px 0; }
@@ -806,10 +827,15 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-dot { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; justify-self: start; background: var(--accent); }
 .w .next .nx-t { font-weight: 650; font-variant-numeric: tabular-nums; }
 .w .next .nx-t.none { text-align: center; } /* прочерк плана без времени — по центру колонки часа */
-/* Задача дня без времени (решение 51): квадратик-галочка как в «Задачах», по центру колонки точек */
-.w .next .nx-check { width: 16px; height: 16px; justify-self: start; border: 1.5px solid var(--muted); border-radius: 4px; cursor: pointer; font-size: 11px; line-height: 1; }
-.w .next .nx-check:hover { border-color: var(--accent-2); background: #8fd3c133; }
-.w .next .nx-check.done { display: grid; place-items: center; }
+/* Дела дня без времени (решения 51, 52, Л1): пустая точка-колечко, колонка часа пустая, без галочки и подложки;
+   ✓ справа появляется при наведении (задача — сделано, план — состоялся). */
+.w .next .nx-loose { grid-template-columns: 20px 40px 1fr auto; }
+.w .next .nx-ring { background: transparent !important; box-shadow: inset 0 0 0 1.5px #8f86a8; }
+.w .next .nx-ok { width: 22px; height: 20px; padding: 0; margin-left: 6px; border-radius: 7px; font: inherit; font-size: 12px; line-height: 18px; cursor: pointer;
+  color: var(--accent-2); background: transparent; border: 1px solid color-mix(in srgb, var(--accent-2) 50%, transparent); opacity: 0; transition: opacity .15s, background .15s; }
+.w .next .nx-loose:hover .nx-ok, .w .next .nx-ok:focus-visible { opacity: 1; }
+.w .next .nx-ok:hover { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.w .next .nx-ok.done { opacity: 1; background: var(--accent-2); color: var(--ink); }
 .w .next .nx-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .82); }
 /* Ближайший план, пока до него больше 3 ч, — первая строка ленты: чуть крупнее и ярче, справа тихое «через 9 ч». */
 .w .next .nx-lead { grid-template-columns: 20px 40px 1fr auto; font-size: 14px; }

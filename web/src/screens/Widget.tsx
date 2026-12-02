@@ -459,7 +459,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
         break;
       case "pins":
         set({ arrive: "pins" });
-        say(EX_DATES.some((d) => d.days <= Number(p.dateLead)) ? "Завтра день рождения мамы — подарок есть?" : "Важные даты покажу в тот же день.", loud);
+        say(EX_DATES.some((d) => d.days <= Number(p.dateLead)) ? "Завтра день рождения мамы — подарок есть?" : "Важные даты — значком 🎂 в шапке, ярко — в тот же день.", loud);
         break;
       case "xp": if (p.xpBar === "off") say("Опыт копится, просто без полосы.", loud); else xp(); break;
       case "plans":
@@ -511,8 +511,10 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const now = new Date();
   const wd = now.toLocaleDateString("ru-RU", { weekday: "short" }).replace(/^./, (c) => c.toUpperCase());
   const chip = p.weatherChip !== "off"; // пример — до полудня, поэтому и «До полудня» плашку видно
-  const day = `${now.toLocaleDateString("ru-RU", { day: "numeric", month: chip ? "short" : "long" })}, ${wd}`;
-  const pins = EX_DATES.filter((d) => d.days <= Number(p.dateLead));
+  // Как в программе (решение 52): дата целиком, под ней значки погоды и праздников; праздник в срок «Важные даты» — ярко «🎂 завтра».
+  const day = `${now.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}, ${wd}`;
+  const holHot = EX_DATES[0].days <= Number(p.dateLead);
+  const hol = holHot ? (EX_DATES[0].days === 1 ? "завтра" : `через ${EX_DATES[0].days} дн.`) : String(EX_DATES.length);
   const habits = EX_HABITS.map((h) => ({ ...h, done: h.done || (h.id === "h1" && st.habitTicked) }));
   const hDone = habits.filter((h) => h.done);
   const hList = [...habits.filter((h) => !h.done), ...(p.doneHabits === "hide" ? [] : hDone)];
@@ -545,16 +547,16 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
           </div>
           <div ref={panel} className={`wv-w${p.xpBar === "event" ? " xp-event" : p.xpBar === "off" ? " xp-off" : ""}${st.xpShow ? " xp-show" : ""}`}>
             <div className="wv-head">
-              <span className="wv-clock">10:40</span><span className="wv-day">{day}</span>{chip && <span className="wv-wx">🌧 +2°</span>}
+              <span className="wv-clock">10:40</span>
+              <span className="wv-date"><span className="wv-day">{day}</span><span className="wv-chips">{chip && <span className="wv-wx">🌧 +2°</span>}<span className={`wv-hol${holHot ? " hot" : ""}${st.arrive === "pins" ? " arrive" : ""}`}>🎂 {hol}</span></span></span>
               <span className="wv-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6 12h12" /></svg></span>
               <span className="wv-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></svg></span>
               <span className="wv-xp-tag">ур. 7</span><i className="wv-xp-bar"><b style={{ width: st.fly ? "68%" : "62%" }} /></i>
               {st.fly > 0 && <span className="wv-xp-fly" key={st.fly}>+10 ✦</span>}
             </div>
             <div className="wv-zoom" style={{ zoom: TEXT_ZOOM[p.textSize] }}>
-              {pins.length > 0 && <div className="wv-pins">{pins.map((d) => <div key={d.what} className={`wv-pin${st.arrive === "pins" ? " arrive" : ""}`}><b>{d.when}</b> · {d.what}</div>)}</div>}
               {s.next !== false && <div className="wv-next">
-                <div className="wv-hero"><span><b>11:30</b> Врач</span><em>через 50 мин</em><i>›</i></div>
+                <div className="wv-hero"><i /><span>Врач</span><b>11:30</b><em>через 50 мин</em><u><s /></u></div>
                 {p.nextCount > 1 && <div className="wv-rows">{EX_PLANS.slice(1, p.nextCount).map(([t, w, c]) => <div key={t} className="wv-row" style={{ "--c": c } as CSSProperties}><i /><b>{t}</b><span>{w}</span></div>)}</div>}
                 <div className="wv-later">Дальше: завтра · 08:00 Спорт</div>
               </div>}
@@ -750,7 +752,7 @@ export function Widget() {
           <Setting title="Планы дня рядом с горничной" hint="Выезжают слева, когда планы меняются или их смотрят"
             side={<Segment label="Планы дня" value={p.plans} onPick={(plans) => { void save({ plans }); play("plans"); }} {...peekOf("plans", "Планы дня", "plans")}
               options={[["list", "Список"], ["off", "Нет"]]} />} />
-          <Setting title="Важные даты" hint="За сколько показывать заранее"
+          <Setting title="Важные даты" hint="За сколько дней значок 🎂 в шапке зажигается"
             side={<Segment label="Важные даты" value={p.dateLead} onPick={(dateLead) => { void save({ dateLead }); play("pins"); }} {...peekOf("dateLead", "Важные даты", "pins")}
               options={[["0", "В тот день"], ["1", "1 день"], ["3", "3 дня"], ["7", "Неделю"]]} />} />
         </section>

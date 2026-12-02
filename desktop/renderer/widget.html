@@ -68,7 +68,8 @@
     <div class="w" id="w">
       <div class="head" id="head" title="Тащите, чтобы передвинуть">
         <span class="clock" id="clock">--:--</span>
-        <span class="muted small" id="day"></span>
+        <!-- Дата сверху, под ней значки: погода (weather.js, #wxChip) и праздники впереди (widget.js drawHolChip) — решение 52. -->
+        <span class="hd-date"><span class="muted small" id="day"></span><span class="hd-chips" id="hdChips"><button type="button" class="hol-chip hidden" id="holChip"></button></span></span>
         <!-- Тестовый аккаунт (main.js settings:enter-test): метка «ТЕСТ», щелчок — вернуться в свой аккаунт (widget.js testMarkShow). -->
         <button type="button" class="test-mark hidden" id="testMark">ТЕСТ</button>
         <span class="xp-tag"><span class="xp-lvl" id="xpLvl"></span></span>

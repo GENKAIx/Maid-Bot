@@ -1,7 +1,9 @@
-// Важные даты в ленте «Дальше» (widget.js, feedDates и render) без Electron и браузера.
-// 16.11.2026: даты на неделю вперёд стояли отдельным разделом «Скоро» внизу списка, под задачами, — их не видно рядом с планами.
-// Теперь они — строками ленты «Дальше» (золотая точка, «ср 18», значок и название), сверх «Сколько планов», не больше двух;
-// в свой срок (cfg.dateLead) дата, как и раньше, — плашкой над планами. Раздел «Скоро» и его выключатель удалены.
+// Важные даты и ближайший план в виджете (widget.js) без Electron и браузера.
+// 16.11.2026: даты на неделю вперёд стояли разделом «Скоро» под задачами — их перенесли строками в ленту «Дальше».
+// 02.12.2026 (решение 52, ревью docs/review/ревью-ленты-планов-v2-2026-12-02.html, Ш1 + Б1): в ленте только дела дня. Даты
+// впереди — значком 🎂 в шапке под датой рядом с погодой (holChip): ближайшая в срок «Важные даты» (cfg.dateLead) —
+// значок яркий и пишет «завтра» / «через 3 дн.», иначе — сколько дат на 2 недели; наведение — список, щелчок — панель её дня.
+// В сам день дата — плашкой над планами. Ближайший план — без плашки: крупная первая строка с часом, «через N мин» и полоской.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -11,38 +13,55 @@ const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
 const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
 const clock = fs.readFileSync(path.join(root, "renderer", "clock.js"), "utf8");
+const html = fs.readFileSync(path.join(root, "renderer", "widget.html"), "utf8");
+const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8");
 const main = fs.readFileSync(path.join(root, "src", "main.js"), "utf8");
 const site = fs.readFileSync(path.join(root, "..", "web", "src", "screens", "Widget.tsx"), "utf8");
 
-// Какие даты идут в ленту: впереди до 7 дней, позже срока плашки, не убранные, ближайшие первыми, не больше NEXT_DATES.
-const src = widget.match(/\nfunction feedDates\([^]*?\n\}\r?\n/)?.[0];
-check(src, "в widget.js нет feedDates");
+// Какие даты у значка: с завтра на HOL_DAYS дней, не убранные, ближайшие первыми; яркий — в срок lead.
+const src = widget.match(/\nfunction holChip\([^]*?\n\}\r?\n/)?.[0];
+check(src, "в widget.js нет holChip");
 try {
   const ctx = {};
   vm.createContext(ctx);
-  const helpers = `${clock.match(/\nfunction daysFrom\([^]*?\n\}/)?.[0] ?? ""}\n${clock.match(/\nconst dateKey = .*/)?.[0] ?? ""}`;
-  vm.runInContext(`${widget.match(/\nconst NEXT_DATES = .*/)?.[0] ?? ""}\n${helpers}\n${src ?? ""}\nthis.f = feedDates;`, ctx);
-  const d = (id, on) => ({ id, on, title: `д${id}` });
-  const all = [d(1, "2026-11-16"), d(2, "2026-11-17"), d(3, "2026-11-20"), d(4, "2026-11-18"), d(5, "2026-11-23"), d(6, "2026-11-24"), d(7, "2026-11-19")];
-  const ids = (xs) => xs.map((x) => x.id).join(",");
-  check(ids(ctx.f(all, "2026-11-16", 1, new Set())) === "4,7", `срок плашки 1 день: ${ids(ctx.f(all, "2026-11-16", 1, new Set()))}`);
-  check(ids(ctx.f(all, "2026-11-16", 0, new Set())) === "2,4", `в тот день: ${ids(ctx.f(all, "2026-11-16", 0, new Set()))}`);
-  check(ids(ctx.f(all, "2026-11-16", 1, new Set(["4:2026-11-18"]))) === "7,3", "убранная дата всё ещё в ленте");
-  check(ids(ctx.f(all, "2026-11-16", 7, new Set())) === "", "дата и плашкой, и строкой ленты");
+  const helpers = `${clock.match(/\nfunction daysFrom\([^]*?\n\}/)?.[0] ?? ""}\n${clock.match(/\nconst dateKey = .*/)?.[0] ?? ""}\n${clock.match(/\nconst DATE_ICON = .*/)?.[0] ?? ""}`;
+  vm.runInContext(`${widget.match(/\nconst HOL_DAYS = .*/)?.[0] ?? ""}\n${helpers}\n${src ?? ""}\nthis.f = holChip;`, ctx);
+  const d = (id, on, type = "birthday") => ({ id, on, type, title: `д${id}` });
+  const day = "2026-12-02";
+  const all = [d(1, "2026-12-02"), d(2, "2026-12-03"), d(3, "2026-12-09", "anniversary"), d(4, "2026-12-16"), d(5, "2026-12-17"), d(6, "2026-12-01")];
+  const ids = (r) => r?.list.map((x) => x.id).join(",");
+  const r = ctx.f(all, day, 1, new Set());
+  check(ids(r) === "2,3,4", `с завтра на 14 дней, без сегодняшней и прошедших: ${ids(r)}`);
+  check(r.hot && r.text === "завтра" && r.icon === "🎂", `завтра — яркий «🎂 завтра»: ${JSON.stringify([r.hot, r.text, r.icon])}`);
+  const far = ctx.f(all, day, 1, new Set(["2:2026-12-03"]));
+  check(ids(far) === "3,4" && !far.hot && far.text === "2" && far.icon === "💍", `убрали завтрашнюю — тихий значок со счётом: ${JSON.stringify(far)}`);
+  const lead = ctx.f(all, day, 7, new Set(["2:2026-12-03"]));
+  check(lead.hot && lead.text === "через 7 дн.", `срок «Важные даты» 7 дней — ярко за неделю: ${lead.text}`);
+  check(ctx.f(all, day, 0, new Set()).hot === false, "срок «В тот день» — значок заранее не зажигается");
+  check(ctx.f([d(1, "2026-12-02")], day, 1, new Set()) === null, "только сегодняшняя — значка нет (она плашкой)");
 } catch (e) {
-  check(false, `feedDates оборвался: ${e?.stack ?? e}`);
+  check(false, `holChip оборвался: ${e?.stack ?? e}`);
 }
 
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
-check(/feedDates\(/.test(render) && /nx-date/.test(render), "даты не попадают в ленту «Дальше»");
+check(!/nx-date/.test(render) && !/feedDates/.test(widget), "даты всё ещё строками в ленте");
+check(/holChip\(data\.dates \?\? \[\], data\.day, Number\(cfg\.dateLead \?\? 1\), hiddenDates\)/.test(render) && /drawHolChip\(hol\)/.test(render), "render не рисует значок праздников");
+check(/datesOf\(data\.day\)\.filter\(\(d\) => d\.on === data\.day\)/.test(render), "плашка над планами — только в сам день даты");
 check(!/Скоро/.test(render) && !/sec\.soon/.test(render), "раздел «Скоро» всё ещё рисуется");
 check(!/["']?soon["']?: true/.test(widget.match(/\nlet cfg = .*/)?.[0] ?? ""), "выключатель «Скоро» в настройках виджета");
 check(!/"soon"/.test(main.match(/sections: \(v\) =>.*/)?.[0] ?? "") && !/soon: true/.test(main), "main.js всё ещё знает раздел «Скоро»");
 check(!/soon/.test(site), "на сайте остался выключатель «Скоро»");
-// Без справа «через N дн.» (просьба пользователя): у строки даты нет nx-in.
-check(!/nx-date[^`]*nx-in/.test(render), "у строки даты справа «через N дн.»");
-// Щелчок по строке даты — панель её дня и вспышка её карточки (data-date), а не поиск плана с таким id.
-check(/dataset\.date/.test(clock.match(/\$\("#next"\)\.addEventListener\("click"[^]*?\n\}\);/)?.[0] ?? ""), "щелчок по дате в ленте не находит её карточку");
+// Шапка: дата сверху, значки (погода, праздники) под ней.
+check(/<span class="hd-date"><span class="muted small" id="day"><\/span><span class="hd-chips" id="hdChips"><button type="button" class="hol-chip hidden" id="holChip"><\/button><\/span><\/span>/.test(html), "в шапке нет колонки «дата + значки»");
+check(/\.w \.head\.wx-on \.hd-date, \.w \.head\.hol-on \.hd-date \{ align-self: center; \}/.test(css), "колонка даты не по центру часов, когда есть значки");
+check(/\.w \.head \.hol-chip:hover \.hol-pop/.test(css), "наведение на значок не показывает список");
+check(/\$\("#holChip"\)\?\.addEventListener\("click"[^]*?togglePlansOn\(el\.dataset\.day, `\[data-date=/.test(widget), "щелчок по значку не открывает панель дня даты");
+check(/if \(el\.dataset\.sig === sig\) return;/.test(widget), "опрос раз в 5 с пересобирает открытый список праздников");
+// Ближайший план — крупная строка без плашки: час справа, «через N мин» и полоска; горит — ✓ и ⏰ вместо часа.
+check(/<b class="hero-tm">\$\{esc\(h\.time\)\}<\/b>/.test(render) && /<span class="hero-when">/.test(render) && /<span class="hero-bar"><i data-w=/.test(render), "у ближайшего плана нет часа, «через» или полоски");
+check(/class="hero-act" data-act="done"[^`]*data-act="snooze"/.test(render), "горящий план без ✓ и ⏰");
+check(!/\.w \.next \.nx-hero \{[^}]*background:/.test(css), "у ближайшего плана снова подложка");
+check(/\.w \.next \.nx-hero \{ display: grid; grid-template-columns: 20px minmax\(0, 1fr\) auto;/.test(css), "строка ближайшего не в колонках ленты");
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);
