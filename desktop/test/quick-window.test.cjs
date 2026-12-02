@@ -179,10 +179,13 @@ ok(/"Escape"[^\n]*leave\(\)/.test(qjs) && /maid\.on\("quick-leave", leave\)/.tes
 ok(/pose\("listen"\)/.test(qjs) && /pose\("think"\)/.test(qjs) && /pose\("write"\)/.test(qjs) && /pose\("worried"\)/.test(qjs), "позы: слушает, думает, записала, тревога");
 for (const n of ["listen", "think", "write", "worried"]) ok(fs.existsSync(path.join(__dirname, "..", "assets", "maid", n + ".webp")), "есть поза " + n);
 const LEAVE_MS = Number(qjs.match(/const LEAVE_MS = (\d+)/)?.[1]);
-const out = Number(css.match(/\.qmaid img \{[^}]*transition: transform \.(\d+)s/)?.[1]) * 100;
-const bar = css.match(/\.quick \.q \{[^}]*transition: opacity \.(\d+)s ease-in \.(\d+)s/);
-ok(bar && LEAVE_MS >= Number(bar[1]) * 100 + Number(bar[2]) * 10, "полоска гаснет после горничной и успевает до скрытия окна");
-ok(LEAVE_MS >= out && LEAVE_MS < QUICK_LEAVE_MAX, `окно прячется после ухода (${out} мс ≤ ${LEAVE_MS} < ${QUICK_LEAVE_MAX})`);
+const sec = (v) => Math.round(parseFloat(v) * 1000);
+const maidOut = css.match(/\.qmaid img \{[^}]*transition: transform ([\d.]+)s/);
+const gone = css.match(/\.qwrap \.qmaid \{ visibility: hidden; transition: visibility 0s ([\d.]+)s/);
+const bar = css.match(/\.quick \.q \{[^}]*transition: opacity ([\d.]+)s ease-in ([\d.]+)s/);
+ok(maidOut && gone && sec(gone[1]) >= sec(maidOut[1]), "горничная пропадает, только когда уехала целиком");
+ok(bar && sec(bar[2]) >= sec(maidOut[1]), "полоска начинает гаснуть после ухода горничной — сквозь неё горничную не видно");
+ok(bar && LEAVE_MS >= sec(bar[1]) + sec(bar[2]) && LEAVE_MS < QUICK_LEAVE_MAX, `окно прячется после ухода (${bar && sec(bar[1]) + sec(bar[2])} мс ≤ ${LEAVE_MS} < ${QUICK_LEAVE_MAX})`);
 ok(/placeholder="Что записать\?"/.test(qhtml) && /\.quick \.q input::placeholder \{ text-align: center/.test(css), "подсказка короткая и по центру");
 ok(/\.quick \.q \.out:empty \{ display: none/.test(css), "пустая строка ответа не держит место");
 ok(/id="qwrap"/.test(qhtml) && /id="qface"/.test(qhtml) && /img-src 'self' data: blob:/.test(qhtml), "разметка: полоска и горничная, картинки blob");

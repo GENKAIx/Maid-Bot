@@ -6,7 +6,7 @@ let last = null;
 // Esc, отправка или ушли в другое окно — уезжает вниз (LEAVE_MS), потом main прячет окно и возвращает фокус (quickwin.js).
 const wrap = $("#qwrap");
 const face = $("#qface");
-const LEAVE_MS = 320; // .qmaid img: уход .3 с
+const LEAVE_MS = 460; // style.css: горничная уезжает .28 с, потом полоска гаснет .16 с
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 let look = ""; // набор цветов горничной (как в виджете), "" — свои
 let faces = {}; // поза → адрес картинки в нынешних цветах
