@@ -1956,8 +1956,6 @@ function ackStarted(text) {
 }
 // Кнопки горящей плашки: ✓ — план состоялся, ⏰ — напомнить через HEAT_SNOOZE мин (плашка затихает и снова затлеет).
 $("#next").addEventListener("click", async (ev) => {
-  const tick = ev.target.closest(".nx-ok[data-tdone]");
-  if (tick) return doneDayTask(Number(tick.dataset.tdone), tick);
   const act = ev.target.closest(".hero-act");
   const id = act && Number(act.closest(".nx[data-id]").dataset.id); // горящая плашка или строка прошедшего плана
   const e = id && [...data.events, ...data.upcoming].find((x) => x.id === id); // плашка бывает и планом следующего дня
@@ -1987,7 +1985,7 @@ $("#next").addEventListener("contextmenu", (ev) => {
     if (!t) return;
     ev.preventDefault();
     return openTaskMenu({ task: true, id: t.id, title: t.title, date_iso: t.due_date ?? data.day }, nx, ev.clientX, ev.clientY,
-      () => doneDayTask(t.id, nx.querySelector(".nx-ok")));
+      () => doneDayTask(t.id, null));
   }
   const e = [...(data.events ?? []), ...(data.upcoming ?? [])].find((x) => x.id === Number(nx.dataset.id));
   if (!e) return;
@@ -2018,6 +2016,15 @@ async function doneDayTask(id, el) {
     say(errText(err), { kind: "error", ms: 6000 });
     load();
   }
+}
+
+// Щелчок по заголовку «Привычки» / «Задачи» сворачивает список (решение 53): остаётся заголовок со счётом и стрелкой ▸;
+// ещё щелчок — разворачивает. Помнит это окно (localStorage «maid.folded»), счёт и «Всё на сегодня» не меняются.
+const folded = (() => { try { return JSON.parse(localStorage.getItem("maid.folded") ?? "{}") ?? {}; } catch { return {}; } })();
+function toggleFold(key) {
+  folded[key] = !folded[key];
+  try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
+  render();
 }
 
 function render() {
@@ -2091,27 +2098,25 @@ function render() {
       const flashing = flash && Date.now() - flash.at < HERO_FLASH ? ` ${flash.kind}` : "";
       const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — тёплая точка с дыханием
       // Решение 52 (ревью ленты v2, Б1): без плашки — первая строка ленты крупнее: точка цвета плана, название, справа час
-      // (горит — ✓ и ⏰ вместо часа), под названием «через 33 мин» / «сейчас» и тонкая полоска: сколько прошло из HERO_FAR до начала.
+      // (кнопок нет — решение 53: отметить и отложить — в панели планов по щелчку), под названием «через 33 мин» / «сейчас»
+      // и тонкая полоска: сколько прошло из HERO_FAR до начала.
       const fill = m > 0 ? Math.max(4, Math.round((1 - m / HERO_FAR) * 100)) : 100;
       nextHtml += `<div class="nx nx-hero${live ? " live" : ""}${lit ? ` heat ${heat.level}` : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
         + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i><span class="hero-name"><span class="hero-txt">${esc(h.title)}</span></span>`
-        + (lit
-          ? `<span class="hero-acts"><button type="button" class="hero-act" data-act="done" title="Сделано">✓</button><button type="button" class="hero-act" data-act="snooze" title="Напомнить через ${HEAT_SNOOZE} мин">⏰</button></span>`
-          : `<b class="hero-tm">${esc(h.time)}</b>`)
+        + `<b class="hero-tm">${esc(h.time)}</b>`
         + `<span class="hero-when">${esc(when)}</span><span class="hero-bar"><i data-w="${fill}"></i></span></div>`;
     }
     rows = rest.map((e, i) => row(e, !hero && i === 0));
     todayRows = rest.filter((e) => e.date_iso === data.day).length;
   }
   // Дела дня без времени — сразу за сегодняшними планами, перед планами следующего дня.
-  // Решение 52 (Л1): пустая точка-колечко, колонка часа пустая, без галочки и подложки; ✓ справа — при наведении.
+  // Решение 52 (Л1): пустая точка-колечко, колонка часа пустая, без галочки и подложки. Кнопок нет (решение 53): отметить —
+  // ПКМ (меню) или в панели планов по щелчку.
   const looseRows = [
     ...loose.plans.map((e) => `<div class="nx nx-row nx-loose" data-day="${esc(e.date_iso)}" data-id="${e.id}">`
-      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title">${esc(e.title)}</span>`
-      + `<button type="button" class="hero-act nx-ok" data-act="done" title="Состоялось">✓</button></div>`),
+      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title">${esc(e.title)}</span></div>`),
     ...loose.tasks.map((t) => `<div class="nx nx-row nx-loose nx-task" data-day="${esc(data.day)}" data-id="t${t.id}" data-task="${t.id}">`
-      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>`
-      + `<button type="button" class="nx-ok" data-tdone="${t.id}" title="Сделано">✓</button></div>`),
+      + `<i class="nx-dot nx-ring"></i><b class="nx-t"></b><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></div>`),
   ];
   rows.splice(todayRows, 0, ...looseRows);
   // Ни одного плана со временем в сутках — бледная строка «Дальше: …» с ближайшим планом недели, под делами дня.
@@ -2233,8 +2238,8 @@ function render() {
   const habitKey = (li) => li.querySelector("[data-habit]")?.dataset.habit;
   const habitSnap = snapRows($("#body"), ".habit-list li", habitKey, "habits");
   $("#body").innerHTML =
-    (habitItems.length ? `<h4>Привычки · ${daily.filter((h) => h.status).length}/${daily.length}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
-    (sec.tasks ? `<h4>Задачи${counter}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showingDone() ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
+    (habitItems.length ? `<h4 class="fold-h${folded.habits ? " folded" : ""}" data-fold="habits">Привычки · ${daily.filter((h) => h.status).length}/${daily.length}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
+    (sec.tasks ? `<h4 class="fold-h${folded.tasks ? " folded" : ""}" data-fold="tasks">Задачи${counter}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showingDone() ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !habitItems.length && !items.length && !allDone && !$("#pins").childElementCount);
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
@@ -4220,6 +4225,8 @@ async function undoHabit(h, undo) {
 }
 $("#body").addEventListener("click", async (e) => {
   if (e.target.closest("#doneCount")) return toggleShowDone();
+  const foldH = e.target.closest("h4[data-fold]");
+  if (foldH) return toggleFold(foldH.dataset.fold);
   if (e.target.closest("#moreTasks")) { tasksMore += TASKS_STEP; return render(); }
   const back = e.target.closest("[data-undo]");
   if (back) return undoGone(back.dataset.undo);

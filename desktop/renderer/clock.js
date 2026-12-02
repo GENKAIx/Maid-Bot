@@ -1714,7 +1714,7 @@ function spotCard(sel) {
 }
 $("#next").addEventListener("click", (ev) => {
   const nx = ev.target.closest(".nx");
-  if (ev.target.closest(".hero-act, .nx-ok")) return; // кнопки ближайшего плана и ✓ дел без времени — свои (widget.js)
+  if (ev.target.closest(".hero-act")) return; // ✓ у прошедшего плана — своя (widget.js)
   if (ev.target.closest("[data-addplan]")) return addPlanToday();
   // Строка важной даты — вспыхивает её карточка в панели дня (pl-date, data-date), а не план с таким id.
   // Задача дня — её строка в панели дня (data-task).

@@ -59,7 +59,15 @@ check(/\$\("#holChip"\)\?\.addEventListener\("click"[^]*?togglePlansOn\(el\.data
 check(/if \(el\.dataset\.sig === sig\) return;/.test(widget), "опрос раз в 5 с пересобирает открытый список праздников");
 // Ближайший план — крупная строка без плашки: час справа, «через N мин» и полоска; горит — ✓ и ⏰ вместо часа.
 check(/<b class="hero-tm">\$\{esc\(h\.time\)\}<\/b>/.test(render) && /<span class="hero-when">/.test(render) && /<span class="hero-bar"><i data-w=/.test(render), "у ближайшего плана нет часа, «через» или полоски");
-check(/class="hero-act" data-act="done"[^`]*data-act="snooze"/.test(render), "горящий план без ✓ и ⏰");
+// Решение 53: кнопок ✓ и ⏰ у ближайшего нет и когда он горит — действия в панели планов по щелчку; линия — от его точки.
+check(!/hero-acts|data-act="snooze"/.test(render), "у ближайшего плана снова ✓ и ⏰");
+check(/\.w \.next \.nx-hero:has\(\+ \.nx-rows\)::before \{[^}]*top: 19px; bottom: -13px;/.test(css), "линия от точки ближайшего не доходит до строк");
+// Шапка без подсказки «Тащите, чтобы передвинуть» (она всплывала над значком праздников); список праздников — во всю ширину.
+check(!/Тащите, чтобы передвинуть/.test(html), "у шапки снова подсказка «Тащите…»");
+check(/\.w \.head \.hol-pop \{[^}]*left: 8px; right: 8px;/.test(css), "список праздников узкий — имена обрезаются");
+// Сворачивание «Привычки» и «Задачи» щелчком по заголовку.
+check(/data-fold="habits"/.test(render) && /data-fold="tasks"/.test(render) && /closest\("h4\[data-fold\]"\)[^]*?toggleFold\(/.test(widget), "заголовки не сворачивают списки");
+check(/localStorage\.setItem\("maid\.folded"/.test(widget) && /\.w h4\.folded \+ \.list/.test(css), "свёрнутое не запоминается или список не прячется");
 check(!/\.w \.next \.nx-hero \{[^}]*background:/.test(css), "у ближайшего плана снова подложка");
 check(/\.w \.next \.nx-hero \{ display: grid; grid-template-columns: 20px minmax\(0, 1fr\) auto;/.test(css), "строка ближайшего не в колонках ленты");
 

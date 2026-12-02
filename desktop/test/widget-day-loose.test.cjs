@@ -1,6 +1,6 @@
 // Дела дня без времени в ленте планов (решение 51, 02.12.2026): план на сегодня без часа и задача со сроком «сегодня» висят
 // в конце планов дня до конца дня, вне лимита «Сколько планов видно»; задача из «Задачи» в этот день уходит.
-// Решение 52 (ревью ленты v2, Л1): без галочки, подписи и подложки — пустая точка-колечко, ✓ при наведении.
+// Решение 52 (ревью ленты v2, Л1): без галочки, подписи и подложки — пустая точка-колечко; решение 53 — и без ✓ при наведении.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -44,17 +44,17 @@ check(/const today = data\.events\.filter\(\(e\) => e\.time && minutesUntil\(e\)
 check(/rows\.splice\(todayRows, 0, \.\.\.looseRows\)/.test(js), "дела дня — сразу за сегодняшними планами");
 // Решение 52: без галочки и подложки — пустая точка-колечко, ✓ справа только при наведении.
 check(/nx-loose nx-task[^`]*`\s*\+ `<i class="nx-dot nx-ring"><\/i>/.test(js) && !/nx-check/.test(js), "задача дня — не колечком или осталась галочка-квадратик");
-check(/class="nx-ok" data-tdone=/.test(js) && /class="hero-act nx-ok" data-act="done"/.test(js), "нет ✓ при наведении у дел без времени");
-check(/\.w \.next \.nx-loose:hover \.nx-ok/.test(css) && /\.w \.next \.nx-ok \{[^}]*opacity: 0/.test(css), "✓ должна появляться только при наведении");
+// Решение 53: кнопок у дел без времени нет — отметить через ПКМ (меню задачи / плана) или в панели планов.
+check(!/nx-ok/.test(js) && !/nx-ok/.test(css), "у дел без времени снова кнопка ✓");
 check(/const listed = awake\.filter\(\(t\) => !inPlans\(t\)\)/.test(js) && /const tasks = \[\.\.\.listed\]\.sort\(taskOrder\)/.test(js), "задача дня не убрана из списка «Задачи»");
 check(/renderMini\(\[\.\.\.awake\]\.sort\(taskOrder\)/.test(js), "свёрнутая карточка должна считать и задачи дня");
 check(/!shown\.length && !looseRows\.length/.test(js), "панель с делами дня не должна считаться пустой");
 check(/if \(!nextHtml && !rows\.length && !missed\)/.test(js), "«Планов нет» — только когда строк нет совсем");
 // Отметка, меню, панель дня.
-check(/closest\("\.nx-ok\[data-tdone\]"\)[^]*?doneDayTask\(/.test(js), "щелчок по ✓ не отмечает задачу");
+check(/openTaskMenu\([^]*?\(\) => doneDayTask\(t\.id, null\)\)/.test(js), "«Сделано» в меню задачи дня не отмечает её");
 check(/nx\.dataset\.task[^]*?openTaskMenu\(/.test(js), "ПКМ по задаче дня — не меню задачи");
 check(/function doneDayTask[^]*?POST", `\/api\/tasks\/\$\{id\}`, \{ status: "done" \}[^]*?forgetDone\(id\)/.test(js), "doneDayTask: сервер и откат при ошибке");
-check(/closest\("\.hero-act, \.nx-ok"\)/.test(clock), "щелчок по ✓ не должен открывать панель дня");
+check(/closest\("\.hero-act"\)\) return;/.test(clock), "щелчок по ✓ прошедшего плана не должен открывать панель дня");
 check(/nx\?\.dataset\.task \? `\[data-task=/.test(clock), "щелчок по строке задачи — её карточка в панели дня");
 check(/\.w \.next \.nx-ring \{/.test(css), "нет стиля колечка .nx-ring");
 
