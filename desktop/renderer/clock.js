@@ -1714,10 +1714,11 @@ function spotCard(sel) {
 }
 $("#next").addEventListener("click", (ev) => {
   const nx = ev.target.closest(".nx");
-  if (ev.target.closest(".hero-act")) return; // кнопки горящей плашки — свои (widget.js)
+  if (ev.target.closest(".hero-act, .nx-check")) return; // кнопки горящей плашки и галочка задачи дня — свои (widget.js)
   if (ev.target.closest("[data-addplan]")) return addPlanToday();
   // Строка важной даты — вспыхивает её карточка в панели дня (pl-date, data-date), а не план с таким id.
-  const spot = nx?.dataset.date ? `[data-date="${nx.dataset.date}"]` : nx?.dataset.id ? `[data-id="${nx.dataset.id}"]` : null;
+  // Задача дня — её строка в панели дня (data-task).
+  const spot = nx?.dataset.date ? `[data-date="${nx.dataset.date}"]` : nx?.dataset.task ? `[data-task="${nx.dataset.task}"]` : nx?.dataset.id ? `[data-id="${nx.dataset.id}"]` : null;
   togglePlansOn(nx?.dataset.day || $("#next").dataset.day || data?.day, spot, true);
 });
 $("#pins").addEventListener("click", (ev) => {
