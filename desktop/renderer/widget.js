@@ -1866,18 +1866,18 @@ function minutesUntil(e) {
 const HERO_FAR = 180; // мин до начала: ближе — ближайший план выделенной плашкой, дальше — первой строкой ленты
 const NEXT_WINDOW = 24; // ч: столько вперёд смотрит список ближайших планов
 const HOL_DAYS = 14; // дней вперёд у значка праздников в шапке
-/** Значок праздников в шапке (решение 52, ревью ленты v2, Ш1): важные даты с завтра на HOL_DAYS дней вперёд, не убранные, ближайшие
- *  первыми. Ближайшая не дальше lead дней (cfg.dateLead, «Важные даты» в настройках; 0 — «в тот день») — значок яркий и пишет
- *  «завтра» / «через 3 дн.», иначе — сколько дат впереди. Сегодняшняя дата — плашкой над планами, не здесь. Пусто — null. */
+/** Значок праздников в шапке (решение 52, ревью ленты v2, Ш1; решение 56): важные даты с сегодня на HOL_DAYS дней вперёд, не
+ *  убранные, ближайшие первыми. Сегодня — значок яркий и пишет «сегодня»; ближайшая не дальше lead дней (cfg.dateLead, «Важные
+ *  даты» в настройках; 0 — «в тот день») — яркий, «завтра» / «через 3 дн.»; иначе — сколько дат впереди. Пусто — null. */
 function holChip(all, day, lead, hidden) {
   const list = (all ?? []).filter((d) => {
     const n = daysFrom(day, d.on);
-    return n >= 1 && n <= HOL_DAYS && !hidden.has(dateKey(d));
+    return n >= 0 && n <= HOL_DAYS && !hidden.has(dateKey(d));
   }).sort((a, b) => a.on.localeCompare(b.on));
   if (!list.length) return null;
   const n = daysFrom(day, list[0].on);
-  const hot = n <= lead;
-  return { list, hot, icon: DATE_ICON[list[0].type] ?? DATE_ICON.other, text: hot ? (n === 1 ? "завтра" : `через ${n} дн.`) : String(list.length) };
+  const hot = n === 0 || n <= lead;
+  return { list, hot, icon: DATE_ICON[list[0].type] ?? DATE_ICON.other, text: hot ? (n === 0 ? "сегодня" : n === 1 ? "завтра" : `через ${n} дн.`) : String(list.length) };
 }
 // Значок 🎂 в шапке под датой, рядом с погодой: наведение — список на HOL_DAYS дней (.hol-pop), щелчок — панель планов на день
 // ближайшей даты, её карточка вспыхивает (clock.js togglePlansOn).
@@ -1895,7 +1895,7 @@ function drawHolChip(hol) {
   el.dataset.date = dateKey(hol.list[0]);
   const when = (d) => {
     const n = daysFrom(data.day, d.on);
-    return n === 1 ? "завтра" : n < 7 ? `${WD_SHORT[wdOf(d.on)]} ${Number(d.on.slice(8))}` : `${Number(d.on.slice(8))} ${MONTH_SHORT[Number(d.on.slice(5, 7)) - 1]}`;
+    return n === 0 ? "сегодня" : n === 1 ? "завтра" : n < 7 ? `${WD_SHORT[wdOf(d.on)]} ${Number(d.on.slice(8))}` : `${Number(d.on.slice(8))} ${MONTH_SHORT[Number(d.on.slice(5, 7)) - 1]}`;
   };
   el.innerHTML = `${esc(hol.icon)} ${esc(hol.text)}<span class="hol-pop">${hol.list.map((d) => `<span class="hol-r"><b>${esc(when(d))}</b><span>${DATE_ICON[d.type] ?? DATE_ICON.other} ${esc(d.title)}</span></span>`).join("")}</span>`;
 }
@@ -2135,12 +2135,9 @@ function render() {
   const heroEl = $("#next").querySelector(".nx-hero");
   const fl = heroEl && heroFlash.get(Number(heroEl.dataset.id));
   if (fl) heroEl.style.setProperty("--flash-at", `-${Date.now() - fl.at}ms`);
-  // Важная дата в сам её день — плашкой над планами (убрать — в списке планов); заранее — значок в шапке (holChip).
-  const pins = datesOf(data.day).filter((d) => d.on === data.day);
-  const pinKey = (el) => `${el.dataset.day}:${el.textContent}`;
-  const pinsWas = snapRows($("#pins"), ".pin", pinKey, "pins");
-  $("#pins").innerHTML = pins.map((d) => `<div class="pin" data-day="${d.on}">${dateText(d, data.day)}</div>`).join("");
-  settleRows($("#pins"), ".pin", pinKey, pinsWas, { name: "pins", flip: false, pop: true });
+  // Важные даты — только значком в шапке, и в сам день тоже: «🎂 сегодня» (решение 56; до 03.12.2026 в сам день над планами
+  // стояла жёлтая плашка «🎂 сегодня · День рождения …»).
+  if ($("#pins").childElementCount) $("#pins").innerHTML = "";
   // Под планами два списка:
   //   1) ежедневное (привычки и курсы — «Пить Аевит» с полоской 9/30): сначала не отмеченное, отмеченное — бледным внизу (щелчок — передумать);
   //   2) «Задачи»: просроченные, со сроком, без срока; внутри — по важности.

@@ -37,7 +37,6 @@ check(/prefers-reduced-motion/.test(widget.match(/\nfunction settleRows\([^]*?\n
 // Где включено: планы под часами, важные даты над ними, удалённые привычки.
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
 check(/snapRows\(\$\("#next"\)/.test(render) && /settleRows\(\$\("#next"\)/.test(render), "блок планов под часами без въезда и ухода");
-check(/snapRows\(\$\("#pins"\)/.test(render) && /settleRows\(\$\("#pins"\)/.test(render), "важные даты над планами без появления");
 check(/settleRows\(\$\("#body"\)[^;]*gone: habitsGone/.test(render), "удалённая привычка исчезает без анимации");
 check(/return gone;/.test(widget.match(/\nfunction noteHabitArrivals\([^]*?\n\}\r?\n/)?.[0] ?? ""), "noteHabitArrivals не отдаёт удалённые привычки");
 

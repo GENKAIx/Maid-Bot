@@ -31,14 +31,16 @@ try {
   const all = [d(1, "2026-12-02"), d(2, "2026-12-03"), d(3, "2026-12-09", "anniversary"), d(4, "2026-12-16"), d(5, "2026-12-17"), d(6, "2026-12-01")];
   const ids = (r) => r?.list.map((x) => x.id).join(",");
   const r = ctx.f(all, day, 1, new Set());
-  check(ids(r) === "2,3,4", `с завтра на 14 дней, без сегодняшней и прошедших: ${ids(r)}`);
-  check(r.hot && r.text === "завтра" && r.icon === "🎂", `завтра — яркий «🎂 завтра»: ${JSON.stringify([r.hot, r.text, r.icon])}`);
-  const far = ctx.f(all, day, 1, new Set(["2:2026-12-03"]));
+  const r1 = ctx.f(all, day, 1, new Set(["1:2026-12-02"]));
+  check(ids(r) === "1,2,3,4", `с сегодня на 14 дней, без прошедших: ${ids(r)}`);
+  check(r.hot && r.text === "сегодня", `сегодня — яркий «🎂 сегодня»: ${JSON.stringify([r.hot, r.text])}`);
+  check(r1.hot && r1.text === "завтра" && r1.icon === "🎂", `завтра — яркий «🎂 завтра»: ${JSON.stringify([r1.hot, r1.text, r1.icon])}`);
+  const far = ctx.f(all, day, 1, new Set(["1:2026-12-02", "2:2026-12-03"]));
   check(ids(far) === "3,4" && !far.hot && far.text === "2" && far.icon === "💍", `убрали завтрашнюю — тихий значок со счётом: ${JSON.stringify(far)}`);
-  const lead = ctx.f(all, day, 7, new Set(["2:2026-12-03"]));
+  const lead = ctx.f(all, day, 7, new Set(["1:2026-12-02", "2:2026-12-03"]));
   check(lead.hot && lead.text === "через 7 дн.", `срок «Важные даты» 7 дней — ярко за неделю: ${lead.text}`);
-  check(ctx.f(all, day, 0, new Set()).hot === false, "срок «В тот день» — значок заранее не зажигается");
-  check(ctx.f([d(1, "2026-12-02")], day, 1, new Set()) === null, "только сегодняшняя — значка нет (она плашкой)");
+  check(ctx.f(all, day, 0, new Set(["1:2026-12-02"])).hot === false, "срок «В тот день» — значок заранее не зажигается");
+  check(ctx.f([d(1, "2026-12-02")], day, 0, new Set())?.text === "сегодня", "в сам день значок пишет «сегодня» и при сроке «В тот день»");
 } catch (e) {
   check(false, `holChip оборвался: ${e?.stack ?? e}`);
 }
@@ -46,7 +48,7 @@ try {
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
 check(!/nx-date/.test(render) && !/feedDates/.test(widget), "даты всё ещё строками в ленте");
 check(/holChip\(data\.dates \?\? \[\], data\.day, Number\(cfg\.dateLead \?\? 1\), hiddenDates\)/.test(render) && /drawHolChip\(hol\)/.test(render), "render не рисует значок праздников");
-check(/datesOf\(data\.day\)\.filter\(\(d\) => d\.on === data\.day\)/.test(render), "плашка над планами — только в сам день даты");
+check(!/class="pin"/.test(render), "в сам день снова плашка над планами (решение 56: только значок в шапке)");
 check(!/Скоро/.test(render) && !/sec\.soon/.test(render), "раздел «Скоро» всё ещё рисуется");
 check(!/["']?soon["']?: true/.test(widget.match(/\nlet cfg = .*/)?.[0] ?? ""), "выключатель «Скоро» в настройках виджета");
 check(!/"soon"/.test(main.match(/sections: \(v\) =>.*/)?.[0] ?? "") && !/soon: true/.test(main), "main.js всё ещё знает раздел «Скоро»");
