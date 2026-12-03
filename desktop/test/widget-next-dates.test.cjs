@@ -63,7 +63,7 @@ check(/if \(el\.dataset\.sig === sig\) return;/.test(widget), "опрос раз
 check(/<b class="hero-tm">\$\{esc\(h\.time\)\}<\/b>/.test(render) && /<span class="hero-when">/.test(render) && !/hero-bar/.test(widget), "у ближайшего плана нет крупного часа или «через», или вернулась полоска (К3 — без неё)");
 // Решение 53: кнопок ✓ и ⏰ у ближайшего нет и когда он горит — действия в панели планов по щелчку; линия — от его точки.
 check(!/hero-acts|data-act="snooze"/.test(render), "у ближайшего плана снова ✓ и ⏰");
-check(/\.w \.next \.nx-hero:not\(:last-child\)::after \{[^}]*top: 20px; bottom: 0;/.test(css), "линия от точки ближайшего не доходит до строк");
+check(/\.w \.next \.nx-hero:not\(:last-child\)::after \{[^}]*top: 20px; bottom: 7px;/.test(css), "линия от точки ближайшего не доходит до строк");
 // Шапка без подсказки «Тащите, чтобы передвинуть» (она всплывала над значком праздников); список праздников — во всю ширину.
 check(!/Тащите, чтобы передвинуть/.test(html), "у шапки снова подсказка «Тащите…»");
 check(/\.w \.head \.hol-pop \{[^}]*left: 8px; right: 8px;/.test(css), "список праздников узкий — имена обрезаются");
