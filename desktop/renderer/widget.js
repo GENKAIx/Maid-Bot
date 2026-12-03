@@ -57,19 +57,41 @@ function dueTag(t) {
 // Одна запись — дальше решает виджет (решение 57, 03.12.2026): план на ближайшие TASK_WAKE дней, которого нет в ленте сверху
 // (без часа или со временем дальше суток), стоит в «Задачах» первыми строками с меткой «завтра 15:00» / «пт». Дальше
 // TASK_WAKE дней — нигде, кроме своего дня в панели планов: появится сам за неделю. Повторы (серии) сюда не идут — их каждый
-// день было бы видно. inFeed(e) — план уже в ленте сверху. upcoming — только активные с сервера: отмеченное или удалённое
+// день было бы видно, — кроме тех, что в ближайшие сутки. inFeed(e) — план уже стоит в ленте сверху; near(e) — до него не
+// больше суток. Сюда же — планы суток, не влезшие в ленту («Сколько планов»): иначе их не было бы видно нигде.
+// plans — сегодняшние со временем (ещё не прошедшие) и upcoming; только активные с сервера: отмеченное или удалённое
 // где-то ещё при следующем опросе уходит само.
-function soonPlans(upcoming, day, inFeed) {
-  return (upcoming ?? []).filter((e) => {
+function soonPlans(plans, day, inFeed, near = () => false) {
+  return (plans ?? []).filter((e) => {
     const n = daysFrom(day, e.date_iso);
-    return n >= 1 && n <= TASK_WAKE && (!e.status || e.status === "active") && !e.repeat && e.series == null && !inFeed(e);
+    return n >= 0 && n <= TASK_WAKE && (!e.status || e.status === "active") && !inFeed(e)
+      && (near(e) || (n >= 1 && !e.repeat && e.series == null));
   });
 }
 function planTag(e) {
   const n = daysFrom(data.day, e.date_iso);
-  const d = n === 1 ? "завтра" : WD_SHORT[wdOf(e.date_iso)];
+  const d = n === 0 ? "сегодня" : n === 1 ? "завтра" : WD_SHORT[wdOf(e.date_iso)];
   return `<span class="due" title="План: ${esc(humanDay(e.date_iso))}${e.time ? ` в ${esc(e.time)}` : ""}">${esc(e.time ? `${d} ${e.time}` : d)}</span>`;
 }
+// План проснулся (решение 57): вчера был дальше TASK_WAKE дней, сегодня встал в «Задачи» — блик, как у задачи, и горничная
+// говорит «Вспомнила про план …». Кто спал — в localStorage («maid.planSleeping»), так видно и после перезапуска.
+const planWokeAt = new Map(); // id плана → когда проснулся
+function notePlanWakes(soon, upcoming) {
+  const sleeping = (upcoming ?? []).filter((e) => !e.repeat && e.series == null && daysFrom(data.day, e.date_iso) > TASK_WAKE);
+  let was = null;
+  try { was = new Set(JSON.parse(localStorage.getItem("maid.planSleeping") ?? "null")); } catch {}
+  localStorage.setItem("maid.planSleeping", JSON.stringify(sleeping.map((e) => e.id)));
+  const woke = was ? soon.filter((e) => was.has(e.id) && !planWokeAt.has(e.id)) : [];
+  if (!woke.length) return;
+  for (const e of woke) planWokeAt.set(e.id, Date.now());
+  setTimeout(render, WAKE_SHOW + 50);
+  popTone(6);
+  reactEv("task_woke");
+  say(woke.length > 1
+    ? `Подошли планы: ${woke.map((e) => `«${e.title}»`).join(", ")} — уже на этой неделе ⏰`
+    : `Вспомнила про план «${woke[0].title}» — ${dueWhen(woke[0].date_iso)} ⏰`, { ms: 8000 });
+}
+const planWokeFresh = (e) => Date.now() - (planWokeAt.get(e.id) ?? 0) < WAKE_SHOW;
 function noteWakes(awake, later) {
   let was = null;
   try { was = new Set(JSON.parse(localStorage.getItem("maid.sleeping") ?? "null")); } catch {}
@@ -2186,8 +2208,12 @@ function render() {
   const listed = awake.filter((t) => !inPlans(t));
   const tasks = [...listed].sort(taskOrder);
   // Планы недели, которых нет в ленте сверху, — первыми строками «Задач» (решение 57). Отмеченный здесь уходит сразу (planDone).
-  const soon = sec.tasks ? soonPlans(data.upcoming, data.day, (e) => sec.next && Boolean(e.time) && minutesUntil(e) <= NEXT_WINDOW * 60)
+  // В ленте — то, что в неё попало (ближайшие до «Сколько планов», дела дня без часа, прошедший); не влезшее — сюда.
+  const inFeed = new Set(sec.next ? [...shown, ...loose.plans, ...(missed ? [missed] : [])].map((e) => e.id) : []);
+  const near = (e) => Boolean(e.time) && minutesUntil(e) <= NEXT_WINDOW * 60;
+  const soon = sec.tasks ? soonPlans([...today, ...data.upcoming], data.day, (e) => inFeed.has(e.id), near)
     .filter((e) => !planDone.has(e.id)) : [];
+  if (sec.tasks) notePlanWakes(soon, data.upcoming);
   noteArrivals(allTasks);
   const habitsGone = noteHabitArrivals(data.habits ?? []);
   const openTasks = tasks.filter((t) => !doneNow.has(t.id));
@@ -2205,8 +2231,8 @@ function render() {
   ];
   const items = [
     // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
-    ...soon.map((e) => `<li class="soon-plan" data-pid="${e.id}" data-day="${esc(e.date_iso)}"><span class="check" data-plan="${e.id}" title="Состоялось"></span>`
-      + `<span class="t">${esc(e.title)}</span>${planTag(e)}</li>`),
+    ...soon.map((e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}"><span class="check" data-plan="${e.id}" title="Состоялось"></span>`
+      + `<span class="t">${esc(e.title)}</span>${planWokeFresh(e) ? `<span class="wake-tag">⏰ ${esc(dueWhen(e.date_iso))}</span>` : planTag(e)}</li>`),
     ...(sec.tasks ? shownTasks : []).map((t) => {
       if (binTasks.has(t.id)) return `<li class="bin-out" data-bin="${t.id}"><span class="check"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></li>`;
       const go = leavingRows.get(`t${t.id}`);
@@ -2258,7 +2284,10 @@ function render() {
   }
   scrollToArrival();
   taskRefRelight(); // строка, к которой привела ссылка на задачу (taskref.js), — подсветка и после перерисовки
-  for (const li of $("#body").querySelectorAll("li.woke")) li.style.setProperty("--wake-delay", `-${Date.now() - wokeAt.get(Number(li.dataset.woke))}ms`);
+  for (const li of $("#body").querySelectorAll("li.woke")) {
+    const at = li.dataset.pid ? planWokeAt.get(Number(li.dataset.pid)) : wokeAt.get(Number(li.dataset.woke));
+    li.style.setProperty("--wake-delay", `-${Date.now() - at}ms`);
+  }
   for (const li of $("#body").querySelectorAll("li.leaving")) {
     const x = leavingRows.get(li.dataset.key);
     if (x) li.style.setProperty("--fill-delay", `-${Math.min((x.pausedAt || Date.now()) - x.at, ROW_FADE)}ms`);
@@ -3931,7 +3960,7 @@ $("#body").addEventListener("dblclick", (e) => {
 // ПКМ по плану недели в «Задачах» — меню плана, как в ленте и в панели (clock.js openPlanMenu).
 $("#body").addEventListener("contextmenu", (e) => {
   const li = e.target.closest("li.soon-plan");
-  const ev = li && (data?.upcoming ?? []).find((x) => x.id === Number(li.dataset.pid));
+  const ev = li && [...(data?.events ?? []), ...(data?.upcoming ?? [])].find((x) => x.id === Number(li.dataset.pid));
   if (!ev) return;
   e.preventDefault();
   openPlanMenu(ev, li, e.clientX, e.clientY);
@@ -4241,7 +4270,7 @@ $("#body").addEventListener("click", async (e) => {
   // щелчок по строке — его день в панели планов, карточка вспыхивает.
   const soonLi = e.target.closest("li.soon-plan");
   if (soonLi) {
-    const e2 = (data?.upcoming ?? []).find((x) => x.id === Number(soonLi.dataset.pid));
+    const e2 = [...(data?.events ?? []), ...(data?.upcoming ?? [])].find((x) => x.id === Number(soonLi.dataset.pid));
     if (!e2) return;
     const box = e.target.closest("[data-plan]");
     if (box) {

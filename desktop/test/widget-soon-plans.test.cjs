@@ -34,6 +34,10 @@ try {
   ];
   const ids = ctx.f(up, day, (e) => e.id === 2).map((e) => e.id).join(",");
   check(ids === "1,3,4", `какие планы в «Задачах»: ${ids}`);
+  // Не влезли в ленту («Сколько планов»): сегодняшний в 18:00 и завтрашний в 9:00 (тоже серия) — в «Задачах», раз до них сутки.
+  const cut = [ev(10, "2026-12-03", "18:00"), ev(11, "2026-12-04", "09:00", { series: 6 }), ev(12, "2026-12-03", null)];
+  const ids2 = ctx.f(cut, day, (e) => e.id === 12, (e) => e.id !== 12).map((e) => e.id).join(",");
+  check(ids2 === "10,11", `не влезшие в ленту: ${ids2}`);
   // Отметили или удалили где-то ещё: в новом снимке с сервера плана нет — и в «Задачах» его нет.
   check(ctx.f(up.filter((e) => e.id !== 3), day, () => false).every((e) => e.id !== 3), "убранный в другом месте план остался в «Задачах»");
   check(ctx.f(undefined, day, () => false).length === 0, "без upcoming оборвался");
@@ -42,10 +46,13 @@ try {
 }
 
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
-check(/soonPlans\(data\.upcoming, data\.day, \(e\) => sec\.next && Boolean\(e\.time\) && minutesUntil\(e\) <= NEXT_WINDOW \* 60\)/.test(render),
-  "в ленте сверху считается не то, что в неё попадает (время в пределах суток)");
+check(/const inFeed = new Set\(sec\.next \? \[\.\.\.shown, \.\.\.loose\.plans, \.\.\.\(missed \? \[missed\] : \[\]\)\]/.test(render)
+  && /soonPlans\(\[\.\.\.today, \.\.\.data\.upcoming\], data\.day, \(e\) => inFeed\.has\(e\.id\), near\)/.test(render),
+  "в «Задачи» идёт не всё, чего нет в ленте сверху");
+// Проснулся план (был дальше недели) — блик и горничная говорит.
+check(/function notePlanWakes\(soon, upcoming\)[^]*?maid\.planSleeping[^]*?Вспомнила про план/.test(widget) && /notePlanWakes\(soon, data\.upcoming\)/.test(render), "проснувшийся план приходит молча");
 check(/\.filter\(\(e\) => !planDone\.has\(e\.id\)\)/.test(render), "отмеченный здесь план не уходит из «Задач» сразу");
-check(/\.\.\.soon\.map\(\(e\) => `<li class="soon-plan"/.test(render) && render.indexOf("...soon.map") < render.indexOf("...(sec.tasks ? shownTasks"), "планы недели не первыми строками «Задач»");
+check(/\.\.\.soon\.map\(\(e\) => `<li class="soon-plan/.test(render) && render.indexOf("...soon.map") < render.indexOf("...(sec.tasks ? shownTasks"), "планы недели не первыми строками «Задач»");
 check(!/data-done="\$\{e\.id\}"/.test(render) && /data-plan="\$\{e\.id\}"/.test(render), "у плана галочка задачи (уйдёт в /api/tasks)");
 check(/listed\.filter\(\(t\) => !doneNow\.has\(t\.id\)\)\.length \+ soon\.length - gone/.test(render), "счёт «Задач» без планов недели");
 check(!/laterHtml|nx-later/.test(widget) && !/nx-later/.test(css), "строка «Дальше: …» осталась");

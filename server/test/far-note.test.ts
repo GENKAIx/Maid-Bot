@@ -53,3 +53,27 @@ test("farNote: две дальние записи — одна общая стр
   await store.updateEvent(r, { repeat: "weekly" });
   assert.equal(await farNote(store, [eventCard({ id: r, title: "П", date_iso: "2026-12-21", time: null })], "2026-12-03"), "");
 });
+
+test("перенесли словами дальше недели — та же строка «⏳»; переименовали дальнюю — без неё", async () => {
+  const store = await Store.open(":memory:");
+  const u = await store.ensureUser("100", "Тест", TZ);
+  const tid = await store.addTask({ user_id: u.id, title: "Фен", priority: "normal", category: "", due_date: "2026-12-05", notes: "", message_id: null });
+  const eid = await store.addEvent({ user_id: u.id, title: "Врач", date_iso: "2026-12-05", time: "11:00", end_time: null, details: "", domain: "life", message_id: null });
+  const answers: unknown[] = [
+    { edits: [{ action: "move", kind: "task", id: tid, new_date: "2026-12-25" }], summary: "s" },
+    { edits: [{ action: "move", kind: "event", id: eid, new_date: "2026-12-20", new_time: null }], summary: "s" },
+    { edits: [{ action: "rename", kind: "task", id: tid, new_title: "Фен маме" }], summary: "s" },
+  ];
+  const pipe = new Pipeline(store, async () => JSON.stringify(answers.shift() ?? {}));
+  assert.match((await pipe.handle({ user: u, ...msg("1") })).text, /⏳ В списке появится за 7 дней до срока — с 18 декабря/);
+  assert.match((await pipe.handle({ user: u, ...msg("2") })).text, /⏳ В списке появится за 7 дней до срока — с 13 декабря/);
+  assert.doesNotMatch((await pipe.handle({ user: u, ...msg("3") })).text, /⏳/);
+});
+
+test("правила разбора: день без часа — дело к сроку в tasks с due_date, событие дня — events без time", async () => {
+  const { prompt } = await import("../src/prompts.ts");
+  const rules = prompt("parse.rules", { now: "10:00" });
+  assert.match(rules, /купить маме фен 24 декабря»[^]*— tasks с due_date/);
+  assert.match(rules, /СЛУЧИТСЯ в этот день\s+само[^]*— events без time/);
+  assert.doesNotMatch(rules, /Будущее с датой\/временем/, "старое правило «дата — events» спорило с «без времени — tasks»");
+});

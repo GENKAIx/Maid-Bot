@@ -267,15 +267,21 @@ export interface Proposal {
  *  появится там сама за LIST_WAKE дней (desktop/renderer/widget.js TASK_WAKE). Горничная говорит это строкой «⏳ …» под
  *  записанным; виджет держит её в облачке. Повторы не в счёт: в «Задачи» они не идут вовсе. Дату берём из базы, не из разбора. */
 export const LIST_WAKE = 7;
-export async function farNote(s: Store, changes: Change[], today: string): Promise<string> {
+export type FarRef = { tbl: "events" | "tasks"; id: number };
+/** changes — записанное (карточки), moved — перенесённое словами на другой день или снова открытое (apply). */
+export async function farNote(s: Store, changes: Change[], today: string, moved: FarRef[] = []): Promise<string> {
   const last = addDays(today, LIST_WAKE);
   const days: string[] = [];
-  for (const c of changes) {
-    if (c.ref?.tbl === "events" && c.kind === "event") {
-      const e = await s.event(c.ref.id);
+  const refs = [...changes.filter((c) => c.kind === "event" || c.kind === "task").map((c) => c.ref), ...moved];
+  const seen = new Set<string>();
+  for (const r of refs) {
+    if (!r || seen.has(`${r.tbl}${r.id}`)) continue;
+    seen.add(`${r.tbl}${r.id}`);
+    if (r.tbl === "events") {
+      const e = await s.event(r.id);
       if (e && e.status === "active" && !e.repeat && e.series == null && e.date_iso > last) days.push(e.date_iso);
-    } else if (c.ref?.tbl === "tasks" && c.kind === "task") {
-      const t = await s.task(c.ref.id);
+    } else if (r.tbl === "tasks") {
+      const t = await s.task(r.id);
       if (t?.due_date && t.status === "open" && t.due_date > last) days.push(t.due_date);
     }
   }
@@ -598,7 +604,7 @@ export class Pipeline {
 
     const target = original ?? message;
     c.route = parsed.talk ? "talk" : "apply";
-    const { lines, changes, touched, edited } = await s.transaction(() => this.apply(u, target, parsed, at));
+    const { lines, changes, touched, edited, moved } = await s.transaction(() => this.apply(u, target, parsed, at));
     if (original) await s.setMessage(message.id, { state: "done", reply: CLARIFIED });
 
     // С горничной разговаривают — ответ разговором (как /ask), записанное — строками под ним; не вышло — короткая реплика.
@@ -625,7 +631,7 @@ export class Pipeline {
     // План лёг на занятое время — спросить «Сдвинуть?» (не вместе с вопросом «добавить?»: два вопроса сразу путают).
     const clash = !ask && touched.length ? (await findClash(s, u.id, touched)) ?? undefined : undefined;
     // Записанное дальше недели виджет прячет до срока (решение 57) — сказать сразу, а то кажется, что пропало.
-    const far = await farNote(s, changes, today);
+    const far = await farNote(s, changes, today, moved);
     const reply = `${head}${body}${far ? "\n" + far : ""}${ask ? "\n" + ask : ""}${clash ? "\n" + clashLine(clash, esc) : ""}`;
     let proposal: Proposal | undefined;
     if (ask) {
@@ -860,11 +866,12 @@ export class Pipeline {
 
   /** Записать разобранное. Вызывать внутри транзакции. */
   /** touched — планы, которые записали или перенесли: их проверяет findClash. */
-  private async apply(u: User, msg: Message, r: Parsed, at: Date): Promise<{ lines: string[]; changes: Change[]; touched: number[]; edited: number[] }> {
+  private async apply(u: User, msg: Message, r: Parsed, at: Date): Promise<{ lines: string[]; changes: Change[]; touched: number[]; edited: number[]; moved: FarRef[] }> {
     const s = this.store;
     const log = (kind: string, tbl: Table, id: number, before?: unknown) => s.logAction(u.id, msg.id, kind, tbl, id, before);
     const sections: Section[] = [];
     const editLines: string[] = [];
+    const moved: FarRef[] = []; // перенесённые словами планы и задачи (и снова открытые) — для строки «⏳» (farNote)
     const edited: number[] = []; // задачи, поправленные словами и оставшиеся в списке, — ссылкой под ответом (TaskRef)
     const markLines: string[] = [];
     const changes: Change[] = [];
@@ -1009,6 +1016,7 @@ export class Pipeline {
         else {
           await s.updateEvent(ev.id, { date_iso: e.newDate ?? ev.date_iso, time: e.newTime ?? ev.time });
           touched.push(ev.id);
+          if (e.newDate && e.newDate !== ev.date_iso) moved.push({ tbl: "events", id: ev.id });
         }
         await log("update", "events", ev.id, before);
         await s.cancelReminders("event", ev.id);
@@ -1030,6 +1038,7 @@ export class Pipeline {
         else if (e.action === "cancel") await s.updateTask(t.id, { status: "cancelled" });
         else if (e.action === "reopen") await s.updateTask(t.id, { status: "open" });
         else await s.updateTask(t.id, { due_date: e.newDate ?? t.due_date });
+        if (e.action === "reopen" || (e.action !== "rename" && e.action !== "done" && e.action !== "cancel" && e.newDate && e.newDate !== t.due_date)) moved.push({ tbl: "tasks", id: t.id });
         await log("update", "tasks", t.id, before);
         if (e.action !== "done" && e.action !== "cancel") edited.push(t.id);
         editLines.push(e.action === "done" ? `✔ сделано: ${esc(t.title)}` : e.action === "cancel" ? `✖ убрано: ${esc(t.title)}`
@@ -1120,6 +1129,7 @@ export class Pipeline {
       changes,
       touched,
       edited,
+      moved,
     };
   }
 
