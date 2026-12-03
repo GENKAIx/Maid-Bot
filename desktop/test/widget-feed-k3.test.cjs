@@ -42,6 +42,9 @@ check(/\.w \.next \.nx-loose \{ grid-template-columns: 20px minmax\(0, 1fr\); \}
 // Без «горения»: идущий и начавшийся без ответа выглядят одинаково (тёплая точка и «сейчас»); горничная всё так же волнуется.
 check(!/heat \$\{heat\.level\}|lit \?/.test(render) && /reactEv\("plan_burn"\)/.test(render), "строка снова «горит» или пропала реакция горничной");
 check(/\.w \.next \.nx-hero\.live \.hero-dot \{ background: #ff9a4d/.test(css), "идущий план не тёплый");
+// Линия под ближайшим кончается за 7 px до края — там начинается ::before следующей строки; наложение полупрозрачных кусков
+// было видно пятном на линии (03.12.2026).
+check(/\.nx-hero:not\(:last-child\)::after \{[^}]*top: 20px; bottom: 7px;/.test(css) && /\.nx-row \+ \.nx-row::before \{[^}]*top: -7px;/.test(css), "линия под ближайшим снова заходит на линию следующей строки");
 // Копия на сайте — тоже К3.
 check(/className="wv-row wv-hero"><i \/><b>11:30<\/b><span><span>Врач<\/span><em>через 50 мин<\/em><\/span>/.test(site), "копия на сайте не в виде К3");
 check(/\.wv-row \{[^}]*grid-template-columns: 20px 54px minmax\(0, 1fr\);/.test(siteCss), "копия на сайте не в колонке часа 54 px");
