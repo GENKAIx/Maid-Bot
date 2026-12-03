@@ -28,7 +28,7 @@ const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
 const ShelfKey = z.enum(SHELF_KEYS as [Shelf, ...Shelf[]]);
 import { backupName, exportJson } from "./backup.ts";
 import { Push } from "./push.ts";
-import { RepeatSpec, habitDaysOf, setRepeat, specOf } from "./repeat.ts";
+import { RepeatSpec, habitScheduleOf, setRepeat, specOf } from "./repeat.ts";
 import { moneyTotals, upcomingDates, yearKnown } from "./report.ts";
 import { decideTrait, profileView, saveProfile, xpOf, sameTrait, steamAvatar, traitCategory, traitView, AVATAR_MAX } from "./profile.ts";
 import { HABIT_DATA, RATE_MAX, habitButtons, planEventReminders, snoozeDayRefusal, snoozeOptions, RATE, rateDay, remindText, replanEvents as replanEventsOf, snooze, type Button, type Send } from "./scheduler.ts";
@@ -1484,7 +1484,7 @@ export function createApi(deps: ApiDeps) {
       const r = await setRepeat(store, u, e, repeat, today);
       pipeline.changed(u);
       // Повтор без часа — почти привычка: виджет спросит «Сделать привычкой?» (кнопка → /habit ниже).
-      return { ...r, habitOffer: !e.time && habitDaysOf(repeat) !== null };
+      return { ...r, habitOffer: !e.time && habitScheduleOf(repeat) !== null };
     }
 
     // «Сделать привычкой» (03.12.2026): серия плана без часа становится привычкой с теми же днями (habitDaysOf), сама серия
@@ -1496,10 +1496,11 @@ export function createApi(deps: ApiDeps) {
       if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
       const head = e.series != null ? await store.event(e.series) : e;
       const spec = head ? specOf(head.repeat, head.date_iso) : null;
-      const days = habitDaysOf(spec);
-      if (!head || !days || head.status === "deleted") throw new HttpError(409, "этот план уже не повторяется по дням недели");
+      const sch = habitScheduleOf(spec);
+      if (!head || !sch || head.status === "deleted") throw new HttpError(409, "этот план уже не повторяется по дням недели");
       const start = head.date_iso > today ? head.date_iso : today;
-      const row = { title: head.title, days, times: "[]", start_date: start, end_date: spec?.until ?? null, per_day: 1 };
+      // Цикл «каждые N дней» — от первого занятия серии: те же дни, что были у плана.
+      const row = { title: head.title, days: sch.days, times: "[]", start_date: start, end_date: spec?.until ?? null, per_day: 1, every: sch.every, every_from: sch.every > 1 ? head.date_iso : null };
       const id = await store.addHabit({ user_id: u.id, ...row, message_id: null });
       // Прошедшие занятия серии остаются как были (история); с сегодняшнего — убираются, повтор снимается.
       let removed = 0;

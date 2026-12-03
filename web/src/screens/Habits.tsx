@@ -4,7 +4,7 @@ import { Card, Empty, Spinner } from "../components";
 import { WEEKDAYS, addMonths, monthTitle, plainReply, shortDay, todayKey } from "../format";
 import { prefill } from "../Composer";
 import { navigate } from "../router";
-import { cellFill, cellKind, clickMark, daysText, fireTier, monthTally, perDayText, scheduleFrom, timesText } from "../habitpanel";
+import { cellFill, cellKind, clickMark, daysText, everyText, fireTier, monthTally, perDayText, scheduleFrom, timesText } from "../habitpanel";
 import { cellTitle, daysBetween, finishedSummary, habitPlace } from "../habitview";
 import type { HabitFinished, HabitMarkReply, HabitMonth } from "../types";
 import { HabitStatsPanel } from "./HabitStats";
@@ -313,7 +313,8 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                 const sub = [perDayText(per), span, much ? `за месяц ${fullNum(much.sum)}${much.unit && ` ${much.unit}`}` : ""].filter(Boolean);
                 // Строки расписания в ответе нет (days — клетки месяца): берём по клеткам срока.
                 const schedule = scheduleFrom(h.days.filter((x) => x.day >= h.start_date && (!h.end_date || x.day <= h.end_date)));
-                const words = scheduleWords(schedule);
+                // Цикл «через день» — словами цикла: по клеткам месяца он выглядит как случайные дни недели.
+                const words = (h.every ?? 1) > 1 ? everyText(h.every!) : scheduleWords(schedule);
                 const tx = isNow ? h.days.find((x) => x.day === today) : undefined;
                 const opened = stats === h.id;
                 return [

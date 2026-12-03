@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   bandText, cellFill, cellKind, clickMark, clockPos, daysText, dayIndexAt, dragSpan, dueFn, durText, fireTier, fixSpan, hourAt, keySpan,
   monthTally, perDayText, presetSpan, quant, rangeText, responseView, rhythmView, rinaNote, scheduleFrom, streakView, tallyYear, usualBands,
-  applyRinaAct, weakDay, weekFromYear, weekView, xLabels, yearMonths, type MarkPoint,
+  applyRinaAct, dueByCycle, everyText, weakDay, weekFromYear, weekView, xLabels, yearMonths, type MarkPoint,
 } from "../src/habitpanel.ts";
 import { cellTitle } from "../src/habitview.ts";
 import type { HabitStats } from "../src/types.ts";
@@ -270,4 +270,15 @@ test("страница: клетки, ×N, минус отметка, раскр
   // Телефон: таблица прокручивается внутри, страница не шире экрана.
   assert.match(css, /\.hg-wrap \{ overflow-x: auto;/);
   assert.match(css, /@media \(max-width: 720px\) \{\s*\.habit-grid \{ grid-template-columns: var\(--hg-narrow\)/);
+});
+
+test("цикл «через день» (03.12.2026): подпись и дни впереди по циклу, а не по дням недели", () => {
+  assert.equal(everyText(2), "через день");
+  assert.equal(everyText(3), "каждые 3 дня");
+  assert.equal(everyText(21), "каждый 21 день");
+  assert.equal(dueByCycle(2, "2026-12-03", "2026-12-05"), true);
+  assert.equal(dueByCycle(2, "2026-12-03", "2026-12-04"), false);
+  assert.equal(dueByCycle(2, "2026-12-03", "2026-12-01"), true, "назад тем же шагом");
+  const isDue = dueFn([], null, "2026-12-03", null, { every: 2, from: "2026-12-03" });
+  assert.deepEqual([isDue("2026-12-07"), isDue("2026-12-08"), isDue("2026-12-01")], [true, false, false]);
 });

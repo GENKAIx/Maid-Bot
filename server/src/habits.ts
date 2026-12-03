@@ -1,14 +1,21 @@
 import { stampsOf, type HabitRow, type MarkRow, type Store, type User } from "./db.ts";
 import { esc } from "./report.ts";
-import { addDays, dayKey, timeOf, weekdayOf } from "./time.ts";
+import { addDays, dayKey, daysBetween, timeOf, weekdayOf } from "./time.ts";
 
 // Привычки: расписание (дни недели, время напоминаний, срок), отметки по дням и серии.
 
 /** 1 — понедельник … 7 — воскресенье. */
 export const isoWeekday = (day: string) => weekdayOf(day) || 7;
 
+/** Цикл (шаг 50): раз в сколько дней от начала; 1 — по дням недели. 2..30. */
+export const everyOf = (h: Pick<HabitRow, "every">) => Math.min(30, Math.max(1, Math.round(Number(h.every ?? 1)) || 1));
+
 export function dueOn(h: HabitRow, day: string): boolean {
-  return h.status === "active" && day >= h.start_date && (!h.end_date || day <= h.end_date) && h.days.includes(String(isoWeekday(day)));
+  if (h.status !== "active" || day < h.start_date || (h.end_date && day > h.end_date)) return false;
+  const every = everyOf(h);
+  // Цикл считается от дня начала (или от дня, когда его поставили): «через день» с 3 декабря — 3, 5, 7 …;
+  // дни до every_from считаются тем же циклом назад.
+  return every > 1 ? ((daysBetween(h.every_from ?? h.start_date, day) % every) + every) % every === 0 : h.days.includes(String(isoWeekday(day)));
 }
 
 /** Сколько раз в день (per_day, шаг 42): 1..12; у старых строк — 1. */
@@ -139,6 +146,7 @@ export function habitFinished(h: Pick<HabitRow, "status" | "end_date" | "finishe
 export const habitBefore = (h: HabitRow) => ({
   status: h.status, title: h.title, end_date: h.end_date, finished_at: h.finished_at ?? null, quiet: h.quiet ?? 0, times: h.times,
   per_day: perDayOf(h),
+  days: h.days, every: everyOf(h), every_from: h.every_from ?? null,
 });
 
 /** Закончить вручную (сайт, виджет, чат — одна логика): конец — сегодня, если сегодня уже отмечена, иначе вчера; не раньше начала
@@ -265,8 +273,15 @@ export function habitLine(d: HabitDay): string {
 }
 
 const WEEK = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
-export function scheduleText(h: Pick<HabitRow, "days" | "start_date" | "end_date">): string {
-  const days = h.days === "1234567" ? "каждый день" : h.days.split("").map((c) => WEEK[Number(c) - 1]).join(", ");
+/** «через день», «каждые 3 дня», «каждые 5 дней». */
+export function everyText(n: number): string {
+  if (n === 2) return "через день";
+  const t = n % 100 >= 11 && n % 100 <= 14 ? "дней" : n % 10 === 1 ? "день" : n % 10 >= 2 && n % 10 <= 4 ? "дня" : "дней";
+  return `${t === "день" ? "каждый" : "каждые"} ${n} ${t}`;
+}
+export function scheduleText(h: Pick<HabitRow, "days" | "start_date" | "end_date" | "every">): string {
+  const days = everyOf(h) > 1 ? everyText(everyOf(h))
+    : h.days === "1234567" ? "каждый день" : h.days.split("").map((c) => WEEK[Number(c) - 1]).join(", ");
   return `${days}${h.end_date ? `, до ${h.end_date}` : ""}`;
 }
 
@@ -278,6 +293,9 @@ export interface HabitStats {
   title: string;
   start_date: string;
   end_date: string | null;
+  /** Цикл (шаг 50): раз в сколько дней от every_from; 1 — по дням недели. */
+  every?: number;
+  every_from?: string;
   /** Год клетками: с понедельника 52 недели назад по воскресенье этой недели. k — чем был не сделанный день (habitStats): skip —
    *  пропуск, part — отмечено не всё (p — доля, 0..1, для заливки снизу); нет k — просто не отмечен. */
   year: { day: string; s: StatCell; k?: "skip" | "part"; p?: number }[];
@@ -418,5 +436,5 @@ export async function habitStats(store: Store, u: User, h: HabitRow, today: stri
     if (m?.status === "part") return { ...c, k: "part" as const, p: Math.round((dayCount(m, need) / need) * 100) / 100 };
     return c;
   });
-  return { ...st, mark_times: markTimesOf(h, marks, today, u.tz, u.habit_first) };
+  return { ...st, every: everyOf(h), every_from: h.every_from ?? h.start_date, mark_times: markTimesOf(h, marks, today, u.tz, u.habit_first) };
 }

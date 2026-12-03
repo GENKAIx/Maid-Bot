@@ -4353,7 +4353,9 @@ $("#body").addEventListener("click", async (e) => {
   }
   // Название привычки — страница «Привычки» в главном окне: статистика этой привычки раскрыта, строка подсвечена (Habits.tsx, ?h=).
   const habitName = !tick ? e.target.closest("li.habit:not(.leaving):not(.undo-row) .t") : null;
-  const habitOpen = habitName?.closest("li").querySelector("[data-habit]")?.dataset.habit;
+  // Привычка не своего дня (серая, внизу): кнопки у неё нет — вся строка открывает её на «Привычках» (03.12.2026).
+  const laterRow = !tick ? e.target.closest("li.habit.later") : null;
+  const habitOpen = laterRow?.dataset.later ?? habitName?.closest("li").querySelector("[data-habit]")?.dataset.habit;
   if (habitOpen) return maid.openSection(`/habits?h=${Number(habitOpen)}`);
   const id = e.target.dataset?.done;
   const habit = e.target.dataset?.habit;

@@ -65,7 +65,7 @@ function StatsBody({ s, finished, habit, id, onChanged }: { s: HabitStats; finis
   const perDay = t.per_day || habit?.per_day || 1;
   // Расписание: из сетки месяца, иначе по клеткам года (не по расписанию — rest); дни года — прямо по клеткам (dueFn).
   const schedule = habit?.days ?? scheduleFrom(s.year.filter((c) => c.s !== "off").map((c) => ({ day: c.day, due: c.s !== "rest" })));
-  const isDue = useMemo(() => dueFn(s.year, schedule, s.start_date, s.end_date), [s, schedule]);
+  const isDue = useMemo(() => dueFn(s.year, schedule, s.start_date, s.end_date, s.every && s.every > 1 ? { every: s.every, from: s.every_from ?? s.start_date } : undefined), [s, schedule]);
   // Дни недели — по отрезку (не короче 3 месяцев); весь срок или отрезок старше года — по всем отметкам (s.weekdays).
   const week = useMemo(() => {
     const whole = a <= t.from && b >= t.to;

@@ -25,6 +25,15 @@ export function durText(min: number): string {
 const isoWd = (day: string) => new Date(Date.parse(`${day}T12:00:00Z`)).getUTCDay() || 7;
 /** День по расписанию «1234567» (1 — понедельник). */
 export const dueByDays = (days: string, day: string) => days.includes(String(isoWd(day)));
+/** Цикл «через день» (every 2), «каждые 3 дня» — от дня from (как dueOn на сервере). */
+export const dueByCycle = (every: number, from: string, day: string) =>
+  ((Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000) % every) + every) % every === 0;
+/** «через день», «каждые 3 дня», «каждый 21 день» — как everyText на сервере. */
+export function everyText(n: number): string {
+  if (n === 2) return "через день";
+  const t = n % 100 >= 11 && n % 100 <= 14 ? "дней" : n % 10 === 1 ? "день" : n % 10 >= 2 && n % 10 <= 4 ? "дня" : "дней";
+  return `${t === "день" ? "каждый" : "каждые"} ${n} ${t}`;
+}
 const WD_LONG = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 /** «Чт, 26 ноября» (год — если не этот). */
 export function dayName(day: string, thisYear: number): string {
@@ -181,12 +190,13 @@ export function scheduleFrom(cells: { day: string; due: boolean }[]): string | n
   return [...due].sort().join("");
 }
 /** По расписанию ли день: клетки года (сервер), дальше — по строке расписания и сроку; не знаем — null. */
-export function dueFn(year: HabitStats["year"], schedule: string | null, start: string, end: string | null): (day: string) => boolean | null {
+export function dueFn(year: HabitStats["year"], schedule: string | null, start: string, end: string | null, cycle?: { every: number; from: string }): (day: string) => boolean | null {
   const cell = new Map(year.map((c) => [c.day, c.s] as const));
   return (day) => {
     if (day < start || (end && day > end)) return false;
     const s = cell.get(day);
     if (s) return s !== "rest" && s !== "off";
+    if (cycle && cycle.every > 1) return dueByCycle(cycle.every, cycle.from, day);
     return schedule === null ? null : dueByDays(schedule, day);
   };
 }

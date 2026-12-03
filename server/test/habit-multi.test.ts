@@ -97,10 +97,10 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
 
     // Как до шага 42: столбцов нет, отметки старые — после миграции «сделано» — count 1 и время at, пропуск — 0.
     await store.markHabit(h, "2026-11-08", "skipped", null);
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE tasks DROP COLUMN pos;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE tasks DROP COLUMN pos;");
     await store.kvSet("schema_version", "41");
     const again = await Store.over(store.driver);
-    assert.equal(await again.kvGet("schema_version"), "49");
+    assert.equal(await again.kvGet("schema_version"), "50");
     assert.equal((await again.habit(h))!.per_day, 1);
     const old = (await again.marksOf(u.id, "2026-11-08", "2026-11-10")).filter((m) => m.habit_id === h);
     assert.deepEqual(old.map((m) => [m.day_key, m.status, Number(m.count), JSON.parse(m.stamps!).length]), [

@@ -868,6 +868,13 @@ ALTER TABLE activity ADD COLUMN hours_json TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE users ADD COLUMN tour_seen INTEGER NOT NULL DEFAULT 0;
 UPDATE users SET tour_seen = 1;
 `,
+  // Шаг 50: привычка по циклу (03.12.2026, habits.ts dueOn). habits.every — раз в сколько дней от start_date: 1 — по дням недели (days),
+  // 2 — «через день», 3 — «каждые 3 дня»; при every > 1 days не смотрим (там 1234567). every_from — день, от которого считается цикл
+  // (сменили расписание у идущей привычки — с этого дня; прошлые отметки и начало не трогаем); NULL — от start_date.
+  `
+ALTER TABLE habits ADD COLUMN every INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE habits ADD COLUMN every_from TEXT;
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -1161,6 +1168,10 @@ export interface HabitRow {
   finished_at?: string | null;
   /** Сколько раз в день (шаг 42): 1 — обычная, 8 — «пить воду 8 раз»; день сделан, когда отмечено столько раз. */
   per_day?: number;
+  /** Цикл (шаг 50): раз в сколько дней от start_date; 1 — по дням недели (days), 2 — через день. */
+  every?: number;
+  /** От какого дня считается цикл; null — от start_date. */
+  every_from?: string | null;
 }
 export interface ProposalRow {
   id: number;
@@ -2083,8 +2094,8 @@ export class Store {
   // --- привычки ---
   addHabit(h: Omit<HabitRow, "id" | "status"> & { status?: string }): Promise<number> {
     return this.insert(
-      "INSERT INTO habits (user_id, title, days, times, start_date, end_date, status, message_id, quiet, per_day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      h.user_id, h.title, h.days, h.times, h.start_date, h.end_date, h.status ?? "active", h.message_id, h.quiet ?? 0, h.per_day ?? 1, now(),
+      "INSERT INTO habits (user_id, title, days, times, start_date, end_date, status, message_id, quiet, per_day, every, every_from, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      h.user_id, h.title, h.days, h.times, h.start_date, h.end_date, h.status ?? "active", h.message_id, h.quiet ?? 0, h.per_day ?? 1, h.every ?? 1, h.every_from ?? null, now(),
     );
   }
   habit(id: number): Promise<HabitRow | undefined> {
@@ -2094,7 +2105,7 @@ export class Store {
    *  по новой норме (markNeed), прошлые «сделано» остаются сделанными; норма меньше — прошлый неполный день, где отмечено уже не
    *  меньше новой нормы, становится «сделано» (иначе клетка «5/3» не закрывается). Возвращает строки отметок до пересчёта — их пишут
    *  в журнал отмены (habit_marks), чтобы «Отменить» вернуло их точно, в какой бы день ни отменяли. Норма та же — ничего не трогает. */
-  async updateHabit(id: number, patch: Partial<Pick<HabitRow, "title" | "days" | "times" | "end_date" | "status" | "quiet" | "finished_at" | "per_day">>, today?: string): Promise<MarkRow[]> {
+  async updateHabit(id: number, patch: Partial<Pick<HabitRow, "title" | "days" | "times" | "end_date" | "status" | "quiet" | "finished_at" | "per_day" | "every" | "every_from">>, today?: string): Promise<MarkRow[]> {
     const was = patch.per_day !== undefined && today ? await this.habit(id) : undefined;
     for (const [k, v] of Object.entries(patch)) await this.run(`UPDATE habits SET ${k} = ? WHERE id = ?`, v as never, id);
     const need = patch.per_day;

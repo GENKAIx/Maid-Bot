@@ -135,3 +135,9 @@ export function habitDaysOf(spec: RepeatSpec | null): string | null {
   if (spec.kind !== "week" || !spec.days?.length) return null;
   return [...new Set(spec.days.map((d) => (d === 0 ? 7 : d)))].sort().join("");
 }
+/** Расписание привычки из повтора: дни недели (habitDaysOf) или цикл «каждые N дней» (2..30, привычки шаг 50); иначе null. */
+export function habitScheduleOf(spec: RepeatSpec | null): { days: string; every: number } | null {
+  if (spec && !spec.count && spec.kind === "day" && spec.every >= 2 && spec.every <= 30) return { days: "1234567", every: spec.every };
+  const days = habitDaysOf(spec);
+  return days ? { days, every: 1 } : null;
+}

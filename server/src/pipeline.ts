@@ -312,7 +312,7 @@ export function proposalView(p: ProposalRow): Proposal {
     it.kind === "habit"
       ? {
           kind: "habit" as const, title: it.habit.title,
-          detail: `${scheduleText({ days: it.habit.days, start_date: it.habit.start, end_date: it.habit.end })}${it.habit.times.length ? " · " + it.habit.times.join(", ") : ""}`,
+          detail: `${scheduleText({ days: it.habit.days, every: it.habit.every, start_date: it.habit.start, end_date: it.habit.end })}${it.habit.times.length ? " · " + it.habit.times.join(", ") : ""}`,
         }
       : { kind: "task" as const, title: it.task.title, detail: it.task.due ? `до ${humanDay(it.task.due)}` : "" },
   );
@@ -798,7 +798,7 @@ export class Pipeline {
           const h = it.habit;
           // «Добавить в привычки» — только в список: без напоминаний и вечерних вопросов.
           const times = remind ? [remind.time] : [];
-          const row = { title: h.title, days: h.days, times: JSON.stringify(times), start_date: h.start, end_date: h.end, quiet: remind ? 0 : 1, per_day: h.perDay ?? 1 };
+          const row = { title: h.title, days: h.days, times: JSON.stringify(times), start_date: h.start, end_date: h.end, quiet: remind ? 0 : 1, per_day: h.perDay ?? 1, every: h.every ?? 1 };
           const hid = await s.addHabit({ user_id: u.id, ...row, message_id: p.message_id });
           await s.logAction(u.id, p.message_id, "add", "habits", hid);
           habits.push(h.title);
@@ -967,7 +967,7 @@ export class Pipeline {
       changes.push(moneyCard({ id, ...m }));
     }
     for (const h of r.habits) {
-      const row = { title: h.title, days: h.days, times: JSON.stringify(h.times), start_date: h.start, end_date: h.end, per_day: h.perDay ?? 1 };
+      const row = { title: h.title, days: h.days, times: JSON.stringify(h.times), start_date: h.start, end_date: h.end, per_day: h.perDay ?? 1, every: h.every ?? 1 };
       const id = await s.addHabit({ user_id: u.id, ...row, message_id: msg.id });
       await log("add", "habits", id);
       changes.push(habitCard({ id, ...row, quiet: 0 }));
@@ -1114,6 +1114,16 @@ export class Pipeline {
         // Пересчитанные отметки — в журнал (после привычки: отмена идёт от новых к старым и сперва вернёт их как были).
         for (const m of await s.updateHabit(h.id, { per_day: e.newPerDay }, dayKey(at, u.tz))) await log("mark", "habit_marks", m.id, m);
         editLines.push(`✎ ${esc(h.title)}: ${e.newPerDay === 1 ? "раз в день" : `${e.newPerDay} раз в день`}`);
+      } else if (e.kind === "habit" && e.action === "schedule" && e.newDays) {
+        // «Пылесосить через день», «по пн и чт» (шаг 50): цикл считается от сегодня — с этого дня и пойдёт; прошлые отметки как были.
+        const h = await s.habit(e.id);
+        if (!h || h.user_id !== u.id) continue;
+        const today = dayKey(at, u.tz);
+        const every = e.newEvery ?? 1;
+        await log("update", "habits", h.id, habitBefore(h));
+        // Цикл — от сегодня (every_from), начало привычки и её прошлые отметки не трогаем.
+        await s.updateHabit(h.id, { days: e.newDays, every, every_from: every > 1 && h.start_date < today ? today : null });
+        editLines.push(`✎ ${esc(h.title)}: ${scheduleText({ days: e.newDays, every, start_date: h.start_date, end_date: null })}`);
       }
     }
 

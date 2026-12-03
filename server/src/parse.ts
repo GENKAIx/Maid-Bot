@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { DateRow, EventRow, HabitRow, MemoryRow, NoteRow, TaskRow } from "./db.ts";
-import { habitFinished, perDayOf, timesOf } from "./habits.ts";
+import { everyOf, everyText, habitFinished, perDayOf, timesOf } from "./habits.ts";
 import { NOTE_TEXT_MAX, NOTE_TITLE_MAX, SHELF_KEYS, sameNote, shelfKey, type Shelf } from "./notes.ts";
 import { EMOTIONS } from "./personas.ts";
 import { prompt, setPromptPreview } from "./prompts.ts";
@@ -79,7 +79,14 @@ const Habit = z.object({
   duration_days: z.number().int().positive().nullable().optional(),
   // Сколько раз в день (шаг 42): «пить 8 стаканов воды в день» — 8; нет — 1.
   per_day: z.number().int().min(1).max(12).nullable().optional().catch(null),
+  // Цикл (шаг 50): «через день» — 2, «каждые 3 дня» — 3; нет — по дням недели (days).
+  every_days: z.number().int().min(1).max(30).nullable().optional().catch(null),
 });
+/** Дни недели из ответа ИИ («135», [1,3,5]) — строкой цифр по порядку; пусто — null. */
+function daysOf(v: unknown): string | null {
+  const raw = Array.isArray(v) ? v.join("") : typeof v === "string" ? v : "";
+  return [...new Set(raw.replace(/[^1-7]/g, "").split(""))].sort().join("") || null;
+}
 const HabitMark = z.object({
   habit_id: z.number().int(),
   status: z.enum(["done", "skipped"]).catch("done"),
@@ -134,7 +141,7 @@ const Stash = z.object({
   note: optStr,
 });
 const Edit = z.object({
-  action: z.enum(["cancel", "done", "move", "reopen", "rename", "remind", "per_day"]),
+  action: z.enum(["cancel", "done", "move", "reopen", "rename", "remind", "per_day", "schedule"]),
   kind: z.enum(["event", "task", "date", "memory", "habit", "note"]),
   id: z.number().int(),
   // Только заметка: move — на какую полку переложить; done — оценка 1–10, если названа.
@@ -147,6 +154,9 @@ const Edit = z.object({
   new_times: z.array(z.string()).optional().catch(undefined),
   // per_day (только привычка): сколько раз в день, 1..12.
   new_per_day: z.number().int().min(1).max(12).nullable().optional().catch(null),
+  // schedule (только привычка): новые дни недели или цикл «через день» (new_every_days 2).
+  new_days: z.union([z.string(), z.array(z.number().int())]).nullable().optional().catch(null),
+  new_every_days: z.number().int().min(1).max(30).nullable().optional().catch(null),
 });
 
 const arr = <T extends z.ZodTypeAny>(t: T) =>
@@ -227,17 +237,17 @@ export interface Parsed {
   /** Дебафы и бафы профиля, которые пользователь назвал сам («у меня аллергия на арахис»). */
   traits: { kind: "debuff" | "buff"; category: string; title: string; note: string }[];
   metrics: { key: string; label: string; value: number; unit: string; note: string; dayKey: string }[];
-  habits: { title: string; days: string; times: string[]; start: string; end: string | null; perDay: number }[];
+  habits: { title: string; days: string; times: string[]; start: string; end: string | null; perDay: number; every: number }[];
   /** Предложить, а не записывать: привычки из рассказа о распорядке, задачи из «надо бы когда-нибудь».
    *  remind — ситуативная кнопка («Напоминать перед сном») и её время. */
   suggest: {
-    habits: { title: string; days: string; times: string[]; start: string; end: string | null; perDay: number }[];
+    habits: { title: string; days: string; times: string[]; start: string; end: string | null; perDay: number; every: number }[];
     tasks: { title: string; priority: "high" | "normal" | "low"; due: string | null; category: string }[];
     remind: { label: string; time: string } | null;
   };
   marks: { habitId: number; status: "done" | "skipped"; dayKey: string; amount: number | null; unit: string }[];
   money: { kind: "income" | "expense"; amount: number; currency: string; category: string; note: string; dayKey: string }[];
-  edits: { action: "cancel" | "done" | "move" | "reopen" | "rename" | "remind" | "per_day"; kind: "event" | "task" | "date" | "memory" | "habit" | "note"; id: number; newDate: string | null; newTime: string | null; newTitle?: string; newTimes?: string[]; newShelf?: Shelf; rating?: number | null; newPerDay?: number }[];
+  edits: { action: "cancel" | "done" | "move" | "reopen" | "rename" | "remind" | "per_day" | "schedule"; kind: "event" | "task" | "date" | "memory" | "habit" | "note"; id: number; newDate: string | null; newTime: string | null; newTitle?: string; newTimes?: string[]; newShelf?: Shelf; rating?: number | null; newPerDay?: number; newDays?: string; newEvery?: number }[];
   question: string | null;
   lookup: { from: string; to: string } | null;
   /** Вопрос про заметки «на потом» («что посмотреть?») — с каких полок отвечать; пусто — вопрос не про них. */
@@ -288,7 +298,7 @@ const parseSchema = () => `{
  "date_iso": "YYYY-MM-DD — день, к которому относится запись дневника (по умолчанию сегодня)",
  "diary": [{"section": "notes|sleep|food|sport|health|hobby|mood", "topic": "только для health: ${Object.keys(HEALTH_TOPICS).join("|")} или новое слово латиницей", "text": "...", "day_iso": "если не date_iso"}],
  "metrics": [{"key": "${Object.keys(METRICS).join("|")} или новый ключ латиницей", "label": "подпись по-русски для нового ключа", "value": 85.3, "unit": "", "note": "", "day_iso": null}],
- "habits": [{"title": "...", "days": "1234567 (1 — пн … 7 — вс)", "times": ["ЧЧ:ММ"], "start_iso": null, "end_iso": null, "duration_days": 30, "per_day": 1}] — per_day: сколько раз в день (1–12): «пить 8 стаканов воды в день» — 8, «таблетки утром и вечером» — 2 и два времени в times,
+ "habits": [{"title": "...", "days": "1234567 (1 — пн … 7 — вс)", "times": ["ЧЧ:ММ"], "start_iso": null, "end_iso": null, "duration_days": 30, "per_day": 1, "every_days": null}] — per_day: сколько раз в день (1–12): «пить 8 стаканов воды в день» — 8, «таблетки утром и вечером» — 2 и два времени в times; every_days — цикл от дня начала: «через день», «каждые 2 дня» — 2, «каждые 3 дня» — 3 (тогда days не нужен); по дням недели — null,
  "suggest_habits": [то же, что habits] — регулярные дела из рассказа о распорядке: не заводить, а спросить,
  "suggest_tasks": [то же, что tasks] — дела из размышлений «надо бы как-нибудь…»: не записывать, а спросить,
  "suggest_remind": {"label": "текст кнопки по смыслу, до 28 символов", "time": "ЧЧ:ММ"} или null,
@@ -303,7 +313,7 @@ const parseSchema = () => `{
  "memory": [{"kind": "fact|preference|person|goal", "subject": "о ком/о чём", "text": "...", "replaces": null}],
  "about": {"city": "город, где человек живёт, или null", "wake": "час обычного подъёма числом или null"} или null,
  "traits": [{"kind": "debuff|buff", "category": "allergy|food|med|condition|body|habit|other", "title": "коротко: «Аллергия на арахис»", "note": "подробности, если названы"}],
- "edits": [{"action": "cancel|done|move|reopen|rename|remind|per_day", "kind": "event|task|date|memory|habit|note", "id": 12, "new_date": null, "new_time": null, "new_title": null, "new_times": null, "new_shelf": null, "rating": null, "new_per_day": null}] — per_day (только kind=habit): «пить воду 6 раз в день» — new_per_day 6,
+ "edits": [{"action": "cancel|done|move|reopen|rename|remind|per_day|schedule", "kind": "event|task|date|memory|habit|note", "id": 12, "new_date": null, "new_time": null, "new_title": null, "new_times": null, "new_shelf": null, "rating": null, "new_per_day": null, "new_days": null, "new_every_days": null}] — per_day (только kind=habit): «пить воду 6 раз в день» — new_per_day 6; schedule (только kind=habit) — когда делать: «пылесосить через день» — new_every_days 2, «по пн и чт» — new_days "14",
  "question": "если пользователь спрашивает о своих данных — вопрос, иначе null",
  "lookup": {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"} или null — какие дни нужны для ответа (null — за всё время),
  "search": ["корни слов для поиска по записям, напр. сердц, кардиолог"] — только если вопрос про конкретную вещь,
@@ -329,7 +339,7 @@ export function buildPrompt(ctx: ParseContext, voice: string, rules = prompt("pa
     return h.quiet ? "без напоминаний" : t.length ? `напоминания ${t.join(", ")}` : "напоминания — общее время";
   };
   // Завершённая (habitFinished) — «завершена»: её не отмечают, только «верни» (reopen).
-  const hab = ctx.habits.map((h) => `#${h.id} ${h.title} (${habitFinished(h, ctx.today) ? "завершена; " : ""}дни ${h.days}${h.end_date ? ", до " + h.end_date : ""}${perDayOf(h) > 1 ? `; ${perDayOf(h)} раз в день` : ""}; ${remindOf(h)})`).join("\n") || "нет";
+  const hab = ctx.habits.map((h) => `#${h.id} ${h.title} (${habitFinished(h, ctx.today) ? "завершена; " : ""}${everyOf(h) > 1 ? everyText(everyOf(h)) : `дни ${h.days}`}${h.end_date ? ", до " + h.end_date : ""}${perDayOf(h) > 1 ? `; ${perDayOf(h)} раз в день` : ""}; ${remindOf(h)})`).join("\n") || "нет";
   return `Ты разбираешь сообщения пользователя для его личного дневника-помощника.
 ${promptHeader(ctx.today, ctx.now, ctx.tz)}
 
@@ -518,6 +528,17 @@ export function normalize(raw: unknown, ctx: { today: string; now: string; text:
       edits.push({ action: "per_day", kind: "habit", id: e.id, newDate: null, newTime: null, newPerDay: e.new_per_day });
       continue;
     }
+    if (e.action === "schedule") {
+      const every = e.new_every_days ?? 1;
+      const days = daysOf(e.new_days);
+      if (e.kind !== "habit" || (every <= 1 && !days)) {
+        dropped.push(`edits: расписание #${e.id} без дней`);
+        clarify ??= "По каким дням?";
+        continue;
+      }
+      edits.push({ action: "schedule", kind: "habit", id: e.id, newDate: null, newTime: null, newDays: every > 1 ? "1234567" : days!, newEvery: every });
+      continue;
+    }
     let newTimes: string[] | undefined;
     if (e.action === "remind") {
       newTimes = [...new Set((e.new_times ?? []).map((t) => normalizeTime(t)).filter((t): t is string => Boolean(t)))].sort().slice(0, 4);
@@ -549,8 +570,9 @@ export function normalize(raw: unknown, ctx: { today: string; now: string; text:
   }
 
   const habitOf = (h: RawParse["habits"][number]): Parsed["habits"][number] => {
-    const raw = Array.isArray(h.days) ? h.days.join("") : (h.days ?? "");
-    const days = [...new Set(raw.replace(/[^1-7]/g, "").split(""))].sort().join("") || "1234567";
+    const every = h.every_days && h.every_days > 1 ? h.every_days : 1;
+    // Цикл «через день» дни недели не смотрит — там 1234567.
+    const days = every > 1 ? "1234567" : daysOf(h.days) ?? "1234567";
     const times = h.times.map(normalizeTime).filter((t): t is string => Boolean(t));
     const start = day(h.start_iso, "habits.start_iso") ?? ctx.today;
     let end = day(h.end_iso, "habits.end_iso");
@@ -559,7 +581,7 @@ export function normalize(raw: unknown, ctx: { today: string; now: string; text:
       dropped.push(`habits: срок до начала «${h.title}»`);
       end = null;
     }
-    return { title: h.title, days, times: [...new Set(times)].sort(), start, end, perDay: h.per_day ?? 1 };
+    return { title: h.title, days, times: [...new Set(times)].sort(), start, end, perDay: h.per_day ?? 1, every };
   };
   const habits = r.habits.map(habitOf);
   const known = new Set([...habits.map((h) => h.title.toLowerCase()), ...tasks.map((t) => t.title.toLowerCase())]);

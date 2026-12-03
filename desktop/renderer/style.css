@@ -988,7 +988,7 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list li .h-tm.soon { color: var(--accent); }
 .w .list li.habit.did .h-tm { opacity: .6; }
 /* Не свой день: бледно, кружок залит серым и не нажимается. */
-.w .list li.habit.later { opacity: .5; }
+.w .list li.habit.later { opacity: .5; cursor: pointer; }
 .w .list li.habit.later .mark.off { background: var(--muted); border-color: var(--muted); cursor: default; }
 /* Название открытой задачи — щелчок открывает панель планов на её день. */
 .w .list li:has(> .check[data-done]:not(.done)) > span:not(.check) { cursor: pointer; }

@@ -140,6 +140,9 @@ export interface HabitMonthRow {
   quiet?: number;
   /** Сколько раз в день (×N, 27.11.2026): 1..12, у обычной — 1. */
   per_day?: number;
+  /** Цикл (03.12.2026): раз в сколько дней от every_from (нет — от start_date); 1 — по дням недели. */
+  every?: number;
+  every_from?: string | null;
   days_: never;
 }
 export interface HabitMonth {
@@ -194,6 +197,9 @@ export interface HabitStats {
   title: string;
   start_date: string;
   end_date: string | null;
+  /** Цикл «через день» (every > 1) от every_from; 1 или нет — по дням недели. */
+  every?: number;
+  every_from?: string;
   /** k — чем был не сделанный день: skip — пропуск, part — отмечено не всё (p — доля 0..1, заливка снизу). */
   year: { day: string; s: HabitStatCell; k?: "skip" | "part"; p?: number }[];
   streak: number;

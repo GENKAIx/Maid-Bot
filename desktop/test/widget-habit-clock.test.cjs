@@ -57,5 +57,8 @@ check(/\.w \.list li \.h-tm \{ flex: none; width: 50px;/.test(css), "колон�
 check(/\.w \.list li\.habit\.later \.mark\.off \{ background: var\(--muted\)/.test(css), "кружок не своего дня не серый");
 check(!/at_time/.test(pick(/\nfunction habitTmHtml\([^]*?\n\}/)), "время отметки вернулось (убрано 27.11.2026)");
 
+// Щелчок по привычке не своего дня — та же страница «Привычки», что и у обычной (03.12.2026: «не кидает в полную версию»).
+check(/closest\("li\.habit\.later"\)[^]{0,200}laterRow\?\.dataset\.later[^]{0,200}maid\.openSection\(`\/habits\?h=/.test(widget), "строка не своего дня не открывает привычку на сайте");
+
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);
