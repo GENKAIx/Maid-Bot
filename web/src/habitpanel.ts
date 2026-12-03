@@ -45,14 +45,15 @@ export function perDayText(perDay: number): string {
 
 export interface GridDay { day: string; due: boolean; status: string | null; count?: number; need?: number }
 /** Состояние клетки: done — сделано, skip — пропуск, part — отмечено не всё (count < need), empty — по расписанию, без отметки,
- *  rest — не по расписанию, future — впереди, off — до начала привычки. */
+ *  rest — не по расписанию (и прошлый, и будущий день), future — впереди по расписанию, off — до начала привычки. */
 export type CellKind = "done" | "skip" | "part" | "empty" | "rest" | "future" | "off";
 export function cellKind(x: GridDay, today: string, start: string): CellKind {
   if (x.day < start) return "off";
   if (x.status === "done") return "done";
   if (x.status === "skipped") return "skip";
   if ((x.count ?? 0) > 0) return "part";
-  if (x.day > today) return "future";
+  // Будущий день не по расписанию — тоже rest: по строке видно ритм «Пн, Ср, Пт», а не сплошь пустые клетки (03.12.2026).
+  if (x.day > today) return x.due ? "future" : "rest";
   return x.due ? "empty" : "rest";
 }
 /** Доля заливки снизу у ×N: 5 из 8 — 0,625; сделано — 1. */

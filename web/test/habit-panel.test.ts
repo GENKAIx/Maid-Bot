@@ -33,6 +33,7 @@ test("клетка: состояние, заливка ×N и что шлёт щ
   assert.equal(cellKind({ day: "2026-11-10", due: true, status: null, count: 5, need: 8 }, T, S), "part");
   assert.equal(cellKind({ day: "2026-11-28", due: true, status: null }, T, S), "future");
   assert.equal(cellKind({ day: "2026-11-10", due: false, status: null }, T, S), "rest");
+  assert.equal(cellKind({ day: "2026-11-28", due: false, status: null }, T, S), "rest", "будущий день не по расписанию — точка, не клетка");
   assert.equal(cellKind({ day: "2026-11-10", due: true, status: null }, T, S), "empty");
   assert.equal(cellFill({ day: "", due: true, status: null, count: 5, need: 8 }), 0.625);
   assert.equal(cellFill({ day: "", due: true, status: "done", count: 8, need: 8 }), 1);

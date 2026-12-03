@@ -286,6 +286,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
               <li><i className="hg-cell" data-s="done"><b className="hg-ok">✓</b></i>сделано</li>
               <li><i className="hg-cell" data-s="skip" />пропуск</li>
               <li><i className="hg-cell" data-s="part"><i className="hg-fill" style={{ height: "50%" }} /></i>отмечено не всё</li>
+              <li><i className="hg-cell" data-s="rest" />не по расписанию</li>
             </ul>
           </div>
           <InfoLine api={info} />

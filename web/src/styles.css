@@ -454,7 +454,12 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .hg-cell:hover { border-color: transparent; }
 .hg-cell:disabled { opacity: 1; cursor: default; }
 .hg-cell:not(:disabled):hover { box-shadow: inset 0 0 0 1.5px var(--hover-line); }
-.hg-cell[data-s="rest"], .hg-cell[data-s="future"], .hg-cell[data-s="off"] { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+.hg-cell[data-s="future"], .hg-cell[data-s="off"] { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+/* Впереди по расписанию — бледная рамка: видно, где следующая отметка. Не по расписанию — клетки нет, только серая точка
+   (03.12.2026, владелец: как видны дни, в которые привычку делать не нужно). Отметка в такой день — обычная клетка. */
+.hg-cell[data-s="future"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); }
+.hg-cell[data-s="rest"] { background: none; }
+.hg-cell[data-s="rest"]::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--text) 28%, transparent); }
 .hg-cell[data-s="done"] { background: var(--habit-done); }
 .hg-cell[data-s="skip"] { background: repeating-linear-gradient(135deg, var(--habit-skip) 0 2px, color-mix(in srgb, var(--habit-skip) 18%, transparent) 2px 5px); box-shadow: inset 0 0 0 1px var(--habit-skip); }
 .hg-cell.today { outline: 2px solid var(--text); outline-offset: 1px; }
