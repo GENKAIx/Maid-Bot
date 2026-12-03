@@ -1870,7 +1870,6 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-row i { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: var(--c, var(--accent)); }
 .wv-row b { font-weight: 650; font-variant-numeric: tabular-nums; }
 .wv-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .82); }
-.wv-later { padding: 3px 6px; font-size: 12px; color: var(--muted); }
 .wv-w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .wv-count { font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: 99px; background: rgba(255, 255, 255, .08); color: #f1eef8; }
 .wv-count.bump { animation: wvBump .5s cubic-bezier(.3, 1.6, .5, 1); }

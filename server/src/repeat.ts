@@ -125,3 +125,13 @@ export async function setRepeat(store: Store, u: User, e: EventRow, spec: Repeat
   const dates = spec ? await extendSeries(store, u, head, today, now) : [];
   return { event: head, dates, made: dates.length, removed, endless: Boolean(spec && !spec.count && !spec.until) };
 }
+
+/** «Сделать привычкой?» (03.12.2026, владелец): повтор плана без часа — по сути привычка. Привычка знает только дни недели
+ *  (1 — пн … 7 — вс) и конец по дате, поэтому предлагаем, только когда повтор так и выражается: каждый день или каждую
+ *  неделю по дням, без «N раз». Иначе (раз в 2 недели, раз в месяц, 10 раз) — null, план остаётся планом. */
+export function habitDaysOf(spec: RepeatSpec | null): string | null {
+  if (!spec || spec.count || spec.every !== 1) return null;
+  if (spec.kind === "day") return "1234567";
+  if (spec.kind !== "week" || !spec.days?.length) return null;
+  return [...new Set(spec.days.map((d) => (d === 0 ? 7 : d)))].sort().join("");
+}

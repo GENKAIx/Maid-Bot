@@ -2400,13 +2400,35 @@ async function repeatPlan(e, sp, time) {
     say(/нет такого адреса|404|repeat/.test(msg) ? "Сервер ещё не умеет так повторять планы — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => repeatPlan(e, sp, time), emotion: "worried", ms: 6000 });
   }
 }
+// «Сделать привычкой»: серия плана становится привычкой с теми же днями, занятия с сегодня уходят из планов (api.ts).
+// 409 — повтор уже сняли или поменяли где-то ещё: ничего не меняем, так и говорим.
+async function planToHabit(e) {
+  try {
+    const r = await maid.api("POST", `/api/events/${e.id}/habit`, {});
+    farPlans.clear();
+    maid.changed();
+    popTone(2);
+    say(`«${r.habit.title}» теперь привычка — ищите в «Привычках» ✨`, { ms: 6000, emotion: "happy" });
+    await load();
+  } catch (err) {
+    const msg = String(err?.message ?? err);
+    say(/409|не повторяется/.test(msg) ? "Этот план уже не повторяется по дням — привычкой не сделать." : /404|нет такого адреса/.test(msg)
+      ? "Сервер ещё не умеет делать из плана привычку — его нужно обновить." : `Не вышло: ${errText(msg)}`,
+    { kind: "error", retry: /409|404/.test(msg) ? null : () => planToHabit(e), emotion: "worried", ms: 6000 });
+  }
+}
 // Плашка «на сколько и по каким дням»: пупырка на каждое занятие (первое — этот план), по одной с «чпоком».
 function showSeriesMade(e, sp, at, r) {
   const all = [e.date_iso, ...r.dates];
   const total = all.length;
   const limit = 24;
   const tail = r.endless ? "дальше — сама, без конца" : `${shortDay(all[0])} — ${shortDay(all.at(-1))}`;
-  say(`Готово! «${e.title}» — ${howOften(sp, e.date_iso)}${at ? ` в ${at}` : ""} 🔁`, { ms: 10000, mood: rinaMood("plan_repeat"), emotion: "happy" });
+  // Повтор без часа — почти привычка (03.12.2026, владелец): сервер говорит habitOffer, горничная предлагает кнопками.
+  const offer = r.habitOffer
+    ? [{ text: "Сделать привычкой", run: () => planToHabit(e) }, { text: "Оставить планом", run: () => {} }]
+    : [];
+  say(`Готово! «${e.title}» — ${howOften(sp, e.date_iso)}${at ? ` в ${at}` : ""} 🔁${offer.length ? "\nБез часа это почти привычка — сделать привычкой?" : ""}`,
+    { ms: offer.length ? 30000 : 10000, buttons: offer, mood: rinaMood("plan_repeat"), emotion: "happy" });
   $("#bubbleCards").innerHTML = `<div class="course rp-made${total > 14 ? " dense" : ""}">
     <div class="c-head"><span class="c-ico">📅</span><span class="c-title">${r.endless ? `${total} ${plural(total, "занятие", "занятия", "занятий")} на 8 недель` : `${total} ${plural(total, "раз", "раза", "раз")}`}</span>
       <span class="c-score">${r.endless ? "∞" : `<b>0</b> / ${total}`}</span></div>

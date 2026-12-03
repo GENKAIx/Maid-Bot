@@ -50,7 +50,7 @@ check(/const inFeed = new Set\(sec\.next \? \[\.\.\.shown, \.\.\.loose\.plans, \
   && /soonPlans\(\[\.\.\.today, \.\.\.data\.upcoming\], data\.day, \(e\) => inFeed\.has\(e\.id\), near\)/.test(render),
   "в «Задачи» идёт не всё, чего нет в ленте сверху");
 // Проснулся план (был дальше недели) — блик и горничная говорит.
-check(/function notePlanWakes\(soon, upcoming\)[^]*?maid\.planSleeping[^]*?Вспомнила про план/.test(widget) && /notePlanWakes\(soon, data\.upcoming\)/.test(render), "проснувшийся план приходит молча");
+check(/function notePlanWakes\(soon, upcoming\)[^]*?maid\.planSleeping[^]*?Уже скоро «/.test(widget) && /notePlanWakes\(soon, data\.upcoming\)/.test(render), "проснувшийся план приходит молча");
 check(/\.filter\(\(e\) => !planDone\.has\(e\.id\)\)/.test(render), "отмеченный здесь план не уходит из «Задач» сразу");
 check(/\.\.\.soon\.map\(\(e\) => `<li class="soon-plan/.test(render) && render.indexOf("...soon.map") < render.indexOf("...(sec.tasks ? shownTasks"), "планы недели не первыми строками «Задач»");
 check(!/data-done="\$\{e\.id\}"/.test(render) && /data-plan="\$\{e\.id\}"/.test(render), "у плана галочка задачи (уйдёт в /api/tasks)");

@@ -28,7 +28,7 @@ const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
 const ShelfKey = z.enum(SHELF_KEYS as [Shelf, ...Shelf[]]);
 import { backupName, exportJson } from "./backup.ts";
 import { Push } from "./push.ts";
-import { RepeatSpec, setRepeat } from "./repeat.ts";
+import { RepeatSpec, habitDaysOf, setRepeat, specOf } from "./repeat.ts";
 import { moneyTotals, upcomingDates, yearKnown } from "./report.ts";
 import { decideTrait, profileView, saveProfile, xpOf, sameTrait, steamAvatar, traitCategory, traitView, AVATAR_MAX } from "./profile.ts";
 import { HABIT_DATA, RATE_MAX, habitButtons, planEventReminders, snoozeDayRefusal, snoozeOptions, RATE, rateDay, remindText, replanEvents as replanEventsOf, snooze, type Button, type Send } from "./scheduler.ts";
@@ -1481,7 +1481,35 @@ export function createApi(deps: ApiDeps) {
       if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
       const r = await setRepeat(store, u, e, repeat, today);
       pipeline.changed(u);
-      return r;
+      // Повтор без часа — почти привычка: виджет спросит «Сделать привычкой?» (кнопка → /habit ниже).
+      return { ...r, habitOffer: !e.time && habitDaysOf(repeat) !== null };
+    }
+
+    // «Сделать привычкой» (03.12.2026): серия плана без часа становится привычкой с теми же днями (habitDaysOf), сама серия
+    // перестаёт повторяться, её занятия с сегодняшнего дня убираются (status deleted, как при отмене повтора), прошедшие остаются.
+    // Повтор уже сняли или он не выражается днями недели — 409, ничего не меняется.
+    const evHabit = p.match(/^\/api\/events\/(\d+)\/habit$/);
+    if (m === "POST" && evHabit) {
+      const e = await store.event(Number(evHabit[1]));
+      if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
+      const head = e.series != null ? await store.event(e.series) : e;
+      const spec = head ? specOf(head.repeat, head.date_iso) : null;
+      const days = habitDaysOf(spec);
+      if (!head || !days || head.status === "deleted") throw new HttpError(409, "этот план уже не повторяется по дням недели");
+      const start = head.date_iso > today ? head.date_iso : today;
+      const row = { title: head.title, days, times: "[]", start_date: start, end_date: spec?.until ?? null, per_day: 1 };
+      const id = await store.addHabit({ user_id: u.id, ...row, message_id: null });
+      // Прошедшие занятия серии остаются как были (история); с сегодняшнего — убираются, повтор снимается.
+      let removed = 0;
+      for (const x of await store.allEvents(u.id)) {
+        if ((x.id !== head.id && x.series !== head.id) || x.date_iso < today || x.status !== "active") continue;
+        await store.updateEvent(x.id, { status: "deleted" });
+        await store.cancelReminders("event", x.id);
+        removed++;
+      }
+      await store.updateEvent(head.id, { repeat: "" });
+      pipeline.changed(u);
+      return { habit: (await store.habit(id))!, removed };
     }
 
     // Копия плана на другой день (перетащили карточку плана на день в полосе виджета): то же время, длительность, описание.

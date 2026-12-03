@@ -74,7 +74,7 @@ function planTag(e) {
   return `<span class="due" title="План: ${esc(humanDay(e.date_iso))}${e.time ? ` в ${esc(e.time)}` : ""}">${esc(e.time ? `${d} ${e.time}` : d)}</span>`;
 }
 // План проснулся (решение 57): вчера был дальше TASK_WAKE дней, сегодня встал в «Задачи» — блик, как у задачи, и горничная
-// говорит «Вспомнила про план …». Кто спал — в localStorage («maid.planSleeping»), так видно и после перезапуска.
+// говорит «Уже скоро «…» — через 7 дней» (не «вспомнила»: про план не забывали, просто он близко). Кто спал — в localStorage («maid.planSleeping»), так видно и после перезапуска.
 const planWokeAt = new Map(); // id плана → когда проснулся
 function notePlanWakes(soon, upcoming) {
   const sleeping = (upcoming ?? []).filter((e) => !e.repeat && e.series == null && daysFrom(data.day, e.date_iso) > TASK_WAKE);
@@ -88,8 +88,8 @@ function notePlanWakes(soon, upcoming) {
   popTone(6);
   reactEv("task_woke");
   say(woke.length > 1
-    ? `Подошли планы: ${woke.map((e) => `«${e.title}»`).join(", ")} — уже на этой неделе ⏰`
-    : `Вспомнила про план «${woke[0].title}» — ${dueWhen(woke[0].date_iso)} ⏰`, { ms: 8000 });
+    ? `Уже скоро: ${woke.map((e) => `«${e.title}»`).join(", ")} — на этой неделе ⏰`
+    : `Уже скоро «${woke[0].title}» — ${dueWhen(woke[0].date_iso)} ⏰`, { ms: 8000 });
 }
 const planWokeFresh = (e) => Date.now() - (planWokeAt.get(e.id) ?? 0) < WAKE_SHOW;
 function noteWakes(awake, later) {
@@ -2090,7 +2090,7 @@ function render() {
   // из следующих дней в пределах NEXT_WINDOW ч. Ближайший, если до него не больше HERO_FAR мин или он идёт, — первой строкой
   // крупнее (решение 52, без плашки): название, справа час, под ним «через 44 мин» / «сейчас» и полоска до начала; дальше
   // HERO_FAR — первой строкой ленты с тихим «через 9 ч». Остальные — лентой «● 16:00 Название», без подписи дня. Всего до
-  // cfg.nextCount. Планы недели вне суток — в «Задачах» (решение 57, soonPlans). Щелчок — панель планов на этот день.
+  // ограничения на число строк нет (настройка «Ближайшие планы» убрана 03.12.2026). Планы недели вне суток — в «Задачах» (решение 57, soonPlans). Щелчок — панель планов на этот день.
   // Важных дат в ленте нет: значок в шапке (holChip), в сам день — «🎂 сегодня» там же.
   // Дела дня без времени (dayLoose) — планы без часа и задачи со сроком «сегодня» — в конце планов дня, сверх cfg.nextCount:
   // пустая точка-колечко, без часа и без галочки; ✓ справа при наведении (задача — сделано, план — состоялся), ПКМ — меню.
@@ -2098,7 +2098,7 @@ function render() {
   const loose = dayLoose(data.events, sec.next ? data.tasks : [], data.day, doneNow);
   const week = data.upcoming.filter((e) => daysFrom(data.day, e.date_iso) <= 6);
   const nextDays = week.filter((e) => e.time && minutesUntil(e) <= NEXT_WINDOW * 60);
-  const shown = [...today, ...nextDays].slice(0, cfg.nextCount);
+  const shown = [...today, ...nextDays]; // без лимита строк (03.12.2026, владелец): всё, что в сутках, — в ленте
   $("#next").dataset.day = (shown[0] ?? week[0])?.date_iso ?? "";
   const inMin = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`);
   const inHours = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч`);

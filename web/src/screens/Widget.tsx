@@ -558,8 +558,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
               {s.next !== false && <div className="wv-next">
                 <div className="wv-rows">
                 <div className="wv-row wv-hero"><i /><b>11:30</b><span><span>Врач</span><em>через 50 мин</em></span></div>
-                {p.nextCount > 1 && <>{EX_PLANS.slice(1, p.nextCount).map(([t, w, c]) => <div key={t} className="wv-row" style={{ "--c": c } as CSSProperties}><i /><b>{t}</b><span>{w}</span></div>)}</>}</div>
-                <div className="wv-later">Дальше: завтра · 08:00 Спорт</div>
+                {EX_PLANS.slice(1).map(([t, w, c]) => <div key={t} className="wv-row" style={{ "--c": c } as CSSProperties}><i /><b>{t}</b><span>{w}</span></div>)}</div>
               </div>}
               {s.habits !== false && <>
                 <h4>Привычки · {hDone.length}/{habits.length}</h4>
@@ -747,9 +746,6 @@ export function Widget() {
           {SECTIONS.map(([k, name]) => (
             <Setting key={k} title={name} side={<Toggle label={name} on={p.sections[k] !== false} set={(on) => save({ sections: { [k]: on } })} />} />
           ))}
-          <Setting title="Ближайшие планы" hint="Сколько строк над задачами"
-            side={<Segment label="Ближайшие планы" value={p.nextCount} onPick={(nextCount) => save({ nextCount })} {...peekOf("nextCount", "Ближайшие планы", "none")}
-              options={[[1, "1 строка"], [3, "3 строки"], [5, "5 строк"]]} />} />
           <Setting title="Планы дня рядом с горничной" hint="Выезжают слева, когда планы меняются или их смотрят"
             side={<Segment label="Планы дня" value={p.plans} onPick={(plans) => { void save({ plans }); play("plans"); }} {...peekOf("plans", "Планы дня", "plans")}
               options={[["list", "Список"], ["off", "Нет"]]} />} />
