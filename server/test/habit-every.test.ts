@@ -98,3 +98,53 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.equal(h.days, "14");
   });
 }
+
+// Окно «Изменить привычку» и «+ Привычка» на сайте (решение 61): всё, что раньше умела только горничная, — руками.
+test("POST /api/habits — новая привычка циклом; POST /api/habits/:id — дни, срок, начало; отмена; срок раньше начала — 400", async () => {
+  const { createApi } = await import("../src/api.ts");
+  const { hashPassword } = await import("../src/auth.ts");
+  const { dayKey, addDays } = await import("../src/time.ts");
+  const store = await Store.open(":memory:");
+  const u = await store.ensureUser("100", "Тест", TZ);
+  await store.updateUser(u.id, { login: "owner", password_hash: await hashPassword("secret-pass-1") });
+  const today = dayKey(new Date(), TZ);
+  const pipe = new Pipeline(store, async () => "{}");
+  const server = createApi({ store, pipeline: pipe }).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`;
+  const call = async (path: string, body: unknown, token?: string) => {
+    const r = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+  };
+  try {
+    const token = (await call("/api/login", { login: "owner", password: "secret-pass-1", label: "test" })).json.token as string;
+    const made = await call("/api/habits", { title: "Пылесосить", every: 2, times: ["15:00"], per_day: 1 }, token);
+    assert.equal(made.status, 200);
+    const id = made.json.id as number;
+    let h = (await store.habit(id))!;
+    assert.equal(h.every, 2);
+    assert.equal(h.start_date, today);
+    assert.equal(h.times, '["15:00"]');
+    assert.ok(made.json.undo, "добавление отменяется");
+
+    // По пн и чт, срок — через месяц: цикл снят, дни и срок записаны.
+    const end = addDays(today, 30);
+    assert.equal((await call(`/api/habits/${id}`, { every: 1, days: "41", end_date: end }, token)).status, 200);
+    h = (await store.habit(id))!;
+    assert.deepEqual([h.every, h.days, h.end_date], [1, "14", end]);
+    // Обратно цикл 3 у уже идущей — от сегодня; начало прежнее.
+    const back = await call(`/api/habits/${id}`, { every: 3 }, token);
+    h = (await store.habit(id))!;
+    assert.equal(h.every, 3);
+    assert.equal(h.start_date, today);
+    // Отмена правки — снова пн и чт.
+    await pipe.undo(u, back.json.undo as number);
+    h = (await store.habit(id))!;
+    assert.deepEqual([h.every, h.days], [1, "14"]);
+    // Срок раньше начала — 400, ничего не меняется.
+    assert.equal((await call(`/api/habits/${id}`, { end_date: addDays(today, -5) }, token)).status, 400);
+    assert.equal((await store.habit(id))!.end_date, end);
+    assert.equal((await call("/api/habits", { title: "X", start_date: today, end_date: addDays(today, -1) }, token)).status, 400);
+  } finally {
+    server.close();
+  }
+});

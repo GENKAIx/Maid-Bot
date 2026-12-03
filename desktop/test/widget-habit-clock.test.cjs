@@ -60,5 +60,9 @@ check(!/at_time/.test(pick(/\nfunction habitTmHtml\([^]*?\n\}/)), "время о
 // Щелчок по привычке не своего дня — та же страница «Привычки», что и у обычной (03.12.2026: «не кидает в полную версию»).
 check(/closest\("li\.habit\.later"\)[^]{0,200}laterRow\?\.dataset\.later[^]{0,200}maid\.openSection\(`\/habits\?h=/.test(widget), "строка не своего дня не открывает привычку на сайте");
 
+// «Изменить…» в меню привычки — окно на сайте (решение 61); main пропускает «&edit=1».
+check(/item\("edit", "⚙ Изменить…/.test(widget) && /act === "edit"\) return maid\.openSection\(`\/habits\?h=\$\{h\.id\}&edit=1`\)/.test(widget), "нет «Изменить…» в меню привычки");
+check(require("fs").readFileSync(require("path").join(__dirname, "../src/main.js"), "utf8").includes("(&edit=1)?)?$/.test(String(p))"), "main.js не пропускает /habits?h=…&edit=1");
+
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

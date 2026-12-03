@@ -146,7 +146,7 @@ export function habitFinished(h: Pick<HabitRow, "status" | "end_date" | "finishe
 export const habitBefore = (h: HabitRow) => ({
   status: h.status, title: h.title, end_date: h.end_date, finished_at: h.finished_at ?? null, quiet: h.quiet ?? 0, times: h.times,
   per_day: perDayOf(h),
-  days: h.days, every: everyOf(h), every_from: h.every_from ?? null,
+  days: h.days, every: everyOf(h), every_from: h.every_from ?? null, start_date: h.start_date,
 });
 
 /** Закончить вручную (сайт, виджет, чат — одна логика): конец — сегодня, если сегодня уже отмечена, иначе вчера; не раньше начала
@@ -230,7 +230,8 @@ export async function habitMonth(store: Store, u: User, month: string, today = d
         amount: m?.amount == null ? null : Number(m.amount), unit: m?.unit ?? "", ...markTime(m, u.tz),
       });
     }
-    return { ...h, per_day: need, times: timesOf(h), days };
+    // week — строка расписания (дни недели): days здесь уже клетки месяца; нужна окну «Изменить привычку».
+    return { ...h, per_day: need, times: timesOf(h), days, week: h.days };
   });
 }
 

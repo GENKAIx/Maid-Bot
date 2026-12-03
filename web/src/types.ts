@@ -143,6 +143,8 @@ export interface HabitMonthRow {
   /** Цикл (03.12.2026): раз в сколько дней от every_from (нет — от start_date); 1 — по дням недели. */
   every?: number;
   every_from?: string | null;
+  /** Строка расписания «135» (в ответе месяца days — уже клетки). */
+  week?: string;
   days_: never;
 }
 export interface HabitMonth {

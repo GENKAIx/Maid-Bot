@@ -490,13 +490,9 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .hg-bell { border: none; background: transparent; padding: 4px 8px; border-radius: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .hg-bell:hover, .hg-bell.on { color: var(--accent); background: var(--accent-soft); }
 /* Время напоминаний и «раз в день» — под верхней строкой раскрытой привычки. */
-.hg-times { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .hg-time { display: inline-flex; align-items: center; gap: 2px; }
 .hg-time input { width: auto; padding: 4px 6px; }
 .hg-time .ghost { padding: 2px 6px; }
-.hg-per { display: inline-flex; align-items: center; gap: 6px; }
-.hg-per input { width: 4.2em; padding: 4px 6px; }
-.hg-times-hint { flex-basis: 100%; }
 @media (max-width: 720px) {
   .habit-grid { grid-template-columns: var(--hg-narrow); min-width: 0; width: max-content; }
   .hg-title { padding: 0 6px 0 8px; gap: 5px; }
@@ -1703,6 +1699,25 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .sheet-text p { margin: 0 0 8px; }
 .sheet-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .sheet-acts button { min-height: 40px; }
+/* Окно «Изменить привычку» / «Новая привычка» (решение 61): поля столбиком, подпись над полем, дни — чипы, цикл — число. */
+.he-form { display: flex; flex-direction: column; gap: 14px; }
+.he-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.he-l { font-size: 12px; font-weight: 700; color: var(--muted); }
+.he-field .segment { align-self: flex-start; }
+.he-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.he-days .chip-btn { min-width: 40px; min-height: 32px; }
+.he-cycle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+.he-cycle input, .he-per input { width: 4.2em; padding: 5px 8px; }
+.he-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.he-row .he-field { flex: 1 1 140px; }
+.he-x { padding: 6px 8px; }
+.he-check { display: inline-flex; align-items: center; gap: 8px; }
+.he-check input { width: auto; }
+.he-times { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.he-per { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+.he-per .he-l { flex-basis: 100%; }
+.he-msg { margin: 0; color: var(--muted); }
+.he-msg.bad { color: var(--red); }
 @media (max-width: 760px) {
   .sheet-scrim { align-items: flex-end; }
   .sheet { height: auto; max-height: 85vh; border-left: 0; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; padding-bottom: max(22px, env(safe-area-inset-bottom)); }

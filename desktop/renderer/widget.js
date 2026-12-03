@@ -4163,6 +4163,7 @@ function openHabitMenu(h, li, x, y) {
     + `<hr>`
     + item("rename", "✎ Переименовать")
     + (h.quiet ? item("loud", "🔔 С напоминаниями") : item("quiet", "🔕 Без напоминаний"))
+    + item("edit", "⚙ Изменить… (дни, цикл, срок)")
     + `<hr>`
     + item("finish", "⏸ Закончить привычку")
     + item("delete", "× Удалить привычку");
@@ -4172,6 +4173,8 @@ function openHabitMenu(h, li, x, y) {
     if (!act) return;
     closePlanMenu();
     if (act === "rename") return openRename({ habit: true, id: h.id, title: h.title }, li);
+    // Дни, цикл «через день», начало и срок — окно «Изменить привычку» на сайте (решение 61).
+    if (act === "edit") return maid.openSection(`/habits?h=${h.id}&edit=1`);
     if (act === "unmark") return unmarkHabitDay(h);
     if (act === "step+" || act === "step-") return stepHabit(h, act === "step+" ? 1 : -1, li.querySelector(".mark[data-habit]"));
     if (act === "done" || act === "skip") return markHabitDay(h, act === "done" ? "done" : "skipped");

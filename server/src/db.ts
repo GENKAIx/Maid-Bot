@@ -2105,7 +2105,7 @@ export class Store {
    *  по новой норме (markNeed), прошлые «сделано» остаются сделанными; норма меньше — прошлый неполный день, где отмечено уже не
    *  меньше новой нормы, становится «сделано» (иначе клетка «5/3» не закрывается). Возвращает строки отметок до пересчёта — их пишут
    *  в журнал отмены (habit_marks), чтобы «Отменить» вернуло их точно, в какой бы день ни отменяли. Норма та же — ничего не трогает. */
-  async updateHabit(id: number, patch: Partial<Pick<HabitRow, "title" | "days" | "times" | "end_date" | "status" | "quiet" | "finished_at" | "per_day" | "every" | "every_from">>, today?: string): Promise<MarkRow[]> {
+  async updateHabit(id: number, patch: Partial<Pick<HabitRow, "title" | "days" | "times" | "start_date" | "end_date" | "status" | "quiet" | "finished_at" | "per_day" | "every" | "every_from">>, today?: string): Promise<MarkRow[]> {
     const was = patch.per_day !== undefined && today ? await this.habit(id) : undefined;
     for (const [k, v] of Object.entries(patch)) await this.run(`UPDATE habits SET ${k} = ? WHERE id = ?`, v as never, id);
     const need = patch.per_day;

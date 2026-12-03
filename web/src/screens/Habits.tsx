@@ -2,11 +2,11 @@ import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, 
 import { get, post } from "../api";
 import { Card, Empty, Spinner } from "../components";
 import { WEEKDAYS, addMonths, monthTitle, plainReply, shortDay, todayKey } from "../format";
-import { prefill } from "../Composer";
 import { navigate } from "../router";
 import { cellFill, cellKind, clickMark, daysText, everyText, fireTier, monthTally, perDayText, scheduleFrom, timesText } from "../habitpanel";
 import { cellTitle, daysBetween, finishedSummary, habitPlace } from "../habitview";
 import type { HabitFinished, HabitMarkReply, HabitMonth } from "../types";
+import { HabitEditSheet } from "./HabitEdit";
 import { HabitStatsPanel } from "./HabitStats";
 
 // Привычки (27.11.2026 — макет «Привычки: месяц сеткой», цвета — зелёный и красный с 28.11.2026, в сделанных клетках ✓): сетка месяца (строка — привычка, столбец — день),
@@ -33,7 +33,6 @@ function scheduleWords(days: string | null): string {
   if (days === "67") return "по выходным";
   return days.split("").map((c) => WEEK_SHORT[Number(c) - 1]).join(", ");
 }
-const NEW_HABIT = "каждый день ";
 const HINT = "Наведите или коснитесь клетки, чтобы увидеть день. Щелчок отмечает (у ×N — ещё одна отметка), правый клик или долгое нажатие убирает последнюю.";
 /** Раскрыты ли «Завершённые» — запоминается в браузере. */
 const DONE_OPEN_KEY = "maid.habitsDone";
@@ -79,12 +78,15 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
   const current = month ?? today.slice(0, 7);
   const [data, setData] = useState<HabitMonth | null>(null);
   const [error, setError] = useState("");
+  // Окно «Изменить привычку» (решение 61): id привычки, -1 — новая («+ Привычка»), null — закрыто.
   const [editing, setEditing] = useState<number | null>(null);
   const [stats, setStats] = useState<number | null>(null);
   const [flash, setFlash] = useState<number | null>(null);
   const info = useRef<(t: string) => void>(() => {});
   const setInfo = (t: string) => info.current(t);
   const want = useRef(habitFromSearch(location.search));
+  // «?edit=1» (виджет: правый щелчок → «Изменить…») — сразу открыть окно «Изменить привычку».
+  const wantEdit = useRef(new URLSearchParams(location.search).get("edit") === "1");
   // Завершённую по «?h=» прокрутить, когда «Завершённые» и её статистика уже раскрыты в DOM (эффект ниже по doneOpen/doneStats).
   const scrollDone = useRef<number | null>(null);
   const [doneOpen, setDoneOpen] = useState(readDoneOpen);
@@ -228,6 +230,8 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
     if (place !== "grid") return;
     setStats(id);
     setFlash(id);
+    if (wantEdit.current) setEditing(id);
+    wantEdit.current = false;
     requestAnimationFrame(() => document.querySelector(`[data-habit-row="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
     const t = setTimeout(() => setFlash(null), 2600);
     return () => clearTimeout(t);
@@ -263,7 +267,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
 
       <div className="hg-sum">
         {isNow && data.today.length > 0 && <span>Сегодня сделано <b>{doneToday} из {data.today.length}</b></span>}
-        <button className="ghost hg-add" onClick={() => prefill(NEW_HABIT)} title="Напишите в строке ввода, что и когда: «каждый день в 8:00 зарядка», «по будням читать 20 минут до конца года»">+ Привычка</button>
+        <button className="ghost hg-add" onClick={() => setEditing(-1)} title="Новая привычка: название, дни или цикл «через день», срок, напоминания. Можно и словами горничной: «каждый день в 8:00 зарядка»">+ Привычка</button>
       </div>
 
       {note && (
@@ -381,12 +385,13 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                                 </span>
                               ))}
                               <button
-                                className={`hg-bell ${editing === h.id ? "on" : ""}`} aria-expanded={editing === h.id}
-                                onClick={() => setEditing(editing === h.id ? null : h.id)}
-                                title={h.quiet ? "Без напоминаний" : `Напомнит в ${shown.join(", ")}${h.times.length ? "" : " (общее время из «Настроек»)"}${shown.some((t) => t >= ask.last) ? "" : `; не отметите — ещё раз в ${ask.last}`}. Щелчок — изменить время и сколько раз в день`}
+                                className={`hg-bell ${editing === h.id ? "on" : ""}`} aria-haspopup="dialog"
+                                onClick={() => setEditing(h.id)}
+                                title={h.quiet ? "Без напоминаний" : `Напомнит в ${shown.join(", ")}${h.times.length ? "" : " (общее время из «Настроек»)"}${shown.some((t) => t >= ask.last) ? "" : `; не отметите — ещё раз в ${ask.last}`}. Щелчок — изменить привычку`}
                               >
                                 {h.quiet ? "🔕 без напоминаний" : `🔔 ${shown.join(", ")}`}
                               </button>
+                              <button className="hg-bell" aria-haspopup="dialog" onClick={() => setEditing(h.id)} title="Изменить: название, дни или цикл, начало и срок, напоминания, сколько раз в день">✎ Изменить</button>
                               <button className="hg-bell" disabled={busy === h.id} onClick={() => edit(h, { finish: true })} title="Завершить привычку: уйдёт из сетки в «Завершённые» со всеми отметками" aria-label="Завершить привычку">
                                 🏁
                               </button>
@@ -395,9 +400,6 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                               </button>
                             </div>
                           </div>
-                          {editing === h.id && (
-                            <HabitTimes id={h.id} times={h.times} quiet={!!h.quiet} perDay={per} ask={ask} onDone={() => { setEditing(null); onChanged(); }} onCancel={() => setEditing(null)} />
-                          )}
                         </>
                       }
                     />,
@@ -423,6 +425,18 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
           </details>
         </Card>
       )}
+      {editing !== null && (() => {
+        const h = editing > 0 ? data.habits.find((x) => x.id === editing) : undefined;
+        if (editing > 0 && !h) return null;
+        return (
+          <HabitEditSheet
+            key={editing} id={h?.id} today={today} ask={data.ask ?? { first: "12:00", last: "23:00" }}
+            habit={h && { title: h.title, week: h.week, every: h.every, start_date: h.start_date, end_date: h.end_date, times: h.times, quiet: h.quiet, per_day: h.per_day }}
+            onSaved={(text, undo) => { setEditing(null); say({ text, ...(undo ? { undo } : {}) }); onChanged(); }}
+            onClose={() => setEditing(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -445,56 +459,3 @@ function FinishedRow({ f, open, busy, version, onStats, onReopen }: {
   );
 }
 
-/** Время напоминаний и «раз в день» одной привычки — под верхней строкой раскрытой привычки. Пусто — общее время из «Настроек». */
-function HabitTimes({ id, times, quiet, perDay, ask, onDone, onCancel }: {
-  id: number; times: string[]; quiet: boolean; perDay: number; ask: { first: string; last: string }; onDone: () => void; onCancel: () => void;
-}) {
-  const [list, setList] = useState<string[]>(quiet ? [] : times.length ? times : [ask.first]);
-  const [per, setPer] = useState(String(perDay));
-  const [busy, setBusy] = useState(false);
-  const [fail, setFail] = useState("");
-  const valid = list.filter((t) => /^\d\d:\d\d$/.test(t));
-  const n = Number(per);
-  const perOk = Number.isInteger(n) && n >= 1 && n <= 12;
-  // per_day — только если поменяли (сервер пересчитает сегодняшнюю отметку, прошлые дни — как были).
-  const perPatch = perOk && n !== perDay ? { per_day: n } : {};
-  // Все времена убраны — «Сохранить» выключает напоминания у этой привычки.
-  const off = list.length === 0;
-  async function save(next: string[], general = false) {
-    setBusy(true);
-    setFail("");
-    try {
-      // Пустой список крестиками — без напоминаний; время или «Как в настройках» — напоминания снова включены.
-      await post(`/api/habits/${id}`, { ...(off && !general ? { times: [], quiet: true } : quiet ? { times: next, quiet: false } : { times: next }), ...perPatch });
-      onDone();
-    } catch (e) {
-      setFail((e as Error).message);
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="hg-times">
-      {!off && <span className="muted small">Напомнить в</span>}
-      {list.map((t, i) => (
-        <span key={i} className="hg-time">
-          <input type="time" value={t} onChange={(e) => setList(list.map((x, j) => (j === i ? e.target.value : x)))} aria-label={`Время ${i + 1}`} />
-          <button className="ghost" onClick={() => setList(list.filter((_, j) => j !== i))} aria-label="Убрать время" title="Убрать время">×</button>
-        </span>
-      ))}
-      {off && <span className="small">🔕 без напоминаний</span>}
-      {list.length < 4 && <button className="ghost" onClick={() => setList([...list, list.at(-1) ?? ask.first])}>{off ? "+ время" : "+ ещё время"}</button>}
-      <label className="hg-per small">
-        <input type="number" min={1} max={12} step={1} value={per} onChange={(e) => setPer(e.target.value)} aria-invalid={!perOk} />
-        раз в день
-      </label>
-      <span className="grow" />
-      <button className="primary" disabled={busy || !perOk || (!off && !valid.length)} onClick={() => save(valid)}>Сохранить</button>
-      {(times.length > 0 || quiet) && <button className="ghost" disabled={busy || !perOk} onClick={() => save([], true)} title={`${ask.first} и ${ask.last} — меняется в «Настройках»`}>Как в настройках</button>}
-      <button className="ghost" disabled={busy} onClick={onCancel}>Отмена</button>
-      <span className="muted small hg-times-hint">
-        {off ? "Горничная не будет спрашивать про эту привычку — отмечайте сами. «+ время» вернёт напоминания." : <>{quiet && "Сейчас напоминаний нет — «Сохранить» их включит. "}Не отметите — спросит ещё раз в {ask.last}. Общее время — в «Настройках».</>}
-        {" "}«Раз в день» больше 1 — клетка заполняется по отметкам («5/8»); новая норма — с сегодняшнего дня.{fail && <b style={{ color: "var(--red)" }}> {fail}</b>}
-      </span>
-    </div>
-  );
-}

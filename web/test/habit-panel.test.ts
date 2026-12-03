@@ -256,7 +256,8 @@ test("страница: клетки, ×N, минус отметка, раскр
   assert.match(src, /step: -1, day: x\.day/);
   assert.match(src, /aria-expanded=\{opened\}/);
   assert.match(src, /×\{per\}/);
-  assert.match(src, /per_day: n/, "поле «раз в день» шлёт per_day");
+  // «Раз в день» — в окне «Изменить привычку» (решение 61).
+  assert.match(readFileSync(new URL("../src/habitform.ts", import.meta.url), "utf8"), /per_day: intIn\(f\.perDay, 1, 12\)/, "поле «раз в день» шлёт per_day");
   const panel = readFileSync(new URL("../src/screens/HabitStats.tsx", import.meta.url), "utf8");
   for (const t of ["Во сколько отмечали", "По отметкам", "Сутки целиком", "Серия", "Сутки", "Дни недели", "Год по месяцам", "Отклик на напоминание", "Ритм дня", "Рина заметила"]) assert.ok(panel.includes(t), t);
   const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");

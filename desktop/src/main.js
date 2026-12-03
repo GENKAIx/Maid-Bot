@@ -1168,7 +1168,7 @@ ipcMain.handle("look:keep", (e, set) => {
 // «/habits?h=12» — щелчок по названию привычки в виджете: страница привычек со статистикой этой привычки.
 ipcMain.on("open-section", (e, p) => {
   if (clientOfWin(e.sender) === "widget") countUse(p === "/widget" ? "widget.settings" : "widget.section");
-  if (!/^\/[\w\/-]*(\?h=\d+)?$/.test(String(p)) || !/^https?:\/\//.test(settings.server)) return showMain();
+  if (!/^\/[\w\/-]*(\?h=\d+(&edit=1)?)?$/.test(String(p)) || !/^https?:\/\//.test(settings.server)) return showMain();
   showMain();
   mainWin?.loadURL(settings.server.replace(/\/$/, "") + p);
 });

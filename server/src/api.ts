@@ -13,10 +13,10 @@ import { adminAudience, adminFeatures, adminHealth, adminOverview, adminPayments
 import { cachedAnalytics, parseAnalyticsQuery } from "./admin-analytics.ts";
 import { acceptUsage, countFeature, countPersona, featureClient, USAGE_MAX_KEYS } from "./feature-events.ts";
 import { featureOfApi } from "./feature-list.ts";
-import type { DateRow, Store, UsageRow, User } from "./db.ts";
+import type { DateRow, HabitRow, Store, UsageRow, User } from "./db.ts";
 import { ActivityInput, IconsInput, iconKey, recordActivity } from "./activity.ts";
 import { ALBUM, albumOf, albumSee } from "./album.ts";
-import { dayCount, finishedHabits, finishPatch, habitBefore, habitMonth, habitsLater, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, reopenPatch } from "./habits.ts";
+import { dayCount, everyOf, finishedHabits, finishPatch, habitBefore, habitMonth, habitsLater, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, reopenPatch } from "./habits.ts";
 import { MAID_EYES, MAID_HAIR } from "./look.ts";
 import { historyOf, NOTICE_KINDS, NOTICES_KEEP } from "./notices.ts";
 import { NOTE_TEXT_MAX, NOTE_TITLE_MAX, RATED_SHELVES, SHELF_KEYS, SHELVES, noteCounts, sameNote, type Shelf } from "./notes.ts";
@@ -1617,6 +1617,30 @@ export function createApi(deps: ApiDeps) {
     // со всеми отметками; уже завершённую — не трогает, undo null), reopen — «↺ Вернуть» из «Завершённых» (reopenPatch),
     // status stopped — удалить (пропадает отовсюду, отметки в базе остаются); times — время напоминаний (пусто — общее из настроек:
     // habit_first и habit_last). Всё через журнал отмены.
+    // Новая привычка из окна «+ Привычка» (03.12.2026): всё задано руками, без разбора моделью. Отменяется («↩ Отменить»).
+    if (m === "POST" && p === "/api/habits") {
+      const b = parseBody(z.object({
+        title: z.string().trim().min(1).max(200),
+        times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "время ЧЧ:ММ")).max(4).optional(), quiet: z.boolean().optional(),
+        per_day: z.number().int().min(1).max(12).optional(),
+        ...HabitPlan,
+      }), await readJson(req));
+      const start = b.start_date ?? today;
+      if (b.end_date && b.end_date < start) throw new HttpError(400, "срок раньше начала");
+      const every = b.every ?? 1;
+      const days = every > 1 ? "1234567" : b.days ?? "1234567";
+      const row = {
+        title: b.title, days, every, every_from: null, start_date: start, end_date: b.end_date ?? null,
+        times: JSON.stringify([...new Set(b.times ?? [])].sort()), quiet: b.quiet ? 1 : 0, per_day: b.per_day ?? 1,
+      };
+      let id = 0;
+      const undo = await pipeline.manual(u, `＋ ${b.title}`, async (log) => {
+        id = await store.addHabit({ user_id: u.id, ...row, message_id: null });
+        await log("habits", id, { status: "deleted" });
+      });
+      return { ...(await store.habit(id)), undo };
+    }
+
     const habitEdit = p.match(/^\/api\/habits\/(\d+)$/);
     if (m === "POST" && habitEdit) {
       const b = parseBody(z.object({
@@ -1625,10 +1649,13 @@ export function createApi(deps: ApiDeps) {
         reopen: z.literal(true).optional(), status: z.enum(["active", "stopped"]).optional(),
         // Сколько раз в день (шаг 42): сегодняшняя отметка пересчитывается, прошлые дни — как были.
         per_day: z.number().int().min(1).max(12).optional(),
+        // Окно «Изменить привычку» (03.12.2026): расписание (дни недели или цикл every), начало и срок.
+        ...HabitPlan,
       }), await readJson(req));
       const h = await store.habit(Number(habitEdit[1]));
       if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
-      if (!b.title && b.quiet === undefined && !b.times && !b.finish && !b.reopen && !b.status && b.per_day === undefined) throw new HttpError(400, "нужно title, quiet, times, finish, reopen, status или per_day");
+      const plan = habitPlanPatch(h, b, today);
+      if (!b.title && b.quiet === undefined && !b.times && !b.finish && !b.reopen && !b.status && b.per_day === undefined && !Object.keys(plan).length && !planAsked(b)) throw new HttpError(400, "нужно title, quiet, times, finish, reopen, status, per_day, days, every, start_date или end_date");
       const finish = b.finish ? await finishPatch(store, h, today) : null;
       const patch = {
         ...(b.title ? { title: b.title } : {}),
@@ -1638,6 +1665,7 @@ export function createApi(deps: ApiDeps) {
         ...(b.reopen ? reopenPatch(h, today) : {}),
         ...(b.status ? { status: b.status } : {}),
         ...(b.per_day !== undefined && b.per_day !== perDayOf(h) ? { per_day: b.per_day } : {}),
+        ...plan,
       };
       // Завершить уже завершённую — ничего не делать (и не писать в журнал): повтор не продлевает срок.
       if (!Object.keys(patch).length) return { ...h, undo: null };
@@ -1882,4 +1910,33 @@ export function usageReport(rows: UsageRow[], n: number, month: UsageSum, today 
   const rank = <K extends string>(m: Map<string, UsageSum>, key: K) =>
     [...m].map(([k, v]) => ({ [key]: k, ...v }) as Record<K, string> & UsageSum).sort((a, b) => b.cost - a.cost || b.calls - a.calls);
   return { from: days[0].day, to: today, days, total, kinds: rank(kinds, "kind"), models: rank(models, "model"), month };
+}
+
+/** Расписание привычки в теле запроса (окно «Изменить привычку», «+ Привычка»): дни недели «135», цикл every (2 — через день),
+ *  начало и срок (null — без срока). */
+const HabitPlan = {
+  days: z.string().regex(/^[1-7]{1,7}$/, "дни недели цифрами 1–7").optional(),
+  every: z.number().int().min(1).max(30).optional(),
+  start_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").optional(),
+  end_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").nullable().optional(),
+};
+const planAsked = (b: { days?: string; every?: number; start_date?: string; end_date?: string | null }) =>
+  b.days !== undefined || b.every !== undefined || b.start_date !== undefined || b.end_date !== undefined;
+/** Что поменять в расписании привычки: только то, что отличается. Цикл, поставленный идущей привычке, считается с сегодня
+ *  (every_from, как правка из чата); до начала — от дня начала. Срок раньше начала — 400. */
+function habitPlanPatch(h: HabitRow, b: { days?: string; every?: number; start_date?: string; end_date?: string | null }, today: string): Partial<HabitRow> {
+  const out: Partial<HabitRow> = {};
+  const start = b.start_date ?? h.start_date;
+  const end = b.end_date !== undefined ? b.end_date : h.end_date;
+  if (end && end < start) throw new HttpError(400, "срок раньше начала");
+  if (b.start_date !== undefined && b.start_date !== h.start_date) out.start_date = b.start_date;
+  if (b.end_date !== undefined && b.end_date !== h.end_date) out.end_date = b.end_date;
+  const every = b.every ?? everyOf(h);
+  const days = every > 1 ? "1234567" : [...new Set((b.days ?? h.days).split(""))].sort().join("");
+  if (every !== everyOf(h)) {
+    out.every = every;
+    out.every_from = every > 1 && start < today ? today : null;
+  }
+  if (days !== h.days) out.days = days;
+  return out;
 }
