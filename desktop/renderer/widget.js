@@ -54,6 +54,22 @@ function dueTag(t) {
     : n > 1 && n < 7 ? WD_SHORT[wdOf(t.due_date)] : `${d} ${MONTH_SHORT[m - 1]}`;
   return `<span class="due${n < 0 ? " over" : n === 0 ? " today" : ""}" title="Срок: ${esc(humanDay(t.due_date))}">${esc(text)}</span>`;
 }
+// Одна запись — дальше решает виджет (решение 57, 03.12.2026): план на ближайшие TASK_WAKE дней, которого нет в ленте сверху
+// (без часа или со временем дальше суток), стоит в «Задачах» первыми строками с меткой «завтра 15:00» / «пт». Дальше
+// TASK_WAKE дней — нигде, кроме своего дня в панели планов: появится сам за неделю. Повторы (серии) сюда не идут — их каждый
+// день было бы видно. inFeed(e) — план уже в ленте сверху. upcoming — только активные с сервера: отмеченное или удалённое
+// где-то ещё при следующем опросе уходит само.
+function soonPlans(upcoming, day, inFeed) {
+  return (upcoming ?? []).filter((e) => {
+    const n = daysFrom(day, e.date_iso);
+    return n >= 1 && n <= TASK_WAKE && (!e.status || e.status === "active") && !e.repeat && e.series == null && !inFeed(e);
+  });
+}
+function planTag(e) {
+  const n = daysFrom(data.day, e.date_iso);
+  const d = n === 1 ? "завтра" : WD_SHORT[wdOf(e.date_iso)];
+  return `<span class="due" title="План: ${esc(humanDay(e.date_iso))}${e.time ? ` в ${esc(e.time)}` : ""}">${esc(e.time ? `${d} ${e.time}` : d)}</span>`;
+}
 function noteWakes(awake, later) {
   let was = null;
   try { was = new Set(JSON.parse(localStorage.getItem("maid.sleeping") ?? "null")); } catch {}
@@ -581,7 +597,13 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
   // Ответ без карточек — текст целиком; с карточками — только первая строка (остальное показывают карточки).
   // С вопросом «добавить?» или «Сдвинуть на …?» (план лёг на занятое время) — ещё и сам вопрос (последняя строка).
   const ask = proposal || text.split("\n").at(-1).startsWith("⚠ ");
-  const shownOf = (t) => (changes.length ? t.split("\n")[0] + (ask ? "\n" + t.split("\n").at(-1) : "") : t);
+  // Строка «⏳ В списке появится за 7 дней …» (решение 57: записанное дальше недели в списке пока не видно) — тоже остаётся.
+  const shownOf = (t) => {
+    if (!changes.length) return t;
+    const ls = t.split("\n");
+    const wait = ls.slice(1).find((l) => l.startsWith("⏳ "));
+    return ls[0] + (wait ? "\n" + wait : "") + (ask && ls.at(-1) !== wait ? "\n" + ls.at(-1) : "");
+  };
   const plain = shownOf(text);
   // Правила вкуса (bubblefx.js): эффект — слова или превращение облачка — не чаще одной реплики из трёх, не в серьёзном,
   // не при настройке «Эффекты: тихо». Слова с характером (wordfx.js) оживают только в короткой реплике без вопроса; иначе пометки просто сняты.
@@ -1957,7 +1979,7 @@ function ackStarted(text) {
   const hit = started.filter((e) => text.includes(e.title));
   for (const e of hit.length ? hit : started.slice(-1)) quench(e);
 }
-// ПКМ по плану в ленте «Дальше» (плашка, строки, прошедший план, «Дальше: …») — то же меню, что у карточки в панели планов
+// ПКМ по плану в ленте «Дальше» (ближайший, строки, прошедший план) — то же меню, что у карточки в панели планов
 // (clock.js openPlanMenu): повтор, время, перенести или копия на завтра, переименовать, «✓ Состоялось», «× Убрать из планов».
 // Строки важных дат — без меню (data-date). Планы следующего дня в ленте — из data.upcoming.
 $("#next").addEventListener("contextmenu", (ev) => {
@@ -2046,8 +2068,8 @@ function render() {
   // из следующих дней в пределах NEXT_WINDOW ч. Ближайший, если до него не больше HERO_FAR мин или он идёт, — первой строкой
   // крупнее (решение 52, без плашки): название, справа час, под ним «через 44 мин» / «сейчас» и полоска до начала; дальше
   // HERO_FAR — первой строкой ленты с тихим «через 9 ч». Остальные — лентой «● 16:00 Название», без подписи дня. Всего до
-  // cfg.nextCount. В сутках пусто — бледная строка «Дальше: вс 15 · 11:15 …» с ближайшим планом недели. Щелчок — панель планов
-  // на этот день. Важных дат в ленте нет: впереди — значок в шапке (holChip), в сам день — плашка над планами.
+  // cfg.nextCount. Планы недели вне суток — в «Задачах» (решение 57, soonPlans). Щелчок — панель планов на этот день.
+  // Важных дат в ленте нет: значок в шапке (holChip), в сам день — «🎂 сегодня» там же.
   // Дела дня без времени (dayLoose) — планы без часа и задачи со сроком «сегодня» — в конце планов дня, сверх cfg.nextCount:
   // пустая точка-колечко, без часа и без галочки; ✓ справа при наведении (задача — сделано, план — состоялся), ПКМ — меню.
   const today = data.events.filter((e) => e.time && minutesUntil(e) > -30);
@@ -2113,16 +2135,10 @@ function render() {
     rows.push(x.html);
   }
   let nextHtml = "";
-  // Ни одного плана со временем в сутках — бледная строка «Дальше: …» с ближайшим планом недели, под делами дня.
-  let laterHtml = "";
-  if (!shown.length && week[0]) {
-    const e = week[0];
-    laterHtml = `<div class="nx nx-later" data-day="${esc(e.date_iso)}" data-id="${e.id}">Дальше: ${esc(`${WD_SHORT[wdOf(e.date_iso)]} ${Number(e.date_iso.slice(8))}`)}`
-      + ` · ${e.time ? `${esc(e.time)} ` : ""}${esc(e.title)}</div>`;
-  }
-  // Планов нет — «+ План»: панель дня на сегодня с формой нового плана (clock.js, addPlanToday).
-  if (rows.length) nextHtml = `<div class="nx-rows">${rows.join("")}</div>${laterHtml}`;
-  else nextHtml = laterHtml || `<div class="nx-none"><span class="muted">Планов нет</span><button type="button" class="next-add" data-addplan title="Добавить план на сегодня">+ План</button></div>`;
+  // Планов на сутки нет — «+ План»: панель дня на сегодня с формой нового плана (clock.js, addPlanToday). Строки «Дальше: …»
+  // больше нет (решение 57): план ближайшей недели стоит в «Задачах» с меткой дня.
+  if (rows.length) nextHtml = `<div class="nx-rows">${rows.join("")}</div>`;
+  else nextHtml = `<div class="nx-none"><span class="muted">Планов нет</span><button type="button" class="next-add" data-addplan title="Добавить план на сегодня">+ План</button></div>`;
   // Важные даты в ленте больше не стоят (решение 52): впереди — значок 🎂 в шапке (holChip), в сам день — плашка над планами.
   const hol = holChip(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
   drawHolChip(hol);
@@ -2169,6 +2185,9 @@ function render() {
   const inPlans = (t) => sec.next && t.due_date === data.day && !binTasks.has(t.id) && !leavingRows.has(`t${t.id}`);
   const listed = awake.filter((t) => !inPlans(t));
   const tasks = [...listed].sort(taskOrder);
+  // Планы недели, которых нет в ленте сверху, — первыми строками «Задач» (решение 57). Отмеченный здесь уходит сразу (planDone).
+  const soon = sec.tasks ? soonPlans(data.upcoming, data.day, (e) => sec.next && Boolean(e.time) && minutesUntil(e) <= NEXT_WINDOW * 60)
+    .filter((e) => !planDone.has(e.id)) : [];
   noteArrivals(allTasks);
   const habitsGone = noteHabitArrivals(data.habits ?? []);
   const openTasks = tasks.filter((t) => !doneNow.has(t.id));
@@ -2185,6 +2204,9 @@ function render() {
     ...(cfg.doneHabits === "hide" ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
   ];
   const items = [
+    // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
+    ...soon.map((e) => `<li class="soon-plan" data-pid="${e.id}" data-day="${esc(e.date_iso)}"><span class="check" data-plan="${e.id}" title="Состоялось"></span>`
+      + `<span class="t">${esc(e.title)}</span>${planTag(e)}</li>`),
     ...(sec.tasks ? shownTasks : []).map((t) => {
       if (binTasks.has(t.id)) return `<li class="bin-out" data-bin="${t.id}"><span class="check"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></li>`;
       const go = leavingRows.get(`t${t.id}`);
@@ -2203,7 +2225,7 @@ function render() {
   ];
   // Улетевшие, но ещё не отправленные (идёт «Вернуть») уже считаются сделанными.
   const gone = [...leavingRows.values()].filter((x) => x.gone).length;
-  const left = todo.length + (sec.tasks ? awake.filter((t) => !doneNow.has(t.id)).length : 0) - gone;
+  const left = todo.length + (sec.tasks ? awake.filter((t) => !doneNow.has(t.id)).length : 0) + soon.length - gone;
   const doneCount = daily.filter((h) => h.status).length + (sec.tasks ? recentDone().length : 0) + gone;
   const allDone = hiding && !left && doneCount > 0;
   if (allDone && lastLeft > 0) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }
@@ -2211,7 +2233,7 @@ function render() {
   renderMini([...awake].sort(taskOrder).filter((t) => !doneNow.has(t.id)), todo, left, doneCount);
   const bump = Date.now() - bumpAt < 600 ? " bump" : "";
   // Счёт у заголовка — только задачи: привычки стоят отдельно и в нём не участвуют.
-  const tasksLeft = sec.tasks ? listed.filter((t) => !doneNow.has(t.id)).length - gone : 0;
+  const tasksLeft = sec.tasks ? listed.filter((t) => !doneNow.has(t.id)).length + soon.length - gone : 0;
   const tasksDone = sec.tasks ? recentDone().length + gone : 0;
   const counter = hiding && tasksDone
     ? ` <button type="button" class="done-count${showingDone() ? " on" : ""}${allDone ? " all" : ""}${bump}" id="doneCount" title="${showingDone() ? "Спрятать сделанное" : "Показать сделанное"}">${tasksDone}/${tasksDone + tasksLeft}</button>`
@@ -3906,6 +3928,14 @@ $("#body").addEventListener("dblclick", (e) => {
 });
 // ПКМ по открытой задаче — то же меню, что в панели планов (clock.js openTaskMenu): переименовать, перенести, удалить с «↩ Вернуть»…
 // У задачи без срока дни меню (завтра, время, повтор) считаются от сегодня.
+// ПКМ по плану недели в «Задачах» — меню плана, как в ленте и в панели (clock.js openPlanMenu).
+$("#body").addEventListener("contextmenu", (e) => {
+  const li = e.target.closest("li.soon-plan");
+  const ev = li && (data?.upcoming ?? []).find((x) => x.id === Number(li.dataset.pid));
+  if (!ev) return;
+  e.preventDefault();
+  openPlanMenu(ev, li, e.clientX, e.clientY);
+});
 $("#body").addEventListener("contextmenu", (e) => {
   const li = e.target.closest("ul.list li");
   const tick = li?.querySelector(".check[data-done]:not(.done)");
@@ -4207,6 +4237,23 @@ async function undoHabit(h, undo) {
 }
 $("#body").addEventListener("click", async (e) => {
   if (e.target.closest("#doneCount")) return toggleShowDone();
+  // План недели в «Задачах» (решение 57): квадратик — «✓ Состоялось» (setPlanStatus из clock.js, строка уходит сразу),
+  // щелчок по строке — его день в панели планов, карточка вспыхивает.
+  const soonLi = e.target.closest("li.soon-plan");
+  if (soonLi) {
+    const e2 = (data?.upcoming ?? []).find((x) => x.id === Number(soonLi.dataset.pid));
+    if (!e2) return;
+    const box = e.target.closest("[data-plan]");
+    if (box) {
+      box.classList.add("done", "pressed");
+      box.textContent = "✓";
+      popTone(4);
+      burst(box);
+      await setPlanStatus(e2.id, "done", e2);
+      return render(); // не прошло — квадратик снова пустой; прошло — строки уже нет
+    }
+    return togglePlansOn(e2.date_iso, `[data-id="${e2.id}"]`);
+  }
   const foldH = e.target.closest("h4[data-fold]");
   if (foldH) return toggleFold(foldH.dataset.fold);
   if (e.target.closest("#moreTasks")) { tasksMore += TASKS_STEP; return render(); }

@@ -263,6 +263,27 @@ export interface Proposal {
   add: string;
   status: ProposalRow["status"];
 }
+/** Решение 57 (03.12.2026): запись с датой дальше LIST_WAKE дней виджет не показывает ни в ленте, ни в «Задачах» — она
+ *  появится там сама за LIST_WAKE дней (desktop/renderer/widget.js TASK_WAKE). Горничная говорит это строкой «⏳ …» под
+ *  записанным; виджет держит её в облачке. Повторы не в счёт: в «Задачи» они не идут вовсе. Дату берём из базы, не из разбора. */
+export const LIST_WAKE = 7;
+export async function farNote(s: Store, changes: Change[], today: string): Promise<string> {
+  const last = addDays(today, LIST_WAKE);
+  const days: string[] = [];
+  for (const c of changes) {
+    if (c.ref?.tbl === "events" && c.kind === "event") {
+      const e = await s.event(c.ref.id);
+      if (e && e.status === "active" && !e.repeat && e.series == null && e.date_iso > last) days.push(e.date_iso);
+    } else if (c.ref?.tbl === "tasks" && c.kind === "task") {
+      const t = await s.task(c.ref.id);
+      if (t?.due_date && t.status === "open" && t.due_date > last) days.push(t.due_date);
+    }
+  }
+  if (!days.length) return "";
+  if (days.length > 1) return `⏳ В список они встанут за ${LIST_WAKE} дней до своего дня, чтобы не засорять его.`;
+  return `⏳ В списке появится за ${LIST_WAKE} дней до срока — с ${humanDay(addDays(days[0], -LIST_WAKE)).split(",")[0]}, чтобы не засорять его.`;
+}
+
 type ProposalItem = { kind: "habit"; habit: Parsed["habits"][number] } | { kind: "task"; task: Parsed["tasks"][number] };
 export type ProposalChoice = "remind" | "add" | "decline";
 /** Сколько ждать ответа: дальше вопрос закрывается сам и ничего не создаёт. */
@@ -603,7 +624,9 @@ export class Pipeline {
     }
     // План лёг на занятое время — спросить «Сдвинуть?» (не вместе с вопросом «добавить?»: два вопроса сразу путают).
     const clash = !ask && touched.length ? (await findClash(s, u.id, touched)) ?? undefined : undefined;
-    const reply = `${head}${body}${ask ? "\n" + ask : ""}${clash ? "\n" + clashLine(clash, esc) : ""}`;
+    // Записанное дальше недели виджет прячет до срока (решение 57) — сказать сразу, а то кажется, что пропало.
+    const far = await farNote(s, changes, today);
+    const reply = `${head}${body}${far ? "\n" + far : ""}${ask ? "\n" + ask : ""}${clash ? "\n" + clashLine(clash, esc) : ""}`;
     let proposal: Proposal | undefined;
     if (ask) {
       const id = await s.addProposal({

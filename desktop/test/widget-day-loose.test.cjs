@@ -49,7 +49,7 @@ check(!/nx-ok/.test(js) && !/nx-ok/.test(css), "у дел без времени 
 check(/const listed = awake\.filter\(\(t\) => !inPlans\(t\)\)/.test(js) && /const tasks = \[\.\.\.listed\]\.sort\(taskOrder\)/.test(js), "задача дня не убрана из списка «Задачи»");
 check(/renderMini\(\[\.\.\.awake\]\.sort\(taskOrder\)/.test(js), "свёрнутая карточка должна считать и задачи дня");
 check(/!shown\.length && !looseRows\.length/.test(js), "панель с делами дня не должна считаться пустой");
-check(/if \(rows\.length\) nextHtml = [^\n]*\n\s*else nextHtml = laterHtml \|\| `<div class="nx-none">/.test(js), "«Планов нет» — только когда строк нет совсем");
+check(/if \(rows\.length\) nextHtml = [^\n]*\n\s*else nextHtml = `<div class="nx-none">/.test(js), "«Планов нет» — только когда строк нет совсем");
 // Отметка, меню, панель дня.
 check(/openTaskMenu\([^]*?\(\) => doneDayTask\(t\.id, null\)\)/.test(js), "«Сделано» в меню задачи дня не отмечает её");
 check(/nx\.dataset\.task[^]*?openTaskMenu\(/.test(js), "ПКМ по задаче дня — не меню задачи");
