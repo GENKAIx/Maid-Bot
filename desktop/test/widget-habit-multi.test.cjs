@@ -10,8 +10,8 @@ const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-defa
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
-const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8").replace(/\/\*[^]*?\*\//g, "");
+const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8").replace(/\r\n/g, "\n");
+const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[^]*?\*\//g, "");
 
 // --- помощники отметки: кусок widget.js от HABIT_TICK до UNDO_WINDOW исполняется как есть ---
 const helpers = widget.match(/\nconst HABIT_TICK = [^]*?\n(?=const UNDO_WINDOW)/)?.[0] ?? "";

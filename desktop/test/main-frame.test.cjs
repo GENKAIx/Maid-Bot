@@ -3,7 +3,7 @@
 // просьбы сайта о цвете и высоте кнопок, мост в preload-app.js, запасная полоса для прежней версии сайта, локальная страница.
 const fs = require("fs");
 const path = require("path");
-const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
 const main = read("src/main.js"), preload = read("src/preload-app.js"), html = read("renderer/index.html"), css = read("renderer/style.css");
 let bad = 0, n = 0;
 const ok = (cond, what) => { n++; if (!cond) { bad++; console.log("FAIL", what); } };

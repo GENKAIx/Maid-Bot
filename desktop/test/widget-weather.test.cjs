@@ -14,7 +14,7 @@ const vm = require("vm");
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..", "..");
-const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const src = read("desktop/renderer/weather.js"), widget = read("desktop/renderer/widget.js"), main = read("desktop/src/main.js");
 const html = read("desktop/renderer/widget.html"), site = read("web/src/screens/Widget.tsx"), common = read("desktop/renderer/common.js");
 

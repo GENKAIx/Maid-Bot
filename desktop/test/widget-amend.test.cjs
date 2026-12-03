@@ -10,7 +10,7 @@ let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`);
 const dir = path.join(__dirname, "..", "renderer");
-const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+const read = (f) => fs.readFileSync(path.join(dir, f), "utf8").replace(/\r\n/g, "\n");
 const amend = read("amend.js"), widget = read("widget.js"), html = read("widget.html"), css = read("style.css");
 const MARK = "// --- облачко ---";
 check(amend.includes(MARK), "в amend.js нет черты «// --- облачко ---»");

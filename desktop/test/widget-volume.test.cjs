@@ -9,7 +9,7 @@ const vm = require("vm");
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..", "..");
-const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const R = "desktop/renderer";
 const course = read(`${R}/course.js`), mood = read(`${R}/moodsound.js`), widget = read(`${R}/widget.js`);
 const main = read("desktop/src/main.js"), preload = read("desktop/src/preload.js"), app = read("desktop/src/preload-app.js");

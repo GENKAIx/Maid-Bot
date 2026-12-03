@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
 const main = read("src/main.js"), widget = read("renderer/widget.js"), css = read("renderer/style.css");
 const preload = read("src/preload.js"), stub = read("test/stress/stub.js");
 let bad = 0, n = 0;

@@ -3,9 +3,9 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const dir = path.join(__dirname, "..", "renderer");
-const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
-const css = fs.readFileSync(path.join(dir, "style.css"), "utf8");
-const html = fs.readFileSync(path.join(dir, "widget.html"), "utf8");
+const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8").replace(/\r\n/g, "\n");
+const css = fs.readFileSync(path.join(dir, "style.css"), "utf8").replace(/\r\n/g, "\n");
+const html = fs.readFileSync(path.join(dir, "widget.html"), "utf8").replace(/\r\n/g, "\n");
 let fails = 0, all = 0;
 const check = (ok, msg) => { all++; if (!ok) { fails++; console.log("FAIL", msg); } };
 
@@ -13,7 +13,7 @@ const part = widget.match(/\/\/ --- вид облачка[^]*?\n(?=\/\/ Свёр
 check(Boolean(part), "в widget.js нет блока «вид облачка»");
 const ctx = { data: { day: "2026-12-01" } };
 vm.createContext(ctx);
-vm.runInContext(`${fs.readFileSync(path.join(dir, "common.js"), "utf8").match(/const MONTHS = [^\n]*\n/)[0]}
+vm.runInContext(`${fs.readFileSync(path.join(dir, "common.js"), "utf8").replace(/\r\n/g, "\n").match(/const MONTHS = [^\n]*\n/)[0]}
 const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 function humanDay(key) { const [y, m, d] = key.split("-").map(Number); return \`\${d} \${MONTHS[m - 1]}, \${WD[new Date(y, m - 1, d).getDay()]}\`; }
 ${part ?? ""}; this.t = { bubbleKind, noticeLabel, BUBBLE_LABEL };`, ctx);
@@ -32,7 +32,7 @@ check(BUBBLE_LABEL.error === "Не получилось", "метка ошибк
 check(/function say\(text, \{ kind = "", label = "",/.test(widget), "say принимает kind и label");
 check(/n\.kind !== "evening" && \/🎮\/\.test\(n\.text\) \? "angry"/.test(widget), "итог дня с 🎮 красится как злой");
 check(/label: noticeLabel\(n\)/.test(widget), "письмо с сервера без метки");
-check(!/Не вышло: \$\{(msg|String\(err)/.test(widget + fs.readFileSync(path.join(dir, "clock.js"), "utf8")), "«Не вышло:» с сырым текстом ошибки");
+check(!/Не вышло: \$\{(msg|String\(err)/.test(widget + fs.readFileSync(path.join(dir, "clock.js"), "utf8").replace(/\r\n/g, "\n")), "«Не вышло:» с сырым текстом ошибки");
 check(/id="bubbleLabel"/.test(html), "в облачке нет места для метки");
 // Облачко всегда белое: фона по эмоции нет; главная кнопка — из акцента; ошибка — красная полоска.
 check(!/\.bubble\.angry \{ background/.test(css) && !/\.bubble\.happy, \.bubble\.proud \{ background/.test(css), "облачко ещё красится по эмоции");
@@ -99,12 +99,12 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   })().catch((e) => check(false, String(e)));
   check(/if \(k === "error" && retry && !\/\^Сервер ещё не умеет\/\.test\(text\)\) \{[^]*?buttons = \[\{ text: "Повторить", run: \(\) => failRetryNow\(retry\) \}, \.\.\.buttons\];\n\s*ms = 0;/.test(widget), "say: у ошибки с повтором нет «Повторить» или она не висит");
   check(/failFlush\(\); \/\/ связь есть/.test(widget), "pollNotices не повторяет отложенное");
-  const clock = fs.readFileSync(path.join(dir, "clock.js"), "utf8");
+  const clock = fs.readFileSync(path.join(dir, "clock.js"), "utf8").replace(/\r\n/g, "\n");
   check((clock.match(/retry: \(\) => /g) ?? []).length === 8 && (widget.match(/retry: \(\) => /g) ?? []).length === 7, "повтор привязан не ко всем действиям");
 }
 // Новый уровень — облачко-праздник без наград, не чаще раза в 10 мин, вопрос не перебивает.
 {
-  const xp = fs.readFileSync(path.join(dir, "xp.js"), "utf8");
+  const xp = fs.readFileSync(path.join(dir, "xp.js"), "utf8").replace(/\r\n/g, "\n");
   check(/xpLevelParty\(xpShown\?\.level\);/.test(xp) && /const XP_PARTY_GAP = 10 \* 60_000;/.test(xp), "уровень без облачка или чаще 10 мин");
   check(/say\(`Уровень \$\{level\}! Так держать\.`, \{ kind: "party", label: "Новый уровень"/.test(xp) && !/Открыта/.test(xp), "облачко уровня не по решению 44");
   check(/\.b-badge \{[^}]*animation: lvlBadge/.test(css) && /@keyframes lvlRays/.test(css), "у значка уровня нет выпрыгивания и лучей");
@@ -134,7 +134,7 @@ ${pora ?? ""}${rec ?? ""}; this.f = napRecapView;`, c3);
   check(r.acts.length === 3 && !/Йога/.test(r.block) && !/ещё/.test(r.block), "напоминание «заранее» в пересказе или лишнее «ещё»");
   const r2 = c3.f([{ id: 4, kind: "morning", text: "☀️ Доброе утро." }], 30 * 60_000);
   check(r2.phrase === "С возвращением!" && r2.label === "Пока вас не было · 30 мин", `без «Пора»: ${r2.phrase} / ${r2.label}`);
-  const tails = fs.readFileSync(path.join(dir, "tails.js"), "utf8");
+  const tails = fs.readFileSync(path.join(dir, "tails.js"), "utf8").replace(/\r\n/g, "\n");
   check(/const TAIL_ROWS = 3;/.test(tails) && /data-choice="done"[^]*data-choice="move"[^]*data-choice="failed"/.test(tails) && /ещё \$\{n - TAIL_ROWS\} — в списке под ⏰/.test(tails), "хвосты не списком с ✓ 📅 ✕");
   check(/label: `Хвосты · \$\{n\}`/.test(tails) && !/Давай/.test(tails) && /moveAsk\(\{[^]*label: "Хвосты · перенос"[^]*back: list/.test(tails), "хвосты: метка, «вы», общий выбор дня и возврат к списку");
 }
