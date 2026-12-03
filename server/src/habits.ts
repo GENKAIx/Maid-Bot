@@ -45,6 +45,21 @@ export function streak(h: HabitRow, done: Set<string>, today: string): number {
   return n;
 }
 
+/** Привычки не своего дня (решение 58, 03.12.2026): «Бег пн ср пт» в чт. Виджет ставит их внизу «Привычек» бледными, с серым
+ *  кружком без отметки и ближайшим днём справа («пн», «завтра», «10 дек»). Только активные и не законченные вручную; день ищем
+ *  на LATER_DAYS вперёд (дни недели — в пределах 7, остальное — привычка ещё не началась), не нашли — не показываем. */
+export const LATER_DAYS = 31;
+export async function habitsLater(store: Store, u: User, day: string): Promise<{ id: number; title: string; times: string[]; next: string }[]> {
+  const out: { id: number; title: string; times: string[]; next: string }[] = [];
+  for (const h of await store.activeHabits(u.id)) {
+    if (h.finished_at || dueOn(h, day)) continue;
+    let next: string | null = null;
+    for (let i = 1; i <= LATER_DAYS && !next; i++) if (dueOn(h, addDays(day, i))) next = addDays(day, i);
+    if (next) out.push({ id: h.id, title: h.title, times: timesOf(h), next });
+  }
+  return out.sort((a, b) => a.next.localeCompare(b.next) || a.id - b.id);
+}
+
 export interface HabitDay {
   habit: HabitRow;
   times: string[];

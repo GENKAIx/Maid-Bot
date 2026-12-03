@@ -980,6 +980,14 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list li.habit:not(.leaving) .t { cursor: pointer; }
 .w .list li.habit:not(.leaving) .t:hover { text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .45); text-underline-offset: 3px; }
 .w .list li .t { flex: 1; min-width: 0; }
+/* Час привычки (решение 58): колонка часа ленты планов — кружок 16 + 10 и 50 + 10 = 86 px, как 20 + 6 + 54 + 6 у планов. */
+.w .list li .h-tm { flex: none; width: 50px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.w .list li .h-tm.past { color: color-mix(in srgb, var(--muted) 70%, transparent); font-weight: 500; }
+.w .list li .h-tm.soon { color: var(--accent); }
+.w .list li.habit.did .h-tm { opacity: .6; }
+/* Не свой день: бледно, кружок залит серым и не нажимается. */
+.w .list li.habit.later { opacity: .5; }
+.w .list li.habit.later .mark.off { background: var(--muted); border-color: var(--muted); cursor: default; }
 /* Название открытой задачи — щелчок открывает панель планов на её день. */
 .w .list li:has(> .check[data-done]:not(.done)) > span:not(.check) { cursor: pointer; }
 /* Полоска и «9/30» — ровной колонкой у всех привычек: полоска одной длины, счёт в колонке под «30/30», прижат вправо. */

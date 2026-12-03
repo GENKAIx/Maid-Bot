@@ -2193,10 +2193,10 @@ function render() {
     // ×N — «3/5» сразу за названием (улетающая строка — уже «5/5»).
     const n = habitNHtml(go ? { ...h, status: "done" } : h);
     const name = i >= 0 ? `<span class="t">${esc(h.title)}${n}</span>${sub}` : `<span class="t">${esc(h.title)}${n}${sub}</span>`;
-    if (go) return `<li class="habit ${rowLeaving(go)}" data-key="h${h.id}"><span class="mark done" data-habit="${h.id}" title="Отменить"><i>${HABIT_TICK}</i><b>×</b></span>${name}</li>`;
+    if (go) return `<li class="habit ${rowLeaving(go)}" data-key="h${h.id}"><span class="mark done" data-habit="${h.id}" title="Отменить"><i>${HABIT_TICK}</i><b>×</b></span>${habitTmHtml({ ...h, status: "done" })}${name}</li>`;
     const fresh = habitArriving(h) ? ` arrive" data-arrive="h${h.id}` : "";
     const tip = habitNeed(h) > 1 && !h.status ? ` title="Отмечено ${habitCount(h)} из ${habitNeed(h)} · правый щелчок по кольцу — снять одну"` : "";
-    return `<li class="habit${h.status ? " did" : ""}${i < 0 ? flameRowClass(h) : ""}${fresh}"><span class="mark ${habitMarkClass(h)}" data-habit="${h.id}"${tip}>${habitMarkHtml(h)}</span>${name}${i < 0 ? flameTagHtml(h) : ""}</li>`;
+    return `<li class="habit${h.status ? " did" : ""}${i < 0 ? flameRowClass(h) : ""}${fresh}"><span class="mark ${habitMarkClass(h)}" data-habit="${h.id}"${tip}>${habitMarkHtml(h)}</span>${habitTmHtml(h)}${name}${i < 0 ? flameTagHtml(h) : ""}</li>`;
   };
   const allTasks = taskRows();
   const later = allTasks.filter(asleep).sort((a, b) => a.due_date.localeCompare(b.due_date));
@@ -2221,13 +2221,15 @@ function render() {
   const shownTasks = openTasks.slice(0, cfg.taskCount + tasksMore);
   const moreTasks = sec.tasks ? openTasks.length - shownTasks.length : 0;
   shownTaskIds = new Set(sec.tasks ? shownTasks.map((t) => t.id) : []);
-  const todo = daily.filter((h) => !h.status);
+  const todo = daily.filter((h) => !h.status).sort(habitTimeOrder); // решение 58: со временем — по часу сверху
   const hiding = cfg.doneTasks === "hide";
   // Привычки и курсы — своим списком под заголовком «Привычки · отмечено/всего» сразу под планами (отмеченные — бледным внизу или не видны, cfg.doneHabits); задачи — ниже, под «Задачи».
   const habitItems = [
     ...todo.map(dayItem),
     // Отмеченные: только что отмеченная здесь — первой среди них, сразу под неотмеченными, чтобы строка сдвигалась как можно меньше.
     ...(cfg.doneHabits === "hide" ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
+    // Не свой день — в самом низу бледно, с днём справа (решение 58). В счёте «Привычки · N/M» их нет.
+    ...(sec.habits ? data.habits_later ?? [] : []).map(habitLaterHtml),
   ];
   const items = [
     // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
@@ -2265,10 +2267,10 @@ function render() {
     ? ` <button type="button" class="done-count${showingDone() ? " on" : ""}${allDone ? " all" : ""}${bump}" id="doneCount" title="${showingDone() ? "Спрятать сделанное" : "Показать сделанное"}">${tasksDone}/${tasksDone + tasksLeft}</button>`
     : tasksLeft > 3 ? ` · ${tasksLeft}` : "";
   const habitWas = habitRects();
-  const habitKey = (li) => li.querySelector("[data-habit]")?.dataset.habit;
+  const habitKey = (li) => li.querySelector("[data-habit]")?.dataset.habit ?? (li.dataset.later ? `l${li.dataset.later}` : undefined);
   const habitSnap = snapRows($("#body"), ".habit-list li", habitKey, "habits");
   $("#body").innerHTML =
-    (habitItems.length ? `<h4 class="fold-h${folded.habits ? " folded" : ""}" data-fold="habits">Привычки · ${daily.filter((h) => h.status).length}/${daily.length}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
+    (habitItems.length ? `<h4 class="fold-h${folded.habits ? " folded" : ""}" data-fold="habits">Привычки${daily.length ? ` · ${daily.filter((h) => h.status).length}/${daily.length}` : ""}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
     (sec.tasks ? `<h4 class="fold-h${folded.tasks ? " folded" : ""}" data-fold="tasks">Задачи${counter}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showingDone() ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !habitItems.length && !items.length && !allDone && !$("#pins").childElementCount);
@@ -2427,6 +2429,43 @@ const UNDO_MARK = "<i>✓</i><b>×</b>";
 // Старый сервер без count/need — обычная привычка, как раньше.
 const HABIT_TICK = `<svg class="mk" viewBox="0 0 18 18" aria-hidden="true"><circle class="mk-bg" cx="9" cy="9" r="8"/><path class="mk-fg" d="M5.5 9.2l2.3 2.3 4.6-4.8"/></svg>`;
 const HABIT_SKIP = `<svg class="mk" viewBox="0 0 18 18" aria-hidden="true"><circle class="mk-bg" cx="9" cy="9" r="8"/><path class="mk-fg" d="M5.5 9h7"/></svg>`;
+// Час привычки (решение 58, 03.12.2026; ревью docs/review/ревью-привычек-время-и-дни-2026-12-03.html, В1 + П2 + Н1): это её
+// напоминание (times). У «несколько раз в день» — час следующей неотмеченной доли (Н1: отметили 2 из 4 — «17:00»); напоминаний
+// меньше нормы и все прошли — часа нет. У отмеченной — первый час (тише).
+function habitTime(h) {
+  const ts = Array.isArray(h?.times) ? h.times : [];
+  if (!ts.length) return null;
+  if (h.status === "done" || h.status === "skipped" || habitNeed(h) === 1) return ts[0];
+  return ts[habitCount(h)] ?? null;
+}
+// Неотмеченные: со временем — по часу сверху, без времени — ниже, среди равных — как пришли.
+function habitTimeOrder(a, b) {
+  const ta = habitTime(a), tb = habitTime(b);
+  return (ta ? 0 : 1) - (tb ? 0 : 1) || (ta && tb ? ta.localeCompare(tb) : 0);
+}
+// П2: час прошёл, а не отмечено — час бледнеет (строка остаётся сверху, красного нет); за HABIT_SOON мин — цветом акцента.
+const HABIT_SOON = 30;
+function habitTimeState(t, day = data.day) {
+  const m = t ? minutesUntil({ date_iso: day, time: t }) : null;
+  return m === null ? "" : m < 0 ? "past" : m <= HABIT_SOON ? "soon" : "";
+}
+function habitTmHtml(h) {
+  const t = habitTime(h);
+  if (!t) return "";
+  const st = h.status ? "" : habitTimeState(t);
+  const all = Array.isArray(h.times) && h.times.length > 1 ? ` title="${esc(h.times.join(" · "))}"` : "";
+  return `<b class="h-tm${st ? ` ${st}` : ""}"${all}>${esc(t)}</b>`;
+}
+// Привычка не своего дня (решение 58): внизу «Привычек» бледно, кружок залит серым (не нажимается), справа — когда она в
+// следующий раз, как срок у задачи: «завтра», «пн» в пределах недели, дальше «10 дек». Данные — habits_later из /api/today.
+function habitLaterHtml(h) {
+  const n = daysFrom(data.day, h.next);
+  const [, m, d] = h.next.split("-").map(Number);
+  const when = n === 1 ? "завтра" : n > 1 && n < 7 ? WD_SHORT[wdOf(h.next)] : `${d} ${MONTH_SHORT[m - 1]}`;
+  const t = Array.isArray(h.times) && h.times[0] ? `<b class="h-tm">${esc(h.times[0])}</b>` : "";
+  return `<li class="habit later" data-later="${h.id}"><span class="mark off" title="Сегодня не её день"></span>${t}<span class="t">${esc(h.title)}</span>`
+    + `<span class="due" title="Следующий раз: ${esc(humanDay(h.next))}">${esc(when)}</span></li>`;
+}
 const habitNeed = (h) => (Number.isInteger(h?.need) && h.need > 1 ? h.need : 1);
 const habitCount = (h) => (h?.status === "done" ? habitNeed(h) : h?.status === "skipped" ? 0 : Math.max(0, Math.min(habitNeed(h), Math.floor(Number(h?.count) || 0))));
 // Кольцо ×N: r = 7 в поле 18×18, доли с зазором ~0,35 рад и круглыми концами, первая — от верха по часовой; need > 10 — сектор.

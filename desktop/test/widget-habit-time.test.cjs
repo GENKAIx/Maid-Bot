@@ -15,7 +15,8 @@ const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8").re
 // Строка привычки в виджете: галочка, сразу за ней название — «✓ Зарядка».
 const item = widget.match(/const dayItem = \(h\) => \{[^]*?\n  \};/)?.[0] ?? "";
 check(item, "в widget.js нет dayItem");
-check(/<\/span>\$\{name\}/.test(item), "за галочкой не сразу название");
+// С 03.12.2026 (решение 58) между галочкой и названием — час привычки (её напоминание, habitTmHtml), не время отметки.
+check(/<\/span>(\$\{habitTmHtml\([^)]*\)\})?\$\{name\}/.test(item), "за галочкой не сразу название (или час привычки)");
 check(!/at_time/.test(widget), "виджет читает at_time — время отметки снова показывается");
 check(!/markAtHtml|mark-at/.test(widget), "в widget.js осталось время отметки (markAtHtml / mark-at)");
 check(!/mark-at/.test(css), "в style.css остался стиль времени отметки .mark-at");

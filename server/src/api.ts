@@ -16,7 +16,7 @@ import { featureOfApi } from "./feature-list.ts";
 import type { DateRow, Store, UsageRow, User } from "./db.ts";
 import { ActivityInput, IconsInput, iconKey, recordActivity } from "./activity.ts";
 import { ALBUM, albumOf, albumSee } from "./album.ts";
-import { dayCount, finishedHabits, finishPatch, habitBefore, habitMonth, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, reopenPatch } from "./habits.ts";
+import { dayCount, finishedHabits, finishPatch, habitBefore, habitMonth, habitsLater, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, reopenPatch } from "./habits.ts";
 import { MAID_EYES, MAID_HAIR } from "./look.ts";
 import { historyOf, NOTICE_KINDS, NOTICES_KEEP } from "./notices.ts";
 import { NOTE_TEXT_MAX, NOTE_TITLE_MAX, RATED_SHELVES, SHELF_KEYS, SHELVES, noteCounts, sameNote, type Shelf } from "./notes.ts";
@@ -208,6 +208,8 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     // Отмеченные сделанными за 15 минут (в чате, в Telegram, с телефона): виджет ПК ставит им галочку на их дне.
     done_fresh: await store.eventsClosedSince(u.id, today, new Date(now.getTime() - FAR_FRESH_MS).toISOString(), ["done"]),
     tasks: await store.openTasks(u.id),
+    // Привычки не своего дня с ближайшим днём (решение 58): виджет ставит их внизу «Привычек» бледными.
+    habits_later: await habitsLater(store, u, today),
     // Сколько заметок «на потом» ждёт на каждой полке: подсказки над строкой чата виджета ПК (desktop hints.js).
     notes: noteCounts(await store.notesOf(u.id)),
     // Сделанные сегодня (где угодно: виджет, телефон, Telegram) — виджет показывает их внизу и считает в настроение дня.

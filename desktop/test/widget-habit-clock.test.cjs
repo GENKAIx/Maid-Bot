@@ -1,0 +1,61 @@
+// Решение 58 (03.12.2026; ревью docs/review/ревью-привычек-время-и-дни-2026-12-03.html, В1 + П2 + Н1 + «не свой день»):
+// час привычки — её напоминание, в колонке часа, как у планов; неотмеченные со временем — по часу сверху; прошедший час бледнеет,
+// за 30 мин — цветом акцента; у ×N — час следующей неотмеченной доли; привычка не своего дня — внизу бледно, кружок серый,
+// справа — когда в следующий раз.
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+let bad = 0, n = 0;
+const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
+const root = path.join(__dirname, "..");
+const read = (f) => fs.readFileSync(path.join(root, "renderer", f), "utf8").replace(/\r\n/g, "\n");
+const widget = read("widget.js"), clock = read("clock.js"), css = read("style.css");
+
+const pick = (re, src = widget) => src.match(re)?.[0] ?? "";
+try {
+  const ctx = { data: { day: "2026-12-03" }, esc: (s) => String(s) };
+  vm.createContext(ctx);
+  const code = [
+    pick(/\nconst habitNeed = .*/), pick(/\nconst habitCount = .*/),
+    pick(/\nfunction habitTime\([^]*?\n\}/), pick(/\nfunction habitTimeOrder\([^]*?\n\}/),
+    pick(/\nconst HABIT_SOON = .*/), pick(/\nfunction habitTimeState\([^]*?\n\}/), pick(/\nfunction habitTmHtml\([^]*?\n\}/),
+    pick(/\nfunction habitLaterHtml\([^]*?\n\}/), pick(/\nconst MONTH_SHORT = .*/),
+    pick(/\nfunction daysFrom\([^]*?\n\}/, clock), pick(/\nconst WD_SHORT = .*/, clock), pick(/\nconst wdOf = .*/, clock),
+    "function humanDay(d) { return d; }",
+    "let NOW = 18 * 60 + 50; function minutesUntil(e) { return e.time ? Number(e.time.slice(0, 2)) * 60 + Number(e.time.slice(3)) - NOW : null; }",
+    "this.api = { habitTime, habitTimeOrder, habitTimeState, habitTmHtml, habitLaterHtml };",
+  ].join("\n");
+  vm.runInContext(code, ctx);
+  const A = ctx.api;
+  const water = { id: 3, times: ["09:00", "13:00", "17:00", "21:00"], need: 4, count: 2, status: null };
+  check(A.habitTime(water) === "17:00", `×N 2/4 — час следующей доли: ${A.habitTime(water)}`);
+  check(A.habitTime({ ...water, count: 4, need: 8 }) === null, "норма больше напоминаний и все прошли — час должен пропасть");
+  check(A.habitTime({ ...water, status: "done", count: 4 }) === "09:00", "у отмеченной — первый час");
+  check(A.habitTime({ times: [] }) === null && A.habitTime({}) === null, "без напоминаний — без часа");
+  const list = [{ id: 1, times: [] }, { id: 2, times: ["19:00"] }, { id: 3, times: ["08:00"] }, { id: 4, times: [] }];
+  check(list.sort(A.habitTimeOrder).map((h) => h.id).join(",") === "3,2,1,4", "по часу сверху, без времени ниже в прежнем порядке");
+  check(A.habitTimeState("17:00") === "past" && A.habitTimeState("19:10") === "soon" && A.habitTimeState("21:00") === "", "прошло / скоро / позже");
+  check(/class="h-tm past"/.test(A.habitTmHtml(water)), "прошедший час не бледный");
+  check(!/past|soon/.test(A.habitTmHtml({ ...water, status: "done", count: 4 })), "у отмеченной час без состояния");
+  check(/title="09:00 · 13:00 · 17:00 · 21:00"/.test(A.habitTmHtml(water)), "все часы ×N — не в подсказке");
+  const later = (next, times = []) => A.habitLaterHtml({ id: 7, title: "Бег", times, next });
+  check(/>завтра<\/span>/.test(later("2026-12-04", ["07:30"])) && /<b class="h-tm">07:30<\/b>/.test(later("2026-12-04", ["07:30"])), "завтра и час");
+  check(/>пн<\/span>/.test(later("2026-12-07")), `в пределах недели — день недели: ${later("2026-12-07")}`);
+  check(/>12 дек<\/span>/.test(later("2026-12-12")), "дальше недели — дата, как у задач");
+  check(/<span class="mark off"[^>]*><\/span>/.test(later("2026-12-04")) && !/data-habit=/.test(later("2026-12-04")), "кружок не своего дня нажимается");
+} catch (e) {
+  check(false, `оборвалось: ${e?.stack ?? e}`);
+}
+
+const render = pick(/\nfunction render\(\) \{[^]*?\n\}\n/);
+check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\)/.test(render), "неотмеченные не по часу");
+check(/\.\.\.\(sec\.habits \? data\.habits_later \?\? \[\] : \[\]\)\.map\(habitLaterHtml\)/.test(render), "нет привычек не своего дня внизу");
+check(/Привычки\$\{daily\.length \? ` · \$\{daily\.filter/.test(render), "счёт «Привычки N/M» с привычками не своего дня");
+check(/data-habit="\$\{h\.id\}"\$\{tip\}>\$\{habitMarkHtml\(h\)\}<\/span>\$\{habitTmHtml\(h\)\}\$\{name\}/.test(render), "час не между кружком и названием");
+check(/\.w \.list li \.h-tm \{ flex: none; width: 50px;/.test(css), "колонка часа не 50 + 10 px (как 54 у планов)");
+check(/\.w \.list li\.habit\.later \.mark\.off \{ background: var\(--muted\)/.test(css), "кружок не своего дня не серый");
+check(!/at_time/.test(pick(/\nfunction habitTmHtml\([^]*?\n\}/)), "время отметки вернулось (убрано 27.11.2026)");
+
+console.log(`${n - bad}/${n}`);
+process.exit(bad ? 1 : 0);
