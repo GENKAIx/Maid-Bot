@@ -1,5 +1,5 @@
 import path from "node:path";
-import { webhookCallback } from "grammy";
+import { GrammyError } from "grammy";
 import { createApi } from "./api.ts";
 import { createBot } from "./bot.ts";
 import { config } from "./config.ts";
@@ -14,7 +14,8 @@ import { Push } from "./push.ts";
 import { Scheduler } from "./scheduler.ts";
 import { makeSend } from "./send.ts";
 import { DbCopies, dbFileBytes, sendEach } from "./snapshot.ts";
-import { webhookSecret } from "./webhook.ts";
+import { botWebhook, trackUpdates, webhookSecret } from "./webhook.ts";
+import { keepTrying } from "./tg-net.ts";
 import { Alerts, noteSendFailure } from "./alerts.ts";
 import { isAdmin } from "./auth.ts";
 import { flushFeatures } from "./feature-events.ts";
@@ -78,11 +79,12 @@ let scheduler: Scheduler | null = null;
 let webhook: ((req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => unknown) | undefined;
 
 const tg = config.telegramToken ? createBot(store, pipeline, () => scheduler) : null;
+let updates: ReturnType<typeof trackUpdates> | null = null;
 if (tg) {
-  // Апдейты бота в минуту (server-metrics.ts): и вебхук, и long polling идут через handleUpdate.
-  const handle = tg.bot.handleUpdate.bind(tg.bot);
-  tg.bot.handleUpdate = (update, webhookReplyEnvelope) => (noteBotUpdate(), handle(update, webhookReplyEnvelope));
-  if (config.publicUrl) webhook = webhookCallback(tg.bot, "http", { secretToken: webhookSecret(config.telegramToken) });
+  // Апдейты бота в минуту (server-metrics.ts): и вебхук, и long polling идут через handleUpdate. Поздние ошибки — в журнал,
+  // идущие разборы остановка дожидается (webhook.ts trackUpdates).
+  updates = trackUpdates(tg.bot, { onUpdate: noteBotUpdate });
+  if (config.publicUrl) webhook = botWebhook(tg.bot, config.telegramToken);
 } else console.warn("[start] TELEGRAM_BOT_TOKEN не задан — бот выключен");
 // Подписка Telegram Stars (billing.ts): без бота ссылок на оплату нет, сроки всё равно кончаются по расписанию.
 const billing = tg?.billing ?? new Billing(store, null, { secret: billingSecret(config.telegramToken || "no-bot") });
@@ -166,21 +168,42 @@ const server = createApi({ store, pipeline, send, webhook, webDir: config.webDir
 server.listen(config.port, async () => {
   console.log(`[start] сервер: http://localhost:${config.port}`);
   if (!tg) return;
-  tg.bot.api.getMe().then((me) => (botName = me.username)).catch((e) => console.warn("[start] имя бота:", e.message));
+  // Telegram недоступен при запуске — не падать (раньше сервер выключался и перезапускался по кругу, а с ним сайт и виджет):
+  // пробовать ещё, пока не выйдет (tg-net.ts keepTrying, ревью 03.12.2026, Н-11).
+  const alive = () => !stopping;
+  // Неверный токен (401) или бота уже держит другой сервер (409) — повтор не поможет, а удаление вебхука отняло бы бота у того сервера.
+  const fatal = (e: unknown) => e instanceof GrammyError && (e.error_code === 401 || e.error_code === 409);
+  // Имя бота (ссылка на экране входа) — тоже пока не выйдет: Telegram мог быть недоступен при запуске.
+  void keepTrying("имя бота", async () => void (botName = (await tg.bot.api.getMe()).username), { alive, fatal });
   if (config.publicUrl) {
-    await tg.bot.api.setWebhook(`${config.publicUrl}/webhook`, { allowed_updates: WIDGET_UPDATES, secret_token: webhookSecret(config.telegramToken) });
-    console.log("[start] бот: webhook", `${config.publicUrl}/webhook`);
+    void keepTrying("webhook", () => tg.bot.api.setWebhook(`${config.publicUrl}/webhook`, { allowed_updates: WIDGET_UPDATES, secret_token: webhookSecret(config.telegramToken) }), { alive, fatal })
+      .then((ok) => ok && console.log("[start] бот: webhook", `${config.publicUrl}/webhook`));
   } else {
-    await tg.bot.api.deleteWebhook();
-    void tg.bot.start({ allowed_updates: WIDGET_UPDATES, onStart: (me) => console.log(`[start] бот @${me.username}: long polling`) });
+    // bot.start завершается только остановкой (shutdown) или ошибкой (нет сети при входе, второй сервер с тем же ботом) — тогда заново.
+    void keepTrying("long polling", async () => {
+      await tg.bot.api.deleteWebhook();
+      await tg.bot.start({ allowed_updates: WIDGET_UPDATES, onStart: (me) => console.log(`[start] бот @${me.username}: long polling`) });
+    }, { alive, fatal });
   }
 });
 
+let stopping = false;
+
 const shutdown = async () => {
-  scheduler?.stop();
+  if (stopping) return;
+  stopping = true;
+  // Такт, что идёт, и разборы сообщений, которым Telegram уже получил «принято», — доделать (вместе не дольше 20 с: Render ждёт
+  // около 30 с), иначе база закроется посреди письма или записи (ревью 03.12.2026, Н-01).
+  let ticked = false;
+  await Promise.race([
+    Promise.allSettled([scheduler?.stop().then(() => (ticked = true)), updates?.drain(20_000)]),
+    new Promise((done) => setTimeout(done, 20_000)),
+  ]);
+  // Такт не успел — снять отметки писем, что собирались: после перезапуска они придут, а не пропадут на день.
+  if (!ticked) await scheduler?.abandon();
   meter.stop();
   clearInterval(sweep);
-  if (tg && !config.publicUrl) await tg.bot.stop();
+  if (tg && !config.publicUrl) await tg.bot.stop().catch((e) => console.error("[stop] бот", e.message));
   // Запросы, что ещё идут, досчитывают свои счётчики фич — ждём их не дольше 3 с, потом пишем пачку и закрываем базу.
   await new Promise<void>((done) => {
     const t = setTimeout(done, 3000);

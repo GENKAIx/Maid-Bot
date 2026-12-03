@@ -38,7 +38,8 @@ export class SqliteDriver implements Driver {
   constructor(file: string) {
     if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
-    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+    // Базу на миг держит другой процесс (копия, npm run user, импорт) — ждать до 5 с, а не падать «database is locked» (Н-09).
+    this.db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   }
 
   private async ready() {

@@ -12,6 +12,9 @@ const microOf = (e: Unpriced) => [e.draw, e.voice, e.other].map((x) => Math.roun
 /** Добавка к micro_usd строки llm_usage за вызовы без цены (calls - priced); три параметра — оценки draw, voice, остального в микро$. */
 const UNPRICED_SQL = "(calls - priced) * (CASE kind WHEN 'draw' THEN CAST(? AS INTEGER) WHEN 'voice' THEN CAST(? AS INTEGER) ELSE CAST(? AS INTEGER) END)";
 
+/** Подпись правки в журнале, чья запись стёрта (Store.wipe). */
+export const WIPED_LABEL = "🗑 Стёрто";
+
 /** Шаги схемы по порядку; номер последнего пройденного — kv.schema_version. Новое — только дописывать в конец. */
 const MIGRATIONS: string[] = [
   `
@@ -875,6 +878,12 @@ UPDATE users SET tour_seen = 1;
 ALTER TABLE habits ADD COLUMN every INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE habits ADD COLUMN every_from TEXT;
 `,
+  // Шаг 51: когда запись дневника удалили (03.12.2026, ревью Н-27) — через TRASH_DAYS её текст стирается (Store.wipeOldTrash).
+  // Удалённые раньше считаются удалёнными сейчас: их тоже сотрёт через TRASH_DAYS.
+  `
+ALTER TABLE diary ADD COLUMN deleted_at TEXT;
+UPDATE diary SET deleted_at = '${new Date().toISOString()}' WHERE deleted = 1;
+`,
 ];
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -1321,7 +1330,7 @@ export const ACCOUNT_ACTOR_TABLES = ["admin_log", "tariff_history"] as const;
 // tgcopies — вопросы с кнопками в Telegram, ещё не решённые (bot.ts tidyCopies).
 export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", "persona-first", "tgcopies"] as const;
 export const USER_KV_PREFIX = [
-  "game", "subend", "backup", "rain", "morning", "tomorrow", "evening", "escapes", "habitMinus", "patterns", "series", "youoffer", "wx:snow",
+  "game", "subend", "backup", "rain", "late", "morning", "tomorrow", "evening", "escapes", "habitMinus", "patterns", "series", "youoffer", "wx:snow",
 ] as const;
 /** Наибольший номер удалённого аккаунта (SQLite: новый номер — больше него, Store.newUserId). */
 export const USERS_GONE_KEY = "users:gone_max";
@@ -1756,6 +1765,10 @@ export class Store {
   async wasUndone(messageId: number): Promise<boolean> {
     return Boolean(await this.get("SELECT 1 AS x FROM actions WHERE message_id = ? AND undone = 1 LIMIT 1", messageId));
   }
+  /** Убрать действие из журнала (его строку стёрли — отменять нечего, Pipeline.undo). Отменённое не трогается. */
+  async dropAction(actionId: number) {
+    await this.run("DELETE FROM actions WHERE id = ? AND undone = 0", actionId);
+  }
   async markUndone(actionId: number) {
     await this.run("UPDATE actions SET undone = 1 WHERE id = ?", actionId);
   }
@@ -1802,7 +1815,7 @@ export class Store {
     return this.get<DiaryRow & { user_id: number; deleted: number }>("SELECT * FROM diary WHERE id = ?", id);
   }
   async setDiaryDeleted(id: number, deleted: boolean) {
-    await this.run("UPDATE diary SET deleted = ? WHERE id = ?", deleted ? 1 : 0, id);
+    await this.run("UPDATE diary SET deleted = ?, deleted_at = ? WHERE id = ?", deleted ? 1 : 0, deleted ? now() : null, id);
   }
   /** Поправка к ответу (correct.ts): текст, раздел, подраздел здоровья, день. «Отменить» возвращает прежнее тем же методом. */
   async updateDiary(id: number, patch: Partial<Pick<DiaryRow, "text" | "section" | "topic" | "day_key">>) {
@@ -1902,27 +1915,96 @@ export class Store {
       userId, since,
     );
   }
-  /** «Удалить навсегда» в корзине: задачи и планы из корзины (удалённые/отменённые не раньше since) получают статус purged —
-   *  в корзине их больше нет. Строки остаются: на них ссылается журнал отмены. pick не задан — вся корзина. */
+  /** «Удалить навсегда» в корзине: задачи, планы, заметки и даты из корзины (удалённые/отменённые не раньше since) получают статус
+   *  purged и теряют текст (название, пометки, детали — Store.wipe): в корзине, поиске и копиях их больше нет (ревью 03.12.2026, Н-27).
+   *  Строки остаются пустыми: на них ссылается журнал отмены, а отмена стёртое не возвращает (wiped). pick не задан — вся корзина. */
   async purgeTrash(userId: number, since: string, pick?: { tasks?: number[]; events?: number[]; notes?: number[]; dates?: number[] }): Promise<{ tasks: number; events: number; notes: number; dates: number }> {
-    const ids = (list: number[] = []) => (!pick ? "" : list.length ? ` AND id IN (${list.map(() => "?").join(", ")})` : " AND 0");
-    const tasks = await this.run(
-      `UPDATE tasks SET status = 'purged' WHERE user_id = ? AND status IN ('deleted', 'cancelled') AND closed_at >= ?${ids(pick?.tasks)}`,
-      userId, since, ...(pick?.tasks ?? []),
-    );
-    const events = await this.run(
-      `UPDATE events SET status = 'purged' WHERE user_id = ? AND status IN ('cancelled', 'deleted') AND updated_at >= ?${ids(pick?.events)}`,
-      userId, since, ...(pick?.events ?? []),
-    );
-    const notes = await this.run(
-      `UPDATE notes SET status = 'purged' WHERE user_id = ? AND status = 'deleted' AND closed_at >= ?${ids(pick?.notes)}`,
-      userId, since, ...(pick?.notes ?? []),
-    );
-    const dates = await this.run(
-      `UPDATE dates SET status = 'purged' WHERE user_id = ? AND status = 'deleted' AND closed_at >= ?${ids(pick?.dates)}`,
-      userId, since, ...(pick?.dates ?? []),
-    );
-    return { tasks, events, notes, dates };
+    // Пустой список — ничего (` AND 1 = 0`: голый «AND 0» Postgres не принимает — не логическое значение).
+    const ids = (list: number[] = []) => (!pick ? "" : list.length ? ` AND id IN (${list.map(() => "?").join(", ")})` : " AND 1 = 0");
+    const found = async (tbl: string, where: string, list?: number[]) =>
+      (await this.all<{ id: number }>(`SELECT id FROM ${tbl} WHERE user_id = ? AND ${where} >= ?${ids(list)}`, userId, since, ...(list ?? []))).map((r) => Number(r.id));
+    return this.transaction(async () => {
+      const t = await found("tasks", "status IN ('deleted', 'cancelled') AND closed_at", pick?.tasks);
+      const e = await found("events", "status IN ('cancelled', 'deleted') AND updated_at", pick?.events);
+      const n = await found("notes", "status = 'deleted' AND closed_at", pick?.notes);
+      const d = await found("dates", "status = 'deleted' AND closed_at", pick?.dates);
+      return { tasks: await this.wipe("tasks", t), events: await this.wipe("events", e), notes: await this.wipe("notes", n), dates: await this.wipe("dates", d) };
+    });
+  }
+  /** Ночная уборка (Scheduler, раз в сутки): что пролежало в корзине дольше срока (удалено раньше before, ISO) — стереть, как
+   *  «Удалить навсегда»; и текст удалённых записей дневника (их в корзине нет, вернуть можно только «Отменить» в журнале). */
+  async wipeOldTrash(before: string): Promise<{ tasks: number; events: number; notes: number; dates: number; diary: number }> {
+    const old = async (tbl: string, where: string) =>
+      (await this.all<{ id: number }>(`SELECT id FROM ${tbl} WHERE ${where} < ?`, before)).map((r) => Number(r.id));
+    // И «удалённое навсегда» до 03.12.2026: статус purged, а текст остался.
+    const left = async (tbl: string, fields: string[]) =>
+      (await this.all<{ id: number }>(`SELECT id FROM ${tbl} WHERE status = 'purged' AND (${fields.map((f) => `${f} <> ''`).join(" OR ")})`)).map((r) => Number(r.id));
+    return this.transaction(async () => ({
+      tasks: await this.wipe("tasks", [...await old("tasks", "status IN ('deleted', 'cancelled') AND closed_at"), ...await left("tasks", ["title", "notes", "category"])]),
+      // Отменённое начало повторяющейся серии ещё раскладывает её дальше (repeat.ts extendSeries) — его не трогаем.
+      events: await this.wipe("events", [
+        ...await old("events", "status IN ('cancelled', 'deleted') AND NOT (status = 'cancelled' AND COALESCE(repeat, '') <> '') AND updated_at"),
+        ...await left("events", ["title", "details"]),
+      ]),
+      notes: await this.wipe("notes", [...await old("notes", "status = 'deleted' AND closed_at"), ...await left("notes", ["title", "note"])]),
+      dates: await this.wipe("dates", [...await old("dates", "status = 'deleted' AND closed_at"), ...await left("dates", ["title", "person", "notes"])]),
+      diary: await this.wipe("diary", await old("diary", "deleted = 1 AND text <> '' AND deleted_at")),
+    }));
+  }
+  /** Стереть строки: текстовые поля — пусто (у задач, планов, заметок и дат ещё статус purged); подписи правок мышью
+   *  («🗑 текст записи», «✕ название») — на «🗑 Стёрто»; неотменённые действия журнала над ними убираются (отменять нечего — «Отменить»
+   *  не скажет, что вернула), у отменённых — прежние значения (before_json) пусто; текст ждущих напоминаний о стёртом плане — пусто.
+   *  Переписка с горничной и «История» писем остаются. */
+  private async wipe(tbl: "tasks" | "events" | "notes" | "dates" | "diary", list: number[]): Promise<number> {
+    // Стирается только то, что и сейчас в корзине (или уже purged): между выборкой и стиранием запись могли вернуть.
+    const trash = {
+      tasks: "status IN ('deleted', 'cancelled', 'purged', 'planned')",
+      events: "status IN ('deleted', 'cancelled', 'purged', 'tasked')",
+      notes: "status IN ('deleted', 'purged')",
+      dates: "status IN ('deleted', 'purged')",
+      diary: "deleted = 1",
+    }[tbl];
+    const gone = tbl === "diary" ? "deleted = 1 AND text = ''" : "status = 'purged'";
+    const set = {
+      tasks: "status = 'purged', title = '', notes = '', category = ''",
+      events: "status = 'purged', title = '', details = ''",
+      notes: "status = 'purged', title = '', note = ''",
+      dates: "status = 'purged', title = '', person = '', notes = ''",
+      diary: "text = '', topic = ''",
+    }[tbl];
+    let n = 0;
+    for (let i = 0; i < list.length; i += 400) {
+      const asked = list.slice(i, i + 400);
+      n += await this.run(`UPDATE ${tbl} SET ${set} WHERE ${trash} AND id IN (${asked.map(() => "?").join(", ")})`, ...asked);
+      const part = (await this.all<{ id: number }>(`SELECT id FROM ${tbl} WHERE ${gone} AND id IN (${asked.map(() => "?").join(", ")})`, ...asked)).map((r) => Number(r.id));
+      if (!part.length) continue;
+      const q = part.map(() => "?").join(", ");
+      // План, ставший задачей (tasked), и задача, ставшая планом (planned), хранят тот же текст: стёрли одну сторону превращения —
+      // стереть и другую (её находит журнал: обе строки — под одним сообщением).
+      if (tbl === "tasks" || tbl === "events") {
+        const other = tbl === "tasks" ? "events" : "tasks", shadow = tbl === "tasks" ? "tasked" : "planned";
+        const twins = await this.all<{ row_id: number }>(
+          `SELECT DISTINCT a2.row_id FROM actions a1 JOIN actions a2 ON a2.message_id = a1.message_id AND a2.tbl = ?
+           JOIN ${other} x ON x.id = a2.row_id AND x.status = ? WHERE a1.tbl = ? AND a1.row_id IN (${q})`,
+          other, shadow, tbl, ...part,
+        );
+        if (twins.length) await this.wipe(other, twins.map((r) => Number(r.row_id)));
+      }
+      await this.run(
+        `UPDATE messages SET text = ?, reply = ? WHERE source = 'panel' AND id IN (SELECT message_id FROM actions WHERE tbl = ? AND row_id IN (${q}))`,
+        WIPED_LABEL, WIPED_LABEL, tbl, ...part,
+      );
+      await this.run(`DELETE FROM actions WHERE tbl = ? AND undone = 0 AND row_id IN (${q})`, tbl, ...part);
+      await this.run(`UPDATE actions SET before_json = NULL WHERE tbl = ? AND row_id IN (${q})`, tbl, ...part);
+      if (tbl === "events") await this.run(`UPDATE reminders SET text = '' WHERE ref_kind = 'event' AND ref_id IN (${q})`, ...part);
+    }
+    return n;
+  }
+  /** Строка стёрта (purged или пустая удалённая запись дневника) — отмена её не возвращает (Pipeline.undo). */
+  async wiped(tbl: string, id: number): Promise<boolean> {
+    if (tbl === "diary") return Boolean(await this.get("SELECT 1 FROM diary WHERE id = ? AND deleted = 1 AND text = ''", id));
+    if (!["tasks", "events", "notes", "dates"].includes(tbl)) return false;
+    return Boolean(await this.get(`SELECT 1 FROM ${tbl} WHERE id = ? AND status = 'purged'`, id));
   }
   /** Свой порядок задач (перетащили в виджете): ids сверху вниз получают pos 0, 1, 2…; чужие и закрытые не трогаются.
    *  Сколько строк поставили. */
@@ -2348,6 +2430,11 @@ export class Store {
   }
   async markReminder(id: number, status: "sent" | "cancelled") {
     await this.run("UPDATE reminders SET status = ?, sent_at = ? WHERE id = ?", status, now(), id);
+  }
+  /** Забрать ждущее напоминание: pending → status одним запросом; true — забрал этот вызов (второй такт или второй сервер
+   *  получит false и письмо не повторит — ревью 03.12.2026, Н-29). */
+  async claimReminder(id: number, status: "sent" | "cancelled"): Promise<boolean> {
+    return (await this.run("UPDATE reminders SET status = ?, sent_at = ? WHERE id = ? AND status = 'pending'", status, now(), id)) > 0;
   }
 
   // --- активность ПК ---
@@ -2839,9 +2926,10 @@ export class Store {
   /** Поставить отметку один раз; true — если её ещё не было. */
   /** Отметки «уже отправлено» (once), поставленные раньше before, — удалить: таблица иначе только растёт. Возвращает, сколько удалено. */
   pruneOnce(before: Date): Promise<number> {
-    const kinds = ["habit", "backup", "game", "morning", "date", "tomorrow", "evening", "escapes", "series", "prune", "snapshot", "patterns", "rain", "alert", "billing", "subend", "digest", "paysupport"];
+    const kinds = ["habit", "late", "backup", "game", "morning", "date", "dates", "tomorrow", "evening", "escapes", "series", "prune", "snapshot", "patterns", "rain", "alert", "billing", "subend", "digest", "paysupport"];
+    // series:<id>:laid — не отметка, а до какого дня серия разложена (repeat.ts): её не трогать, иначе копии лягут второй раз (Н-06).
     return this.run(
-      `DELETE FROM kv WHERE value < ? AND (${kinds.map(() => "key LIKE ?").join(" OR ")})`,
+      `DELETE FROM kv WHERE value < ? AND key NOT LIKE '%:laid' AND (${kinds.map(() => "key LIKE ?").join(" OR ")})`,
       before.toISOString(), ...kinds.map((k) => `${k}:%`),
     );
   }

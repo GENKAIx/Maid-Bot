@@ -6,6 +6,9 @@ import { Store } from "./db.ts";
 // Резервная копия: все записи пользователя одним JSON. Раз в сутки сервер шлёт её в Telegram (если бот есть),
 // в приложении — «Скачать копию», из командной строки — npm run backup.
 
+/** Живая запись: не удалена, не стёрта и не «тень» превращения (план, ставший задачей, — tasked; задача, ставшая планом, — planned). */
+const live = (r: { status: string }) => !["deleted", "purged", "tasked", "planned"].includes(r.status);
+
 export async function exportJson(store: Store, userId: number) {
   const u = await store.user(userId);
   if (!u) throw new Error("нет пользователя");
@@ -16,13 +19,14 @@ export async function exportJson(store: Store, userId: number) {
     exported_at: new Date().toISOString(),
     user,
     diary: await store.diaryRange(userId, ...all),
-    events: await store.allEvents(userId),
-    tasks: await store.allTasks(userId),
-    notes: await store.allNotes(userId),
-    dates: await store.allDates(userId),
+    // Удалённое и стёртое навсегда в копию не идёт (ревью 03.12.2026, Н-27); отменённые планы и задачи — часть истории, идут.
+    events: (await store.allEvents(userId)).filter(live),
+    tasks: (await store.allTasks(userId)).filter(live),
+    notes: (await store.allNotes(userId)).filter(live),
+    dates: (await store.allDates(userId)).filter(live),
     memory: await store.allMemory(userId),
     metrics: await store.metricsRange(userId, ...all),
-    habits: await store.allHabits(userId),
+    habits: (await store.allHabits(userId)).filter(live),
     habit_marks: await store.marksOf(userId, ...all),
     money: await store.moneyRange(userId, ...all),
     activity: await store.activityRange(userId, ...all),

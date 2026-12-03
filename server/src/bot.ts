@@ -27,6 +27,7 @@ import { countFeature, countPersona } from "./feature-events.ts";
 import { noteActive } from "./server-metrics.ts";
 import { bumpSync } from "./sync.ts";
 import { copyKey, copySettled } from "./settled.ts";
+import { tgRetry } from "./tg-net.ts";
 
 // Telegram: обычный текст — запись (без режимов), команды — просмотр и настройки.
 
@@ -716,9 +717,11 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
       });
     }
     const img = emotionImage(u.persona, emotion);
-    const sent = img && text.length <= 1000
-      ? await bot.api.sendPhoto(u.chat_id, new InputFile(img), { caption: text, parse_mode: "HTML", reply_markup: markup })
-      : await bot.api.sendMessage(u.chat_id, text, { parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } });
+    const chat = u.chat_id;
+    // Временный сбой (нет сети, 5xx, 429) — ещё попытка (tg-net.ts): письмо в Telegram не теряется из-за одной осечки.
+    const sent = await tgRetry<{ chat: { id: number }; message_id: number }>(() => img && text.length <= 1000
+      ? bot.api.sendPhoto(chat, new InputFile(img), { caption: text, parse_mode: "HTML", reply_markup: markup })
+      : bot.api.sendMessage(chat, text, { parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } }));
     // Вопрос с кнопками (привычка, закономерность) — запомнить: решат где-то ещё — кнопки снимутся (tidyCopies).
     const key = buttons?.length ? copyKey(text, buttons) : "";
     if (key) await keepCopy(u, { k: key, chat: sent.chat.id, msg: sent.message_id, at: Date.now() }).catch((e) => console.error("[bot] copy", e));

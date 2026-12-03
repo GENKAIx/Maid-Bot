@@ -165,17 +165,22 @@ export class Billing {
     const exp = p.subscription_expiration_date ? p.subscription_expiration_date * 1000 : base + SUB_PERIOD_SEC * 1000;
     const had = u.access_until && (u.plan === "paid" || u.plan === "trial") ? Date.parse(u.access_until) : 0;
     const until = new Date(Math.max(exp, Number.isFinite(had) ? had : 0)).toISOString();
-    const fresh = await this.store.addPayment({
-      charge_id: p.telegram_payment_charge_id, user_id: u.id, tg_user_id: tg, amount: p.total_amount, currency: p.currency,
-      payload: p.invoice_payload, kind, paid_at: now.toISOString(), expires_at: until,
-    });
-    if (!fresh) return { user: u, kind, duplicate: true, until: u.access_until ?? until };
     // Друг остаётся другом (бесплатно навсегда), даже если оплатил: оплата только записывается.
     const patch: Partial<User> = { plan: u.plan === "friend" ? "friend" : "paid", access_until: until, tg_user_id: tg };
     // Продление списано — значит, подписка снова идёт (её могли возобновить в Telegram после /cancel_sub).
     patch.sub_canceled = 0;
     if (kind === "first" || !u.sub_charge_id) patch.sub_charge_id = p.telegram_payment_charge_id;
-    await this.store.updateUser(u.id, patch);
+    // Запись оплаты и доступ — одной транзакцией (ревью 03.12.2026, Н-10): сбой посреди не оставит «оплата есть, доступа нет»
+    // (повтор того же charge_id счёлся бы дублем, и доступ так и не открылся бы).
+    const fresh = await this.store.transaction(async () => {
+      const added = await this.store.addPayment({
+        charge_id: p.telegram_payment_charge_id, user_id: u.id, tg_user_id: tg, amount: p.total_amount, currency: p.currency,
+        payload: p.invoice_payload, kind, paid_at: now.toISOString(), expires_at: until,
+      });
+      if (added) await this.store.updateUser(u.id, patch);
+      return added;
+    });
+    if (!fresh) return { user: u, kind, duplicate: true, until: u.access_until ?? until };
     await this.journal(u.id, kind === "first" ? "paid_first" : kind === "renew" ? "renewed" : "paid_once", p.telegram_payment_charge_id, p.total_amount);
     await this.store.kvDel(`paylink:${u.id}`);
     // Владельцу об оплатах пишет правило payment (alerts.ts) — по журналу billing_events, одним письмом, без логинов.

@@ -90,11 +90,16 @@ export async function extendSeries(store: Store, u: User, head: EventRow, today:
   const made: string[] = [];
   for (const day of seriesDates(head.date_iso, spec, until)) {
     if (day <= laid) continue;
-    const id = await store.addEvent({
-      user_id: u.id, title: head.title, date_iso: day, time: head.time, end_time: head.end_time, details: head.details,
-      domain: head.domain, message_id: null, series: head.id,
+    // Копия, её напоминания и отметка «разложено до» — одной транзакцией: сбой посреди раскладки — следующий раз продолжит с этого
+    // дня, а не положит те же дни второй раз (Н-06).
+    await store.transaction(async () => {
+      const id = await store.addEvent({
+        user_id: u.id, title: head.title, date_iso: day, time: head.time, end_time: head.end_time, details: head.details,
+        domain: head.domain, message_id: null, series: head.id,
+      });
+      await planEventReminders(store, u, (await store.event(id))!, now);
+      await store.kvSet(laidKey(head.id), day);
     });
-    await planEventReminders(store, u, (await store.event(id))!, now);
     made.push(day);
   }
   await store.kvSet(laidKey(head.id), until);

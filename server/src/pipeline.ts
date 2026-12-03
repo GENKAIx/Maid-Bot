@@ -604,8 +604,19 @@ export class Pipeline {
 
     const target = original ?? message;
     c.route = parsed.talk ? "talk" : "apply";
-    const { lines, changes, touched, edited, moved } = await s.transaction(() => this.apply(u, target, parsed, at));
-    if (original) await s.setMessage(message.id, { state: "done", reply: CLARIFIED });
+    // Записи и пометка «разобрано» (с коротким ответом — полный ниже его заменит) — одной транзакцией (ревью 03.12.2026, Н-07):
+    // сервер упал после записи, но до ответа — повтор доставки того же сообщения получит «уже разобрано», а не запишет всё второй раз.
+    const { lines, changes, touched, edited, moved } = await s.transaction(async () => {
+      const done = await this.apply(u, target, parsed, at);
+      // Ничего не записано (разговор) — повтор безвреден, пометку ставит полный ответ ниже: короткое «Записала» было бы неправдой.
+      if (done.lines.length || done.changes.length) {
+        const short = parsed.reply ? mdBold(esc(parsed.reply)) : pick(p.saved, message.id);
+        // Ответ на уточнение: у исходного сообщения остаётся его вопрос — разговор (history) видит, о чём спрашивали.
+        await s.setMessage(target.id, original ? { state: "done" } : { state: "done", reply: [short, ...done.lines].join("\n") });
+      }
+      if (original) await s.setMessage(message.id, { state: "done", reply: CLARIFIED });
+      return done;
+    });
 
     // С горничной разговаривают — ответ разговором (как /ask), записанное — строками под ним; не вышло — короткая реплика.
     // Разговор знает, что из сообщения уже записано, — иначе отвечал «записывать не стану», а запись была.
@@ -1157,10 +1168,18 @@ export class Pipeline {
     await this.closeProposals(u, "declined", msg.id);
     // Журнал — в транзакции, после блокировки строки сообщения: поправка к ответу (correct) берёт её первой же. В Postgres одна
     // ждёт другую до конца и видит её итог: под отменённым ответом не остаётся живой поправки, а поправка не пишет в отменённый.
+    let reverted = 0;
     const done = await s.transaction(async () => {
       await s.lockRow("messages", msg.id);
       const acts = await s.actionsOf(msg.id);
       for (const a of acts) {
+        // Стёртое навсегда (корзина, ночная уборка — Store.wipe) отмена не возвращает: вернулась бы пустая строка.
+        // Действие убирается из журнала: «Отменить» больше не будет выбирать это сообщение (lastDoneMessage).
+        if (await s.wiped(a.tbl, a.row_id)) {
+          await s.dropAction(a.id);
+          continue;
+        }
+        reverted++;
         const before = a.before_json ? JSON.parse(a.before_json) : null;
         // Поправка к ответу (kind edit, correct.ts) помнит прежние поля — их и вернуть; записанное ответом (add) — убрать.
         // Журнал идёт от новых к старым: сначала откатываются поправки, потом сама запись.
@@ -1193,7 +1212,7 @@ export class Pipeline {
         else if (a.tbl === "habit_marks") await s.restoreMark(a.row_id, before as MarkRow | null);
         await s.markUndone(a.id);
       }
-      return acts.length > 0;
+      return reverted > 0;
     });
     return done ? p.undone : "Нечего отменять.";
   }
@@ -1581,16 +1600,18 @@ export class Pipeline {
     const asked = msg.state === "failed" && msg.reply_to ? await s.message(msg.reply_to) : undefined;
     const question = asked && asked.user_id === u.id && asked.state === "clarify" ? asked : undefined;
     const text = question ? `${question.text} (${msg.text})` : msg.text;
-    // И неудавшийся разбор, и ждущий вопрос на этом закрыты: фон не повторит, следующая фраза не станет «уточнением».
-    if (msg.state === "failed" || msg.state === "clarify") await s.setMessage(msg.id, { state: "done", reply: "записано заметкой" });
-    if (question) await s.setMessage(question.id, { state: "done", reply: "записано заметкой" });
-    if (msg.state === "clarify") await this.closeAnswers(u, msg.id);
+    // Заметка и пометка «записано заметкой» — одной транзакцией (ревью 03.12.2026, Н-37): не записалась — сообщение не помечено
+    // записанным (фон повторит разбор, вопрос остаётся), и «Записала» не говорим.
     await s.transaction(async () => {
       const id = await s.addDiary(u.id, msg.day_key, "notes", text, msg.id);
       await s.logAction(u.id, msg.id, "add", "diary", id);
       const sid = await s.addDiary(u.id, msg.day_key, "summary", `[${timeOf(at, u.tz)}] ${text}`, msg.id);
       await s.logAction(u.id, msg.id, "add", "diary", sid);
+      // И неудавшийся разбор, и ждущий вопрос на этом закрыты: фон не повторит, следующая фраза не станет «уточнением».
+      if (msg.state === "failed" || msg.state === "clarify") await s.setMessage(msg.id, { state: "done", reply: "записано заметкой" });
+      if (question) await s.setMessage(question.id, { state: "done", reply: "записано заметкой" });
     });
+    if (msg.state === "clarify") await this.closeAnswers(u, msg.id);
     return "Записала целиком в заметки.";
   }
 

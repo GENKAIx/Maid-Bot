@@ -1,4 +1,4 @@
-import type { EventRow, Store, User } from "./db.ts";
+import type { EventRow, ReminderRow, Store, User } from "./db.ts";
 import { dueOn, habitLine, habitsOfDay, markClosed, markRefusal } from "./habits.ts";
 import { asUser, type LlmCall } from "./llm.ts";
 import { persona, type Emotion } from "./personas.ts";
@@ -15,6 +15,7 @@ import { METRICS } from "./parse.ts";
 import { findPatterns, patternText, traitButtons } from "./profile.ts";
 import { prompt } from "./prompts.ts";
 import { extendSeries } from "./repeat.ts";
+import { TRASH_DAYS } from "./pipeline.ts";
 import { bumpSync } from "./sync.ts";
 import { addDays, dayKey, durationHuman, humanDay, timeOf, zonedToUtc } from "./time.ts";
 import { quietEnd, quietNow } from "./you.ts";
@@ -269,73 +270,163 @@ export class Scheduler {
   /** backup — раз в сутки (03:30 по часам пользователя) отправить резервную копию, если есть куда. */
   constructor(private store: Store, private llm: LlmCall | null, private send: Send, private backup?: (u: User) => Promise<void>) {}
 
+  /** Идёт остановка сервера: новые такты не начинаются, идущий бросает очередь людей (их письма придут после перезапуска). */
+  private stopping = false;
+  /** Такт, что идёт сейчас (stop ждёт его конца, прежде чем сервер закроет базу). */
+  private running: Promise<void> | null = null;
+
   start(everyMs = 30_000) {
-    this.timer = setInterval(() => void this.tick(), everyMs);
-    void this.tick();
+    this.stopping = false;
+    // Ошибка такта — в журнал: необработанная ошибка выключила бы весь сервер (log-redact.ts) — ревью 03.12.2026, Н-01.
+    const go = () => void this.tick().catch((e) => console.error("[tick]", e));
+    this.timer = setInterval(go, everyMs);
+    go();
   }
-  stop() {
+  /** Снять таймер и дождаться такта, который уже идёт. */
+  async stop() {
+    this.stopping = true;
     if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    await this.running;
   }
 
   async tick(now = new Date()) {
-    if (this.busy) return;
+    if (this.busy || this.stopping) return;
     this.busy = true;
+    const run = this.pass(now);
+    this.running = run.then(() => undefined, () => undefined);
     try {
-      for (const r of await this.store.dueReminders(now)) {
-        const u = await this.store.user(r.user_id);
-        if (!u) continue;
-        // Устарело больше чем на час (сервер спал) — не будим зря.
-        const late = now.getTime() - new Date(r.due_at).getTime() > 60 * 60_000;
-        let buttons: Button[] | undefined;
-        try {
-          buttons = r.buttons ? (JSON.parse(r.buttons) as Button[]) : undefined;
-        } catch {
-          buttons = undefined;
-        }
-        // Отложенный вопрос про привычку («⏰ Через 30 мин»), а её за это время уже отметили (виджет, сайт, чат) — не шлём.
-        // И вопрос за день, который у человека уже кончился (отложили на «Позже», а сервер спал за полночь), — тоже нет.
-        const day = habitDayOf(buttons);
-        // Два «Позже» разом (виджет и Telegram) на Postgres могут оставить два ждущих — остаётся последнее (больший id):
-        // этот не шлём, если есть новее, а ушёл этот — прежние снимаются.
-        const others = r.ref_kind === "habit" ? (await this.store.pendingReminders("habit", r.ref_id)).filter((x) => Number(x.id) !== Number(r.id)) : [];
-        // Напоминание о плане, который уже отметили, удалили или сделали задачей: отметка снимает ждущие (cancelReminders), но
-        // путь без этого (или гонка с тактом) не должен прислать «⏰ Пора» о закрытом плане.
-        const planClosed = r.ref_kind === "event" && (await this.store.event(r.ref_id))?.status !== "active";
-        const decided = r.ref_kind !== "habit" && (await letterSettled(this.store, r.user_id, buttons));
-        const stale = late || planClosed || decided || (day !== undefined && day < dayKey(now, u.tz)) || (await habitAnswered(this.store, buttons)) ||
-          others.some((x) => Number(x.id) > Number(r.id));
-        if (!stale) for (const x of others) await this.store.markReminder(x.id, "cancelled");
-        // Отложенный «Позже» вопрос: кнопки — по часам отправки (сервер мог опоздать, и 15 минут до полуночи уже не успеть).
-        if (!stale && r.ref_kind === "habit" && day) buttons = habitButtons(r.ref_id, day, snoozeOptions(u, day, now).steps.length > 0);
-        // Письмо, придержанное тихими часами (say), идёт со своим видом для «Истории».
-        const kind = r.ref_kind.startsWith(QUIET_REF) ? ((r.ref_kind.slice(QUIET_REF.length) || reminderKind(buttons)) as NoticeKind) : reminderKind(buttons);
-        if (!stale) await this.safeSend(u, r.text, "neutral", buttons, kind);
-        await this.store.markReminder(r.id, stale ? "cancelled" : "sent");
-      }
-      const idleSince = new Date(now.getTime() - TEST_AI_IDLE_HOURS * 3600_000).toISOString();
-      this.idleTests = new Set((await this.store.testAccounts()).filter((t) => !t.last_seen || t.last_seen < idleSince).map((t) => t.id));
-      for (const u of await this.store.users()) {
-        // Утро, итог дня и прочее — для этого человека: расход ИИ на его счёт.
-        await asUser(u.id, async () => {
-          await this.daily(u, now);
-          await this.habits(u, now);
-          if (u.weather_rain) await this.rain(u, now);
-          if (this.backup && this.due(u, "03:30", now, 300) && (await this.store.once(`backup:${u.id}:${dayKey(now, u.tz)}`))) {
-            await this.backup(u).catch((e) => console.error("[backup]", u.id, e));
-          }
-        });
-      }
-      await this.extra?.(now).catch((e) => console.error("[tick]", e));
-      // Раз в сутки — убрать отметки «уже отправлено» старше 60 дней.
-      if (await this.store.once(`prune:${now.toISOString().slice(0, 10)}`)) {
-        await this.store.pruneOnce(new Date(now.getTime() - 60 * 86_400_000)).catch((e) => console.error("[prune]", e));
-        // И статистику админки по сроку: присутствие — 90 дней, журнал попыток модели — 30.
-        await this.store.pruneStats(now).catch((e) => console.error("[prune stats]", e));
-        // Хвосты удалённых аккаунтов (Store.sweepOrphans): что дописали начатые до удаления дела.
-        await this.store.sweepOrphans().catch((e) => console.error("[prune gone]", e));
-      }
+      await run;
     } finally {
       this.busy = false;
+      this.running = null;
+    }
+  }
+
+  private async pass(now: Date) {
+    // Напоминания о планах, опоздавшие больше чем на час (сервер спал): одним письмом на человека — «⏰ Не успела напомнить вовремя».
+    const missed = new Map<number, { u: User; lines: Map<number, [string, string]> }>();
+    // Планы, о которых в этом такте ушло напоминание вовремя: «не успела» о них было бы неправдой.
+    const timely = new Set<number>();
+    for (const r of await this.store.dueReminders(now)) {
+      // Остановка: забранные опоздавшие ещё уйдут письмом ниже, остальное — после перезапуска.
+      if (this.stopping) break;
+      // Сбой на одном напоминании (испорченная запись, база на миг не ответила) не останавливает остальные: оно останется
+      // ждущим и попробуется следующим тактом.
+      await this.remind(r, now, missed, timely).catch((e) => console.error("[remind]", r.id, e));
+    }
+    for (const { u, lines } of missed.values()) {
+      for (const id of timely) lines.delete(id);
+      if (!lines.size) continue;
+      // Строки — по дню и времени плана, а не в порядке напоминаний.
+      const text = [...lines.values()].sort((a, b) => a[0].localeCompare(b[0])).map((x) => x[1]).join("\n");
+      await this.say(u, now, `⏰ Не успела напомнить вовремя:\n${text}`, "worried", undefined, "plan")
+        .catch((e) => console.error("[remind] опоздавшие", u.id, e));
+    }
+    const idleSince = new Date(now.getTime() - TEST_AI_IDLE_HOURS * 3600_000).toISOString();
+    this.idleTests = new Set((await this.store.testAccounts()).filter((t) => !t.last_seen || t.last_seen < idleSince).map((t) => t.id));
+    for (const u of await this.store.users()) {
+      if (this.stopping) return;
+      // Утро, итог дня и прочее — для этого человека: расход ИИ на его счёт. Сбой у одного не мешает остальным (Н-01).
+      // Каждый блок — сам по себе: сбой утра не задерживает до конца окна итог дня, вопросы про привычки и остальное.
+      const guard = (what: string, p: Promise<unknown>) => p.catch((e) => console.error(`[${what}]`, u.id, e));
+      await asUser(u.id, async () => {
+        await this.daily(u, now, guard);
+        await guard("habits", this.habits(u, now));
+        if (u.weather_rain) await guard("rain", this.rain(u, now));
+        if (this.backup && this.due(u, "03:30", now, 300) && (await this.store.once(`backup:${u.id}:${dayKey(now, u.tz)}`))) {
+          await this.backup(u).catch((e) => console.error("[backup]", u.id, e));
+        }
+      }).catch((e) => console.error("[tick]", u.id, e));
+    }
+    await this.extra?.(now).catch((e) => console.error("[tick]", e));
+    // Раз в сутки — убрать отметки «уже отправлено» старше 60 дней.
+    if (await this.store.once(`prune:${now.toISOString().slice(0, 10)}`)) {
+      await this.store.pruneOnce(new Date(now.getTime() - 60 * 86_400_000)).catch((e) => console.error("[prune]", e));
+      // И статистику админки по сроку: присутствие — 90 дней, журнал попыток модели — 30.
+      await this.store.pruneStats(now).catch((e) => console.error("[prune stats]", e));
+      // Хвосты удалённых аккаунтов (Store.sweepOrphans): что дописали начатые до удаления дела.
+      await this.store.sweepOrphans().catch((e) => console.error("[prune gone]", e));
+      // Корзина «потом стирается сама»: пролежавшее дольше TRASH_DAYS и удалённые записи дневника — стереть (ревью 03.12.2026, Н-27).
+      await this.store.wipeOldTrash(new Date(now.getTime() - TRASH_DAYS * 86_400_000).toISOString()).catch((e) => console.error("[prune trash]", e));
+    }
+  }
+
+  /** Одно напоминание, чей срок настал: отправить, снять как ненужное или (план, опоздавший больше чем на час) — в общее письмо. */
+  private async remind(r: ReminderRow, now: Date, missed: Map<number, { u: User; lines: Map<number, [string, string]> }>, timely: Set<number>) {
+    const u = await this.store.user(r.user_id);
+    if (!u) return;
+    // Устарело больше чем на час (сервер спал) — не будим зря.
+    const late = now.getTime() - new Date(r.due_at).getTime() > 60 * 60_000;
+    let buttons: Button[] | undefined;
+    try {
+      buttons = r.buttons ? (JSON.parse(r.buttons) as Button[]) : undefined;
+    } catch {
+      buttons = undefined;
+    }
+    // Отложенный вопрос про привычку («⏰ Через 30 мин»), а её за это время уже отметили (виджет, сайт, чат) — не шлём.
+    // И вопрос за день, который у человека уже кончился (отложили на «Позже», а сервер спал за полночь), — тоже нет.
+    const day = habitDayOf(buttons);
+    // Два «Позже» разом (виджет и Telegram) на Postgres могут оставить два ждущих — остаётся последнее (больший id):
+    // этот не шлём, если есть новее, а ушёл этот — прежние снимаются.
+    const others = r.ref_kind === "habit" ? (await this.store.pendingReminders("habit", r.ref_id)).filter((x) => Number(x.id) !== Number(r.id)) : [];
+    // Напоминание о плане, который уже отметили, удалили или сделали задачей: отметка снимает ждущие (cancelReminders), но
+    // путь без этого (или гонка с тактом) не должен прислать «⏰ Пора» о закрытом плане.
+    const plan = r.ref_kind === "event" ? await this.store.event(r.ref_id) : undefined;
+    const planClosed = r.ref_kind === "event" && plan?.status !== "active";
+    const decided = r.ref_kind !== "habit" && (await letterSettled(this.store, r.user_id, buttons));
+    const stale = late || planClosed || decided || (day !== undefined && day < dayKey(now, u.tz)) || (await habitAnswered(this.store, buttons)) ||
+      others.some((x) => Number(x.id) > Number(r.id));
+    if (stale) {
+      // Забрать (pending → cancelled) может только один такт: второй сервер или повтор не добавит его в письмо ещё раз.
+      if (!(await this.store.claimReminder(r.id, "cancelled"))) return;
+      // План ещё впереди или идёт сегодня, а напомнить вовремя не вышло (сервер спал больше часа) — сказать одним письмом (Н-02).
+      // Прошедший день и закрытый план — молча.
+      // Ещё ждёт напоминание о нём не опоздавшее (скоро «⏰ Пора» или оно в этом же такте) — его хватит, «не успела» не нужно.
+      const soon = plan ? (await this.store.pendingReminders("event", plan.id)).some((x) => Number(x.id) !== Number(r.id) && now.getTime() - new Date(x.due_at).getTime() <= 60 * 60_000) : false;
+      // Отметка на план и день: два такта разом, забравшие разные опоздавшие напоминания одного плана, скажут о нём один раз.
+      if (late && plan && !planClosed && !decided && !soon && plan.date_iso >= dayKey(now, u.tz) &&
+        (await this.store.once(`late:${u.id}:${plan.id}:${dayKey(now, u.tz)}`))) {
+        const m = missed.get(u.id) ?? { u, lines: new Map<number, [string, string]>() };
+        // Напоминание бывает и за несколько дней — план не на сегодня идёт с днём («завтра, 12:00 — Врач»).
+        m.lines.set(plan.id, [`${plan.date_iso} ${plan.time ?? ""}`, eventLine(plan, plan.date_iso !== dayKey(now, u.tz))]);
+        missed.set(u.id, m);
+      }
+      return;
+    }
+    for (const x of others) await this.store.markReminder(x.id, "cancelled");
+    // Отложенный «Позже» вопрос: кнопки — по часам отправки (сервер мог опоздать, и 15 минут до полуночи уже не успеть).
+    if (r.ref_kind === "habit" && day) buttons = habitButtons(r.ref_id, day, snoozeOptions(u, day, now).steps.length > 0);
+    // Письмо, придержанное тихими часами (say), идёт со своим видом для «Истории».
+    const kind = r.ref_kind.startsWith(QUIET_REF) ? ((r.ref_kind.slice(QUIET_REF.length) || reminderKind(buttons)) as NoticeKind) : reminderKind(buttons);
+    // Сначала забрать (pending → sent), потом слать: два такта или два сервера разом не пришлют одно напоминание дважды (Н-29).
+    if (await this.store.claimReminder(r.id, "sent")) {
+      if (r.ref_kind === "event") timely.add(r.ref_id);
+      await this.safeSend(u, r.text, "neutral", buttons, kind);
+    }
+  }
+
+  /** Отметки «уже отправлено», чьё письмо собирается прямо сейчас (onceTry). */
+  private holding = new Set<string>();
+  /** Остановка не дождалась такта (index.ts shutdown): снять отметки писем, что не успели собраться, — после перезапуска они придут,
+   *  а не пропадут на день. Зовётся до закрытия базы. */
+  async abandon() {
+    for (const key of this.holding) await this.store.kvDel(key).catch(() => undefined);
+    this.holding.clear();
+  }
+
+  /** Отметка «уже отправлено» ставится до сборки письма (два такта разом не пришлют его дважды); сборка не удалась (база
+   *  не ответила, испорченная запись) — отметка снимается, и следующий такт попробует снова (ревью 03.12.2026, Н-01). */
+  private async onceTry(key: string, fn: () => Promise<void>) {
+    if (!(await this.store.once(key))) return;
+    this.holding.add(key);
+    try {
+      await fn();
+    } catch (e) {
+      await this.store.kvDel(key).catch(() => undefined);
+      throw e;
+    } finally {
+      this.holding.delete(key);
     }
   }
 
@@ -364,9 +455,10 @@ export class Scheduler {
         // ровно на ту же минуту (не два вопроса разом). Ключ once не тратим: передумают — этот вопрос ещё придёт в своё окно.
         const last = t === u.habit_last && !d.times.includes(t);
         if (await this.snoozedPast(u, d.habit.id, today, t, !last)) continue;
-        if (!(await this.store.once(`habit:${d.habit.id}:${today}:${t}`))) continue;
-        const later = snoozeOptions(u, today, now).steps.length > 0;
-        await this.say(u, now, habitQuestion(d.habit.title, d.streak), "neutral", habitButtons(d.habit.id, today, later), "habit");
+        await this.onceTry(`habit:${d.habit.id}:${today}:${t}`, async () => {
+          const later = snoozeOptions(u, today, now).steps.length > 0;
+          await this.say(u, now, habitQuestion(d.habit.title, d.streak), "neutral", habitButtons(d.habit.id, today, later), "habit");
+        });
       }
     }
   }
@@ -380,44 +472,56 @@ export class Scheduler {
     return (await this.store.liveReminders("habit", habitId, from, to)).some((r) => dayKey(new Date(r.due_at), u.tz) === day);
   }
 
-  private async daily(u: User, now: Date) {
+  private async daily(u: User, now: Date, guard: (what: string, p: Promise<unknown>) => Promise<unknown> = (_w, p) => p) {
     const today = dayKey(now, u.tz);
     const s = this.store;
-    if (this.due(u, u.morning_time, now) && (await s.once(`morning:${u.id}:${today}`))) {
-      await this.say(u, now, await morningText(s, this.llmOf(u, now), u, today), "happy", undefined, "morning");
-      for (const d of upcomingDates(await s.activeDates(u.id), today, 7)) {
-        if ([7, 1, 0].includes(d.inDays) && (await s.once(`date:${d.row.id}:${d.on}:${d.inDays}`))) {
-          await this.say(u, now, `🎂 ${dateLine(d)}`, d.inDays === 0 ? "happy" : "neutral", undefined, "date");
+    // Каждое письмо — своей отметкой (onceTry): не собралось — придёт следующим тактом, а уже ушедшее не повторится.
+    if (this.due(u, u.morning_time, now)) {
+      await guard("morning", this.onceTry(`morning:${u.id}:${today}`, async () => {
+        await this.say(u, now, await morningText(s, this.llmOf(u, now), u, today), "happy", undefined, "morning");
+      }));
+      // Даты (дни рождения) — после утра, раз в день; у каждой ещё своя отметка, так что повтор после сбоя не пришлёт их дважды.
+      await guard("dates", this.onceTry(`dates:${u.id}:${today}`, async () => {
+        for (const d of upcomingDates(await s.activeDates(u.id), today, 7)) {
+          if (![7, 1, 0].includes(d.inDays)) continue;
+          await this.onceTry(`date:${d.row.id}:${d.on}:${d.inDays}`, () =>
+            this.say(u, now, `🎂 ${dateLine(d)}`, d.inDays === 0 ? "happy" : "neutral", undefined, "date"));
         }
-      }
+      }));
     }
-    if (this.due(u, u.tomorrow_time, now) && (await s.once(`tomorrow:${u.id}:${today}`))) {
-      const tomorrow = addDays(today, 1);
-      const evs = await s.eventsBetween(u.id, tomorrow, tomorrow);
-      if (evs.length) {
-        await this.say(u, now, tomorrowText(evs, tomorrow, persona(u.persona, u).tomorrow), "neutral", undefined, "tomorrow");
-      }
+    if (this.due(u, u.tomorrow_time, now)) {
+      await guard("tomorrow", this.onceTry(`tomorrow:${u.id}:${today}`, async () => {
+        const tomorrow = addDays(today, 1);
+        const evs = await s.eventsBetween(u.id, tomorrow, tomorrow);
+        if (evs.length) {
+          await this.say(u, now, tomorrowText(evs, tomorrow, persona(u.persona, u).tomorrow), "neutral", undefined, "tomorrow");
+        }
+      }));
     }
-    if (this.due(u, u.evening_time, now) && (await s.once(`evening:${u.id}:${today}`))) {
-      // Под итогом — вопрос голосом характера и оценка дня от 1 до 10. День уже оценён (звёздами в виджете или словами в чате) —
-      // вместо вопроса его оценка и без кнопок.
-      const summary = await this.eveningText(u, today, now);
-      const rated = await dayRating(s, u.id, today);
-      if (rated === undefined) await this.say(u, now, `${summary}\n\n${persona(u.persona, u).rate}`, "proud", rateButtons(today), "evening");
-      else await this.say(u, now, `${summary}\n\n⭐ Оценка дня: ${rated}/10`, "proud", undefined, "evening");
-      // В воскресенье вечером — мягко о задачах, от которых сбежали за неделю.
-      if (new Date(`${today}T12:00:00Z`).getUTCDay() === 0 && (await s.once(`escapes:${u.id}:${today}`))) {
-        const text = escapesText(await s.allTasks(u.id), today, u.tz);
-        if (text) await this.say(u, now, text, "worried", undefined, "note");
+    if (this.due(u, u.evening_time, now)) {
+      await guard("evening", this.onceTry(`evening:${u.id}:${today}`, async () => {
+        // Под итогом — вопрос голосом характера и оценка дня от 1 до 10. День уже оценён (звёздами в виджете или словами в чате) —
+        // вместо вопроса его оценка и без кнопок.
+        const summary = await this.eveningText(u, today, now);
+        const rated = await dayRating(s, u.id, today);
+        if (rated === undefined) await this.say(u, now, `${summary}\n\n${persona(u.persona, u).rate}`, "proud", rateButtons(today), "evening");
+        else await this.say(u, now, `${summary}\n\n⭐ Оценка дня: ${rated}/10`, "proud", undefined, "evening");
+      }));
+      // В воскресенье вечером, после итога, — мягко о задачах, от которых сбежали за неделю.
+      if (new Date(`${today}T12:00:00Z`).getUTCDay() === 0) {
+        await guard("escapes", this.onceTry(`escapes:${u.id}:${today}`, async () => {
+          const text = escapesText(await s.allTasks(u.id), today, u.tz);
+          if (text) await this.say(u, now, text, "worried", undefined, "note");
+        }));
       }
     }
     // Привычки вчерашнего дня, на которые так и не ответили, — минус (без сообщения: попросив горничную, его ещё можно исправить задним числом).
-    if (await s.once(`habitMinus:${u.id}:${today}`)) {
+    await guard("habitMinus", this.onceTry(`habitMinus:${u.id}:${today}`, async () => {
       const y = addDays(today, -1);
       // Отмеченное не всё (×N) остаётся как есть: не сделано, но отметки дня не стираются.
       for (const d of await habitsOfDay(s, u, y)) if (!d.status && !d.count) await s.markHabit(d.habit.id, y, "skipped", null);
       bumpSync(u.id); // минусы видны на сайте и в виджете сразу (sync.ts)
-    }
+    }));
     // Закономерности в самочувствии: раз в день днём — предложить дебаф (добавится, только если человек согласится).
     const llm = this.llmOf(u, now);
     if (llm && this.due(u, "13:00", now) && (await s.once(`patterns:${u.id}:${today}`))) {
