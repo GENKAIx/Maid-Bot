@@ -333,6 +333,12 @@ ${req.method} ${p}${url.search} ${rk}`;
       return finish(200, { ok: true });
     }
     if (req.method === "GET" && p === "/api/today") return finish(200, today());
+    // Версия данных (как server/src/sync.ts, GET /api/sync): у настоящего меняется при каждой правке; здесь — по содержимому дня,
+    // так что любая перемена srv.state (правка, /__ctl, сброс набора) — новая версия. srv.noSync — старый сервер без ручки (404).
+    if (req.method === "GET" && p === "/api/sync") {
+      if (srv.noSync) return finish(404, { error: "нет такого адреса" });
+      return finish(200, { v: `fake.${require("node:crypto").createHash("sha1").update(JSON.stringify(today())).digest("hex").slice(0, 12)}` });
+    }
     if (req.method === "GET" && p === "/api/notices") {
       const after = Number(url.searchParams.get("after")) || 0;
       return finish(200, srv.notices.filter((n) => n.id > after).sort((a, b) => b.id - a.id));

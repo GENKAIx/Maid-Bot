@@ -64,6 +64,9 @@ export const config = {
   /** Postgres (Render). Если задан — главнее файла SQLite. */
   databaseUrl: env("DATABASE_URL"),
   dbFile: fromRoot(env("DB_FILE", "data/maid.sqlite")),
+  /** Папка нарисованных картинок (шаг 55, drawfiles.ts; ревью Н-14): как задано в DRAW_DIR — путь или «db» (картинки в базе, как
+   *  раньше). Пусто — по умолчанию (drawDirOf). */
+  drawDirEnv: env("DRAW_DIR"),
   /** Открытый ключ шифрования копий базы, что уходят с сервера (ревью Б-13; backup-crypt.ts, snapshot.ts): строка из
    *  «npm --workspace server run backup-key -- new <файл>». Закрытого ключа на сервере нет. Пусто — копии без шифрования, с предупреждением. */
   backupPublicKey: env("BACKUP_PUBLIC_KEY"),
@@ -95,3 +98,20 @@ config.stt.model = env(
 if (!config.drawing.openrouterKey && /openrouter\.ai/.test(config.llm.baseUrl)) config.drawing.openrouterKey = config.llm.apiKey;
 
 export type Config = typeof config;
+
+/** Куда класть картинки: DRAW_DIR — путь (от корня проекта) или «db» — в базе. Пусто: у SQLite — папка drawings рядом с файлом базы
+ *  (на VPS это /data/drawings в томе), у Postgres — в базе (на Render у сервиса нет постоянного диска: файлы пропали бы при выкладке). */
+export function drawDirOf(c: { drawDirEnv: string; databaseUrl: string; dbFile: string }): string | null {
+  if (c.drawDirEnv.toLowerCase() === "db") return null;
+  if (c.drawDirEnv) return fromRoot(c.drawDirEnv);
+  if (c.databaseUrl || !c.dbFile || c.dbFile.endsWith(":memory:")) return null;
+  return path.join(path.dirname(c.dbFile), "drawings");
+}
+
+/** Откуда читать картинки, уже лежащие файлами, когда новые пишутся в базу: при DRAW_DIR=db у SQLite — папка по умолчанию
+ *  (drawings рядом с базой), чтобы переключение «файлы → база» не прятало прежние картинки (index.ts переносит их обратно,
+ *  Store.moveDrawingsToDb). В остальных случаях — то же, что drawDirOf. */
+export function drawReadDirOf(c: { drawDirEnv: string; databaseUrl: string; dbFile: string }): string | null {
+  if (c.drawDirEnv.toLowerCase() === "db") return drawDirOf({ ...c, drawDirEnv: "" });
+  return drawDirOf(c);
+}

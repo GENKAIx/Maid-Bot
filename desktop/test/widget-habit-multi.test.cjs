@@ -81,7 +81,7 @@ check(/habitNHtml\(/.test(item), "в dayItem нет «3/5» (habitNHtml)");
 check(/<i>\$\{HABIT_TICK\}<\/i><b>×<\/b>/.test(item), "улетающая привычка — со старой тонкой галочкой");
 
 // load(): шаги ×N в пути накладываются на каждый снимок /api/today — до hpSync (серии и «все привычки дня») и до перерисовки.
-check(/data = fresh;[^]*?habitHold\(data, seq\);[^\n]*\n\s*hpSync\(data\)/.test(widget.match(/async function load\(\) \{[^]*?\n\}/)?.[0] ?? ""), "load не накладывает шаги в пути (habitHold) перед hpSync");
+check(/data = fresh;[^]*?habitHold\(data, seq\);[^\n]*\n\s*hpSync\(data\)/.test(widget.match(/async function load\([^)]*\) \{[^]*?\n\}/)?.[0] ?? ""), "load не накладывает шаги в пути (habitHold) перед hpSync");
 // Щелчок: ×N — stepHabit (+1, у набранной нормы −1); в «улетают» последняя отметка — startLeave, тогда шлёт rowCommit.
 const click = widget.match(/\$\("#body"\)\.addEventListener\("click", async \(e\) => \{[^]*?\n\}\);/)?.[0] ?? "";
 check(/habitNeed\(hx\) > 1/.test(click) && /return stepHabit\(hx, hx\.status === "done" \? -1 : 1, tick\)/.test(click), "щелчок по ×N не идёт в stepHabit(±1)");

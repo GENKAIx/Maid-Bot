@@ -233,7 +233,7 @@ const voice = (sec) => ({ audio: "A".repeat(Math.round(sec * 5_333)), mime: "aud
   }
   // Свёрнутый виджет не сворачивается обратно, пока висит плашка (refoldLater).
   check(/if \(outbox\.some\(\(x\) => x\.state === "failed" \|\| x\.state === "login"\)\) return \(refoldTimer = setTimeout\(again, 1500\)\);/.test(widget), "refoldLater ждёт, пока висит «Не отправилось»");
-  check(/obRelogin\(fresh\?\.account \?\? null\);[^\n]*\n\s*pollResume\(\);/.test(widget.match(/\nasync function load\(\) \{[^]*?\n\}/)?.[0] ?? ""), "load прошёл — ждавшие входа уходят, опрос снова идёт");
+  check(/obRelogin\(fresh\?\.account \?\? null\);[^\n]*\n\s*pollResume\(\);/.test(widget.match(/\nasync function load\([^)]*\) \{[^]*?\n\}/)?.[0] ?? ""), "load прошёл — ждавшие входа уходят, опрос снова идёт");
 
   // --- Н-21 ---
   {
@@ -379,7 +379,7 @@ const voice = (sec) => ({ audio: "A".repeat(Math.round(sec * 5_333)), mime: "aud
   pc.dayAnswer = () => true;
   pc.noteAnswer = () => true;
   vm.createContext(pc);
-  vm.runInContext(`function load() { dayCalls.push(now()); return dayAnswer(); } function pollNotices() { noteCalls.push(now()); return noteAnswer(); }
+  vm.runInContext(`function dayCheck() { dayCalls.push(now()); return dayAnswer(); } function pollNotices() { noteCalls.push(now()); return noteAnswer(); }
     ${pollSrc}; this.P = { dayPoll, noticePoll, pollKick, pollResume, pollDelay };`, pc);
   pc.now = () => now;
   const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };

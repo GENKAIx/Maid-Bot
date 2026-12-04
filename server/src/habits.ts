@@ -39,26 +39,36 @@ export function timesOf(h: HabitRow): string[] {
   }
 }
 
+/** Серия смотрит не дальше стольких дней назад. */
+export const STREAK_MAX_DAYS = 800;
+
 /** Серия: сколько запланированных дней подряд сделано. Несделанное сегодня серию ещё не рвёт. */
 export function streak(h: HabitRow, done: Set<string>, today: string): number {
+  return streakWalk(h, done, today).n;
+}
+/** Серия по отметкам, прочитанным с floor: more — дошла до floor не прервавшись (раньше ещё могут быть сделанные дни —
+ *  надо дочитать, habitsOfDay). */
+function streakWalk(h: HabitRow, done: Set<string>, today: string, floor = h.start_date): { n: number; more: boolean } {
   let n = 0;
   let day = today;
   if (dueOn(h, day) && !done.has(day)) day = addDays(day, -1);
-  for (let i = 0; i < 800 && day >= h.start_date; i++, day = addDays(day, -1)) {
-    if (!dueOn({ ...h, status: "active" }, day)) continue;
+  const live = { ...h, status: "active" };
+  for (let i = 0; i < STREAK_MAX_DAYS && day >= h.start_date; i++, day = addDays(day, -1)) {
+    if (day < floor) return { n, more: true };
+    if (!dueOn(live, day)) continue;
     if (!done.has(day)) break;
     n++;
   }
-  return n;
+  return { n, more: false };
 }
 
 /** Привычки не своего дня (решение 58, 03.12.2026): «Бег пн ср пт» в чт. Виджет ставит их внизу «Привычек» бледными, с серым
  *  кружком без отметки и ближайшим днём справа («пн», «завтра», «10 дек»). Только активные и не законченные вручную; день ищем
  *  на LATER_DAYS вперёд (дни недели — в пределах 7, остальное — привычка ещё не началась), не нашли — не показываем. */
 export const LATER_DAYS = 31;
-export async function habitsLater(store: Store, u: User, day: string): Promise<{ id: number; title: string; times: string[]; next: string }[]> {
+export async function habitsLater(store: Store, u: User, day: string, active?: HabitRow[]): Promise<{ id: number; title: string; times: string[]; next: string }[]> {
   const out: { id: number; title: string; times: string[]; next: string }[] = [];
-  for (const h of await store.activeHabits(u.id)) {
+  for (const h of active ?? (await store.activeHabits(u.id))) {
     if (h.finished_at || dueOn(h, day)) continue;
     let next: string | null = null;
     for (let i = 1; i <= LATER_DAYS && !next; i++) if (dueOn(h, addDays(day, i))) next = addDays(day, i);
@@ -178,15 +188,36 @@ export function markRefusal(h: Pick<HabitRow, "status" | "start_date" | "end_dat
 }
 
 
-/** Что из привычек идёт в этот день, с отметками и сериями. */
-export async function habitsOfDay(store: Store, u: User, day: string, today = dayKey(new Date(), u.tz)): Promise<HabitDay[]> {
-  // Закончили вручную сегодня, уже отметив, — конец сегодня, но в списке сегодняшнего дня её больше нет: она в «Завершённых».
-  // Прошлые дни (история /api/day) показывают её как была — с отметкой.
-  const list = (await store.habitsOn(u.id, day))
-    .filter((h) => dueOn(h, day) && !(day >= today && h.finished_at && dayKey(new Date(h.finished_at), u.tz) <= day));
+/** Какие из строк habitsOn идут в этот день (по расписанию). Закончили вручную сегодня, уже отметив, — конец сегодня, но в списке
+ *  сегодняшнего дня её больше нет: она в «Завершённых». Прошлые дни (история /api/day) показывают её как была — с отметкой. */
+export function habitsDue(rows: HabitRow[], u: Pick<User, "tz">, day: string, today = dayKey(new Date(), u.tz)): HabitRow[] {
+  return rows.filter((h) => dueOn(h, day) && !(day >= today && h.finished_at && dayKey(new Date(h.finished_at), u.tz) <= day));
+}
+
+/** Сколько дней отметок читает список дня (ревью С-05, С-07): проценты за 30 дней, вчера и сегодня. Курс со сроком читается
+ *  с начала срока, серия длиннее окна — дочитывается (не дальше STREAK_MAX_DAYS), а не вся жизнь привычки каждый раз. */
+export const DAY_MARKS_DAYS = 31;
+
+/** Что из привычек идёт в этот день, с отметками и сериями. rows — уже прочитанные habitsOn этого дня (планировщик: без второго
+ *  запроса), можно только часть — тогда и в ответе только они. */
+export async function habitsOfDay(store: Store, u: User, day: string, today = dayKey(new Date(), u.tz), rows?: HabitRow[]): Promise<HabitDay[]> {
+  const list = habitsDue(rows ?? (await store.habitsOn(u.id, day)), u, day, today);
   if (!list.length) return [];
-  const from = list.reduce((m, h) => (h.start_date < m ? h.start_date : m), day);
-  const marks = await store.marksOf(u.id, addDays(from, -1), day);
+  const first = addDays(list.reduce((m, h) => (h.start_date < m ? h.start_date : m), day), -1);
+  const want = list.reduce((m, h) => {
+    const f = h.end_date ? h.start_date : addDays(day, -DAY_MARKS_DAYS);
+    return f < m ? f : m;
+  }, day);
+  const from = want < first ? first : want;
+  let marks = await store.marksOf(u.id, from, day);
+  // Серия дошла до края окна — дочитать раньше (одним запросом на все такие, не дальше, чем серия вообще смотрит).
+  const doneOf = (id: number) => new Set(marks.filter((m) => m.habit_id === id && m.status === "done").map((m) => m.day_key));
+  const long = list.filter((h) => streakWalk(h, doneOf(h.id), day, from).more);
+  if (long.length) {
+    const cap = addDays(day, -STREAK_MAX_DAYS - 1);
+    const far = long.reduce((m, h) => (h.start_date < m ? h.start_date : m), day);
+    marks = [...(await store.marksOf(u.id, far < cap ? cap : far, addDays(from, -1))), ...marks];
+  }
   return list.map((h) => {
     const own = marks.filter((m) => m.habit_id === h.id);
     const done = new Set(own.filter((m) => m.status === "done").map((m) => m.day_key));

@@ -257,7 +257,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
   // --- подключение ---
   check(/<script src="look\.js"><\/script>\s*<script src="maidlook\.js"><\/script>[\s\S]*<script src="widget\.js">/.test(html), "widget.html: look.js и maidlook.js до widget.js");
   check(!/assets\/maid\//.test(widget.replace(/^\s*\/\/.*$/gm, "").replace(/new Image\(\)\.src = `\.\.\/assets\/maid\/\$\{n\}\.webp`/, "")), "widget.js: картинки горничной только через maidSrc (кроме заготовки своих)");
-  check(/\$\("#face"\)\.src = maidSrc\(n\)/.test(widget), "widget.js: showMood берёт maidSrc");
+  check(/faceShow\(maidSrc\(n\)\)/.test(widget), "widget.js: showMood берёт maidSrc (через faceShow — сначала загрузить, С-01)");
   check(/face\.src = maidSrcFresh\("forget"\)/.test(widget), "widget.js: forget берёт maidSrcFresh");
   check(/data = fresh;\s*syncMarks\(\);[^\n]*\n\s*lookSync\(data\.maid_hair, data\.maid_eyes\)/.test(widget.replace(/\r/g, "")), "widget.js: load зовёт lookSync с каждым ответом /api/today");
   for (const ch of ["look:asset", "look:get", "look:put", "look:keep"]) check(preload.includes(`"${ch}"`), `preload.js: ${ch}`);

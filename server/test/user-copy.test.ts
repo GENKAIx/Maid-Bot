@@ -7,7 +7,7 @@ import { test } from "node:test";
 import {
   BACKUP_RETRY_MS, BACKUP_TRIES, backupNight, bigCopyText, copyCaption, exportJson, failedCopyText, sendUserCopy, type UserCopyDeps,
 } from "../src/backup.ts";
-import { SCHEMA_VERSION, Store, type User } from "../src/db.ts";
+import { Store, type User } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { zonedToUtc } from "../src/time.ts";
@@ -256,7 +256,7 @@ for (const [kind, make] of Object.entries(BACKENDS)) {
   test(`${kind}: шаг 53 — прежним копия каждый день, новым — никогда; просьбы об удалении ни у кого нет`, async () => {
     const b = make();
     try {
-      const old = await b.reopen(SCHEMA_VERSION - 1);
+      const old = await b.reopen(52); // до шага 53 (не «последний минус один»: шаги идут дальше)
       const was = await old.ensureUser("100", "Прежний", TZ);
       if (kind === "sqlite") await old.close();
       const s = await b.reopen();

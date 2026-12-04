@@ -2,7 +2,7 @@ import path from "node:path";
 import { GrammyError } from "grammy";
 import { createApi } from "./api.ts";
 import { createBot } from "./bot.ts";
-import { config } from "./config.ts";
+import { config, drawDirOf, drawReadDirOf } from "./config.ts";
 import { Store } from "./db.ts";
 import { callLlm, isOpenRouter, llmReady, onLlmCall, onLlmUsage, setLiteModel } from "./llm.ts";
 import { sendUserCopy } from "./backup.ts";
@@ -45,8 +45,14 @@ installLogRedaction([config.telegramToken, config.llm.apiKey, config.stt.apiKey,
 
 // Папка снимков (snapshot.ts): ночные копии и копии «перед обновлением схемы» — рядом с файлом SQLite; у Postgres — нет.
 const snapshotDir = config.dbFile && !config.databaseUrl ? path.join(path.dirname(config.dbFile), "snapshots") : null;
+// Папка нарисованных картинок (шаг 55, ревью Н-14): у SQLite — рядом с базой, у Postgres — картинки в базе (DRAW_DIR меняет).
+const drawDir = drawDirOf(config);
+// Откуда читать уже лежащие файлами картинки, когда новые пишутся в базу (DRAW_DIR=db после жизни с папкой).
+const drawReadDir = drawReadDirOf(config);
 // Есть непройденные шаги схемы — сначала копия базы (Н-13); не снялась или база от более новой версии — не запускаемся.
 const store = await Store.open(config.databaseUrl || config.dbFile, {
+  drawDir,
+  drawReadDir,
   beforeMigrate: async (s, from, to) => {
     const file = snapshotDir ? await takeUpgradeSnapshot(s, snapshotDir, from, to) : null;
     console.log(`[start] схема базы ${from} → ${to}: ` + (file ? `копия перед обновлением — snapshots/${path.basename(file)}`
@@ -57,6 +63,27 @@ const store = await Store.open(config.databaseUrl || config.dbFile, {
   process.exit(1);
 });
 console.log(`[start] база: ${config.databaseUrl ? "Postgres" : "SQLite " + config.dbFile}`);
+// Прежние картинки — из базы в файлы (шаг 55). Не вышло (диск полон, нет прав) — остаются в базе и отдаются оттуда, сервер работает.
+if (drawDir) {
+  try {
+    const moved = await store.moveDrawingsToFiles();
+    console.log(`[start] картинки: файлами в ${drawDir}` + (moved ? `, перенесено из базы: ${moved}` : ""));
+    // Место в файле SQLite после переноса освобождается только сжатием — один раз, сразу после переноса.
+    if (moved && store.driver.dialect === "sqlite") await store.raw("VACUUM");
+  } catch (e) {
+    console.error(`[start] картинки не перенесены в ${drawDir}: ${(e as Error).message}`);
+  }
+} else {
+  // Новые — в базу. Картинки, что уже лежат файлами (раньше была папка), — обратно в базу, иначе они перестали бы отдаваться.
+  try {
+    const { moved, left } = await store.moveDrawingsToDb();
+    console.log("[start] картинки: в базе (папки нет: Postgres или DRAW_DIR=db)" + (moved ? `, возвращено из файлов: ${moved}` : ""));
+    if (left) console.error(`[start] картинки: ${left} шт. записаны файлами, а файлов нет` + (drawReadDir ? ` в ${drawReadDir}` : "")
+      + " — они не отдаются; задайте DRAW_DIR = папка, где они лежат");
+  } catch (e) {
+    console.error(`[start] картинки не возвращены из файлов в базу: ${(e as Error).message}`);
+  }
+}
 // Тарифы из базы (tariffs.ts): прочитать сейчас и перечитывать раз в минуту — админка меняет их без выкладки.
 await loadTariffs(store);
 watchTariffs(store);

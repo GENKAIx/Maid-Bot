@@ -249,7 +249,8 @@ export const RETRY_AFTER_MIN = [2, 10, 30];
  *  (prompts.ts, правится в админке → «Промпты»); в разговоре — prompt("chat.rules"). */
 export { TALK_RULES } from "./prompts.ts";
 
-/** Признак неудачи разговора (/ask) в reply — такие не повторяются разбором. После него — код сбоя (llmErrorCode), не текст ошибки. */
+/** Признак неудачи разговора (/ask) в reply — такие не повторяются разбором (и ответ человеку это говорит: persona.chatFailed).
+ *  После него — код сбоя (llmErrorCode), не текст ошибки. */
 export const CHAT_FAILED = "chat:";
 
 /** Вопрос «добавить?» с пунктами-галочками. Кнопки: remind (если есть) — завести с напоминанием, add — просто в список, «Не надо». */
@@ -1668,7 +1669,8 @@ export class Pipeline {
     } catch (e) {
       console.error("[answer]", errLine(e, { stack: true }));
       missBranch();
-      return { text: persona(u.persona, u).failed, days: [] };
+      // Ответ на вопрос сама не повторяет (сообщение уже «разобрано») — не обещать «попробую ещё раз».
+      return { text: persona(u.persona, u).chatFailed, days: [] };
     }
   }
 
@@ -1700,7 +1702,9 @@ export class Pipeline {
       missBranch();
       await this.store.setMessage(msg.id, { state: "failed", reply: `${CHAT_FAILED}${llmErrorCode(e)}` });
       await giveBack?.();
-      return { text: p.failed, emotion: "worried", messageId: msg.id, undoable: false };
+      // Фоновый повтор разговор не повторяет (retryFailed пропускает CHAT_FAILED: поздний ответ на реплику через 10–30 минут
+      // невпопад) — значит, и не обещать: chatFailed просит спросить снова, а не «попробую ещё раз, сообщение сохранила».
+      return { text: p.chatFailed, emotion: "worried", messageId: msg.id, undoable: false };
     }
   }
 

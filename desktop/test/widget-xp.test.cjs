@@ -93,7 +93,7 @@ check(/xpBar: oneOf\("always", "event", "off"\)/.test(main), "main.js WIDGET_PRE
 check(/xpBar: \["event", "off"\]\.includes\(w\.xpBar\) \? w\.xpBar : "always"/.test(widget), "widget.js loadCfg читает xpBar, по умолчанию «always»");
 check(/xpApplyCfg\(\)/.test(widget.match(/function applyCfg\(\)[^]*?\n\}/)?.[0] ?? ""), "applyCfg зовёт xpApplyCfg");
 check(/xpBar\?: "always" \| "event" \| "off"/.test(site) && /xpBar: "always"/.test(site) && /\["always", "Всегда"\], \["event", "По событию"\], \["off", "Нет"\]/.test(site), "сайт: тип, значение по умолчанию и выбор «Всегда / По событию / Нет»");
-check(/xpSync\(data\.xp\)/.test(widget.match(/async function load\(\)[^]*?\n\}/)?.[0] ?? ""), "load() отдаёт опыт из /api/today в xpSync");
+check(/xpSync\(data\.xp\)/.test(widget.match(/async function load\([^)]*\)[^]*?\n\}/)?.[0] ?? ""), "load() отдаёт опыт из /api/today в xpSync");
 check(html.indexOf('src="xp.js"') > 0 && html.indexOf('src="xp.js"') < html.indexOf('src="widget.js"'), "xp.js подключён в widget.html до widget.js");
 for (const id of ["xpLvl", "xpBar", "xpFill"]) check(html.includes(`id="${id}"`), `в шапке есть #${id}`);
 

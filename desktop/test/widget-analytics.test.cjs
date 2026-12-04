@@ -121,7 +121,7 @@ check(moodsSrc && showSrc, "в widget.js нет MOODS или showMood");
   const tracks = [];
   const ctx = {
     tracks, mood: "", forgetTimer: 0, faces: [],
-    albumSee() {}, forgetFlash() { ctx.mood = "forget"; }, maidSrc: (x) => x, clearTimeout() {},
+    albumSee() {}, forgetFlash() { ctx.mood = "forget"; }, maidSrc: (x) => x, clearTimeout() {}, faceShow: (v) => ctx.faces.push(v),
     $: () => ({ set src(v) { ctx.faces.push(v); } }),
     maid: { track: (x) => tracks.push(x) },
   };

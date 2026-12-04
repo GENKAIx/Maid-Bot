@@ -212,7 +212,7 @@ test("rinaSync: другой тег — GET /api/rina и rinaApply; тот же,
 
 test("load() в widget.js сверяет тег /api/today.rina на каждом опросе", () => {
   const widget = read("widget.js");
-  const load = widget.match(/\nasync function load\(\) \{[^]*?\n\}/)?.[0] ?? "";
+  const load = widget.match(/\nasync function load\([^)]*\) \{[^]*?\n\}/)?.[0] ?? "";
   assert.match(load, /const fresh = await maid\.api\("GET", "\/api\/today"\);[^]*?loadFail = "";\s*rinaSync\(fresh\?\.rina\);/);
   // Порядок подключения: умолчание, слияние — до lines.js и до всего, что зовёт react / say.
   const scripts = [...read("widget.html").matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);

@@ -241,7 +241,7 @@ x.hpSync(today([H(15, "done", 3), H(16, "done", 0, cDays("done"))], d15));
 check(!x.party, "последней отметкой дня закончился курс — играет только салют курса, без волны поверх");
 
 // --- 6. Места вызова, реплики, звук, движение ---
-check(/hpSync\(data\)/.test(widget.match(/async function load\(\)[^]*?\n\}/)?.[0] ?? ""), "load() отдаёт /api/today в hpSync до сравнения JSON");
+check(/hpSync\(data\)/.test(widget.match(/async function load\([^)]*\)[^]*?\n\}/)?.[0] ?? ""), "load() отдаёт /api/today в hpSync до сравнения JSON");
 check(/hpAfterRender\(\)/.test(widget) && /: flameHtml\(h\)/.test(widget) && /flameTagHtml\(h\)/.test(widget) && /flameRowClass\(h\)/.test(widget), "render: огонёк, ярлык, блик и праздник после перерисовки");
 check(!/class="muted">🔥/.test(widget), "старого серого «🔥N» больше нет — одна версия огонька");
 check(html.indexOf('src="habitparty.js"') > html.indexOf('src="course.js"') && html.indexOf('src="habitparty.js"') < html.indexOf('src="widget.js"'), "habitparty.js подключён после course.js и до widget.js");

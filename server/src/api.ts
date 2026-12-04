@@ -4,6 +4,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { z } from "zod";
+import { compressible, compressOn, compressedFile, pickEncoding, sendBody } from "./compress.ts";
 import { PERSONAS } from "./personas.ts";
 import { PREVIEW_PREFIX, PreviewFiles, PreviewPasses, previewCookie, previewKey, servePreview, WIDGET_DIR_DEFAULT } from "./preview.ts";
 import { authByToken, clientMeta, isAdmin, login, LoginGate, loginWaitText, PASSWORD_MAX, pwChangedKey, PASSWORD_MIN, setPassword, tokenHash, verifyPassword } from "./auth.ts";
@@ -169,12 +170,13 @@ function parseBody<T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer<T>
 const Day = z.string().refine(isDayKey, "день YYYY-MM-DD");
 
 /** Всё, что записано за один день (дневник по дням в приложении). */
-export async function dayJson(store: Store, u: User, day: string) {
+/** rows — уже прочитанные привычки дня (habitsOn; todayJson берёт их из activeHabits — одним запросом на два поля). */
+export async function dayJson(store: Store, u: User, day: string, rows?: HabitRow[]) {
   return {
     day,
     events: await store.eventsBetween(u.id, day, day),
     diary: await store.diaryOf(u.id, day),
-    habits: (await habitsOfDay(store, u, day)).map((d) => ({
+    habits: (await habitsOfDay(store, u, day, undefined, rows)).map((d) => ({
       id: d.habit.id, title: d.habit.title, times: d.times, status: d.status, streak: d.streak, done: d.doneDays, planned: d.plannedDays,
       start: d.habit.start_date, end: d.habit.end_date, course: d.course, yesterday: d.yesterday, quiet: d.habit.quiet ?? 0,
       // ×N (шаг 42): сколько раз отмечено сегодня и сколько нужно; status null при count < need — отмечено не всё.
@@ -192,8 +194,11 @@ const FAR_FRESH_MS = 15 * 60_000;
 
 export async function todayJson(store: Store, u: User, now = new Date()) {
   const today = dayKey(now, u.tz);
+  // Привычки читаются раз (ревью С-05): идущие сегодня (как habitsOn) — для списка дня, все действующие — для habits_later.
+  const active = await store.activeHabits(u.id);
+  const on = active.filter((h) => h.start_date <= today && (h.end_date == null || h.end_date >= today));
   return {
-    ...(await dayJson(store, u, today)),
+    ...(await dayJson(store, u, today, on)),
     persona: u.persona,
     // Номер аккаунта: очередь виджета ПК помнит, чей текст ждёт отправки, и после входа в другой аккаунт сама его не шлёт
     // (desktop/renderer/widget.js obAcct, ревью 03.12.2026).
@@ -224,14 +229,14 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     done_fresh: await store.eventsClosedSince(u.id, today, new Date(now.getTime() - FAR_FRESH_MS).toISOString(), ["done"]),
     tasks: await store.openTasks(u.id),
     // Привычки не своего дня с ближайшим днём (решение 58): виджет ставит их внизу «Привычек» бледными.
-    habits_later: await habitsLater(store, u, today),
+    habits_later: await habitsLater(store, u, today, active),
     // Сколько заметок «на потом» ждёт на каждой полке: подсказки над строкой чата виджета ПК (desktop hints.js).
     notes: noteCounts(await store.notesOf(u.id)),
     // Сделанные сегодня (где угодно: виджет, телефон, Telegram) — виджет показывает их внизу и считает в настроение дня.
     done_today: (await store.doneTasksBetween(u.id, zonedToUtc(today, "00:00", u.tz), zonedToUtc(addDays(today, 1), "00:00", u.tz)))
       .map((t) => ({ id: t.id, title: t.title, done_at: t.done_at })),
     dates: upcomingDates(await store.activeDates(u.id), today, 30).map((d) => ({ ...d.row, on: d.on, inDays: d.inDays, age: d.age })),
-    // Опыт и уровень (profile.ts xpOf): полоса опыта в шапке виджета ПК — три COUNT на опрос.
+    // Опыт и уровень (profile.ts xpOf): полоса опыта в шапке виджета ПК — один запрос с тремя COUNT (по оглавлениям шага 54).
     xp: await xpOf(store, u.id),
   };
 }
@@ -240,6 +245,7 @@ const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml",
   ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
+  ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav",
 };
 
 /** Политика безопасности страницы (24.11.2026, к админке): скрипты — только свои файлы и встроенные блоки этой страницы
@@ -255,8 +261,30 @@ export function pageCsp(html: string): string {
   ].join("; ");
 }
 
-/** Собранное веб-приложение из папки: файл по пути, иначе index.html (адреса экранов — внутри приложения). */
-async function serveStatic(dir: string, pathname: string, res: http.ServerResponse): Promise<boolean> {
+/** Метка версии файла для ETag: размер и время изменения (выкладка заменяет файл — метка другая). Слабая (W/) — одна
+ *  на сжатый и несжатый вариант: содержимое для человека то же. */
+export const fileEtag = (st: fs.Stats): string => `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+
+/** Не изменился ли файл с прошлого раза: If-None-Match (главное) или, если его нет, If-Modified-Since. */
+export function notModified(req: http.IncomingMessage, etag: string, mtime: Date): boolean {
+  const inm = req.headers["if-none-match"];
+  if (inm) return inm === "*" || inm.split(",").some((x) => x.trim().replace(/^W\//, "") === etag.replace(/^W\//, ""));
+  const ims = Date.parse(req.headers["if-modified-since"] ?? "");
+  return Number.isFinite(ims) && Math.floor(mtime.getTime() / 1000) * 1000 <= ims;
+}
+
+/** Сколько браузер держит файл без вопроса (С-08): /assets/ — с меткой сборки в имени, навсегда; картинки Рины и эмодзи —
+ *  сутки (имя без метки, поэтому не навсегда: перерисованная поза дойдёт до всех за день), потом — вопрос с ETag и 304;
+ *  остальное (sw.js, значки, manifest) — каждый раз вопрос, ответ «не изменилось» без тела. */
+export function staticCacheControl(rel: string): string {
+  if (/^\/assets\//.test(rel)) return "public, max-age=31536000, immutable";
+  if (/^\/(maid|emoji)\//.test(rel)) return "public, max-age=86400";
+  return "no-cache";
+}
+
+/** Собранное веб-приложение из папки: файл по пути, иначе index.html (адреса экранов — внутри приложения).
+ *  Текстовые файлы — сжатыми (compress.ts, кэш в памяти), у всех — ETag и Last-Modified, повторный вопрос — 304 без тела. */
+async function serveStatic(dir: string, pathname: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
   if (!dir) return false;
   const safe = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, "");
   let file = path.join(dir, safe);
@@ -274,18 +302,31 @@ async function serveStatic(dir: string, pathname: string, res: http.ServerRespon
     if (!st) return false;
   }
   const ext = path.extname(file).toLowerCase();
-  const immutable = /\/assets\//.test(file.replace(/\\/g, "/"));
+  const type = MIME[ext] ?? "application/octet-stream";
   if (ext === ".html") {
     const html = await fs.promises.readFile(file);
-    res.writeHead(200, { "Content-Type": MIME[ext], "Content-Length": html.length, "Cache-Control": "no-cache", "Content-Security-Policy": pageCsp(html.toString("utf8")) });
-    res.end(html);
+    await sendBody(req, res, 200, { "Content-Type": type, "Cache-Control": "no-cache", "Content-Security-Policy": pageCsp(html.toString("utf8")) }, html);
     return true;
   }
-  res.writeHead(200, {
-    "Content-Type": MIME[ext] ?? "application/octet-stream",
-    "Content-Length": st.size,
-    "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
-  });
+  const rel = "/" + path.relative(dir, file).replace(/\\/g, "/");
+  const etag = fileEtag(st);
+  const head: http.OutgoingHttpHeaders = {
+    "Content-Type": type, "Cache-Control": staticCacheControl(rel), ETag: etag, "Last-Modified": st.mtime.toUTCString(),
+    ...(compressOn() && compressible(type) ? { Vary: "Accept-Encoding" } : {}),
+  };
+  if (notModified(req, etag, st.mtime)) {
+    res.writeHead(304, head).end();
+    return true;
+  }
+  const enc = pickEncoding(req.headers["accept-encoding"]);
+  const z = await compressedFile(file, st, type, enc);
+  if (z && enc) {
+    res.writeHead(200, { ...head, "Content-Encoding": enc, "Content-Length": z.length });
+    res.end(req.method === "HEAD" ? undefined : z);
+    return true;
+  }
+  res.writeHead(200, { ...head, "Content-Length": st.size });
+  if (req.method === "HEAD") { res.end(); return true; }
   await new Promise<void>((ok, fail) => fs.createReadStream(file).on("error", fail).on("end", ok).pipe(res));
   return true;
 }
@@ -753,7 +794,7 @@ export function createApi(deps: ApiDeps) {
         if (m === "GET" && (await serveDesktop(deps.desktopDir ?? "", p, res, (t) => servedYml(store, t, new Date(), desktopNotes).catch((e) => (console.error("[release]", e), t))))) return undefined;
         throw new HttpError(404, "нет такого файла");
       }
-      if (m === "GET" && (await serveStatic(deps.webDir ?? "", p, res))) return undefined;
+      if (m === "GET" && (await serveStatic(deps.webDir ?? "", p, req, res))) return undefined;
       throw new HttpError(404, "нет такого адреса");
     }
 
@@ -1097,11 +1138,10 @@ export function createApi(deps: ApiDeps) {
     }
     if (m === "GET" && p === "/api/backup") {
       const data = await exportJson(store, u.id);
-      res.writeHead(200, {
+      await sendBody(req, res, 200, {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="${backupName(u.login)}"`,
-      });
-      res.end(JSON.stringify(data));
+      }, JSON.stringify(data));
       return undefined;
     }
     // Удалить свой аккаунт (ревью Б-20, self-delete.ts): просьба с отсрочкой (confirm: true — вопрос на сайте пройден), отмена до
@@ -1171,17 +1211,19 @@ export function createApi(deps: ApiDeps) {
       return historyOf(store, u.id, { kinds, before: Number.isFinite(before) ? before : 0, limit: Number.isFinite(limit) ? limit : 50 });
     }
     if (m === "GET" && p === "/api/today") return todayJson(store, u);
-    // Действующий набор Рины (rina.ts) для программы на ПК: тег — в ETag, совпал с If-None-Match — 304 без тела.
+    // Действующий набор Рины (rina.ts) для программы на ПК: тег — в ETag, совпал с If-None-Match — 304 без тела. Метка слабая
+    // (W/): тело может уйти сжатым или нет (compress.ts), а сильная метка у разных кодировок обязана различаться; 304 несёт тот же
+    // Vary, что и 200.
     if (m === "GET" && p === "/api/rina") {
       const r = rinaPublic();
       const etag = `"${r.tag}"`;
-      const head = { "Content-Type": "application/json; charset=utf-8", ETag: etag, "Cache-Control": "no-cache" };
+      const head = { "Content-Type": "application/json; charset=utf-8", ETag: `W/${etag}`, "Cache-Control": "no-cache", Vary: "Accept-Encoding" };
       const inm = req.headers["if-none-match"];
       if (inm && inm.split(",").some((x) => x.trim().replace(/^W\//, "") === etag)) {
         res.writeHead(304, head).end();
         return undefined;
       }
-      res.writeHead(200, head).end(JSON.stringify(r));
+      await sendBody(req, res, 200, head, JSON.stringify(r));
       return undefined;
     }
     // Погода утром (weather.ts): фраза «погода + одно дело», значок и температура, части дня, задетый план. Нет города или
@@ -1244,6 +1286,8 @@ export function createApi(deps: ApiDeps) {
     if (m === "GET" && drawingRow) {
       const d = await store.drawing(Number(drawingRow[1]));
       if (!d || d.user_id !== u.id) throw new HttpError(404, "нет такой картинки");
+      // Картинка файлом (шаг 55), а файла нет (стёрт, папка не подключена) — тоже «нет», а не пустая картинка.
+      if (!d.data) throw new HttpError(404, "картинка не найдена");
       return { id: d.id, mime: d.mime, data: d.data, title: d.title, prompt: d.prompt };
     }
     const traitRow = p.match(/^\/api\/traits\/(\d+)$/);
@@ -2044,12 +2088,12 @@ export function createApi(deps: ApiDeps) {
       const path = new URL(req.url ?? "/", "http://local").pathname;
       if (who && req.method !== "GET" && !SYNC_QUIET.test(path) && !replay) bumpSync(who.user.id);
       if (out === undefined) return;
-      res.writeHead(200, {
+      // Ответ от 1 КБ — сжатым, если клиент умеет (compress.ts, С-09): «сегодня» виджета 47 КБ → ~3 КБ.
+      await sendBody(req, res, 200, {
         "Content-Type": "application/json; charset=utf-8",
         ...(who ? { "X-Maid-Sync": syncOf(who.user.id) } : {}),
         ...(replay ? { "X-Maid-Replay": "1" } : {}),
-      });
-      res.end(JSON.stringify(out));
+      }, JSON.stringify(out));
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
       if (status === 500) console.error("[api]", e);

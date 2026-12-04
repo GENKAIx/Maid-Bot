@@ -173,7 +173,47 @@ const MOODS = ["idle", "think", "sleep", "happy", "proud", "angry", "sad", "worr
   "hello", "listen", "write", "done", "remind", "clean", "tea", "streak", "offline", "bow",
   "smitten", "giggle", "refuse", "smug", "gasp", "excited", "forget",
   "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout", "shy", "shh", "bedtime", "blush", "snooze"];
-for (const n of MOODS) new Image().src = `../assets/maid/${n}.webp`;
+// Анимации — по требованию (ревью С-01, 04.12.2026): раньше при запуске читались все 43 (≈99 МБ с диска), показывается одна.
+// Заранее — только частые позы (MAID_EARLY, ≈11 МБ); остальные — когда понадобились: новая поза сначала загружается и
+// декодируется в стороне (faceWarm), а на экране до этого стоит прежняя — пустого кадра нет. Загруженные держатся в памяти
+// (частые и FACE_KEEP последних) — повторный показ мгновенный. Сами файлы не пересжимаются (решение владельца 63).
+const MAID_EARLY = ["idle", "think", "sleep", "happy", "done", "offline"];
+const FACE_KEEP = 12;
+const faceCache = new Map(); // адрес → { img, done, ready } — порядок вставки = давность показа
+let faceWant = ""; // какую позу ждёт #face: пришла другая, пока грузилась прежняя, — прежняя на экран уже не ставится
+/** Загрузить и декодировать анимацию в стороне (уже есть — освежить в очереди). */
+function faceWarm(src) {
+  let c = faceCache.get(src);
+  if (c) {
+    faceCache.delete(src);
+    faceCache.set(src, c);
+    return c;
+  }
+  const img = new Image();
+  img.src = src;
+  c = { img, done: false, ready: null };
+  c.ready = Promise.resolve(img.decode?.()).catch(() => {}).then(() => { c.done = true; }); // битая — как раньше: показать как есть
+  faceCache.set(src, c);
+  const early = new Set(MAID_EARLY.map((n) => maidSrc(n)));
+  for (const k of faceCache.keys()) {
+    if (faceCache.size <= FACE_KEEP + early.size) break;
+    if (k !== src && !early.has(k)) faceCache.delete(k);
+  }
+  return c;
+}
+/** Поставить анимацию на #face: готова — сразу, нет — когда загрузится (до того — прежняя поза). */
+function faceShow(src) {
+  faceWant = src;
+  const c = faceWarm(src);
+  if (c.done) { $("#face").src = src; return; }
+  c.ready.then(() => { if (faceWant === src) $("#face").src = src; });
+}
+/** Частые позы — заранее (запуск и новый набор цветов, maidlook.js lookSwap); старые адреса набора — из памяти (gone). */
+function faceWarmEarly(gone = []) {
+  for (const u of gone) faceCache.delete(u);
+  for (const n of MAID_EARLY) faceWarm(maidSrc(n));
+}
+faceWarmEarly();
 // Эмоция ответа сервера → анимация: здесь — какие эмоции знает виджет и их позы «как в коде» (для реестра «Витрины»);
 // в работе поза берётся из набора Рины — событие reply_<эмоция> (rinaset.js, rina-default.js), незнакомая эмоция — reply_neutral.
 const EMOTION_MOOD = { neutral: "neutral", happy: "happy", proud: "proud", angry: "angry", sad: "sad", worried: "worried",
@@ -208,7 +248,7 @@ function showMood(n) {
   if (n === mood) return;
   mood = n;
   clearTimeout(forgetTimer);
-  $("#face").src = maidSrc(n); // перекрашенная, если выбраны другие цвета (maidlook.js)
+  faceShow(maidSrc(n)); // перекрашенная, если выбраны другие цвета (maidlook.js); не загружена — сначала загрузить (С-01)
 }
 // «Стираю память» (forget): поднимает прибор, 3 с на линзе горит огонёк, на 84-м кадре (3,5 с) щелчок — в этот миг
 // вспышка от его линзы, потом ещё 2 с стоит с прибором. Анимация играет один раз (5,5 с).
@@ -220,6 +260,7 @@ function forgetFlash() {
   clearTimeout(forgetTimer);
   clearTimeout(zapTimer);
   const face = $("#face");
+  faceWant = ""; // поза, что ещё грузилась, forget не перебивает
   face.src = maidSrcFresh("forget");
   maid.memFlashPrep?.();
   const arm = () => {
@@ -2957,6 +2998,7 @@ let lastJson = "";
 let loadFail = ""; // почему не загрузилось (текст main.js без меток): «нет связи с сервером», «сервер 502»…
 let loadNextAt = 0; // когда опрос дня попробует снова (poller) — «Новая попытка через 10 с»
 let lastOkAt = 0; // когда сервер последний раз отдал день — «Нет связи · данные на 22:05»
+let dayFullAt = 0; // когда load последний раз получил день (любой: опрос, своё действие, сигнал из главного окна; dayCheck)
 
 // --- пока данных нет и пока нет связи (ревью Д-03, Д-04, Д-24, 04.12.2026) ---
 // Часы и дата — по часам компьютера сразу при открытии: сервер на Render после простоя просыпается до минуты, а «--:--» и
@@ -3100,16 +3142,18 @@ function backOnline() {
     say(waiting ? "Связь вернулась — отправляю то, что ждало." : BACK_LINES[Math.floor(Math.random() * BACK_LINES.length)], { ms: 4500, mood: rinaMood("net_back") });
   else reactEv("net_back_short");
 }
-/** День с сервера. Ответ — для опроса (poller): true — получен (или свежий уже есть), "stale" — вход устарел, false — сбой. */
-async function load() {
+/** День с сервера. Ответ — для опроса (poller): true — получен (или свежий уже есть), "stale" — вход устарел, false — сбой.
+ *  failed — сверка версии (dayCheck) уже не дошла до сервера: тот же сбой без второго запроса (иначе «Нет связи» вдвое позже). */
+async function load(failed = null) {
   const seq = ++loadSeq;
   try {
+    if (failed) throw failed;
     const fresh = await maid.api("GET", "/api/today");
     if (seq < loadApplied) return true;
     loadApplied = seq;
     loadFail = "";
     rinaSync(fresh?.rina); // тег набора Рины другой — взять новый набор (rinaset.js); старый сервер без поля — ничего
-    lastOkAt = Date.now();
+    lastOkAt = dayFullAt = Date.now();
     const json = JSON.stringify(fresh);
     data = fresh;
     syncMarks(); // день сервера и часы идут — «через 2 часа», «завтра» в метке не устаревают (перерисовка — только если поменялись)
@@ -3127,7 +3171,7 @@ async function load() {
     netDraw(); // «Нет связи · данные на …» уходит
     obRelogin(fresh?.account ?? null); // снова вошли — сообщения, ждавшие входа, уходят сами (в тот же аккаунт)
     pollResume(); // опрос стоял из‑за «вход устарел» — снова идёт
-    // Опрос каждые 5 с: перерисовывать только когда что-то изменилось, иначе сбивается прокрутка списка.
+    // Опрос (dayCheck): перерисовывать только когда что-то изменилось, иначе сбивается прокрутка списка.
     if (json === lastJson) return true;
     lastJson = json;
   } catch (err) {
@@ -4787,11 +4831,42 @@ setState("idle");
 if (!afterBedtime()) reactEv("sleep_start");
 setInterval(render, 15_000);
 // Что записано из Telegram или с телефона — появляется здесь через несколько секунд.
-// Опрос сервера (ревью Н-20): день (load) и письма (pollNotices) — каждый своим ходом, и следующий запрос — только когда вернулся
-// прошлый (main.js ждёт ответа до 90 с: раньше при медленном сервере запросы копились десятками). Неудачи подряд — реже
+// День — сначала короткий номер версии (ревью С-05, 04.12.2026): раньше каждые 5 с шёл полный /api/today (на сервере ~19 запросов
+// к базе, до 47 КБ ответа). Теперь каждые 5 с — GET /api/sync (версия данных человека, server/src/sync.ts: меняется при любой
+// правке — сайт, Telegram, телефон, этот виджет), а полный день (load) — только когда: версия другая (отметили в другом месте —
+// по-прежнему за ~5 с); с прошлого полного прошла минута (DAY_FULL_MS: то, что меняется без правки, — «вопрос о вас», свежие
+// 15-минутные списки); пересекли границу четверти часа (DAY_SLOT_MS: полночь человека в любом поясе — на такой границе, так что
+// смена дня — тоже за ~5 с); данных нет, связи нет или прошлый раз не вышло (тогда сразу load: он и скажет, что не так); /api/sync
+// ответил ошибкой (старый сервер — 404) — тоже load; не дошёл — load(сбой) без второго запроса. Письма («Пора», утро, вечер) идут
+// своим опросом, как и были.
+const DAY_FULL_MS = 60_000;
+const DAY_SLOT_MS = 15 * 60_000;
+const DAY_SYNC_GONE = /нет связи|не ответил|вход устарел|не расшифровался/i; // тексты main.js api(): запрос до сервера не дошёл
+let daySyncSeen = ""; // версия, при которой опрос последний раз брал полный день
+/** Нужен ли полный день без сверки версии. */
+const dayDue = (now = Date.now()) => !data || !online || Boolean(loadFail) || now - dayFullAt >= DAY_FULL_MS
+  || Math.floor(now / DAY_SLOT_MS) !== Math.floor(dayFullAt / DAY_SLOT_MS);
+/** Ход опроса дня: сверить версию, полный день — только если нужно. Ответ — как у load (для poller). */
+async function dayCheck() {
+  if (!data || !online || loadFail) return load(); // сбой или пусто — сразу полный: второй запрос без связи только задержит
+  let v = "";
+  try { v = String((await maid.api("GET", "/api/sync"))?.v ?? ""); } catch (err) {
+    // Не дошло (нет связи, не ответил, вход устарел) — это и есть ответ опроса; сервер ответил ошибкой (старый — 404) — полный день.
+    return load(DAY_SYNC_GONE.test(String(err?.message ?? err)) ? err : null);
+  }
+  if (v && v === daySyncSeen && !dayDue()) {
+    lastOkAt = Date.now(); // сервер ответил, данные на экране — те же: «данные на ЧЧ:ММ» при обрыве — это время
+    syncMarks(); // метки над строкой («через 2 часа») идут по часам — как с каждым опросом раньше
+    return true;
+  }
+  const r = await load();
+  if (r === true) daySyncSeen = v; // версия взята до запроса дня: правка между ними — новая версия, перечитаем на следующем ходу
+  return r;
+}
+// Опрос сервера (ревью Н-20): день (dayCheck) и письма (pollNotices) — каждый своим ходом, и следующий запрос — только когда
+// вернулся прошлый (main.js ждёт ответа до 90 с: раньше при медленном сервере запросы копились десятками). Неудачи подряд — реже
 // (POLL_MS: 5 → 10 → 30 → 60 с), удача — снова 5 с; спит (человека нет за ПК) — не чаще раза в минуту (POLL_NAP_MS), проснулась —
-// сразу (pollKick); вход устарел — опрос стоит до нового входа (load прошёл → pollResume). Сверять сначала короткий номер версии
-// (/api/sync, как сайт) здесь нельзя: время за ПК, смена дня, погода и письма его не меняют.
+// сразу (pollKick); вход устарел — опрос стоит до нового входа (load прошёл → pollResume).
 const POLL_MS = [5_000, 10_000, 30_000, 60_000];
 const POLL_NAP_MS = 60_000;
 /** Пауза до следующего опроса: fails — неудач подряд, nap — спит. */
@@ -4814,7 +4889,7 @@ function poller(fn, onWait = () => {}) {
   };
   return p;
 }
-const dayPoll = poller(() => load(), (at) => { loadNextAt = at; }); // «Новая попытка через 10 с» в панели без данных
+const dayPoll = poller(() => dayCheck(), (at) => { loadNextAt = at; }); // «Новая попытка через 10 с» в панели без данных
 const noticePoll = poller(() => pollNotices());
 /** Проснулась: опросить сейчас же, не дожидаясь минутной паузы сна (вставший из‑за входа — не трогать). */
 function pollKick() { for (const p of [dayPoll, noticePoll]) if (!p.busy && !p.halted) p.run(); }

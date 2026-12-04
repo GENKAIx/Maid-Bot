@@ -1,3 +1,4 @@
+import { drawFileName, listDrawFiles, readDrawFile, removeDrawFiles, removeDrawTmp, writeDrawFile } from "./drawfiles.ts";
 import { openPostgres, schemaFor, SqliteDriver, type Driver } from "./driver.ts";
 
 // Главное хранилище. Каждая запись знает сообщение, из которого родилась (message_id),
@@ -907,6 +908,20 @@ ALTER TABLE users ADD COLUMN backup_every TEXT NOT NULL DEFAULT 'never';
 UPDATE users SET backup_every = 'day';
 ALTER TABLE users ADD COLUMN delete_at TEXT;
 `,
+  // Шаг 54: оглавления по владельцу (04.12.2026, ревью С-06). Без них открытые и сделанные задачи, привычки дня, даты, память и
+  // подсчёт опыта (xpCounts) читали таблицу всех людей целиком. tasks — ещё и по done_at (doneTasksBetween: сделанные за день).
+  `
+CREATE INDEX IF NOT EXISTS tasks_user ON tasks (user_id, status, done_at);
+CREATE INDEX IF NOT EXISTS habits_user ON habits (user_id, status);
+CREATE INDEX IF NOT EXISTS dates_user ON dates (user_id, status);
+CREATE INDEX IF NOT EXISTS memory_user ON memory (user_id, status);
+`,
+  // Шаг 55: картинки файлами рядом с базой (04.12.2026, ревью Н-14, решение 63). drawings.file — имя файла в папке DRAW_DIR
+  // (drawfiles.ts), тогда data пусто; '' — картинка по-старому в data (base64). Прежние переносит в файлы Store.moveDrawingsToFiles
+  // при запуске (index.ts) — понемногу, повторный запуск и сбой посередине ничего не теряют.
+  `
+ALTER TABLE drawings ADD COLUMN file TEXT NOT NULL DEFAULT '';
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -920,6 +935,11 @@ export interface OpenOptions {
   beforeMigrate?: (store: Store, from: number, to: number) => Promise<unknown>;
   /** Только для тестов: пройти шаги лишь до этого номера (база «от прошлой версии»). */
   upTo?: number;
+  /** Папка картинок (шаг 55, drawfiles.ts; index.ts — config.ts drawDirOf): новые картинки — файлами туда. Не задана — в базе. */
+  drawDir?: string | null;
+  /** Откуда читать картинки, уже лежащие файлами, когда новые пишутся в базу (DRAW_DIR=db после жизни с папкой; config.ts
+   *  drawReadDirOf). Не задана — drawDir. Такие картинки Store.moveDrawingsToDb при запуске возвращает в базу. */
+  drawReadDir?: string | null;
 }
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
@@ -1004,8 +1024,10 @@ export interface DrawingRow {
   /** Коротко по-русски, что нарисовано. */
   title: string;
   mime: string;
-  /** base64 без префикса data: */
+  /** base64 без префикса data: (Store.drawing читает его и из файла; файла нет — пусто). */
   data: string;
+  /** Имя файла в папке картинок (шаг 55); '' — картинка в data. */
+  file: string;
   created_at: string;
 }
 
@@ -1379,6 +1401,9 @@ export const USER_KV_PREFIX = [
 /** Сколько часов помнить ответ на запрос с номером (шаг 52, request_keys): с запасом на ночь без связи — очередь виджета
  *  «сделаю сама, когда связь вернётся» повторяет действие с тем же номером, когда сеть вернулась. */
 export const REQUEST_KEY_KEEP_H = 72;
+/** Сколько дней хранить служебное (Store.pruneService): отправленные и отменённые напоминания, закрытые вопросы «добавить?»,
+ *  ключи повтора разбора. Решение 63 (ДИЗАЙН.md): переписка и журнал «Отменить» — вечно, по сроку только служебное. */
+export const SERVICE_KEEP_DAYS = 90;
 /** Наибольший номер удалённого аккаунта (SQLite: новый номер — больше него, Store.newUserId). */
 export const USERS_GONE_KEY = "users:gone_max";
 /** «Сбросить к чистому» тестовый аккаунт (Store.wipeAccountData, admin-tests.ts): поля users, которые возвращаются к значениям по
@@ -1409,6 +1434,10 @@ export function stampsOf(m: Pick<MarkRow, "status" | "at"> & { stamps?: string |
 }
 
 export class Store {
+  /** Папка картинок (OpenOptions.drawDir, шаг 55); null — картинки в базе. */
+  private drawDir: string | null = null;
+  /** Откуда читать картинки-файлы (OpenOptions.drawReadDir, иначе drawDir); null — файлов не читаем. */
+  private drawReadDir: string | null = null;
   private constructor(readonly driver: Driver) {}
 
   /** Адрес postgres://… — Postgres, иначе путь к файлу SQLite (или ":memory:"). */
@@ -1424,6 +1453,8 @@ export class Store {
   static async over(driver: Driver, o: OpenOptions = {}): Promise<Store> {
     const s = new Store(driver);
     await s.migrate(o);
+    s.drawDir = o.drawDir || null;
+    s.drawReadDir = o.drawReadDir || s.drawDir;
     return s;
   }
   close() {
@@ -2183,14 +2214,15 @@ export class Store {
     await this.run(`UPDATE traits SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`, ...keys.map((k) => f[k]), now(), id);
   }
 
-  /** Для уровня профиля: сделано задач, отмечено привычек, дней с записями в дневнике. */
+  /** Для уровня профиля: сделано задач, отмечено привычек, дней с записями в дневнике. Одним запросом (ревью С-05: виджет спрашивает /api/today часто, а на Postgres каждый запрос — поездка по сети). */
   async xpCounts(userId: number): Promise<{ tasks: number; habits: number; days: number }> {
-    const n = async (sql: string) => Number((await this.get<{ n: number | string }>(sql, userId))?.n ?? 0);
-    return {
-      tasks: await n("SELECT COUNT(*) AS n FROM tasks WHERE user_id = ? AND status = 'done'"),
-      habits: await n("SELECT COUNT(*) AS n FROM habit_marks m JOIN habits h ON h.id = m.habit_id WHERE h.user_id = ? AND m.status = 'done'"),
-      days: await n("SELECT COUNT(DISTINCT day_key) AS n FROM diary WHERE user_id = ? AND deleted = 0"),
-    };
+    const r = await this.get<{ tasks: number | string; habits: number | string; days: number | string }>(
+      `SELECT (SELECT COUNT(*) FROM tasks WHERE user_id = ? AND status = 'done') AS tasks,
+       (SELECT COUNT(*) FROM habit_marks m JOIN habits h ON h.id = m.habit_id WHERE h.user_id = ? AND m.status = 'done') AS habits,
+       (SELECT COUNT(DISTINCT day_key) FROM diary WHERE user_id = ? AND deleted = 0) AS days`,
+      userId, userId, userId,
+    );
+    return { tasks: Number(r?.tasks ?? 0), habits: Number(r?.habits ?? 0), days: Number(r?.days ?? 0) };
   }
 
   // --- показатели дня: вес, сон в часах, шаги, оценки… (новый ключ — новая «колонка» без правки схемы) ---
@@ -2392,14 +2424,90 @@ export class Store {
   }
 
   // --- нарисованные картинки ---
-  addDrawing(d: Pick<DrawingRow, "user_id" | "message_id" | "prompt" | "title" | "mime" | "data">): Promise<number> {
-    return this.insert(
-      "INSERT INTO drawings (user_id, message_id, prompt, title, mime, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      d.user_id, d.message_id, d.prompt, d.title, d.mime, d.data, now(),
-    );
+  /** Есть папка картинок — картинка файлом (сначала файл, потом строка; строка не записалась — файл стирается), в базе только имя.
+   *  Нет папки — base64 в drawings.data, как до шага 55. */
+  async addDrawing(d: Pick<DrawingRow, "user_id" | "message_id" | "prompt" | "title" | "mime" | "data">): Promise<number> {
+    const sql = "INSERT INTO drawings (user_id, message_id, prompt, title, mime, data, file, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+    if (!this.drawDir) return this.insert(sql, d.user_id, d.message_id, d.prompt, d.title, d.mime, d.data, "", now());
+    const file = drawFileName(d.user_id, d.mime);
+    await writeDrawFile(this.drawDir, file, d.data);
+    try {
+      return await this.insert(sql, d.user_id, d.message_id, d.prompt, d.title, d.mime, "", file, now());
+    } catch (e) {
+      await removeDrawFiles(this.drawDir, [file]);
+      throw e;
+    }
   }
-  drawing(id: number): Promise<DrawingRow | undefined> {
-    return this.get<DrawingRow>("SELECT * FROM drawings WHERE id = ?", id);
+  /** Картинка с data: из базы или из файла. Файла нет (стёрт, папку не подключили) — data пусто. */
+  async drawing(id: number): Promise<DrawingRow | undefined> {
+    const r = await this.get<DrawingRow>("SELECT * FROM drawings WHERE id = ?", id);
+    if (!r || !r.file) return r;
+    return { ...r, data: this.drawReadDir ? (await readDrawFile(this.drawReadDir, r.file)) ?? "" : "" };
+  }
+  /** Обратный перенос: картинки-файлы — в базу (DRAW_DIR=db после жизни с папкой; index.ts при запуске). Только когда новые пишутся
+   *  в базу и известна папка, откуда читать. По 20 строк: прочитать файл, `data = base64, file = ''` (если строку не тронули), потом
+   *  стереть файл. Файла нет — строка остаётся как есть. moved — перенесено, left — строк с файлом осталось (их картинки не видны). */
+  async moveDrawingsToDb(): Promise<{ moved: number; left: number }> {
+    const dir = this.drawReadDir;
+    let moved = 0, after = 0;
+    if (!this.drawDir && dir) {
+      for (;;) {
+        const rows = await this.all<{ id: number; file: string }>(
+          "SELECT id, file FROM drawings WHERE file <> '' AND id > ? ORDER BY id LIMIT 20", after,
+        );
+        if (!rows.length) break;
+        for (const r of rows) {
+          after = Number(r.id);
+          const data = await readDrawFile(dir, r.file);
+          if (data == null) continue;
+          if (await this.run("UPDATE drawings SET data = ?, file = '' WHERE id = ? AND file = ?", data, r.id, r.file)) {
+            moved++;
+            await removeDrawFiles(dir, [r.file]).catch((e: Error) => console.error("[draw files]", e.message));
+          }
+        }
+      }
+    }
+    const left = await this.get<{ n: number }>("SELECT COUNT(*) AS n FROM drawings WHERE file <> ''");
+    return { moved, left: Number(left?.n ?? 0) };
+  }
+  /** Перенести прежние картинки из базы в файлы (шаг 55; index.ts при запуске). Понемногу (по 20 строк): файл, потом строка —
+   *  file = имя, data = ''. Сбой посередине — у строки картинка ещё в базе, следующий запуск перенесёт её заново (недописанный или
+   *  лишний файл уберёт sweepDrawFiles). Нет папки — ничего. Сколько перенесено. */
+  async moveDrawingsToFiles(): Promise<number> {
+    if (!this.drawDir) return 0;
+    let n = 0, after = 0;
+    for (;;) {
+      const rows = await this.all<{ id: number; user_id: number; mime: string; data: string }>(
+        "SELECT id, user_id, mime, data FROM drawings WHERE file = '' AND data <> '' AND id > ? ORDER BY id LIMIT 20", after,
+      );
+      if (!rows.length) return n;
+      for (const r of rows) {
+        after = Number(r.id);
+        const file = drawFileName(Number(r.user_id), r.mime);
+        await writeDrawFile(this.drawDir, file, r.data);
+        if (await this.run("UPDATE drawings SET file = ?, data = '' WHERE id = ? AND file = ''", file, r.id)) n++;
+        else await removeDrawFiles(this.drawDir, [file]);
+      }
+    }
+  }
+  /** Файлы картинок без строки в drawings (удалили аккаунт, пока файл писался; база поднята из старой копии; запись упала) и
+   *  забытые временные — стереть, если старше graceMs (свежий файл может ждать свою строку). Раз в сутки (scheduler.ts).
+   *  Трогает только файлы с именем картинки (drawfiles.ts DRAW_NAME_RE). Сколько стёрто. */
+  async sweepDrawFiles(now = Date.now(), graceMs = 86_400_000): Promise<number> {
+    if (!this.drawDir) return 0;
+    const files = (await listDrawFiles(this.drawDir)).filter((f) => now - f.mtimeMs > graceMs);
+    if (!files.length) return 0;
+    const used = new Set((await this.all<{ file: string }>("SELECT file FROM drawings WHERE file <> ''")).map((r) => String(r.file)));
+    let n = 0;
+    for (const f of files) {
+      if (f.tmp) { await removeDrawTmp(this.drawDir, f.name); n++; }
+      else if (!used.has(f.name)) n += await removeDrawFiles(this.drawDir, [f.name]);
+    }
+    return n;
+  }
+  /** Файлы картинок строк, которые уже стёрты (удаление аккаунта, сброс, хвосты) — после транзакции: откатилась — файлы целы. */
+  private async dropDrawFiles(files: string[]) {
+    if (this.drawReadDir && files.length) await removeDrawFiles(this.drawReadDir, files).catch((e: Error) => console.error("[draw files]", e.message));
   }
 
   // --- предложения (подтвердить кнопками) ---
@@ -2809,20 +2917,27 @@ export class Store {
    *  любом шаге — откат всего. deleted — сколько строк удалено, detached — сколько отвязано; extra — в той же транзакции после
    *  (строка журнала админа: не записалась — не удалено ничего). */
   async deleteAccount(id: number, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null = null): Promise<{ deleted: number; detached: number }> {
-    return this.transaction(() => this.eraseUser(id, extra));
+    const files: string[] = [];
+    const r = await this.transaction(() => this.eraseUser(id, extra, files));
+    await this.dropDrawFiles(files);
+    return r;
   }
   /** То же по просьбе самого человека (шаг 53, self-delete.ts): только если просьба ещё в силе и срок пришёл (delete_at не NULL и
    *  не позже dueBy) — проверка и удаление одной транзакцией. Отменил за миг до этого (сайт, бот) — ничего не стёрто, ответ null.
    *  Строка users берётся на запись первой (Postgres держит её до конца транзакции: отмена ждёт и потом ничего не находит). */
   async deleteAccountIfDue(id: number, dueBy: string, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null = null): Promise<{ deleted: number; detached: number } | null> {
-    return this.transaction(async () => {
+    const files: string[] = [];
+    const r = await this.transaction(async () => {
       const still = await this.run("UPDATE users SET delete_at = delete_at WHERE id = ? AND delete_at IS NOT NULL AND delete_at <= ?", id, dueBy);
-      return still ? this.eraseUser(id, extra) : null;
+      return still ? this.eraseUser(id, extra, files) : null;
     });
+    await this.dropDrawFiles(files);
+    return r;
   }
-  /** Общая часть deleteAccount и deleteAccountIfDue (транзакцию открывает вызывающий). */
-  private async eraseUser(id: number, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null) {
-    const n = await this.wipeRows(id, true);
+  /** Общая часть deleteAccount и deleteAccountIfDue (транзакцию открывает вызывающий). files — сюда имена файлов его картинок:
+   *  стереть их после транзакции (dropDrawFiles). */
+  private async eraseUser(id: number, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null, files: string[]) {
+    const n = await this.wipeRows(id, true, files);
     n.deleted += await this.run("DELETE FROM users WHERE id = ?", id);
     const gone = Number((await this.kvGet(USERS_GONE_KEY)) ?? 0);
     if (id > gone) await this.kvSet(USERS_GONE_KEY, String(id));
@@ -2850,20 +2965,25 @@ export class Store {
    *  его номере — запись жива, отвязывать не от кого, и строка «тесты» в расходе не теряет уже потраченное (27.11.2026). extra — в той
    *  же транзакции (строка журнала). */
   async wipeAccountData(id: number, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null = null): Promise<{ deleted: number; detached: number }> {
-    return this.transaction(async () => {
-      const n = await this.wipeRows(id, false);
+    const files: string[] = [];
+    const r = await this.transaction(async () => {
+      const n = await this.wipeRows(id, false, files);
       const cols = Object.keys(USER_RESET);
       await this.run(`UPDATE users SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, ...Object.values(USER_RESET), id);
       if (extra) await extra(n);
       return n;
     });
+    await this.dropDrawFiles(files);
+    return r;
   }
   /** Общая часть удаления и сброса (без транзакции — её открывает вызывающий): ключи kv с номером человека и номерами его строк,
    *  все строки ACCOUNT_TABLES (и отметки его привычек); detach — деньги отвязать (ACCOUNT_DETACH_TABLES, только при удалении).
    *  Расход модели удалённого тестового (users.is_test) — на номер −id, а не на 0: строка «тесты» в расходе (admin-stats.ts) его
    *  видит и после удаления (отрицательных номеров у расхода людей нет). Запись users не трогается. */
-  private async wipeRows(id: number, detach: boolean): Promise<{ deleted: number; detached: number }> {
+  private async wipeRows(id: number, detach: boolean, files: string[]): Promise<{ deleted: number; detached: number }> {
     let deleted = 0, detached = 0;
+    // Файлы картинок (шаг 55) — имена сейчас, стираются после транзакции (вызывающий, dropDrawFiles).
+    files.push(...(await this.all<{ file: string }>("SELECT file FROM drawings WHERE user_id = ? AND file <> ''", id)).map((r) => String(r.file)));
     const del = async (sql: string, ...args: unknown[]) => { deleted += await this.run(sql, ...args); };
     // Отметка /paysupport (bot.ts) — по Telegram id, не по номеру: взять его, пока запись users есть (в личке chat_id = tg id).
     const me = await this.get<{ chat_id: unknown; tg_user_id: unknown; is_test: unknown }>("SELECT chat_id, tg_user_id, is_test FROM users WHERE id = ?", id);
@@ -2946,9 +3066,11 @@ export class Store {
         if (m && (exact.has(p) ? !m[2] : Boolean(m[2]) && !m[2].endsWith(":laid")) && gone(Number(m[1]))) stale.push(key);
       }
     }
-    return this.transaction(async () => {
+    const files: string[] = [];
+    const swept = await this.transaction(async () => {
       let n = 0;
       const orphan = (t: string) => `${t}.user_id > 0 AND ${t}.user_id <= ${max} AND NOT EXISTS (SELECT 1 FROM users WHERE users.id = ${t}.user_id)`;
+      files.push(...(await this.all<{ file: string }>(`SELECT file FROM drawings WHERE file <> '' AND ${orphan("drawings")}`)).map((r) => String(r.file)));
       for (const k of stale) n += await this.run("DELETE FROM kv WHERE key = ?", k);
       n += await this.run(
         `DELETE FROM kv WHERE key IN (SELECT ('owe:' || id) FROM messages WHERE ${orphan("messages")}) OR key IN (SELECT ('retry:' || id) FROM messages WHERE ${orphan("messages")})
@@ -2970,6 +3092,8 @@ export class Store {
       n += await this.run(`UPDATE llm_calls SET user_id = 0 WHERE ${orphan("llm_calls")}`);
       return n;
     });
+    await this.dropDrawFiles(files);
+    return swept;
   }
   // ——— Тарифы из базы (шаг 30, tariffs.ts): изменённые числа и история «Применить» / откат / /signups.
   /** Изменённые числа тарифов: key → value (JSON). Нет строки — значение по умолчанию. */
@@ -3046,6 +3170,27 @@ export class Store {
     await this.run("DELETE FROM crash_events WHERE day_key < ?", crashDay);
     await this.run("DELETE FROM desktop_days WHERE day_key < ?", crashDay);
     await this.pruneRequestKeys(new Date(at.getTime() - REQUEST_KEY_KEEP_H * 3600_000));
+  }
+  /** Раз в сутки (scheduler.ts): служебное старше days дней (решение 63, ревью Н-14) — отправленные и отменённые напоминания (по
+   *  due_at; ждущие остаются), закрытые вопросы «добавить?» (по created_at; открытые остаются), ключи повтора и долга разбора
+   *  (retry:/owe:<сообщение>) у сообщений, которые уже разобраны или старше срока. Переписка (messages) и журнал «Отменить»
+   *  (actions) хранятся вечно — их не трогаем. Самая новая строка напоминаний и вопросов остаётся всегда: в SQLite номер удалённой
+   *  последней строки достался бы следующей, и старая кнопка в Telegram попала бы в новый вопрос. */
+  async pruneService(at: Date, days = SERVICE_KEEP_DAYS): Promise<{ reminders: number; proposals: number; keys: number }> {
+    const edge = new Date(at.getTime() - days * 86_400_000).toISOString();
+    const reminders = await this.run(
+      "DELETE FROM reminders WHERE status IN ('sent', 'cancelled') AND due_at < ? AND id < (SELECT MAX(id) FROM reminders)", edge,
+    );
+    const proposals = await this.run(
+      "DELETE FROM proposals WHERE status <> 'open' AND created_at < ? AND id < (SELECT MAX(id) FROM proposals)", edge,
+    );
+    const keys = await this.run(
+      `DELETE FROM kv WHERE (key LIKE 'owe:%' OR key LIKE 'retry:%') AND (
+        key IN (SELECT ('owe:' || id) FROM messages WHERE state <> 'failed' OR received_at < ?)
+        OR key IN (SELECT ('retry:' || id) FROM messages WHERE state <> 'failed' OR received_at < ?))`,
+      edge, edge,
+    );
+    return { reminders, proposals, keys };
   }
   // ——— Защита от дублей при повторе (шаг 52, api.ts once): ответ на меняющий запрос под номером запроса (Idempotency-Key).
   /** Запомненный ответ человека на запрос с ключом key («МЕТОД путь номер»); нет — undefined. */

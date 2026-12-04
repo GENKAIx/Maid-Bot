@@ -1,5 +1,5 @@
 // «Перекрасить Рину» в виджете: цвета волос и глаз выбираются на сайте (Настройки → Горничная, users.maid_hair / maid_eyes),
-// виджет узнаёт их из /api/today (опрос раз в 5 с, lookSync из load в widget.js) и перекрашивает все 43 анимации сам
+// виджет узнаёт их из /api/today (lookSync из load в widget.js: правка на сайте меняет версию данных — за ~5 с) и перекрашивает все 43 анимации сам
 // (lookRender из look.js), в фоне, по кадру с паузой — окно не замирает. Пока набор не готов целиком, она в прежних
 // цветах; готов — подменяется разом. Готовые анимации лежат в userData/maid-look/<lookKey>/<имя>.webp (main.js, look:*):
 // следующий запуск берёт их оттуда за секунду; хранится только нынешний набор. Свои цвета — исходные файлы assets/maid.
@@ -7,7 +7,7 @@
 
 let lookWant = null; // ключ набора, который нужен ("" — свои цвета; null — ещё не спрашивали: первый опрос всегда наводит порядок в кэше)
 let lookShown = ""; // ключ набора, что сейчас на экране
-let lookFailed = ""; // ключ, на котором перекраска сломалась: не повторять каждые 5 с, пока цвет не сменят
+let lookFailed = ""; // ключ, на котором перекраска сломалась: не повторять при каждом опросе, пока цвет не сменят
 let lookJob = 0; // номер сборки: сменили цвет посреди — старая бросает работу
 let lookUrls = {}; // имя анимации → blob: URL перекрашенной
 let lookBlobs = {}; // имя → Blob (для forget: каждый показ — новый адрес, чтобы шла с первого кадра)
@@ -87,9 +87,11 @@ function lookSwap(blobs, job) {
   lookBlobs = blobs;
   lookUrls = {};
   for (const [n, b] of Object.entries(blobs)) lookUrls[n] = URL.createObjectURL(b);
-  for (const u of Object.values(lookUrls)) new Image().src = u; // как у своих (widget.js): переключение без мигания
+  // Как у своих (widget.js, С-01): заранее — только частые позы, остальные — когда понадобятся; старые адреса — из памяти.
+  if (typeof faceWarmEarly === "function") faceWarmEarly(old);
   const face = document.getElementById("face");
   const now = typeof mood !== "undefined" ? mood || "idle" : "idle"; // ещё ничего не показано — в разметке idle
-  if (face && now !== "forget") face.src = maidSrc(now); // forget доиграет свой раз, следующий — уже в новых
+  // forget доиграет свой раз, следующий — уже в новых; новая картинка встаёт, когда готова (faceShow) — без пустого кадра.
+  if (face && now !== "forget") { if (typeof faceShow === "function") faceShow(maidSrc(now)); else face.src = maidSrc(now); }
   for (const u of old) URL.revokeObjectURL(u);
 }

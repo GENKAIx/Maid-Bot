@@ -147,7 +147,7 @@ async function stand() {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await r.text();
-    return { status: r.status, etag: r.headers.get("etag"), text, body: (text ? JSON.parse(text) : {}) as Record<string, unknown> };
+    return { status: r.status, etag: r.headers.get("etag"), vary: r.headers.get("vary"), text, body: (text ? JSON.parse(text) : {}) as Record<string, unknown> };
   };
   const login = async (l: string, pw: string) => (await (await fetch(base + "/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ login: l, password: pw }) })).json()).token as string;
   return { store, codes, call, login, close: async () => { server.close(); await store.close(); } };
@@ -185,11 +185,13 @@ test("ручки «Редактора Рины»: доступ, черновик
     assert.equal(r0.status, 200);
     assert.equal(r0.body.version, 0);
     assert.match(String(r0.body.tag), /^0:[0-9a-f]{16}$/);
-    assert.equal(r0.etag, `"${r0.body.tag}"`);
+    // Слабая метка: тело уходит то сжатым, то нет (compress.ts); Vary — и у 200, и у 304.
+    assert.equal(r0.etag, `W/"${r0.body.tag}"`);
+    assert.equal(r0.vary, "Accept-Encoding");
     assert.equal(canonRina(r0.body.body), canonRina(defaultBody()));
     assert.ok(!("meta" in (r0.body.body as object)));
     const r0b = await s.call("/api/rina", friend, undefined, "GET", { "if-none-match": r0.etag! });
-    assert.deepEqual([r0b.status, r0b.text], [304, ""]);
+    assert.deepEqual([r0b.status, r0b.text, r0b.vary, r0b.etag], [304, "", "Accept-Encoding", r0.etag]);
     assert.equal((await s.call("/api/today", friend)).body.rina, r0.body.tag);
 
     assert.equal((await s.call("/api/admin/code", owner, {})).status, 200);
@@ -243,10 +245,10 @@ test("ручки «Редактора Рины»: доступ, черновик
     assert.deepEqual([v.draft.base_version, v.differs], [1, false]);
     assert.equal(rinaTag(), v.published!.tag, "кэш процесса — сразу после публикации");
     const r1 = await s.call("/api/rina", friend, undefined, "GET", { "if-none-match": r0.etag! });
-    assert.deepEqual([r1.status, r1.body.version, r1.etag], [200, 1, `"${v.published!.tag}"`]);
+    assert.deepEqual([r1.status, r1.body.version, r1.etag], [200, 1, `W/"${v.published!.tag}"`]);
     assert.deepEqual((r1.body.body as RinaBody).events[eid].steps[0].pics, [{ chance: 2, name: "happy" }, { chance: 1, name: "giggle" }]);
     assert.ok(!("meta" in (r1.body.body as object)), "лишнее из запроса не сохраняется");
-    assert.equal((await s.call("/api/rina", friend, undefined, "GET", { "if-none-match": `W/${r1.etag}` })).status, 304);
+    assert.equal((await s.call("/api/rina", friend, undefined, "GET", { "if-none-match": `"${v.published!.tag}"` })).status, 304, "сильная форма той же метки — тоже 304");
     assert.equal((await s.call("/api/today", friend)).body.rina, v.published!.tag);
 
     const one = await s.call("/api/admin/rina/versions/1", owner);

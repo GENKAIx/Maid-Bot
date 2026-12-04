@@ -52,7 +52,7 @@ if (A.loadStateHtml) {
 const render = fn("render");
 check(render.indexOf("drawClock(now)") > 0 && render.indexOf("drawClock(now)") < render.indexOf("if (!data)"), "часы рисуются только после данных");
 check(/if \(data\) return;\n\s+\$\("#day"\)\.textContent = wxDay\(localDay\(now\)\)/.test(fn("drawClock")), "дата без данных — не по часам ПК");
-check(/\nrender\(\); \/\/ часы, дата и «Загружаю планы…»[^\n]*\n[^]*\nconst dayPoll = poller\(\(\) => load\(\), \(at\) => \{ loadNextAt = at; \}\)/.test(widget), "первый render не до опроса или опрос не сообщает время попытки");
+check(/\nrender\(\); \/\/ часы, дата и «Загружаю планы…»[^\n]*\n[^]*\nconst dayPoll = poller\(\(\) => dayCheck\(\), \(at\) => \{ loadNextAt = at; \}\)/.test(widget), "первый render не до опроса или опрос не сообщает время попытки");
 check(/onWait\(Date\.now\(\) \+ wait\)/.test(fn("poller")), "poller не сообщает, когда попробует снова");
 check(/loadFail = "";\n\s+render\(\);[^\n]*\n\s+dayPoll\.run\(\);/.test(widget), "«Повторить» не показывает загрузку и не опрашивает сразу");
 check(/\.replace\(\/\^\[\\u2063\\u2064\]\+\/, ""\)/.test(fn("load")), "метки main.js (KEEP_MARK) остаются в причине");
@@ -80,7 +80,7 @@ if (A.netParts) {
 }
 check(/<span class="net-off hidden" id="netOff" role="status"><\/span>/.test(html), "в шапке нет строки «Нет связи»");
 check(/netDraw\(\); \/\/ «Нет связи · данные на …» уходит/.test(fn("load")) && /netDraw\(\); \/\/ данные на экране/.test(fn("load")), "load не рисует и не убирает строку");
-check(/lastOkAt = Date\.now\(\);/.test(fn("load")), "load не запоминает время данных");
+check(/lastOkAt = (dayFullAt = )?Date\.now\(\);/.test(fn("load")), "load не запоминает время данных");
 check(/const net = netParts\(\);/.test(fn("fitMiniSub")), "свёрнутая карточка не говорит, что нет связи");
 check(/\.w \.net-off\.hidden \{ display: none; \}/.test(css) && /\.mini-sub\.net \{ color: var\(--warn\); \}/.test(css), "стили строки «Нет связи»");
 

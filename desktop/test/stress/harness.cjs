@@ -104,9 +104,10 @@ function boot(opts = {}) {
     isFocused() { return false; }
     isFocusable() { return true; }
     restore() { this.minimized = false; }
-    show() { this.visible = true; this.calls.push("show"); }
-    showInactive() { this.visible = true; this.calls.push("showInactive"); }
-    hide() { this.visible = false; this.calls.push("hide"); }
+    // Как в Electron: показ скрытого окна — событие show, скрытие показанного — hide (опрос курсора main.js заводится по show).
+    show() { const was = this.visible; this.visible = true; this.calls.push("show"); if (!was) this.emit("show"); }
+    showInactive() { const was = this.visible; this.visible = true; this.calls.push("showInactive"); if (!was) this.emit("show"); }
+    hide() { const was = this.visible; this.visible = false; this.calls.push("hide"); if (was) this.emit("hide"); }
     focus() { this.calls.push("focus"); }
     moveTop() { this.calls.push("moveTop"); }
     reload() { this.calls.push("reload"); }
@@ -162,7 +163,9 @@ function boot(opts = {}) {
     unregisterAll: () => shortcuts.clear(),
   };
   const powerMonitor = new EventEmitter();
-  powerMonitor.getSystemIdleTime = () => opts.idle ?? 0;
+  // Простой мыши и клавиатуры, с: можно менять на ходу (h.electron.powerMonitor.idle = 10).
+  powerMonitor.idle = opts.idle ?? 0;
+  powerMonitor.getSystemIdleTime = () => powerMonitor.idle;
   powerMonitor.getSystemIdleState = () => "active";
   const menus = [];
   const opened = [];

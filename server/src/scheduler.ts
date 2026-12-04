@@ -1,6 +1,6 @@
 import { BACKUP_AT, BACKUP_WINDOW_MIN } from "./backup.ts";
 import type { EventRow, ReminderRow, Store, User } from "./db.ts";
-import { dueOn, habitLine, habitsOfDay, markClosed, markRefusal } from "./habits.ts";
+import { dueOn, habitLine, habitsDue, habitsOfDay, markClosed, markRefusal, timesOf } from "./habits.ts";
 import { asUser, errLine, type LlmCall } from "./llm.ts";
 import { persona, type Emotion } from "./personas.ts";
 import {
@@ -247,6 +247,13 @@ const HABIT_LATE_MIN = 60;
  *  не раньше стольких часов назад; иначе — как без доступа к ИИ (без слов горничной): расход ИИ — настоящие деньги. */
 export const TEST_AI_IDLE_HOURS = 24;
 
+/** Как часто таймер (start) обходит людей — утро, итог дня, вопросы про привычки, минусы, дожди, копии (ревью С-07): раз в минуту.
+ *  Напоминания «⏰ Пора» и повтор разбора — каждый такт (30 с). */
+export const USERS_EVERY_MS = 60_000;
+/** Ключ once, занятый не этим процессом (другой сервер при выкладке, прошлый запуск), перепроверяется в базе не чаще этого:
+ *  тот мог не собрать письмо и снять ключ (onceTry, abandon) — тогда письмо придёт отсюда, но не позже чем через столько. */
+export const ONCE_RECHECK_MS = 5 * 60_000;
+
 function minutesOf(t: string) {
   const [h, m] = t.split(":").map(Number);
   return h * 60 + m;
@@ -278,10 +285,14 @@ export class Scheduler {
   /** Такт, что идёт сейчас (stop ждёт его конца, прежде чем сервер закроет базу). */
   private running: Promise<void> | null = null;
 
-  start(everyMs = 30_000) {
+  /** Когда (Date.now) такт последний раз обходил людей. */
+  private usersAt = 0;
+
+  start(everyMs = 30_000, usersEveryMs = USERS_EVERY_MS) {
     this.stopping = false;
     // Ошибка такта — в журнал: необработанная ошибка выключила бы весь сервер (log-redact.ts) — ревью 03.12.2026, Н-01.
-    const go = () => void this.tick().catch((e) => console.error("[tick]", e));
+    // Людей — через такт (USERS_EVERY_MS), напоминания — каждый.
+    const go = () => void this.tick(new Date(), { users: Date.now() - this.usersAt >= usersEveryMs - everyMs / 2 }).catch((e) => console.error("[tick]", e));
     this.timer = setInterval(go, everyMs);
     go();
   }
@@ -293,10 +304,11 @@ export class Scheduler {
     await this.running;
   }
 
-  async tick(now = new Date()) {
+  /** Один такт. users false — только напоминания, повтор разбора и ночная чистка, без обхода людей (start: через такт). */
+  async tick(now = new Date(), o: { users?: boolean } = {}) {
     if (this.busy || this.stopping) return;
     this.busy = true;
-    const run = this.pass(now);
+    const run = this.pass(now, o.users !== false);
     this.running = run.then(() => undefined, () => undefined);
     try {
       await run;
@@ -306,7 +318,7 @@ export class Scheduler {
     }
   }
 
-  private async pass(now: Date) {
+  private async pass(now: Date, users = true) {
     // Напоминания о планах, опоздавшие больше чем на час (сервер спал): одним письмом на человека — «⏰ Не успела напомнить вовремя».
     const missed = new Map<number, { u: User; lines: Map<number, [string, string]> }>();
     // Планы, о которых в этом такте ушло напоминание вовремя: «не успела» о них было бы неправдой.
@@ -326,6 +338,29 @@ export class Scheduler {
       await this.say(u, now, `⏰ Не успела напомнить вовремя:\n${text}`, "worried", undefined, "plan")
         .catch((e) => console.error("[remind] опоздавшие", u.id, e));
     }
+    if (users) await this.everyone(now);
+    if (this.stopping) return;
+    await this.extra?.(now).catch((e) => console.error("[tick]", e));
+    // Раз в сутки — убрать отметки «уже отправлено» старше 60 дней.
+    if (await this.store.once(`prune:${now.toISOString().slice(0, 10)}`)) {
+      await this.store.pruneOnce(new Date(now.getTime() - 60 * 86_400_000)).catch((e) => console.error("[prune]", e));
+      // И статистику админки по сроку: присутствие — 90 дней, журнал попыток модели — 30.
+      await this.store.pruneStats(now).catch((e) => console.error("[prune stats]", e));
+      // Служебное старше 90 дней (решение 63): отправленные и отменённые напоминания, закрытые «добавить?», ключи повтора разбора.
+      await this.store.pruneService(now).catch((e) => console.error("[prune service]", e));
+      // Файлы картинок без строки в базе и недописанные (шаг 55, Store.sweepDrawFiles).
+      await this.store.sweepDrawFiles(now.getTime()).catch((e) => console.error("[prune drawings]", e));
+      // Хвосты удалённых аккаунтов (Store.sweepOrphans): что дописали начатые до удаления дела.
+      await this.store.sweepOrphans().catch((e) => console.error("[prune gone]", e));
+      // Корзина «потом стирается сама»: пролежавшее дольше TRASH_DAYS и удалённые записи дневника — стереть (ревью 03.12.2026, Н-27).
+      await this.store.wipeOldTrash(new Date(now.getTime() - TRASH_DAYS * 86_400_000).toISOString()).catch((e) => console.error("[prune trash]", e));
+    }
+  }
+
+  /** Обход людей: утро, итог дня, привычки, дожди, копии — у каждого своё. */
+  private async everyone(now: Date) {
+    this.usersAt = Date.now();
+    this.forgetOld();
     const idleSince = new Date(now.getTime() - TEST_AI_IDLE_HOURS * 3600_000).toISOString();
     this.idleTests = new Set((await this.store.testAccounts()).filter((t) => !t.last_seen || t.last_seen < idleSince).map((t) => t.id));
     for (const u of await this.store.users()) {
@@ -345,17 +380,6 @@ export class Scheduler {
           })());
         }
       }).catch((e) => console.error("[tick]", u.id, e));
-    }
-    await this.extra?.(now).catch((e) => console.error("[tick]", e));
-    // Раз в сутки — убрать отметки «уже отправлено» старше 60 дней.
-    if (await this.store.once(`prune:${now.toISOString().slice(0, 10)}`)) {
-      await this.store.pruneOnce(new Date(now.getTime() - 60 * 86_400_000)).catch((e) => console.error("[prune]", e));
-      // И статистику админки по сроку: присутствие — 90 дней, журнал попыток модели — 30.
-      await this.store.pruneStats(now).catch((e) => console.error("[prune stats]", e));
-      // Хвосты удалённых аккаунтов (Store.sweepOrphans): что дописали начатые до удаления дела.
-      await this.store.sweepOrphans().catch((e) => console.error("[prune gone]", e));
-      // Корзина «потом стирается сама»: пролежавшее дольше TRASH_DAYS и удалённые записи дневника — стереть (ревью 03.12.2026, Н-27).
-      await this.store.wipeOldTrash(new Date(now.getTime() - TRASH_DAYS * 86_400_000).toISOString()).catch((e) => console.error("[prune trash]", e));
     }
   }
 
@@ -425,10 +449,12 @@ export class Scheduler {
   /** Отметка «уже отправлено» ставится до сборки письма (два такта разом не пришлют его дважды); сборка не удалась (база
    *  не ответила, испорченная запись) — отметка снимается, и следующий такт попробует снова (ревью 03.12.2026, Н-01). */
   private async onceTry(key: string, fn: () => Promise<void>) {
-    if (!(await this.store.once(key))) return;
+    if (this.known(key)) return;
+    if (!(await this.store.once(key))) return this.taken(key);
     this.holding.add(key);
     try {
       await fn();
+      this.mine(key);
     } catch (e) {
       await this.store.kvDel(key).catch(() => undefined);
       throw e;
@@ -437,12 +463,42 @@ export class Scheduler {
     }
   }
 
+  /** Ключи once, про которые этот процесс уже знает (ревью С-07): такт не ходит за ними в базу каждый раз. until — до какого
+   *  Date.now() не спрашивать (своё сделанное — всегда, занятое другим — ONCE_RECHECK_MS); at — когда запомнили (forgetOld). */
+  private seen = new Map<string, { until: number; at: number }>();
+  private known(key: string) {
+    return (this.seen.get(key)?.until ?? 0) > Date.now();
+  }
+  private mine(key: string) {
+    this.seen.set(key, { until: Infinity, at: Date.now() });
+  }
+  private taken(key: string) {
+    this.seen.set(key, { until: Date.now() + ONCE_RECHECK_MS, at: Date.now() });
+  }
+  /** once без сборки письма: взяли — запомнить навсегда, занят — перепроверить позже. */
+  private async onceHere(key: string): Promise<boolean> {
+    if (this.known(key)) return false;
+    if (!(await this.store.once(key))) {
+      this.taken(key);
+      return false;
+    }
+    this.mine(key);
+    return true;
+  }
+  /** Ключи в них со днём: запомненное двое суток назад больше не спросится — забыть, чтобы память не росла. */
+  private forgetOld() {
+    const old = Date.now() - 2 * 86_400_000;
+    for (const [k, v] of this.seen) if (v.at < old) this.seen.delete(k);
+  }
+
   /** «Предупредить о дожде за час» (weather_rain): раз в день, если дождь начнётся в ближайший час и план на улице под него попадает. */
   private async rain(u: User, now: Date) {
     // Ночью (тихие часы) — нет: к подъёму предупреждение «за час» уже не про то.
     if (quietNow(u, now)) return;
+    const key = `rain:${u.id}:${dayKey(now, u.tz)}`;
+    if (this.known(key)) return;
     const text = await rainSoon(this.store, u, now).catch(() => null);
-    if (text && (await this.store.once(`rain:${u.id}:${dayKey(now, u.tz)}`))) await this.safeSend(u, text, "neutral", undefined, "other");
+    if (text && (await this.onceHere(key))) await this.safeSend(u, text, "neutral", undefined, "other");
   }
 
   private due(u: User, at: string, now: Date, late = LATE_MIN) {
@@ -453,7 +509,12 @@ export class Scheduler {
   /** Привычки: спросить в своё время (или в habit_first), ещё раз в habit_last, пока не отмечена; в полночь — минус (daily). */
   private async habits(u: User, now: Date) {
     const today = dayKey(now, u.tz);
-    for (const d of await habitsOfDay(this.store, u, today)) {
+    // Сначала по одному расписанию (без отметок): у кого сейчас окно вопроса, ещё не заданного отсюда. Нет таких — отметки
+    // не читаем (ревью С-07). Отметки, серии и «уже отмечена» — дальше, как раньше, только для них.
+    const rows = habitsDue(await this.store.habitsOn(u.id, today), u, today).filter((h) => !h.quiet &&
+      habitAskTimes(u, timesOf(h)).some((t) => this.due(u, t, now, HABIT_LATE_MIN) && !this.known(`habit:${h.id}:${today}:${t}`)));
+    if (!rows.length) return;
+    for (const d of await habitsOfDay(this.store, u, today, undefined, rows)) {
       if (d.status || d.habit.quiet) continue;
       for (const t of habitAskTimes(u, d.times)) {
         if (!this.due(u, t, now, HABIT_LATE_MIN)) continue;
@@ -531,13 +592,13 @@ export class Scheduler {
     }));
     // Закономерности в самочувствии: раз в день днём — предложить дебаф (добавится, только если человек согласится).
     const llm = this.llmOf(u, now);
-    if (llm && this.due(u, "13:00", now) && (await s.once(`patterns:${u.id}:${today}`))) {
+    if (llm && this.due(u, "13:00", now) && (await this.onceHere(`patterns:${u.id}:${today}`))) {
       try {
         for (const t of await findPatterns(s, llm, u, today)) await this.say(u, now, patternText(t, esc), "worried", traitButtons(t.id), "note");
       } catch (err) { console.error("[patterns]", u.id, errLine(err, { stack: true })); }
     }
     // Повторяющиеся планы: раз в день разложить серии дальше.
-    if (await s.once(`series:${u.id}:${today}`)) {
+    if (await this.onceHere(`series:${u.id}:${today}`)) {
       for (const e of await s.allEvents(u.id)) {
         if (e.repeat) await extendSeries(s, u, e, today, now).catch((err) => console.error("[series]", e.id, err));
       }

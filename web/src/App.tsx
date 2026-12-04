@@ -171,7 +171,7 @@ export function App() {
       <nav className="rail" aria-label="Разделы">
         {own
           ? <div className="rail-head"><button type="button" className="rail-widget" title="Показать виджет" aria-label="Показать виджет" onClick={showWidget}><img className="rail-me rail-app" src="/app-icon.webp" alt="" width={44} height={44} /></button></div>
-          : <img className="rail-me" src="/maid/idle.webp" alt="" width={44} height={44} />}
+          : <img className="rail-me" src="/maid/idle-still.webp" alt="" width={44} height={44} />}
         {HUBS.filter((h) => h.id !== "settings").map(hubLink)}
         <div className="spacer" />
         {adminLink}

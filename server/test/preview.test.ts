@@ -224,17 +224,22 @@ function runStubDom(files: Record<string, string>) {
 
 test("заглушка: карточка тянет только свою анимацию — предзагрузка всех 43 пропущена, адреса картинок и звуков — с меткой", { skip: existsSync(new URL("renderer/widget.js", DESK)) ? false : "нет desktop/" }, () => {
   const widget = readFileSync(new URL("renderer/widget.js", DESK), "utf8");
-  const pre = widget.match(/const MOODS = \[[\s\S]*?\];\r?\nfor \(const n of MOODS\) new Image\(\)\.src = `[^`]+`;/);
-  assert.ok(pre, "в widget.js нет предзагрузки MOODS той же формы — проверить заглушку");
-  const moods = JSON.parse(pre![0].match(/\[[\s\S]*?\]/)![0].replace(/\s+/g, " ")) as string[];
+  // Анимации грузятся по требованию (ревью С-01): частые заранее (faceWarmEarly), остальные — faceWarm в стороне, картинкой вне
+  // страницы. Настоящий кусок widget.js (MAID_EARLY … faceWarmEarly();) — в песочнице: заглушка не грузит ни одной.
+  const moodsSrc = widget.match(/const MOODS = \[[\s\S]*?\];/);
+  const pre = widget.match(/const MAID_EARLY = [\s\S]*?\nfaceWarmEarly\(\);/);
+  assert.ok(moodsSrc && pre, "в widget.js нет MOODS и faceWarm той же формы — проверить заглушку");
+  const moods = JSON.parse(moodsSrc![0].match(/\[[\s\S]*?\]/)![0].replace(/\s+/g, " ")) as string[];
   assert.equal(moods.length, 43);
   const files: Record<string, string> = { "assets/sounds/pop.wav": "a".repeat(16) };
   moods.forEach((n, i) => { files[`assets/maid/${n}.webp`] = i.toString(16).padStart(16, "0"); });
   const w = runStubDom(files);
-  // Настоящая строка предзагрузки из widget.js — в песочнице: ни одного запроса анимаций.
-  vm.runInContext(pre![0], w.ctx);
-  assert.deepEqual(w.loads, [], "предзагрузка 43 анимаций в показе не грузит ничего");
-  assert.equal((w.ctx.__preview as { lazy: string[] }).lazy.length, 43);
+  vm.runInContext("var maidSrc = (n) => `../assets/maid/${n}.webp`, $ = () => ({});\n" + pre![0].replace(/^(const|let) /gm, "var "), w.ctx);
+  const early = (w.ctx.__preview as { lazy: string[] }).lazy.length;
+  assert.ok(early >= 4 && early <= 8, `частых поз заранее: ${early}`);
+  vm.runInContext(`for (const n of ${JSON.stringify(moods)}) faceWarm(maidSrc(n));`, w.ctx);
+  assert.deepEqual(w.loads, [], "загрузка анимаций в стороне в показе не грузит ничего");
+  assert.equal(new Set((w.ctx.__preview as { lazy: string[] }).lazy).size, 43);
   // Фигурка на странице: её анимация — с меткой (из кэша браузера), forget со своей меткой времени — тоже.
   const face = w.img(true);
   face.src = "../assets/maid/angry.webp";

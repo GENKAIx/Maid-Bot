@@ -23,10 +23,10 @@ const widget = {
 const timers = [];
 const saves = [];
 const gone = []; // падения процессов для админки (crashes.js, этап 5)
-const api = new Function("app", "powerMonitor", "screen", "widget", "maidLog", "widgetBounds", "setTimeout", "counter", "crashes", "quitting",
+const api = new Function("app", "powerMonitor", "screen", "widget", "maidLog", "widgetBounds", "setTimeout", "counter", "crashes", "quitting", "hoverWake", "screenLocked",
   code + "; return { reviveWidget, watchWidget };");
 const A = api(app, powerMonitor, screen, widget, (...a) => log.push(a.join(" ")), () => ({ x: 1490, y: 280, width: 420, height: 760 }), (f) => timers.push(f), { save: () => saves.push(1) },
-  { gone: (p, r) => gone.push(`${p}:${r}`) }, false);
+  { gone: (p, r) => gone.push(`${p}:${r}`) }, false, () => calls.push("hoverWake"), false);
 A.watchWidget();
 const reset = () => { log.length = 0; calls.length = 0; };
 
@@ -51,6 +51,7 @@ powerMonitor.emit("resume");
 check(log.includes("сон ПК") && log.includes("пробуждение ПК"), "сон/пробуждение: нет записей");
 check(saves.length === 1, "сон ПК: день трекера не записан на диск");
 check(!calls.includes("show") && timers.length === 1, "пробуждение: окно надо вернуть отложенно");
+check(calls.includes("hoverWake"), "пробуждение: опрос курсора заводится снова (С-03)");
 timers.shift()();
 check(calls.includes("show") && calls.includes("top:true:screen-saver") && calls.includes("moveTop"), "пробуждение: окно не поднято наверх");
 check(!calls.includes("setBounds"), "пробуждение: окно на экране — двигать не надо");

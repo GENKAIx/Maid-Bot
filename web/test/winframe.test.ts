@@ -105,7 +105,7 @@ test("каркас: значок программы и перенос объяв
   assert.match(main, /initWinFrame\(\);/);
   assert.match(app, /const own = ownFrame\(\);/);
   // Браузер и прежняя программа — Рина, как раньше; новая программа — значок программы в тащащей окно шапке панели.
-  assert.match(app, /own\s*\? <div className="rail-head">[^\n]*src="\/app-icon\.webp"[^\n]*<\/div>\s*: <img className="rail-me" src="\/maid\/idle\.webp" alt="" width=\{44\} height=\{44\} \/>/);
+  assert.match(app, /own\s*\? <div className="rail-head">[^\n]*src="\/app-icon\.webp"[^\n]*<\/div>\s*: <img className="rail-me" src="\/maid\/idle-still\.webp" alt="" width=\{44\} height=\{44\} \/>/);
   // Объявления: в браузере — над шапкой, как раньше; в программе — под ней, чтобы кнопки окна не закрыли текст и крестик.
   const news = [...app.matchAll(/\{(!?)own && <NewsBar \/>\}/g)].map((m) => [m[1], m.index!] as const);
   const top = app.indexOf('<header className="top">'), end = app.indexOf("</header>");

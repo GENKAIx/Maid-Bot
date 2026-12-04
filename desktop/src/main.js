@@ -1195,6 +1195,8 @@ function createWidget() {
   // Прозрачность — только у панели (в renderer); сама фигурка всегда непрозрачная.
   widget.loadFile(page("widget.html"));
   setGrab(false);
+  widget.on("show", hoverWake);
+  hoverWake();
   // Включён щелчком по значку (ждёт отчёта окна — besideWait, или уже прячет содержимое — besideNext) — не показывать на прежнем
   // месте: покажет besideGo, уже рядом с главным окном.
   widget.once("ready-to-show", () => besideWait || besideNext || widget.showInactive());
@@ -1245,7 +1247,33 @@ function cursorOver() {
   const y = c.y - b.y;
   return x >= 0 && y >= 0 && x < b.width && y < b.height && regions.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
 }
-setInterval(() => {
+// Опрос курсора (ревью С-03, 04.12.2026): раньше — каждые 30 мс всегда, даже без виджета и при заблокированном экране.
+// Теперь: раз в HOVER_MS, пока мышь и клавиатура в ходу; человек не трогал их HOVER_IDLE_SEC и дольше (система: getSystemIdleTime) —
+// курсор стоит, наведение не меняется: раз в HOVER_IDLE_MS только спросить, не тронули ли (первое движение — снова частый опрос,
+// пока курсор доезжает до виджета); окно скрыто — так же редко; виджета нет или экран заблокирован (lock-screen) — опрос стоит,
+// заводят его снова hoverWake: новое окно виджета, его show, unlock-screen, пробуждение ПК.
+// Сменились прямоугольники от виджета (ipcMain «regions») — наведение сверяется сразу, и в простое тоже.
+const HOVER_MS = 100;
+const HOVER_IDLE_MS = 250;
+const HOVER_IDLE_SEC = 3;
+let hoverTimer = null;
+let screenLocked = false;
+/** Пауза до следующего опроса курсора: 0 — опрос стоит (виджета нет, экран заблокирован). */
+function hoverDelay() {
+  if (!widget || widget.isDestroyed() || screenLocked) return 0;
+  if (!widget.isVisible()) return HOVER_IDLE_MS;
+  return powerMonitor.getSystemIdleTime() >= HOVER_IDLE_SEC ? HOVER_IDLE_MS : HOVER_MS;
+}
+function hoverTick() {
+  hoverTimer = null;
+  const wait = hoverDelay();
+  if (!wait) return;
+  if (wait === HOVER_MS) hoverCheck();
+  hoverTimer = setTimeout(hoverTick, wait);
+}
+/** Завести опрос курсора, если стоит (идёт — не трогать: второй таймер не нужен). */
+function hoverWake() { if (!hoverTimer) hoverTick(); }
+function hoverCheck() {
   if (!widget || widget.isDestroyed() || grabbed || typing || drag || sizing) return;
   const b = widget.getBounds();
   const c = screen.getCursorScreenPoint();
@@ -1261,7 +1289,7 @@ setInterval(() => {
     overChat = chat;
     flog("overChat", chat);
   }
-}, 30);
+}
 function setGrab(on) {
   grabbed = on;
   flog("grab", on);
@@ -1342,9 +1370,12 @@ function watchWidget() {
     if (d.type === "GPU" && d.reason !== "clean-exit" && widget && !widget.isDestroyed()) widget.reload();
   });
   powerMonitor.on("suspend", () => { maidLog("сон ПК"); counter?.save(); });
+  // Экран заблокирован — курсора над виджетом не будет: опрос стоит до разблокировки (ревью С-03).
+  powerMonitor.on("lock-screen", () => { screenLocked = true; });
+  powerMonitor.on("unlock-screen", () => { screenLocked = false; hoverWake(); });
   // После пробуждения экраны подключаются не сразу — вернуть окно чуть погодя.
   // Проснулся — и обновление проверить снова через минуту (сеть успевает подняться): проверка во сне падает.
-  powerMonitor.on("resume", () => { maidLog("пробуждение ПК"); setTimeout(() => reviveWidget("пробуждение ПК"), 3000); if (app.isPackaged) setTimeout(() => void updates.check(), 60_000); });
+  powerMonitor.on("resume", () => { maidLog("пробуждение ПК"); hoverWake(); setTimeout(() => reviveWidget("пробуждение ПК"), 3000); if (app.isPackaged) setTimeout(() => void updates.check(), 60_000); });
   screen.on("display-added", () => { maidLog("экран подключён"); reviveWidget("экран подключён"); });
   screen.on("display-removed", () => { maidLog("экран отключён"); widget?.setBounds(widgetBounds()); });
   screen.on("display-metrics-changed", (_e, _d, changed) => { maidLog("экран изменился:", changed.join(",")); reviveWidget("экран изменился"); });
@@ -2144,7 +2175,14 @@ ipcMain.on("open-main", (e) => {
 ipcMain.on("quick-hide", hideQuick);
 ipcMain.on("grab", (_e, on) => setGrab(on));
 ipcMain.on("hover", () => {});
-ipcMain.on("regions", (_e, list) => { regions = Array.isArray(list) ? list : []; });
+// Прямоугольники сменились (облачко, письмо «Пора», панель появились или ушли) — сразу сверить наведение: в простое опрос курсор не
+// спрашивает (hoverTick), а неподвижный курсор над новым облачком иначе отдал бы первый щелчок окну под виджетом, и наоборот.
+ipcMain.on("regions", (_e, list) => {
+  const next = Array.isArray(list) ? list : [];
+  const changed = JSON.stringify(next) !== JSON.stringify(regions);
+  regions = next;
+  if (changed && !screenLocked && widget && !widget.isDestroyed() && widget.isVisible()) hoverCheck();
+});
 // Строка чата в фокусе — окно не становится «сквозным», даже если курсор ушёл.
 let typing = false;
 ipcMain.on("focus-input", (_e, on) => {
