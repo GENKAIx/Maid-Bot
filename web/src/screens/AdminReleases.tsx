@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { ApiError, post } from "../api";
+import { plural } from "../format";
 import {
   CRASH_PROCESS_NAMES, crashCompare, notesError, notesFromText, percentError, releaseState, shareText,
   type CrashesData, type CrashVersion, type ReleaseNotesInfo, type ReleasesData,
@@ -146,7 +147,7 @@ export function ReleasesPage({ data, onChanged, note, setNote, ...notesUi }: { d
 }
 
 const dayOf = (iso: string) => (iso ? new Date(iso).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—");
-const items = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "пункт" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "пункта" : "пунктов"}`;
+const items = (n: number) => `${n} ${plural(n, "пункт", "пункта", "пунктов")}`;
 
 /** «Что нового» выпускаемой версии и «Прошлые выпуски» (свёрнуто: версия, дата, пункты), у каждого — «Изменить заметки». */
 export function ReleaseNotesBlock({ data, onChanged, openPast = [], onTogglePast, notesNote = null, setNotesNote }: { data: ReleasesData; onChanged: () => void } & NotesUi) {

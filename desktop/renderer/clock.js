@@ -89,7 +89,7 @@ function plansOf(day) {
 }
 // Задачи со сроком — в панели на день срока (открытые задачи приходят все, на любую дату).
 const tasksOn = (day) => (data?.tasks ?? []).filter((t) => t.due_date === day);
-const taskWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "задача" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "задачи" : "задач");
+const taskWord = (n) => plural(n, "задача", "задачи", "задач");
 // Дни полосы, которых нет в /api/today (прошлые и дальше 14 дней), — отдельным запросом, один раз.
 const nearDay = (day) => { const n = daysFrom(data.day, day); return n >= 0 && n <= NEAR_DAYS; };
 async function loadRange(from, to) {
@@ -269,7 +269,7 @@ function fitClockHeight(box) {
   const want = Math.max(w?.offsetHeight ?? 0, fixed + CLOCK_LIST_ROWS * 19 + 4);
   box.style.height = `${Math.min(want, box.parentElement.clientHeight - 16)}px`;
 }
-const planWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "план" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "плана" : "планов");
+const planWord = (n) => plural(n, "план", "плана", "планов");
 
 // --- важные даты (дни рождения, годовщины…) наверху планов ---
 // Дата висит в планах своего дня и cfg.dateLead дней до него. × убирает её до следующего раза (в этом году — только этот),
@@ -1895,7 +1895,6 @@ async function movePlan(e, day, li) {
 const RETIME_STEP = 15;
 const RETIME_PX = 9;
 let retime = null;
-const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 function retimeShift(r, dy) {
   const steps = Math.round(dy / RETIME_PX);
   if (!steps) return r.start;
@@ -2079,7 +2078,6 @@ function closePlanMenu() {
 }
 const WD_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const WD_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
-const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
 const wdOf = (day) => new Date(`${day}T12:00:00Z`).getUTCDay();
 const shortDay = (day) => {
   const [, m, d] = day.split("-").map(Number);
@@ -2555,7 +2553,7 @@ function openNewPlan(anchor, slot) {
     });
   }
   // Ушли из окошка совсем (не на второе поле) — записать, если есть название.
-  box.addEventListener("focusout", (ev) => { if (!box.contains(ev.relatedTarget)) setTimeout(() => !box.contains(document.activeElement) && finish(true)); });
+  box.addEventListener("focusout", (ev) => { if (!box.contains(/** @type {Node} */ (ev.relatedTarget))) setTimeout(() => !box.contains(document.activeElement) && finish(true)); });
 }
 $("#planClock").addEventListener("dblclick", (ev) => {
   const text = ev.target.closest(".pl-text");

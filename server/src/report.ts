@@ -1,11 +1,13 @@
 import type { ActivityRow, DateRow, DiaryRow, EventRow, MetricRow, MoneyRow, Store, TaskRow, User } from "./db.ts";
+import { esc } from "./format.ts";
 import { habitLine, habitsOfDay } from "./habits.ts";
 import { HEALTH_TOPICS, SECTIONS, TRACKER_SECTIONS, type Section } from "./parse.ts";
 import { addDays, daysBetween, durationHuman, humanDay, MONTHS_GEN, nextYearly, weekdayLong } from "./time.ts";
 
 // Готовые тексты для бота и приложения. Telegram — HTML.
 
-export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Защита текста для HTML — одна на сервер, в format.ts (ревью К-05); отсюда — для прежних импортов. */
+export { esc };
 
 /** Жирный Markdown от модели («**20 января**») — в <b> (виджет и Telegram понимают HTML, а не звёздочки); непарные «**» убираются.
  *  Только для уже экранированного (esc) текста. */

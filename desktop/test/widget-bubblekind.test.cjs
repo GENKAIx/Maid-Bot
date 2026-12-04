@@ -46,8 +46,11 @@ check(/\.bubble\[data-kind="error"\] \{ box-shadow: inset 3px 0 0 #e0566a/.test(
   const c = { data: { day: "2026-12-01", events: [{ time: "19:00", title: "Йога" }, { time: "21:00", title: "Позвонить маме" }],
     habits: [{ id: 1, title: "Пить воду", streak: 5, status: null }, { id: 2, title: "Зарядка", status: "done" }, { id: 3, title: "Чтение", status: null }] } };
   vm.createContext(c);
+  // plural и durText — общие для всех окон, из common.js (ревью К-05).
+  const words = fs.readFileSync(path.join(dir, "common.js"), "utf8").replace(/\r\n/g, "\n").match(/\n\/\/ --- числа словами[^]*?\n(?=\n)/)?.[0];
+  check(Boolean(words), "в common.js нет блока «числа словами»");
   vm.runInContext(`const esc = (s) => String(s), tgHtml = (s) => s;
-const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
+${words ?? ""}
 ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN, morningParse };`, c);
   const { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN, morningParse } = c.t;
   // Утро (макет 2): фраза со счётом, до трёх строк планов, задача и градусы пилюлями.
@@ -60,7 +63,7 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   const h = poraHero({ text: "⏰ Пора: 19:00–20:00 — Йога" });
   check(h && h.time === "19:00" && h.title === "Йога" && h.sub === "1 ч · следующий план в 21:00", `«Пора»: ${JSON.stringify(h)}`);
   check(poraHero({ text: "⏰ Через 10 мин: 19:00 — Йога" }) === null && poraHero({ text: "Привет" }) === null, "не «Пора» — без крупного времени");
-  check(durText(90) === "1 ч 30 мин" && durText(45) === "45 мин", "длительность словами");
+  check(durText(90) === "1 ч 30 мин" && durText(45) === "45 мин" && durText(60) === "1 ч" && durText(0) === "0 мин", "длительность словами (0 — «0 мин», как на сайте)");
   check(PORA_SNOOZE_MIN === 10, "«+10 мин» — 10 минут");
   const ask = { text: "🔁 Пить воду — сегодня сделали? (серия 5 🔥)", buttons: [{ data: "habit:1:2026-12-01:done" }] };
   const blk = habitAskBlock(ask);

@@ -14,7 +14,9 @@
 
 1. Код с историей: `git clone РЕЗЕРВ/git/maid-bot.bundle "Горничная бот"`, затем `git remote set-url origin https://github.com/GENKAIx/Maid-Bot.git`.
 2. Незакоммиченное и файлы вне git — скопировать поверх из `проект/`.
-3. Зависимости: `npm install` в корне, `desktop`, `web`, `video`.
+3. Зависимости: `npm install` **только в корне** — он ставит сервер, сайт и программу на ПК одним набором (workspaces в
+   `package.json`); в `desktop` и `web` отдельно не ставить (появится лишний `desktop/package-lock.json`). Ролики — отдельный проект:
+   `npm install` в `video`, если нужен. Дальше — `docs/ЭКСПЛУАТАЦИЯ.md`, «Новый компьютер с нуля».
 4. `.env` и `secrets/` — вернуть из своего хранилища ключей.
 5. История чата: файлы из `чат/<папка>/` положить в `%USERPROFILE%\.claude\projects\<папка>\` — разговор снова откроется в Claude Code
    (`claude --resume`), память — в `memory\`.

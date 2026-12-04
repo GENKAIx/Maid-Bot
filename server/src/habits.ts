@@ -1,5 +1,5 @@
 import { stampsOf, type HabitRow, type MarkRow, type Store, type User } from "./db.ts";
-import { esc } from "./report.ts";
+import { esc, plural } from "./format.ts";
 import { addDays, dayKey, daysBetween, timeOf, weekdayOf } from "./time.ts";
 
 // Привычки: расписание (дни недели, время напоминаний, срок), отметки по дням и серии.
@@ -308,7 +308,7 @@ const WEEK = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 /** «через день», «каждые 3 дня», «каждые 5 дней». */
 export function everyText(n: number): string {
   if (n === 2) return "через день";
-  const t = n % 100 >= 11 && n % 100 <= 14 ? "дней" : n % 10 === 1 ? "день" : n % 10 >= 2 && n % 10 <= 4 ? "дня" : "дней";
+  const t = plural(n, "день", "дня", "дней");
   return `${t === "день" ? "каждый" : "каждые"} ${n} ${t}`;
 }
 export function scheduleText(h: Pick<HabitRow, "days" | "start_date" | "end_date" | "every">): string {

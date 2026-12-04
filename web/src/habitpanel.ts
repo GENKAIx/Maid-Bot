@@ -1,4 +1,4 @@
-import { MONTHS_GEN, addDays } from "./format";
+import { MONTHS_GEN, addDays, durText, plural } from "./format";
 import { daysBetween } from "./habitview";
 import { hhmm, medianMin } from "./timechart";
 import type { HabitStats, MarkTimes } from "./types";
@@ -10,18 +10,11 @@ import type { HabitStats, MarkTimes } from "./types";
 
 export type MarkPoint = MarkTimes["points"][number];
 
-export function plural(n: number, one: string, few: string, many: string): string {
-  const m = n % 10, h = n % 100;
-  return m === 1 && h !== 11 ? one : m >= 2 && m <= 4 && (h < 12 || h > 14) ? few : many;
-}
+/** plural и durText — общие, web/src/format.ts (ревью К-05); отсюда — для прежних импортов. */
+export { durText, plural };
 export const daysText = (n: number) => `${n} ${plural(n, "день", "дня", "дней")}`;
 export const timesText = (n: number) => `${n} ${plural(n, "раз", "раза", "раз")}`;
 export const marksText = (n: number) => `${n} ${plural(n, "отметка", "отметки", "отметок")}`;
-/** Минуты → «40 мин», «1 ч 5 мин», «2 ч». */
-export function durText(min: number): string {
-  const m = Math.round(Math.abs(min)), h = Math.floor(m / 60), x = m % 60;
-  return h ? `${h} ч${x ? ` ${x} мин` : ""}` : `${x} мин`;
-}
 const isoWd = (day: string) => new Date(Date.parse(`${day}T12:00:00Z`)).getUTCDay() || 7;
 /** День по расписанию «1234567» (1 — понедельник). */
 export const dueByDays = (days: string, day: string) => days.includes(String(isoWd(day)));
@@ -31,7 +24,7 @@ export const dueByCycle = (every: number, from: string, day: string) =>
 /** «через день», «каждые 3 дня», «каждый 21 день» — как everyText на сервере. */
 export function everyText(n: number): string {
   if (n === 2) return "через день";
-  const t = n % 100 >= 11 && n % 100 <= 14 ? "дней" : n % 10 === 1 ? "день" : n % 10 >= 2 && n % 10 <= 4 ? "дня" : "дней";
+  const t = plural(n, "день", "дня", "дней");
   return `${t === "день" ? "каждый" : "каждые"} ${n} ${t}`;
 }
 const WD_LONG = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];

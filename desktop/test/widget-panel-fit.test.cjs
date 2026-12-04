@@ -55,7 +55,7 @@ check(/id="nextMore"/.test(html) && /id="bodyMore"/.test(html), "нет подс
 check(/\.w \.more-hint\.hidden/.test(css), "подсказка не прячется");
 
 const fn = (name) => widget.match(new RegExp(`\\nfunction ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0] ?? "";
-const plural = fs.readFileSync(path.join(dir, "clock.js"), "utf8").match(/\nconst plural = [^\n]*/)?.[0] ?? ""; // общий для страницы, из clock.js
+const plural = fs.readFileSync(path.join(dir, "common.js"), "utf8").match(/\nconst plural = [^\n]*/)?.[0] ?? ""; // общий для всех окон, из common.js
 check(fn("moreHintText") && plural, "нет moreHintText или plural");
 const ctx = {};
 vm.createContext(ctx);

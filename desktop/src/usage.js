@@ -30,7 +30,7 @@ const USAGE_EVERY_MS = 10 * 60_000;
 const USAGE_QUIT_MS = 4000; // выход ждёт пачку не дольше
 
 /** send(body) — запрос к серверу; ошибка с полем status — ответ сервера, без него — нет связи (или нет входа). */
-function createUsage({ send, file, log = () => {} }) {
+function createUsage({ send, file, log = (..._args) => {} }) {
   const counts = new Map();
   let busy = null;
   let flying = null; // пачка в пути; выход, не дождавшись ответа, кладёт её в файл (save)

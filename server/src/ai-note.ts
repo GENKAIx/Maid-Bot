@@ -1,4 +1,5 @@
 import { config } from "./config.ts";
+import { esc } from "./format.ts";
 import { activeModel, isOpenRouter } from "./llm.ts";
 
 // Кому уходят записи (ревью Б-07, решение 62, 04.12.2026): короткий честный абзац в трёх местах — условия (/terms, billing.ts
@@ -69,7 +70,6 @@ export function aiServices(): AiServices {
   };
 }
 
-const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Куда — для «Сейчас это …»: компания и модель; у OpenRouter модель называет компанию, которой он передаёт запрос. */
 function chatText(c: AiServices["chat"], e: (s: string) => string): string {
@@ -90,7 +90,7 @@ export type AiNoteKind = "terms" | "welcome" | "site";
 /** Абзац для человека. terms — пункт условий (HTML, /terms), welcome — слова горничной в приветствии бота (HTML, «вы»),
  *  site — строка «Настроек» сайта (простой текст). */
 export function aiNote(kind: AiNoteKind, s: AiServices = aiServices()): string {
-  const e = kind === "site" ? (x: string) => x : escHtml;
+  const e = kind === "site" ? (x: string) => x : esc;
   const voice = e(voiceText(s));
   const draw = s.draw ? `картинки по просьбе рисует ${e(s.draw.name)}${s.draw.local ? "" : " (туда уходит только описание картинки)"}` : "";
   const abroad = allAbroad(s) ? " Это зарубежные компании." : "";

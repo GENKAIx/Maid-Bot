@@ -2,8 +2,8 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { get, post } from "../api";
 import { Card, Chip, Empty, NoteBar, Spinner, undoNote, useNote } from "../components";
 import { failNote } from "../notice";
-import { TaskBox, taskListOrder, useTaskDone } from "../taskdone";
-import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, parts, plainReply, shortDay } from "../format";
+import { TASK_WAKE, TaskBox, taskListOrder, useTaskDone } from "../taskdone";
+import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, parts, plainReply, plural, shortDay } from "../format";
 import { markTip } from "../habitview";
 import { navigate } from "../router";
 import type { EventRow, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
@@ -12,8 +12,6 @@ import { PlanEditSheet } from "./PlanEdit";
 // «Сегодня» — как панель виджета ПК: сверху «что сейчас» с горничной и полосой дня; задачи (квадратная галочка, срок справа,
 // просроченное сверху, дальние спят до недели, «+ Новая задача»); план дня и привычки; строка фактов. Ниже — даты и дневник.
 
-/** Задача со сроком дальше стольких дней «спит»: в списке её нет, пока срок не подойдёт (как TASK_WAKE в виджете). */
-const TASK_WAKE = 7;
 const WD_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 const MONTH_SHORT = ["янв", "февр", "марта", "апр", "мая", "июня", "июля", "авг", "сент", "окт", "нояб", "дек"];
 
@@ -388,11 +386,6 @@ function Facts({ d }: { d: TodayData }) {
       <button className="link" onClick={() => navigate("/stats")}>Вся статистика</button>
     </div>
   );
-}
-
-function plural(n: number, one: string, few: string, many: string) {
-  const a = n % 10, b = n % 100;
-  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
 }
 
 export function EventList({ events, withDay = false }: { events: EventRow[]; withDay?: boolean }) {

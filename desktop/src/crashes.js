@@ -79,7 +79,7 @@ function fromError(err, proc, version, appDir) {
 }
 
 /** send(body) — запрос к серверу; ошибка с полем status — ответ сервера, без него — нет связи (или нет входа). */
-function createCrashes({ send, file, appDir, version, log = () => {}, now = () => Date.now() }) {
+function createCrashes({ send, file, appDir, version, log = (..._args) => {}, now = () => Date.now() }) {
   const items = new Map(); // ключ → { version, process, kind, place, fp, count, tries }
   let busy = null;
   let flying = null;

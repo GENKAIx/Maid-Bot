@@ -1,4 +1,4 @@
-import { MONTHS } from "./format";
+import { MONTHS, plural } from "./format";
 import type { DateItem } from "./types";
 
 // Вкладка «Даты» в «Планах» без React (screens/Dates.tsx): группы, возраст словами, поля формы.
@@ -30,7 +30,7 @@ export function dateGroups(list: DateItem[], thisYear = new Date().getFullYear()
   return { soon, months };
 }
 
-const years = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "год" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "года" : "лет"}`;
+const years = (n: number) => `${n} ${plural(n, "год", "года", "лет")}`;
 
 /** «исполнится 30» у дня рождения, «5 лет» у остального; год неизвестен — пусто (раньше было «· 1»). */
 export function ageText(x: DateItem) {

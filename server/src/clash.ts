@@ -1,4 +1,5 @@
 import type { EventRow, Store } from "./db.ts";
+import { hhmm } from "./format.ts";
 
 // План лёг на занятое время: горничная спрашивает «Сдвинуть на 15:00?» кнопками «Сдвинуть» / «Оставить».
 // Только предупреждение: оба плана уже записаны, молчание или «Оставить» — всё как есть, и про эту пару больше не спрашивает.
@@ -23,7 +24,6 @@ const mins = (t: string | null | undefined) => {
   const m = t?.match(/^(\d{1,2}):(\d{2})$/);
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
-const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 /** [начало, конец] в минутах; у плана без конца конец = начало. null — без времени. */
 const range = (e: Pick<EventRow, "time" | "end_time">): [number, number] | null => {
   const s = mins(e.time);

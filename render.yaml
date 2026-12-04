@@ -1,3 +1,5 @@
+# ЗАПАСНОЙ ПУТЬ, не проверяется. Боевой сервер — VPS (deploy/, Docker + Caddy, база SQLite); порядок — docs/ВЫКЛАДКА.md,
+# раздел «Запасной путь: Render» (там же — чего на Render нет: ночных снимков базы, restore.sh, отката выкладки).
 # Render Blueprint: сервер (Web Service) + Postgres. Создание: Render → New → Blueprint → этот репозиторий.
 # Секреты (TELEGRAM_BOT_TOKEN, LLM_API_KEY, VAPID_*) вписываются в Environment после создания.
 services:
@@ -27,7 +29,8 @@ services:
       - key: LLM_BASE_URL
         value: https://openrouter.ai/api/v1
       - key: LLM_MODEL
-        value: anthropic/claude-sonnet-4.5
+        # Та же модель, что на VPS (docs/ВЫКЛАДКА.md); без LLM_MODEL сервер берёт gpt-4o-mini (server/src/config.ts) — имя модели OpenAI, не OpenRouter.
+        value: anthropic/claude-sonnet-5.5
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: ALLOWED_CHAT_IDS

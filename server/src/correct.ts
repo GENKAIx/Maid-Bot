@@ -7,7 +7,7 @@ import { CURRENCY, HEALTH_TOPICS, MONEY_CATEGORIES, SECTIONS, normalize, num, pr
 import { EMOTIONS } from "./personas.ts";
 import { prompt, setPromptPreview } from "./prompts.ts";
 import { droppedLine } from "./log-redact.ts";
-import { esc } from "./report.ts";
+import { esc, hhmm } from "./format.ts";
 import { isDayKey, normalizeTime } from "./time.ts";
 
 // Поправка к ответу: под облачком горничной — строка «поправить этот ответ…». Сказанное там («не в 15, а в 17», «это еда,
@@ -249,7 +249,6 @@ function line(v: unknown, max: number, empty = false): string | null {
   return t || empty ? t.slice(0, max) : null;
 }
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 
 /** Вопрос на время, которого нет: «51 — такого часа нет». */
 export function timeProblem(v: unknown): string {

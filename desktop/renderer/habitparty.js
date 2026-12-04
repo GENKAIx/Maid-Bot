@@ -45,7 +45,7 @@ function flameRowClass(h) {
   const m = hpStamp(hpMark.get(h.id));
   return m && Date.now() - m.at < 1000 ? ` hp-sweep t${m.tier}` : "";
 }
-const hpDays = (n) => (n % 10 === 1 && n % 100 !== 11 ? "день" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "дня" : "дней");
+const hpDays = (n) => plural(n, "день", "дня", "дней");
 const hpStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Что уже праздновали сегодня: { day, party, marks: [id…] }.

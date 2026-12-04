@@ -34,4 +34,4 @@ grep -q MAID_DOMAIN /srv/.env 2>/dev/null || echo "MAID_DOMAIN=$DOMAIN" >> /srv/
 [ -f maid/.env ] || (umask 077 && cp maid/.env.example maid/.env)
 chmod 600 maid/.env
 echo "Готово. Дальше: впишите ключи в /srv/maid/.env и запустите /srv/deploy.sh."
-echo "Потом закройте вход root и по паролю: bash /srv/maid/deploy/harden-ssh.sh (docs/RENDER.md, «Вход на сервер»)."
+echo "Потом закройте вход root и по паролю: bash /srv/maid/deploy/harden-ssh.sh (docs/ВЫКЛАДКА.md, «Вход на сервер»)."

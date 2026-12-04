@@ -61,11 +61,24 @@ export function monthTitle(month: string) {
   const [y, m] = month.split("-").map(Number);
   return `${MONTHS[m - 1]} ${y}`;
 }
-export function dur(sec: number) {
-  const t = Math.round(sec / 60);
-  const h = Math.floor(t / 60);
-  return h ? `${h} ч ${t % 60 ? `${t % 60} мин` : ""}`.trim() : `${t} мин`;
+/** Слово по числу: plural(3, "задача", "задачи", "задач") → «задачи». Одно на сайт (ревью К-05); то же у сервера
+ *  (server/src/format.ts) и программы на ПК (desktop/renderer/common.js) — сверка web/test/same-rules.test.ts. */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const m = n % 10, h = n % 100;
+  return m === 1 && h !== 11 ? one : m >= 2 && m <= 4 && (h < 12 || h > 14) ? few : many;
 }
+/** Минуты от полуночи → «ЧЧ:ММ»: округляется до минуты, вне суток — по кругу (1500 → «01:00», −10 → «23:50»). */
+export function hhmm(min: number): string {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+/** Минуты → «40 мин», «1 ч 5 мин», «2 ч», «0 мин» (знак не пишется). Так же — durText виджета (common.js). */
+export function durText(min: number): string {
+  const m = Math.round(Math.abs(min)), h = Math.floor(m / 60), x = m % 60;
+  return h ? `${h} ч${x ? ` ${x} мин` : ""}` : `${x} мин`;
+}
+/** Секунды → как durText. */
+export const dur = (sec: number) => durText(sec / 60);
 export function dateWhen(inDays: number) {
   return inDays === 0 ? "сегодня" : inDays === 1 ? "завтра" : inDays === 2 ? "послезавтра" : `через ${inDays} дн.`;
 }

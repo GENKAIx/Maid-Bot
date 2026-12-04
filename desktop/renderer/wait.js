@@ -26,7 +26,7 @@ if (typeof document !== "undefined") {
   const t = waitText(q.get("code"), q.get("more") === "1");
   document.getElementById("head").textContent = t.head;
   document.getElementById("text").textContent = t.text;
-  const again = document.getElementById("again");
+  const again = /** @type {HTMLAnchorElement} */ (document.getElementById("again"));
   try {
     const to = new URL(q.get("to") ?? "");
     if (/^https?:$/.test(to.protocol)) again.href = to.href;

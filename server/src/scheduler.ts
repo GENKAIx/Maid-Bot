@@ -9,6 +9,7 @@ import {
   wholeSentences,
 } from "./report.ts";
 import { escapesText } from "./escapes.ts";
+import { plural } from "./format.ts";
 import { morningText } from "./morning.ts";
 import { rainSoon } from "./weather.ts";
 import { reminderKind, type NoticeKind } from "./notices.ts";
@@ -24,8 +25,6 @@ import { quietEnd, quietNow } from "./you.ts";
 /** Слова горничной в вечернем итоге — не длиннее (знаков); длиннее в полтора раза — обрезаем по слову. */
 export const EVENING_MAX = 300;
 
-const plural = (n: number, one: string, few: string, many: string) =>
-  n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many;
 
 /** Цифры дня по пунктам, каждый своей строкой — только то, что было: «✔ 3 задачи», «🔁 привычки 3 из 3», «🎮 2 ч», «📝 4 записи», «💸 1 200 ₽»
  *  (ревью облачков 30.11.2026: трата без минуса, рубли знаком, привычки «из»). */

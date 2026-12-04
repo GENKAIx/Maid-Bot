@@ -21,6 +21,19 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 /** Ответ бота приходит в HTML Telegram — показываем только b/i/code. */
 const tgHtml = (s) => esc(String(s ?? "").replace(/<(?!\/?(b|i|code)>)[^>]+>/g, "")).replace(/&lt;(\/?(b|i|code))&gt;/g, "<$1>");
 
+// --- числа словами (ревью К-05, 04.12.2026) ---
+// Одни на все окна программы (раньше hhmm и plural жили в clock.js, durText — в widget.js, склонение — ещё в fun.js, course.js,
+// habitparty.js). Те же правила у сайта (web/src/format.ts) и сервера (server/src/format.ts) — сверка web/test/same-rules.test.ts.
+/** Минуты от полуночи → «ЧЧ:ММ». */
+const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+/** Слово по числу: plural(3, "задача", "задачи", "задач") → «задачи». */
+const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
+/** Минуты → «45 мин», «1 ч», «1 ч 30 мин», «0 мин» — как durText сайта (web/src/format.ts). */
+function durText(min) {
+  const m = Math.round(Math.abs(min)), h = Math.floor(m / 60), x = m % 60;
+  return h ? `${h} ч${x ? ` ${x} мин` : ""}` : `${x} мин`;
+}
+
 // --- картинки (чек, билет, скриншот) ---
 /** Первая картинка из буфера обмена или перетаскивания. */
 function imageFrom(dt) {

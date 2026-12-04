@@ -279,6 +279,7 @@ function amendShow(run, was, merged, r) {
   // messageId исходного ответа); тронула план, а наложения нет — прежние кнопки ушли. Поправка другой записи их не трогает
   // (и «Оставить» дальше заполняется само). «Отменить» и ✕ — на месте.
   const acts = $("#bubbleActions");
+  /** @type {any} */
   let autoBtn = null;
   if (plans) {
     stopAuto();

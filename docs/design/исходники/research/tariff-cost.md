@@ -1,7 +1,7 @@
 СЕБЕСТОИМОСТЬ И ТАРИФЫ «ГОРНИЧНОЙ» — подход «от затрат» (только чтение; .env и secrets/ не открывались)
 
 ## 1. Что в коде (факты)
-- Модель: на сервере OpenRouter `anthropic/claude-sonnet-5.5` (docs/RENDER.md:14; в render.yaml запасной вариант — sonnet-4.5). Дешёвая — `anthropic/claude-haiku-5.5`, включается владельцем командой /model сразу для всех (server/src/llm.ts:91–96). Выбора модели по тарифу нет.
+- Модель: на сервере OpenRouter `anthropic/claude-sonnet-5.5` (docs/ВЫКЛАДКА.md:41; в render.yaml запасной вариант тогда был sonnet-4.5, с 04.12.2026 — та же sonnet-5.5). Дешёвая — `anthropic/claude-haiku-5.5`, включается владельцем командой /model сразу для всех (server/src/llm.ts:91–96). Выбора модели по тарифу нет.
 - Голос: `openai/whisper-large-v3`, если STT идёт через OpenRouter (config.ts:85–88). Картинки: RunPod z-image-turbo $0,005; без ключа RunPod — Gemini 2.5 Flash Image ~$0,04 (комментарий config.ts:51–53). Какой ключ стоит на сервере — не проверял (это .env).
 - Одно сообщение = 1 вызов «parse» (pipeline.ts:485) + иногда второй: «answer» на вопрос по записям (:529) или «chat» при talk=true (:543). Не-JSON — один переспрос (:492). В лимит «запросы» идёт 1 штука за обращение, а не за вызов модели.
 - Промпт разбора: шаблон ~14,2 тыс. знаков (parse.ts buildPrompt) + списки до 120 событий / 80 задач / 50 дат / 100 памяти / 80 заметок (pipeline.ts:174) + 6 последних сообщений (:778). Ответ — до 3000 токенов, разговор — до 800 (llm.ts:42–43).
@@ -105,4 +105,4 @@
 - https://dtf.ru/sale/5406309-kurs-zvezd-v-telegram
 - https://dtf.ru/sale/4815960-tsena-100-zvezd-v-telegram
 
-Файлы (все в C:\Users\fazek\Desktop\Горничная бот\): server\src\tariffs.ts, config.ts, access.ts, llm.ts, pipeline.ts, parse.ts, scheduler.ts, morning.ts, profile.ts, billing.ts, server-metrics.ts; web\src\tariffCalc.ts; web\src\screens\AdminLoad.tsx; web\src\catalog\04-razbor.md, 07-sait.md; docs\RENDER.md; docs\review\публикация-в-steam-2026-11-24.html.
+Файлы (все в C:\Users\fazek\Desktop\Горничная бот\): server\src\tariffs.ts, config.ts, access.ts, llm.ts, pipeline.ts, parse.ts, scheduler.ts, morning.ts, profile.ts, billing.ts, server-metrics.ts; web\src\tariffCalc.ts; web\src\screens\AdminLoad.tsx; web\src\catalog\04-razbor.md, 07-sait.md; docs\ВЫКЛАДКА.md; docs\review\публикация-в-steam-2026-11-24.html.

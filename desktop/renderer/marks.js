@@ -558,6 +558,7 @@ function draftMarks(text, { today, now }) {
     const slept = DRAFT_RE_SLEPT_BEFORE.test(s.slice(Math.max(0, a - 30), a)); // «спал с 2 до 10» — ночь и утро
     const ctx = draftPartBefore(s, a);
     const hintA = { q: m[5], verb: slept ? "sleep" : "", ctx };
+    /** @type {{ bad?: boolean, ask?: boolean, m?: number, text?: string }} */
     let A = draftClock(ha, ma, Boolean(m[4]), hintA);
     const B = hb === 24 && !mb ? { m: 1440 } : draftClock(hb, mb, Boolean(m[9]), { q: m[10], verb: slept ? "wake" : "", ctx });
     // Красная — только для явных часов с минутами, на тот конец, где ошибка: «с 9:00 до 25:00» — «25:00». «С 20 до 25» — скорее числа месяца.

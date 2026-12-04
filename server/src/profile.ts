@@ -1,6 +1,7 @@
 import type { MetricRow, Store, TraitRow, User } from "./db.ts";
 import type { LlmCall } from "./llm.ts";
 import { extractJson } from "./llm.ts";
+import { plural } from "./format.ts";
 import { fill, prompt, setPromptPreview } from "./prompts.ts";
 import { addDays, humanDay } from "./time.ts";
 
@@ -113,7 +114,7 @@ export function ageOn(birthday: string, today: string): number | null {
   const years = Number(today.slice(0, 4)) - Number(birthday.slice(0, 4));
   return today.slice(5) >= birthday.slice(5) ? years : years - 1;
 }
-const yearsWord = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "год" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "года" : "лет");
+const yearsWord = (n: number) => plural(n, "год", "года", "лет");
 
 export interface Stat { key: string; label: string; value: string; hint: string }
 

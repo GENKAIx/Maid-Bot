@@ -2,6 +2,7 @@
 // в строке ввода. Сервер отвечает 402 (нет пробы или подписки) с { error, pay_url, messageId, saved } — это не выход
 // со входа (401 стирает ключ, api.ts), а просьба оформить подписку; 429 — слишком часто или дневной потолок.
 import { ApiError } from "./api";
+import { plural } from "./format";
 
 /** /api/me → access (server/src/access.ts accessView). */
 export interface Access {
@@ -55,7 +56,7 @@ export function refusedView(no: Refused | null): { clear: boolean; error: boolea
 }
 
 const dayText = (iso: string) => new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
-const daysWord = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "день" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "дня" : "дней");
+const daysWord = (n: number) => plural(n, "день", "дня", "дней");
 
 
 /** Остатки на сегодня полосками для блока «Тариф» (27.11.2026, дизайн v2): запросы к Рине, картинки (только если они есть

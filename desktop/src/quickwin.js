@@ -76,7 +76,7 @@ function nativeWin32() {
  * blurred() — человек сам ушёл в другое окно: фокус не трогаем, страница играет уход (quick-leave) и зовёт close();
  *   не позвала за QUICK_LEAVE_MAX — прячем сами.
  */
-function createQuickFocus({ native, area, own = () => false, look = () => "", log = () => {}, timer = setTimeout, clear = clearTimeout }) {
+function createQuickFocus({ native, area, own = (_h) => false, look = () => "", log = (..._args) => {}, timer = setTimeout, clear = clearTimeout }) {
   let prev = 0; // программа, из которой открыли окошко
   let prevIconic = false; // она уже была свёрнута — не разворачивать
   let closing = false; // идёт close(): blur от возврата фокуса — не уход

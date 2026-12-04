@@ -1,5 +1,6 @@
 // Окно «Изменить привычку» и «+ Привычка» (03.12.2026, решение 61): состояние формы и тело запроса — без React,
 // проверка — web/test/habit-form.test.ts. Сервер: POST /api/habits (новая), POST /api/habits/:id (правка; шлём только изменённое).
+import { everyText } from "./habitpanel";
 
 export type HabitFormMode = "week" | "cycle";
 export interface HabitForm {
@@ -95,7 +96,5 @@ export function formBody(f: HabitForm, was?: HabitForm): Record<string, unknown>
 export function everyHint(s: string): string {
   const n = intIn(s, 2, 30);
   if (n === null) return "";
-  if (n === 2) return "через день";
-  const t = n % 100 >= 11 && n % 100 <= 14 ? "дней" : n % 10 === 1 ? "день" : n % 10 >= 2 && n % 10 <= 4 ? "дня" : "дней";
-  return `${t === "день" ? "каждый" : "каждые"} ${n} ${t}`;
+  return everyText(n);
 }

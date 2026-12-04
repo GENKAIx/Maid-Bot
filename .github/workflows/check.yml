@@ -1,5 +1,5 @@
 # Проверки при каждой отправке в GitHub. Те же, что «npm test» перед коммитом (Н-23): тесты сервера, сайта, программы на ПК и скрипта выпуска,
-# плюс типы сервера и сайта, сборка сайта, синтаксис программы на ПК. Стресс-стенд программы на ПК — отдельной задачей на Windows:
+# плюс типы сервера, сайта и программы на ПК, сборка сайта, синтаксис программы на ПК. Стресс-стенд программы на ПК — отдельной задачей на Windows:
 # он проверяет запись настроек на диск (файл только для чтения, замена файла), а это ведёт себя по-разному в Windows и Linux.
 name: Проверки
 on: [push, pull_request, workflow_dispatch]
@@ -16,6 +16,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm --workspace server run typecheck
       - run: npm --workspace web run typecheck
+      # Типы программы на ПК (К-02): TypeScript читает её JS — неизвестные имена, опечатки, лишние аргументы (desktop/typecheck.cjs).
+      - run: npm --workspace desktop run typecheck
       - run: npm --workspace server test
       - run: npm --workspace web test
       # Без Electron: тесты программы на ПК грузят её файлы в node (vm, подменный «electron»), Windows им не нужна.

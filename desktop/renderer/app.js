@@ -148,6 +148,7 @@ content.addEventListener("click", async (e) => {
   maid.changed();
 });
 
+let toastTimer = 0; // облачко внизу уходит само через 15 с
 function toast(html, reply) {
   const box = $("#toast");
   box.innerHTML = `<div class="toast">${html}${reply?.undoable ? `<div class="actions"><button id="undo">↩ Отменить</button></div>` : ""}</div>`;
@@ -158,8 +159,8 @@ function toast(html, reply) {
       maid.changed();
     };
   }
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => (box.innerHTML = ""), 15000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (box.innerHTML = ""), 15000);
 }
 
 $("#composer").onsubmit = async (e) => {

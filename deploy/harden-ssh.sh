@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Вход на сервер без root и без пароля (ревью 03.12.2026, Б-14). Запускает владелец сам, по шагам в docs/RENDER.md, «Вход на сервер».
+# Вход на сервер без root и без пароля (ревью 03.12.2026, Б-14). Запускает владелец сам, по шагам в docs/ВЫКЛАДКА.md, «Вход на сервер».
 #
 #   bash /srv/maid/deploy/harden-ssh.sh            от root: всё по порядку — prepare, ждать проверки с ПК, lock
 #   bash /srv/maid/deploy/harden-ssh.sh prepare    от root: пользователь выкладки (maid) с теми же ключами, что у root, группа docker, /srv
@@ -16,7 +16,7 @@
 # /srv всё же остались файлы root, check это скажет — от root ещё раз prepare (снова отдаёт /srv пользователю).
 # Имя пользователя — MAID_DEPLOY_USER (maid), ключи — MAID_DEPLOY_KEYS (файл, по умолчанию /root/.ssh/authorized_keys).
 # Пользователь в группе docker — по сути тот же root (Docker может всё), но вход под ним не открывает систему напрямую, а
-# пароль на сервере больше не подобрать. Ключ ночной копии с ПК можно ещё сузить — см. docs/RENDER.md.
+# пароль на сервере больше не подобрать. Ключ ночной копии с ПК можно ещё сузить — см. docs/ВЫКЛАДКА.md.
 set -euo pipefail
 U="${MAID_DEPLOY_USER:-maid}"
 KEYS="${MAID_DEPLOY_KEYS:-/root/.ssh/authorized_keys}"

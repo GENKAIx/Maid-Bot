@@ -11,11 +11,11 @@ let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
 const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
-const clock = fs.readFileSync(path.join(root, "renderer", "clock.js"), "utf8");
+const common = fs.readFileSync(path.join(root, "renderer", "common.js"), "utf8");
 
 const pick = (src, re, what) => { const s = src.match(re)?.[0]; check(s, `нет ${what}`); return s ?? ""; };
 const code = [
-  pick(clock, /\nconst plural = .*/, "plural в clock.js"),
+  pick(common, /\nconst plural = .*/, "plural в common.js"),
   pick(widget, /\nfunction miniSubLines\([^]*?\n\}/, "miniSubLines в widget.js"),
   pick(widget, /\nlet miniLines = .*/, "miniLines в widget.js"),
   pick(widget, /\nfunction fitMiniSub\([^]*?\n\}/, "fitMiniSub в widget.js"),

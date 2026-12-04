@@ -31,6 +31,7 @@ function addMissingGames(list) {
 
 /** Сайты-развлечения: заголовок окна браузера → имя сайта. Ищется только этот список, всё остальное — сам браузер. */
 const BROWSERS = new Set(["chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "browser", "vivaldi", "arc", "yandex"]);
+/** @type {[string, RegExp][]} */
 const SITES = [
   ["YouTube", /youtube/i], ["Twitch", /twitch/i], ["Netflix", /netflix/i], ["Кинопоиск", /кинопоиск|kinopoisk/i],
   ["Rutube", /rutube/i], ["VK Видео", /vk видео|vk video/i], ["Okko", /okko/i],
@@ -98,7 +99,7 @@ function foreground() {
  * tick() — замер (раз в STEP_MS), save() — записать день в файл, summary(day, games) — день для POST /api/activity,
  * paths(day) — пути к exe программ дня (для значков).
  */
-function createTracker({ dir, idle, fg = foreground, now = Date.now, log = () => {} }) {
+function createTracker({ dir, idle, fg = foreground, now = Date.now, log = (..._args) => {} }) {
   let cur = null; // { day, apps: { имя: сек }, hours: { имя: [24 × сек] }, afk: сек, paths: { имя: путь } }
   let last = 0; // время прошлого замера
   let held = null; // простой, ещё не решено чей: { app, sec }

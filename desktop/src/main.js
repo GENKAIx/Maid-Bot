@@ -17,7 +17,7 @@ const { QUICK_OPTS, hwndOf, nativeWin32, createQuickFocus } = require("./quickwi
 const SERVER_DEFAULT = "https://187-126-11-122.sslip.io";
 // Свои адреса сервера (ревью 03.12.2026, Б-04): только на них (и с http://имя на https://имя того же хоста) программа переезжает сама,
 // когда сервер перенаправляет запрос, — guard.js moveOk. Свой домен (Б-02): дописать его сюда и выпустить программу до того, как
-// Caddy начнёт перенаправлять на него (docs/RENDER.md, «HTTPS»), иначе программы останутся на старом адресе.
+// Caddy начнёт перенаправлять на него (docs/ВЫКЛАДКА.md, «HTTPS»), иначе программы останутся на старом адресе.
 const SERVER_HOMES = [SERVER_DEFAULT];
 const guard = require("./guard.js");
 const DEV_SERVER = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i;
@@ -57,6 +57,7 @@ const FIT_PANEL = 540;
 const PANEL_BASE = WIDGET_H - 380; // высота панели без прибавки (CSS .w: max(380px, 100vh − 380px))
 const handSized = () => settings.widget.hand ?? extraH() > 0;
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
+/** @type {any} DEFAULTS и поля с диска, которых в DEFAULTS нет (testId, homeTokenEnc…) — для проверки типов (typecheck.cjs). */
 let settings = structuredClone(DEFAULTS);
 // Зашифрованный ключ из файла, пока он не расшифровался (защита Windows бывает недоступна в первые секунды после
 // установки или входа): token() пробует ещё раз при каждом запросе, а saveSettings его не теряет.
@@ -648,6 +649,7 @@ function showMain(settingsOnly = false) {
     });
     mainWin.isLocal = local;
     if (at.maximized) mainWin.maximize();
+    // @ts-ignore — имя события из списка: TypeScript не сводит перегрузки on() к объединению имён.
     for (const ev of ["move", "resize", "maximize", "unmaximize"]) mainWin.on(ev, rememberMainSoon);
     mainWin.removeMenu();
     // Ссылки «в новом окне» (бот в Telegram и т. п.) — в браузере системы, а не новым окном программы; чужой адрес в самом окне не
@@ -820,6 +822,7 @@ async function refreshIfStale(win) {
   }
   try {
     const base = settings.server.replace(/\/$/, "");
+    // @ts-ignore — cache есть в fetch Node (undici), но не в его типах (@types/node RequestInit).
     const html = await (await fetch(base + "/", { cache: "no-store" })).text();
     const fresh = html.match(/\/assets\/index-[\w-]+\.js/)?.[0];
     if (!fresh || win.isDestroyed()) return;
@@ -878,6 +881,7 @@ function rememberWidget() {
 }
 
 // Перетаскивание за шапку: окно идёт за курсором от точки, где его взяли.
+/** @type {any} */
 let drag = null;
 ipcMain.on("widget-drag", (_e, phase) => {
   if (!widget || widget.isDestroyed()) return;
@@ -1069,6 +1073,7 @@ function followCursor() {
 // Вытянуть панель за правый нижний угол: тянешь вниз — длиннее, вверх — короче (не меньше исходной).
 // Верх панели стоит на месте, растёт низ; у нижнего края экрана расти некуда — тогда панель растёт вверх.
 // «reset» (двойной щелчок по уголку) — исходная высота.
+/** @type {any} */
 let sizing = null;
 ipcMain.on("widget-resize", (_e, phase, want) => {
   if (!widget || widget.isDestroyed()) return;
@@ -1132,6 +1137,7 @@ ipcMain.on("widget-reset", resetWidgetPlace);
 // поверх всего, щелчки идут сквозь (flash.html). Линза — на мониторе горничной, на остальных засветка и полоса на той же высоте.
 const FLASH_MS = 2700;
 const flashWins = new Map(); // id монитора -> { win, ready }
+/** @type {any} */
 let flashHide = 0;
 function flashWinFor(d) {
   let f = flashWins.get(d.id);
@@ -1145,6 +1151,7 @@ function flashWinFor(d) {
   win.setAlwaysOnTop(true, "screen-saver");
   win.setIgnoreMouseEvents(true);
   win.on("closed", () => flashWins.delete(d.id));
+  // @ts-ignore — once() с resolve обещания: TypeScript не подбирает перегрузку по имени события.
   f = { win, ready: new Promise((ok) => win.webContents.once("did-finish-load", ok)) };
   win.loadFile(page("flash.html"));
   flashWins.set(d.id, f);
@@ -1414,7 +1421,7 @@ const hideQuick = () => quickFocus.close(quick);
 
 function refreshTray() {
   if (!tray) return;
-  tray.setContextMenu(Menu.buildFromTemplate([
+  tray.setContextMenu(Menu.buildFromTemplate(/** @type {Electron.MenuItemConstructorOptions[]} */ ([
     // Программа в тестовом аккаунте (settings:enter-test) — возврат в свой отсюда, даже если окно сайта не открывается.
     // Свой ключ не отложен (вошли в тестовый без своего входа) — честно «выйти из тестового», как в настройках и метке «ТЕСТ».
     ...(settings.testId ? [{ label: `Тест #${settings.testId} — ${settings.homeTokenEnc ? "вернуться в свой аккаунт" : "выйти из тестового"}`, click: backFromTray }, { type: "separator" }] : []),
@@ -1429,7 +1436,7 @@ function refreshTray() {
       click: (it) => { settings.autostart = it.checked; saveSettings(); applyAutostart(); } },
     ...(updates.state().status === "available" ? [{ label: `Обновить до ${updates.state().next}`, click: () => { countUse("widget.update"); void updates.install(); } }] : []),
     { label: "Выход", click: () => { quitting = true; app.quit(); } },
-  ]));
+  ])));
 }
 
 function registerKeys() {
@@ -1659,6 +1666,7 @@ async function loginOnServer(base, login, password, label, moved = false) {
     maidLog("вход: сервер перенаправил на", away.origin, to ? "второй раз подряд" : "— чужой адрес: вход отменён");
     throw new Error(`Сервер отправил вход на другой адрес: ${away.origin}. Программа входит только на свой сервер, поэтому вход отменён. Проверьте адрес сервера.`);
   }
+  /** @type {any} */
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) throw new Error("Неверный логин или пароль.");
   if (!res.ok || typeof data.token !== "string") {
@@ -2025,6 +2033,7 @@ ipcMain.handle("app:widget-get", (e) => (fromApp(e) ? widgetPrefs() : null));
 let settingsUseAt = 0;
 ipcMain.handle("app:widget-set", (e, patch) => {
   if (!fromApp(e) || !patch || typeof patch !== "object") return null;
+  /** @type {any} */
   const clean = {};
   for (const [k, v] of Object.entries(patch)) if (WIDGET_PREFS[k]?.(v)) clean[k] = k === "sections" ? { ...settings.widget.sections, ...v } : v;
   // В счёт — только настоящая правка и не чаще раза в минуту: ползунок шлёт значение на каждую клавишу (и то же — на Tab),
@@ -2208,7 +2217,7 @@ ipcMain.on("notify", (_e, title, body) => new Notification({ title, body }).show
 // Ошибки главного процесса — в журнал (без этого сбой запуска не оставлял следа) и в падения для админки (crashes.js: только тип,
 // место и отпечаток). До whenReady падения ещё не создано — такие ошибки только в журнал.
 process.on("uncaughtException", (e) => { maidLog("ошибка:", e?.stack ?? e); crashes?.error(e, "main"); });
-process.on("unhandledRejection", (e) => { maidLog("ошибка (обещание):", e?.stack ?? e); crashes?.error(e, "main"); });
+process.on("unhandledRejection", (/** @type {any} */ e) => { maidLog("ошибка (обещание):", e?.stack ?? e); crashes?.error(e, "main"); });
 // Окно упало целиком (виджет, быстрая запись, главное): причина — в падения; виджет сам перезагружается (createWidget).
 app.on("render-process-gone", (_e, wc, d) => { if (!quitting) crashes?.gone(crashProc(wc), d?.reason); });
 const afterUpdate = process.argv.includes("--updated");

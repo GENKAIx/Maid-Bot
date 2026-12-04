@@ -19,7 +19,7 @@ const fn = (src, name, file) => pick(src, new RegExp(`\\nfunction ${name}\\([^]*
 const line = (src, re, what) => pick(src, re, what);
 const code = [
   line(common, /\nconst esc = .*/, "esc в common.js"),
-  line(clock, /\nconst plural = .*/, "plural в clock.js"),
+  line(common, /\nconst plural = .*/, "plural в common.js"),
   fn(clock, "dayAfter", "clock.js"),
   line(widget, /\nconst nightMin = .*/, "nightMin в widget.js"),
   fn(widget, "bedtime", "widget.js"),

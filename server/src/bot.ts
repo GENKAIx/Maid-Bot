@@ -22,6 +22,7 @@ import type { Store, User } from "./db.ts";
 import { habitLine, habitsOfDay, markClosed, markRefusal } from "./habits.ts";
 import type { Pipeline, Proposal, Reply } from "./pipeline.ts";
 import { PERSONAS, type Emotion } from "./personas.ts";
+import { escAttr } from "./format.ts";
 import { datesText, esc, memoryText, plansText, tasksText, todayText } from "./report.ts";
 import {
   HABIT_DATA, RATE, habitButtons, habitLaterRows, habitPickRows, rateDay, replanEvents, snoozeDayRefusal, snoozeOptions, type Button, type Scheduler,
@@ -206,7 +207,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
           : `Первые ${tariffs().trialDays} дней — полный доступ бесплатно (до ${dmy(got.until)}), потом — подписка ⭐${price()} в месяц. Условия — /terms.\n\n`) +
         // Кому уходят записи (ревью Б-07, решение 62): сервисы — из настроек сервера (ai-note.ts).
         `${aiNote("welcome")}\n\n` +
-        (setup ? `<b>Программа для ПК:</b> <a href="${esc(setup)}">скачать установщик</a>\n` : "") +
+        (setup ? `<b>Программа для ПК:</b> <a href="${escAttr(setup)}">скачать установщик</a>\n` : "") +
         "При первом запуске впишите адрес сервера, потом войдите логином и паролем — так же и на сайте.\n\n" +
         `Адрес сервера: <code>${esc(config.publicUrl)}</code>\nЛогин: <code>${esc(got.login ?? "")}</code>\n` +
         "Пароль пришлю следующим сообщением.",
@@ -836,7 +837,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
       }
       if (!heard) return void (await ctx.reply("Ничего не расслышала."));
       countFeature(u, "telegram", "voice"); // распознано — тогда и в счёт (сбой и тишина — нет)
-      await ctx.reply(`🎙 <i>${heard.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</i>`, { parse_mode: "HTML" });
+      await ctx.reply(`🎙 <i>${esc(heard)}</i>`, { parse_mode: "HTML" });
       const r = await pipeline.handle({
         user: u, source: "telegram", sourceId, text: heard.slice(0, 4000),
         at: new Date(ctx.message.date * 1000), client: "telegram", gated: true,

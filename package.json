@@ -11,6 +11,7 @@
     "test:desktop": "npm --workspace desktop run test",
     "test:stress": "npm --workspace desktop run stress",
     "test:release": "python tools/test_release_desktop.py",
+    "typecheck": "npm --workspace server run typecheck && npm --workspace web run typecheck && npm --workspace desktop run typecheck",
     "web": "npm --workspace web run dev",
     "build": "npm --workspace web run build",
     "desktop": "npm --workspace desktop run start"

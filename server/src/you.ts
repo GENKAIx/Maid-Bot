@@ -1,6 +1,7 @@
 import { carryQuota } from "./access.ts";
 import { config } from "./config.ts";
 import type { Store, User } from "./db.ts";
+import { hhmm } from "./format.ts";
 import { profileInfo, saveProfile, type ProfileInfo } from "./profile.ts";
 import { prompt } from "./prompts.ts";
 import { addDays, dayKey, timeOf as timeOfDay, zonedToUtc } from "./time.ts";
@@ -17,7 +18,6 @@ export type Address = (typeof ADDRESSES)[number];
  *  число меньше 24 читается как час (wakeMinOf). */
 export const WAKE_FROM = 4 * 60;
 export const WAKE_TO = 12 * 60 - 1;
-const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const minutesOf = (s: string) => { const m = s.match(/^([01]\d|2[0-3]):([0-5]\d)$/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 /** Подъём человека в минутах от полуночи. */
 export const wakeMinOf = (u: Pick<User, "wake">) => (u.wake < 24 ? u.wake * 60 : u.wake);

@@ -68,7 +68,7 @@ function cheer() {
 }
 
 // --- данные ---
-const DAY_WORD = (n) => (n % 10 === 1 && n % 100 !== 11 ? "день" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "дня" : "дней");
+const DAY_WORD = (n) => plural(n, "день", "дня", "дней");
 let shownCourse = Number(localStorage.getItem("maid.course")) || 0;
 let lastMarks = null; // id → строка состояний дней, чтобы анимировать только изменившееся
 const pending = new Map(); // «id:day» → состояние, поставленное щелчком до ответа сервера

@@ -1,4 +1,4 @@
-import { dur } from "./format";
+import { dur, plural } from "./format";
 import { clock, type SleepDay } from "./sleep";
 import type { ActivityRow, MetricRow } from "./types";
 
@@ -33,11 +33,6 @@ export function dayFacts(days: string[], src: { activity: ActivityRow[]; metrics
       sportMin: m(day, "sport_min") || undefined,
     };
   }).filter((f) => f.rating !== undefined || f.pcSec || f.gameSec || f.sleep || f.notes || f.steps || f.sportMin);
-}
-
-function plural(n: number, one: string, few: string, many: string) {
-  const a = n % 10, b = n % 100;
-  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
 }
 
 /** Короткие пункты дня: только то, что было. */

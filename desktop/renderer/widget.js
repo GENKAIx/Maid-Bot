@@ -37,9 +37,9 @@ const overdue = (t) => Boolean(t.due_date) && daysFrom(data.day, t.due_date) < 0
 function taskOrder(a, b) {
   const pa = a.pos ?? null, pb = b.pos ?? null;
   if (pa !== null || pb !== null) return pa === null ? -1 : pb === null ? 1 : pa - pb || b.id - a.id;
-  return overdue(b) - overdue(a) || (overdue(a) ? a.due_date.localeCompare(b.due_date) : 0)
-    || wokeFresh(b) - wokeFresh(a)
-    || (b.due_date === data.day) - (a.due_date === data.day)
+  return +overdue(b) - +overdue(a) || (overdue(a) ? a.due_date.localeCompare(b.due_date) : 0)
+    || +wokeFresh(b) - +wokeFresh(a)
+    || +(b.due_date === data.day) - +(a.due_date === data.day)
     || b.id - a.id;
 }
 // Сколько задач в списке — настройка «Сколько задач видно» (cfg.taskCount, по умолчанию 100); больше — кнопка «Ещё» в конце
@@ -61,7 +61,7 @@ function dueTag(t) {
 // больше суток. Сюда же — планы суток, не влезшие в ленту («Сколько планов»): иначе их не было бы видно нигде.
 // plans — сегодняшние со временем (ещё не прошедшие) и upcoming; только активные с сервера: отмеченное или удалённое
 // где-то ещё при следующем опросе уходит само.
-function soonPlans(plans, day, inFeed, near = () => false) {
+function soonPlans(plans, day, inFeed, near = (_e) => false) {
   return (plans ?? []).filter((e) => {
     const n = daysFrom(day, e.date_iso);
     return n >= 0 && n <= TASK_WAKE && (!e.status || e.status === "active") && !inFeed(e)
@@ -132,6 +132,7 @@ function play(name) {
 // на выбранной громкости. Каждый — своей функцией, как в жизни; облачко не показывается, данные не трогаются. Звуки выключены —
 // молчит (сайт это уже сказал). Новое нажатие обрывает прежний круг и начинает сначала.
 const SOUND_TEST_GAP = 850;
+/** @type {[string, () => any][]} */
 const SOUND_TEST = [
   ["облачко", () => bubbleTone(actx ??= new AudioContext(), sfxOut(), cfg.popSound === "chime" ? "chime" : "bubble")],
   ["печать", () => [0, 70, 140, 210].forEach((at) => setTimeout(() => !cfg.mute && typeBlip(640), at))], // «Печатает тихо» — промолчит, как в жизни
@@ -1173,6 +1174,7 @@ function planType(box, speed, gait = false) {
 function runType(tw, emotion) {
   const b = $("#bubble");
   const pitch = (TYPE_PITCH[emotion] ?? 1) * 640;
+  /** @type {any} */
   const run = (typing = { i: 0, t0: performance.now(), timer: 0, then: null, n: 0 });
   b.classList.add("typing");
   const finish = (cut) => {
@@ -2108,7 +2110,7 @@ function minutesUntil(e) {
   if (!e.time) return null;
   const now = new Date();
   now.setSeconds(0, 0);
-  return Math.round((planStart(e) - now) / 60000);
+  return Math.round((+planStart(e) - +now) / 60000);
 }
 
 // «Горение» ближайшего плана: начался, горничная сказала «⏰ Пора», а ответа нет — плашка тлеет (0–5 мин), потом горит (5–15),
@@ -2192,7 +2194,7 @@ function planHeat(e) {
  *  (✓, «Окей»). Самый поздний — одной бледной строкой с ✓ над лентой, до отметки или конца дня; иначе null. */
 function missedPlan(events, acks) {
   const gone = events.filter((e) => e.time && minutesUntil(e) <= -30 && (!e.status || e.status === "active") && acks[ackKey(e)] !== "ok");
-  return gone.sort((a, b) => planStart(a) - planStart(b)).at(-1) ?? null;
+  return gone.sort((a, b) => +planStart(a) - +planStart(b)).at(-1) ?? null;
 }
 const heatSeen = new Map(); // id → последний показанный уровень: тревога горничной — по разу
 // Разовые вспышки плашки — по часам, чтобы перерисовка (раз в 5 с) не обрывала их: всплеск «скоро» и дымок погашенного огня.
@@ -3302,11 +3304,6 @@ function poraHero(n) {
   if (next) sub.push(`следующий план в ${next.time}`);
   return { time: m[1], title: m[3], sub: sub.join(" · ") };
 }
-/** «1 ч», «45 мин», «1 ч 30 мин». */
-function durText(min) {
-  const h = Math.floor(min / 60), mm = min % 60;
-  return [h ? `${h} ч` : "", mm ? `${mm} мин` : ""].filter(Boolean).join(" ");
-}
 /** «+10 мин» у «Пора»: план затихает на 10 минут (горящая плашка тоже), потом облачко «Пора» приходит снова — если план ещё не отмечен.
  *  Таймер живёт в окне виджета: перезапуск программы его сбрасывает. */
 function poraSnooze(n) {
@@ -3486,9 +3483,9 @@ function snapRows(box, sel, keyOf, name) {
   }
   return out;
 }
-function settleRows(box, sel, keyOf, was, { name, flip = true, arrive = true, gone = null, pop = false } = {}) {
+function settleRows(box, sel, keyOf, was, { name, flip = true, arrive = true, gone = null, pop = false } = /** @type {{ name?: string, flip?: boolean, arrive?: boolean, gone?: any, pop?: boolean }} */ ({})) {
   if (panelShown(box)) rowsSeen.add(name);
-  const els = new Map([...box.querySelectorAll(sel)].map((el) => [keyOf(el), el]).filter(([k]) => k));
+  const els = new Map([...box.querySelectorAll(sel)].map((el) => /** @type {[any, Element]} */ ([keyOf(el), el])).filter(([k]) => k));
   const now = Date.now();
   for (const [k, at] of rowInAt) if (now - at > ROW_IN) rowInAt.delete(k);
   if (!was || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -4279,7 +4276,8 @@ maid.on("changed", () => { loadCfg(); load(); });
 maid.on("data", () => load());
 maid.on("thinking", (on) => { wakeUp(); setState(on ? "think" : restState()); });
 maid.on("reply", (r) => {
-  if (wakeUp() || remember(r.heard ?? "", r)) return;
+  wakeUp();
+  remember(r.heard ?? "", r);
   say(r.text, { emotion: r.emotion, ms: 12000, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, sound: r.changes?.length ? "ding" : null, mood: heardMood(r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)] });
   if (r.weather) wxFx(r.weather); // ответ из быстрой записи на «какая погода?» — сцена погоды (weather.js)
   afterTyping(() => { lpOpen(r); sleepAskMount(r); });
@@ -4872,13 +4870,14 @@ const POLL_NAP_MS = 60_000;
 /** Пауза до следующего опроса: fails — неудач подряд, nap — спит. */
 const pollDelay = (fails, nap) => Math.max(POLL_MS[Math.min(fails, POLL_MS.length - 1)], nap ? POLL_NAP_MS : 0);
 /** Опрос одной ручки: fn() → true (удача), "stale" (вход устарел — встать), иначе неудача. */
-function poller(fn, onWait = () => {}) {
+function poller(fn, onWait = (_at) => {}) {
   const p = { busy: false, fails: 0, timer: 0, halted: false };
   p.run = async () => {
     clearTimeout(p.timer);
     if (p.busy) return; // прошлый ещё не вернулся — следующий назначит он сам
     p.busy = true;
     p.halted = false;
+    /** @type {any} true — ответ пришёл, "stale" — вход устарел, остальное — неудача */
     let r = false;
     try { r = await fn(); } catch {} finally { p.busy = false; }
     if (r === "stale") { p.halted = true; p.fails = 0; return; }

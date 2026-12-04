@@ -23,7 +23,8 @@ const ctx = vm.createContext({
   matchMedia: () => ({ matches: false }), setTimeout: () => 0,
   collapsed: false, napping: false,
 });
-vm.runInContext(rinaSrc + src + "\nthis.api = { hpSync, flameHtml, flameTagHtml, flameRowClass, hpAge, hpDays, get party() { return hpParty; }, clear() { hpParty = null; }, hpRoll, hpMark };", ctx);
+const plural = read("desktop/renderer/common.js").match(/\nconst plural = [^\n]*/)?.[0] ?? ""; // общий для всех окон, из common.js
+vm.runInContext(plural + "\n" + rinaSrc + src + "\nthis.api = { hpSync, flameHtml, flameTagHtml, flameRowClass, hpAge, hpDays, get party() { return hpParty; }, clear() { hpParty = null; }, hpRoll, hpMark };", ctx);
 const x = ctx.api;
 const day = "2026-11-20";
 const today = (habits, d = day) => ({ day: d, habits });

@@ -309,6 +309,7 @@ function bubblefxStart(kind) {
   const go = BUBBLEFX_KINDS[kind];
   const b = $("#bubble");
   if (!go || !b || b.classList.contains("hidden") || bubblefxCalm()) return;
+  /** @type {any} */
   const run = (bubblefxRun = { kind, on: true, calm: false, timers: [], anims: [], b, shape: null, deco: null, exit: BUBBLEFX_KINDS[kind + "Exit"] ?? null, undo: null });
   run.later = (ms, fn) => run.timers.push(setTimeout(() => run.on && fn(), ms));
   if (kind !== "fall") {

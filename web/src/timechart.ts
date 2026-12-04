@@ -1,9 +1,10 @@
 // Чистые расчёты графиков времени суток: «Во сколько отмечали» в раскрытой привычке (HabitMarkChart.tsx) — шкала, медиана, куски
 // линии; подсказка над точкой — и у «Сна и оценки дня»; подсказка столбиковых графиков (barTip). Отрезки, полосы «обычно» и подписи дней — habitpanel.ts.
 // Проверка — web/test/timechart.test.ts.
+import { hhmm } from "./format";
 
-/** Минуты с полуночи → «ЧЧ:ММ». */
-export const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(Math.round(min) % 60).padStart(2, "0")}`;
+/** Минуты с полуночи → «ЧЧ:ММ» — общая web/src/format.ts (ревью К-05). */
+export { hhmm };
 /** «ЧЧ:ММ» → минуты с полуночи. */
 export const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 

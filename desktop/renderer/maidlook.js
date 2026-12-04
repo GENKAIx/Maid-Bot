@@ -89,7 +89,7 @@ function lookSwap(blobs, job) {
   for (const [n, b] of Object.entries(blobs)) lookUrls[n] = URL.createObjectURL(b);
   // Как у своих (widget.js, С-01): заранее — только частые позы, остальные — когда понадобятся; старые адреса — из памяти.
   if (typeof faceWarmEarly === "function") faceWarmEarly(old);
-  const face = document.getElementById("face");
+  const face = /** @type {HTMLImageElement} */ (document.getElementById("face"));
   const now = typeof mood !== "undefined" ? mood || "idle" : "idle"; // ещё ничего не показано — в разметке idle
   // forget доиграет свой раз, следующий — уже в новых; новая картинка встаёт, когда готова (faceShow) — без пустого кадра.
   if (face && now !== "forget") { if (typeof faceShow === "function") faceShow(maidSrc(now)); else face.src = maidSrc(now); }

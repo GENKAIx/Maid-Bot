@@ -48,6 +48,7 @@ function quipEv(text, ev, ms = 3200) {
 }
 // Зоны по кадру фигурки 400×427, в долях ширины и высоты: [зона, x0, y0, x1, y1]. Позы немного разные — зоны с запасом;
 // бант — и на шее, и в волосах справа. Мимо зон (волосы, глаза, руки) — обычный тычок.
+/** @type {[string, number, number, number, number][]} */
 const POKE_ZONES = [
   ["bow", 0.46, 0.62, 0.68, 0.74], ["bow", 0.75, 0.25, 0.93, 0.41],
   ["cap", 0.28, 0, 0.86, 0.21],
@@ -171,7 +172,7 @@ setInterval(tickDayMood, 20_000);
 // Только когда облачко свободно и она не спит и не дуется; свёрнутая панель не разворачивается — облачко над головой (stay).
 const SAID_KEY = "maid.dayEvents";
 const STALE_MS = 3 * 3600_000;
-const tasksCount = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "задача" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "задачи" : "задач"}`;
+const tasksCount = (n) => `${n} ${plural(n, "задача", "задачи", "задач")}`;
 let widgetSince = Date.now(); // «давно» не раньше, чем через 3 ч после запуска виджета
 function saidToday(day) {
   try {
@@ -189,6 +190,7 @@ function sayOnce(day, key, vars) {
   say(p.t, { ms: 7000, mood: p.m, stay: collapsed });
   return true;
 }
+/** @param {any} [now] Date: вычитается как число (now - мс). */
 function dayEvent(now = new Date()) {
   const day = data.day;
   const h = now.getHours();

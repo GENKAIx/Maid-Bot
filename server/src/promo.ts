@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { isFrozen, ownerIds } from "./access.ts";
 import { extendPatch, renewingSub } from "./admin-account.ts";
 import type { PromoRow, Store, User } from "./db.ts";
+import { plural } from "./format.ts";
 
 // Промокоды, которые дарят дни (этап 6 «Тарифы и управление», 24.11.2026; макет — вкладка «Промокоды»). Звёздную подписку нельзя
 // продать со скидкой, поэтому код дарит дни — как «Продлить» в карточке аккаунта (admin-account.ts extendPatch): идёт проба,
@@ -35,7 +36,7 @@ export const PROMO_TEXT = {
   done: (days: number, until: string) => `Готово: +${days} ${daysWord(days)}, доступ — до ${until.slice(0, 10).split("-").reverse().join(".")} ✨`,
 };
 
-const daysWord = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "день" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "дня" : "дней");
+const daysWord = (n: number) => plural(n, "день", "дня", "дней");
 
 export class PromoError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
