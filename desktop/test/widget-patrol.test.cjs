@@ -25,7 +25,7 @@ const ok = { visible: true, minimized: false, top: true, bounds: { x: 1600, y: 2
 const log = [], calls = [];
 let state = { ...ok };
 const ctx = {
-  settings: { widget: { show: true } },
+  settings: { widget: { show: true }, tracker: { enabled: true } },
   widget: {
     isDestroyed: () => false, isVisible: () => state.visible, isMinimized: () => state.minimized, isAlwaysOnTop: () => state.top,
     getBounds: () => state.bounds, reload: () => calls.push("reload"),
@@ -91,6 +91,18 @@ try {
   ctx.patrol();
   check(/страница считает себя скрытой/.test(log[0] ?? "") && calls.includes("revive:сторож"), `скрытая страница: нет записи или окно не показано: ${log} ${calls}`);
   ctx.widgetHidden = false;
+  // Учёт времени не разрешён (решение 62, Б-05) — сторож не смотрит, какая программа впереди: в журнале беда без её имени.
+  reset();
+  ctx.widgetIssue = "";
+  ctx.settings.tracker.enabled = false;
+  let asked = 0;
+  const fgWas = ctx.foreground;
+  ctx.foreground = () => (asked++, fgWas());
+  state = { ...ok, visible: false };
+  ctx.patrol();
+  check(/окно спрятано/.test(log[0] ?? "") && !/Fortnite|впереди/.test(log[0] ?? "") && asked === 0, `без согласия на учёт в журнале имя программы: ${log}`);
+  ctx.foreground = fgWas;
+  ctx.settings.tracker.enabled = true;
   // Виджет выключен в меню — сторож молчит.
   reset();
   ctx.widgetIssue = "";

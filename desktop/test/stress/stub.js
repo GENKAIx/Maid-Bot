@@ -42,6 +42,7 @@
     login: (form) => invoke("settings:login", form),
     switchBack: () => invoke("settings:switch-back"),
     trackNow: () => invoke("tracker:now"),
+    trackConsent: (answer) => invoke("tracker:consent", answer),
     idle: () => (stress.idle !== undefined ? Promise.resolve(stress.idle) : invoke("idle")),
     changed: () => send("changed"),
     openMain: () => send("open-main"),

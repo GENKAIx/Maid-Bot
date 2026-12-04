@@ -78,9 +78,48 @@ export function llmErrorCode(e: unknown): string {
   if (x.name === "TypeError") return "net";
   return "other";
 }
-/** Ошибка ответа с HTTP-кодом (по нему llmErrorCode); fatal — не повторять. */
-export const httpError = (status: number, text: string, fatal = false) =>
-  Object.assign(new Error(`LLM ${status}: ${text}`), { status, ...(fatal ? { fatal: true } : {}) });
+/** Причина ошибки из тела ответа провайдера — только поле message (error.message или message), до 100 знаков; не JSON или поля нет
+ *  — пусто. Остальное тело (там бывает и текст человека: flagged_input, сырой ответ провайдера) не берём (ревью Б-28). */
+export function providerReason(body: string): string {
+  try {
+    const j = JSON.parse(body) as { error?: { message?: unknown } | unknown; message?: unknown };
+    const err = j?.error && typeof j.error === "object" ? (j.error as { message?: unknown }).message : undefined;
+    const m = typeof err === "string" ? err : typeof j?.message === "string" ? j.message : "";
+    return m.replace(/\s+/g, " ").trim().slice(0, 100);
+  } catch {
+    return "";
+  }
+}
+/** Ошибка ответа с HTTP-кодом (по нему llmErrorCode); fatal — не повторять. В тексте — код и причина провайдера (providerReason),
+ *  без тела ответа: текст ошибки попадает в журнал сервера. */
+export const httpError = (status: number, text: string, fatal = false) => {
+  const reason = providerReason(text);
+  return Object.assign(new Error(`LLM ${status}${reason ? `: ${reason}` : ""}`), { status, reason, ...(fatal ? { fatal: true } : {}) });
+};
+/** Текст ошибки без кусков в кавычках ("…", '…', «…», `…`) и переводов строк — для журнала: в кавычках бывает значение из записи. */
+export const unquoted = (m: string) =>
+  m.replace(/"[^"\n]*"|'[^'\n]*'|«[^»\n]*»|`[^`\n]*`/g, "«…»").replace(/\s+/g, " ").trim();
+/** Ошибка для журнала сервера (ревью Б-28): код (llmErrorCode), HTTP-код и причина провайдера (до 100 знаков) или вид ошибки — без
+ *  тела ответа, без куска разбираемого текста (у SyntaxError JSON.parse он в тексте ошибки) и без текста человека. */
+export function errLine(e: unknown, o: { stack?: boolean } = {}): string {
+  const x = (e ?? {}) as { name?: unknown; message?: unknown; status?: unknown; reason?: unknown; stack?: unknown };
+  const parts = [llmErrorCode(e)];
+  if (typeof x.status === "number") parts.push(String(x.status));
+  if (typeof x.reason === "string" && x.reason) parts.push(`«${x.reason}»`);
+  else if (typeof x.name === "string" && x.name !== "Error") parts.push(x.name);
+  // Ошибки программы — с текстом: в нём имя поля или функции, а не текст человека.
+  if (["TypeError", "RangeError", "ReferenceError"].includes(String(x.name)) && typeof x.message === "string") parts.push(x.message.slice(0, 200));
+  // Прочие ошибки не от провайдера (база, свои throw) — текст без кусков в кавычках: «no such column: nope» остаётся, а значение
+  // из Postgres «invalid input syntax …: "слова человека"» — нет (проверка пачки 5: иначе в журнале было бы только «other»).
+  else if (parts[0] === "other" && typeof x.status !== "number" && typeof x.message === "string" && x.message) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code)) parts.push(code);
+    parts.push(unquoted(x.message).slice(0, 160));
+  }
+  // Где упало — только строки «    at …» (до них — текст ошибки, у многострочного — в несколько строк), первые пять.
+  if (o.stack && typeof x.stack === "string") return [parts.join(" "), ...x.stack.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 5)].join("\n");
+  return parts.join(" ");
+}
 
 /** OpenRouter присылает цену запроса в usage.cost (доллары), если попросить usage: { include: true }. */
 export const isOpenRouter = (url: string) => /openrouter\.ai/.test(url);
@@ -107,7 +146,7 @@ export const callLlm: LlmCall = async (messages, opts = {}) => {
   try {
     return await callModel(model, messages, opts);
   } catch (e) {
-    console.warn(`[llm] ${model} не ответила, отвечает ${config.llm.model}:`, (e as Error).message);
+    console.warn(`[llm] ${model} не ответила (${errLine(e)}), отвечает ${config.llm.model}`);
     return callModel(config.llm.model, messages, opts);
   }
 };

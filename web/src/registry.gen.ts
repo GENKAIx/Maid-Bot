@@ -149,7 +149,10 @@ export const REGISTRY: Registry = {
       {"cmd":"undo","title":"/undo","owner":false,"feature":"bot.undo"},
       {"cmd":"ask","title":"/ask","owner":false,"feature":"bot.ask"},
       {"cmd":"persona","title":"/persona и выбор характера","owner":false,"feature":"bot.persona"},
-      {"cmd":"token","title":"/token — ключ для айфона","owner":false,"feature":"bot.token"}
+      {"cmd":"token","title":"/token — ключ для айфона","owner":false,"feature":"bot.token"},
+      {"cmd":"password","title":"/password — новый пароль (забыл пароль)","owner":false,"feature":"bot.password"},
+      {"cmd":"backup","title":"/backup — копия записей в Telegram","owner":false,"feature":"bot.backup"},
+      {"cmd":"delete_account","title":"/delete_account — удалить аккаунт","owner":false,"feature":"bot.delete_account"}
     ],
     "features": [
       {"id":"screen.today","title":"Экран «Сегодня»","group":"site","by":"client"},
@@ -272,6 +275,7 @@ export const REGISTRY: Registry = {
       {"id":"bot.ask","title":"/ask","group":"bot","by":"server"},
       {"id":"bot.persona","title":"/persona и выбор характера","group":"bot","by":"server"},
       {"id":"bot.token","title":"/token — ключ для айфона","group":"bot","by":"server"},
+      {"id":"bot.password","title":"/password — новый пароль (забыл пароль)","group":"bot","by":"server"},
       {"id":"bot.invite","title":"/invite","group":"bot","by":"server"},
       {"id":"bot.model","title":"/model","group":"bot","by":"server"},
       {"id":"bot.accounts","title":"/accounts","group":"bot","by":"server"},
@@ -279,6 +283,8 @@ export const REGISTRY: Registry = {
       {"id":"bot.paysupport","title":"/paysupport — вопрос об оплате","group":"bot","by":"server"},
       {"id":"bot.cancel_sub","title":"/cancel_sub — отменить продление","group":"bot","by":"server"},
       {"id":"bot.resume_sub","title":"/resume_sub — возобновить продление","group":"bot","by":"server"},
+      {"id":"bot.backup","title":"/backup — копия записей в Telegram","group":"bot","by":"server"},
+      {"id":"bot.delete_account","title":"/delete_account — удалить аккаунт","group":"bot","by":"server"},
       {"id":"bot.signups","title":"/signups — открыть или закрыть регистрацию (владелец)","group":"bot","by":"server"},
       {"id":"bot.answer","title":"/answer — ответ на вопрос об оплате (владелец)","group":"bot","by":"server"},
       {"id":"bot.refund","title":"/refund — возврат (владелец)","group":"bot","by":"server"},

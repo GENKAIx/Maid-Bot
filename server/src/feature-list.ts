@@ -126,6 +126,7 @@ export const FEATURES: FeatureDef[] = [
   bot("bot.ask", "/ask"),
   bot("bot.persona", "/persona и выбор характера"),
   bot("bot.token", "/token — ключ для айфона"),
+  bot("bot.password", "/password — новый пароль (забыл пароль)"),
   bot("bot.invite", "/invite"),
   bot("bot.model", "/model"),
   bot("bot.accounts", "/accounts"),
@@ -134,6 +135,9 @@ export const FEATURES: FeatureDef[] = [
   bot("bot.paysupport", "/paysupport — вопрос об оплате"),
   bot("bot.cancel_sub", "/cancel_sub — отменить продление"),
   bot("bot.resume_sub", "/resume_sub — возобновить продление"),
+  // Копии и удаление (ревью Б-21, Б-20): как часто присылать копию записей; удалить аккаунт с отсрочкой.
+  bot("bot.backup", "/backup — копия записей в Telegram"),
+  bot("bot.delete_account", "/delete_account — удалить аккаунт"),
   bot("bot.signups", "/signups — открыть или закрыть регистрацию (владелец)"),
   bot("bot.answer", "/answer — ответ на вопрос об оплате (владелец)"),
   bot("bot.refund", "/refund — возврат (владелец)"),

@@ -5,7 +5,8 @@ import { createBot } from "./bot.ts";
 import { config } from "./config.ts";
 import { Store } from "./db.ts";
 import { callLlm, isOpenRouter, llmReady, onLlmCall, onLlmUsage, setLiteModel } from "./llm.ts";
-import { backupName, exportJson } from "./backup.ts";
+import { sendUserCopy } from "./backup.ts";
+import { SelfDeletes } from "./self-delete.ts";
 import type { User } from "./db.ts";
 import { Pipeline } from "./pipeline.ts";
 import { callDraw, drawReady } from "./draw.ts";
@@ -13,11 +14,11 @@ import { WIDGET_UPDATES } from "./widget.ts";
 import { Push } from "./push.ts";
 import { Scheduler } from "./scheduler.ts";
 import { makeSend } from "./send.ts";
-import { DbCopies, dbFileBytes, sendEach, takeUpgradeSnapshot } from "./snapshot.ts";
+import { DbCopies, dbFileBytes, NO_KEY_NOTE, sendEach, takeUpgradeSnapshot } from "./snapshot.ts";
 import { botWebhook, trackUpdates, webhookSecret } from "./webhook.ts";
 import { keepTrying } from "./tg-net.ts";
 import { Alerts, noteSendFailure } from "./alerts.ts";
-import { isAdmin } from "./auth.ts";
+import { desktopTokenNote, isAdmin } from "./auth.ts";
 import { flushFeatures } from "./feature-events.ts";
 import { AiGate } from "./access.ts";
 import { Billing, billingSecret } from "./billing.ts";
@@ -34,7 +35,13 @@ import { OpenRouterBill } from "./openrouter-bill.ts";
 
 // Сначала — чтобы ни одна строка лога (и падение) не вывела токен бота или ключи.
 installLogRedaction([config.telegramToken, config.llm.apiKey, config.stt.apiKey, config.drawing.apiKey, config.drawing.openrouterKey,
-  config.databaseUrl, config.desktopToken, config.push.privateKey, config.openrouterManagementKey]);
+  config.databaseUrl, config.push.privateKey, config.openrouterManagementKey,
+  // Запасной DESKTOP_TOKEN не действует (ревью Б-11), но если строка осталась в .env — её значение в лог тоже не попадёт.
+  process.env.DESKTOP_TOKEN?.trim() ?? ""]);
+{
+  const note = desktopTokenNote(config.desktopTokenLeft);
+  if (note) console.warn(note);
+}
 
 // Папка снимков (snapshot.ts): ночные копии и копии «перед обновлением схемы» — рядом с файлом SQLite; у Postgres — нет.
 const snapshotDir = config.dbFile && !config.databaseUrl ? path.join(path.dirname(config.dbFile), "snapshots") : null;
@@ -106,13 +113,10 @@ const billing = tg?.billing ?? new Billing(store, null, { secret: billingSecret(
 const { send, deliver } = makeSend({ store, push, telegram: tg?.send, onTelegramFail: noteSendFailure });
 // Письма о подписке, ответы на обращения и письма об аккаунте (billing.notify) — тем же путём: лента, Web Push, Telegram.
 billing.deliver = deliver;
-// Резервная копия раз в сутки — в Telegram (если бот есть); в приложении — «Скачать копию».
+// Копия записей человека в Telegram — как часто он выбрал (backup.ts sendUserCopy: никогда, раз в неделю, каждый день), ночью
+// без звука; на сайте — «Скачать копию».
 const backup = tg
-  ? async (u: User) => {
-      if (!u.chat_id) return;
-      const data = Buffer.from(JSON.stringify(await exportJson(store, u.id)));
-      await tg.sendFile(u, backupName(u.login), data, "Резервная копия записей");
-    }
+  ? (u: User, now: Date) => sendUserCopy({ store, sendFile: (x, name, data, caption) => tg.sendFile(x, name, data, caption, { silent: true }).then(() => {}) }, u, now)
   : undefined;
 // Код входа в админку сайта (admin.ts) и оповещения владельцу (alerts.ts) — только в Telegram, не в ленту уведомлений: её видит и виджет на ПК.
 const adminCode = tg ? async (u: User, text: string) => void (await tg.send(u, text, "neutral").catch((e) => { noteSendFailure(e); throw e; })) : undefined;
@@ -132,16 +136,37 @@ const alerts = new Alerts(store, {
 const copies = new DbCopies(store, {
   dir: snapshotDir,
   dbFile: config.databaseUrl ? null : config.dbFile,
+  // Шифрование того, что уходит с сервера (ревью Б-13, backup-crypt.ts): на сервере только открытый ключ.
+  publicKey: config.backupPublicKey,
   send: tg
-    ? async (name, data, caption) => sendEach((await owners()).filter((u) => u.chat_id), (u) => tg.sendFile(u, name, data, caption))
+    ? async (name, data, caption) => sendEach((await owners()).filter((u) => u.chat_id), async (u) => {
+      const msg = await tg.sendFile(u, name, data, caption);
+      // Копия в чате живёт DB_COPY_MSG_KEEP_MS, потом бот её убирает (password.ts SecretMessages, kind dbcopy): удалённый
+      // аккаунт не лежит в старых копиях в Telegram бессрочно.
+      if (msg) await tg.secrets.add({ user: u.id, chat: String(u.chat_id), msg, at: Date.now(), kind: "dbcopy" })
+        .catch((e) => console.error("[snapshot] копия в чате не запомнена:", (e as Error)?.message ?? e));
+    })
     : undefined,
 });
+if (copies.mode === "sqlite" && copies.encryption !== "on") {
+  console.warn(`[start] ${copies.encryption === "bad" ? `копии базы не уходят с сервера: ${copies.keyProblem}` : NO_KEY_NOTE}`);
+}
 // «Счёт OpenRouter» (openrouter-bill.ts): управляющим ключом — /activity и /credits; «потрачено сегодня/неделя/месяц» — ключами
 // самого сервера, которые идут через OpenRouter (LLM, рисование, голос). Раз в час из такта планировщика и по кнопке в админке.
 const openrouter = new OpenRouterBill(store, {
   key: config.openrouterManagementKey,
   usageKeys: [isOpenRouter(config.llm.baseUrl) ? config.llm.apiKey : "", config.drawing.apiKey ? "" : config.drawing.openrouterKey,
     isOpenRouter(config.stt.baseUrl) ? config.stt.apiKey : ""],
+});
+// Удаление аккаунта самим человеком (self-delete.ts): в срок — тот же путь, что у админки (сперва отменить продление подписки),
+// накануне — письмо. Раз в 10 минут из такта.
+const selfDeletes = new SelfDeletes({
+  store,
+  cancelSub: (x) => billing.cancel(x),
+  tellChat: (chat, text) => billing.tellChat(chat, text).then(() => {}),
+  forget: (x) => gate.forget(x),
+  // Письма — тем же путём, что письма об аккаунте и подписке (лента, Web Push, Telegram; текст экранируется).
+  say: (x, text) => billing.notify(x, text, false).then(() => {}),
 });
 scheduler = new Scheduler(store, llmReady() ? callLlm : null, send, backup);
 scheduler.aiFor = (u, now) => gate.allowed(u, now);
@@ -157,10 +182,14 @@ scheduler.extra = async (now) => {
     const r = await copies.run(now).catch((e) => (console.error("[snapshot]", e), null));
     if (r) console.log("[snapshot]", r.status, r.file, r.problem || r.note || "");
   }
+  // Удаления по просьбе самих людей, чей срок пришёл, и письма накануне.
+  await selfDeletes.tick(now).catch((e) => console.error("[self-delete]", (e as Error).message));
   // Оповещения владельцу (alerts.ts): раз в 5 минут, сводка новичков — раз в сутки после 06:00 UTC.
   await alerts.check(now).catch((e) => console.error("[alerts]", e));
   // Счёт OpenRouter — раз в час, без ожидания: медленный OpenRouter не держит такт с напоминаниями; ошибки — статусом в админке.
   openrouter.hourlyInBackground(now);
+  // Сообщения бота с паролем и ключом /token (password.ts, ревью Б-08): прошли сутки, пароль сменили или ключ закрыли — убрать.
+  if (tg) await tg.secrets.sweep(now.getTime()).catch((e) => console.error("[secret msg]", (e as Error)?.message ?? e));
 };
 scheduler.start();
 // Нагрузка сервера раз в минуту (server-metrics.ts): снимок в server_metrics, 7 дней; админка → «Здоровье сервера».
@@ -175,7 +204,7 @@ const sweep = setInterval(() => void pipeline.sweepProposals().catch((e) => cons
 void pipeline.sweepProposals().catch(() => {});
 
 let botName: string | undefined;
-const server = createApi({ store, pipeline, send, webhook, webDir: config.webDir, desktopDir: config.desktopDir, push, botName: () => botName, adminCode, billing, alerts, copies, llmRpm: config.llm.rpm, openrouter });
+const server = createApi({ store, pipeline, send, webhook, webDir: config.webDir, desktopDir: config.desktopDir, push, botName: () => botName, adminCode, billing, alerts, copies, llmRpm: config.llm.rpm, openrouter, secrets: tg?.secrets });
 server.listen(config.port, async () => {
   console.log(`[start] сервер: http://localhost:${config.port}`);
   if (!tg) return;

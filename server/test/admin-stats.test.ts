@@ -129,12 +129,12 @@ test("прогноз расхода: среднее за 7 полных дней
 });
 
 // Этап 2 (24.11.2026): данные шага 24 — входы с клиентом и версией, минуты присутствия, вызовы модели на сообщение, журнал попыток.
-// Время — настоящее: DESKTOP_TOKEN помнит последний заход по часам процесса.
+// Время — настоящее. Запасного ключа DESKTOP_TOKEN больше нет (ревью Б-11): «ключа ПК» среди устройств и версий нет.
 for (const [name, open] of Object.entries(BACKENDS)) {
   test(`админка, этап 2 (${name}): онлайн, устройства, карта часов, версии, с ИИ / без, дорогие сообщения, здоровье`, async () => {
     resetSeen(); // память ограничителей — с прошлой базы
     const store = await open();
-    const saved = { chats: [...config.allowedChatIds], desk: config.desktopToken };
+    const saved = { chats: [...config.allowedChatIds] };
     try {
       const T = new Date();
       const ago = (ms: number) => new Date(T.getTime() - ms).toISOString();
@@ -151,10 +151,9 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       // Просроченный вход (100 дней — дольше SESSION_IDLE_DAYS) — ни в устройствах, ни в версиях.
       await store.addSession(tokenHash("dead"), b.id, "web", { client: "web", version: "" });
       await age("dead", 100 * 86_400_000);
-      // Ключ ПК из настроек (DESKTOP_TOKEN) — у владельца (Аня), версия в памяти.
       config.allowedChatIds.splice(0, Infinity, "1001");
-      config.desktopToken = "desk-admin-test";
-      assert.equal((await authByToken(store, "desk-admin-test", { client: "", version: "0.1.88" }))?.via, "desktop");
+      // Ключ, похожий на прежний DESKTOP_TOKEN, не пускает: входа нет — ни в устройствах, ни в версиях.
+      assert.equal(await authByToken(store, "desk-admin-test", { client: "", version: "0.1.88" }), undefined);
       // Telegram — Боря в этот час.
       await notePresence(store, b, "telegram", T);
       // Карта часов: в другой час сегодня Аня 2 минуты с сайта, Боря 1 минуту из Telegram — в одной клетке 3.
@@ -203,7 +202,7 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       assert.equal(anya.ai30, 2, "с ИИ: разбор (llm_calls > 0) и старое из Telegram (по источнику)");
       assert.equal(anya.manual30, 2, "без ИИ: погода (0 вызовов) и кнопка");
       assert.equal(anya.n30, 5);
-      assert.deepEqual(anya.devices.map((d) => [d.client, d.version]).sort(), [["desktop", "0.1.90"], ["desktop-key", "0.1.88"], ["web", ""]], "ключ ПК — отдельной строкой");
+      assert.deepEqual(anya.devices.map((d) => [d.client, d.version]).sort(), [["desktop", "0.1.90"], ["web", ""]]);
       assert.deepEqual(borya.devices.map((d) => [d.client, d.version]), [["desktop", ""], ["iphone", ""]], "сначала последний вход");
       assert.ok(!JSON.stringify(users).includes("Программа на ПК"), "метка входа наружу не идёт");
 
@@ -212,7 +211,7 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       assert.equal(aud.heat.length, 7);
       assert.ok(aud.heat.every((r) => r.length === 24));
       assert.equal(aud.heat[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7][hx], 3, "клетка — сумма минут всех людей");
-      assert.deepEqual(aud.versions.map((v) => [v.version, v.devices, v.users]), [["0.1.90", 1, 1], ["0.1.88", 1, 1], ["", 1, 1]], "айфон и вход старше 30 дней — не в счёт");
+      assert.deepEqual(aud.versions.map((v) => [v.version, v.devices, v.users]), [["0.1.90", 1, 1], ["", 1, 1]], "айфон и вход старше 30 дней — не в счёт");
       const tg = aud.clients.find((c) => c.client === "telegram")!;
       assert.deepEqual([tg.users, tg.minutes], [1, 2]);
       assert.deepEqual(aud.clients.find((c) => c.client === "web"), { client: "web", users: 1, minutes: 2 });
@@ -234,7 +233,6 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       assert.ok(h.uptime_sec >= 0 && typeof h.version === "string" && typeof h.built_at === "string");
     } finally {
       config.allowedChatIds.splice(0, Infinity, ...saved.chats);
-      config.desktopToken = saved.desk;
       await store.close();
     }
   });

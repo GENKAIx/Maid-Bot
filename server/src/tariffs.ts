@@ -18,7 +18,7 @@ export type TariffKey =
   | "price" | "trialDays" | "giftDays" | "signupsOpen" | "signupsPerHour" | "signupsPerDay" | "aiBurst" | "aiWindowMs"
   | "trialDayUsd" | "paidDayUsd" | "trialPoolDayUsd" | "unpricedDrawUsd" | "unpricedVoiceUsd" | "unpricedOtherUsd" | "starUsd"
   | "trialCalls" | "trialDraws" | "trialVoiceMin" | "paidCalls" | "paidDraws" | "paidVoiceMin"
-  | "giftDayUsd" | "giftCalls" | "giftDraws" | "giftVoiceMin" | "limitText" | "paidLimitText";
+  | "giftDayUsd" | "giftCalls" | "giftDraws" | "giftVoiceMin" | "limitText" | "paidLimitText" | "friendDayUsd" | "friendDraws";
 /** Поля-тексты (kind text): что увидит человек при упоре в лимит в штуках. */
 export type TariffTextKey = "limitText" | "paidLimitText";
 export type TariffValue = number | boolean | string;
@@ -72,6 +72,11 @@ export const TARIFF_SPEC: Record<TariffKey, TariffSpec> = {
   /** Что увидит человек, когда лимит в штуках кончился: проба и подарок (с выходом — подпиской) и подписчик (без фразы про подписку). */
   limitText: { kind: "text", min: 1, max: 300 },
   paidLimitText: { kind: "text", min: 1, max: 300 },
+  /** Друзья и владелец (решение 62, 04.12.2026): ИИ бесплатно, но со страховкой на случай утёкшего входа или зациклившегося
+   *  скрипта — частота как у всех (aiBurst / aiWindowMs), щедрый денежный потолок в день (UTC, llm_usage) и картинок в день (по
+   *  поясу человека, ai_quota). Запросы и голос у них не считаются. Картинок 0 — рисовать им нельзя. */
+  friendDayUsd: { kind: "num", min: 0.01, max: 100 },
+  friendDraws: { kind: "int", min: 0, max: 100_000 },
 };
 export const TARIFF_KEYS = Object.keys(TARIFF_SPEC) as TariffKey[];
 
@@ -96,6 +101,8 @@ export function tariffDefaults(env: Record<string, string | undefined> = process
     paidCalls: 400, paidDraws: 20, paidVoiceMin: 60,
     giftDayUsd: 0.3, giftCalls: 60, giftDraws: 3, giftVoiceMin: 10,
     limitText: LIMIT_TEXT, paidLimitText: PAID_LIMIT_TEXT,
+    // Решение 62 (04.12.2026): обычной жизнью не достать — в 10 раз выше потолка подписки и больше картинок, чем у неё.
+    friendDayUsd: 5, friendDraws: 50,
   };
 }
 
@@ -346,8 +353,12 @@ export async function tariffsView(store: Store, now = new Date()) {
   for (const p of await store.analyticsPayments(new Date(now.getTime() + 1).toISOString())) pays.set(p.user_id, [...(pays.get(p.user_id) ?? []), p]);
   /** С какого дня UTC (не раньше since) человек на тарифе — для avg_day_usd. */
   const fromDay = new Map<number, string>();
+  /** Друзья и владелец: их картинки тоже в ai_quota (решение 62), а запросы — нет; в цены единиц они не идут. */
+  const free = new Set<number>();
   for (const u of await store.users()) {
-    const kind = tariffKindOf(u, accessOf(u, now, owners));
+    const a = accessOf(u, now, owners);
+    if (a.plan === "owner" || a.plan === "friend") free.add(u.id);
+    const kind = tariffKindOf(u, a);
     if (!kind) continue;
     ids[kind].add(u.id);
     const at = planSinceOf(u, kind, t, pays.get(u.id) ?? [], now);
@@ -393,7 +404,7 @@ export async function tariffsView(store: Store, now = new Date()) {
     env_closed: signupsEnvClosed(),
     history,
     economy: { trial: economy("trial"), paid: economy("paid"), gift: economy("gift") },
-    unit_prices: unitPrices(quota, await store.analyticsUsage(since, today), est),
+    unit_prices: unitPrices(quota.filter((q) => !free.has(q.user_id)), await store.analyticsUsage(since, today), est),
     now: {
       trial_pool_today_usd: await store.trialsDaySpend(today, est),
       signups_hour: await store.countUsersSince(new Date(now.getTime() - 3600_000).toISOString()),

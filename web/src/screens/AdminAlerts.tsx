@@ -189,6 +189,28 @@ const CopyRows = ({ rows }: { rows: DbCopy[] }) => (
 );
 
 /** Сам раздел по готовым данным (тест рисует его без сети). */
+/** Шифрование копий, которые уходят с сервера (ревью Б-13), и их срок (Б-20): включено — номер ключа; нет ключа — предупреждение,
+ *  как включить; ключ не читается — тревога (копии с сервера не уходят). */
+function CryptLine({ data }: { data: BackupsData }) {
+  const keep = data.keep_days ? ` Копии старше ${data.keep_days} дней стираются: на сервере ночью, на ПК — pull-backup.ps1.` : "";
+  if (data.encryption === "bad") {
+    return <p className="adm-err" role="alert">Копии не уходят с сервера: {data.key_problem}. Поправьте BACKUP_PUBLIC_KEY в .env сервера и перезапустите его.</p>;
+  }
+  if (data.encryption === "off") {
+    return (
+      <p className="adm-re-warn" role="status">
+        ⚠ Копии не зашифрованы: файл в Telegram и копия для ПК открыты. Создайте ключ на своём ПК
+        (npm --workspace server run backup-key -- new &lt;файл вне папки проекта&gt;), строку BACKUP_PUBLIC_KEY — в .env сервера,
+        перезапустите. Закрытый ключ храните у себя: без него копии не открыть.{keep}
+      </p>
+    );
+  }
+  if (data.encryption === "on") {
+    return <p className="adm-muted">Шифрование включено, ключ {data.key_id}: файл в Telegram и копия для ПК закрыты, открыть их может только закрытый ключ владельца (backup-key open).{keep}</p>;
+  }
+  return null;
+}
+
 export function BackupsPage({ data, onChanged, note, setNote }: PageProps<BackupsData>) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -216,6 +238,7 @@ export function BackupsPage({ data, onChanged, note, setNote }: PageProps<Backup
           ? `Каждую ночь в ${data.at} по поясу владельца сервер снимает целую копию базы, хранит ${data.keep} последних рядом с базой и присылает сжатую владельцу в Telegram (до ${bytesText(data.max_send_bytes)}). В файле все записи людей — не пересылайте его.`
           : data.mode === "postgres" ? "База — Postgres: копии делает провайдер базы, здесь их нет." : "Папки для копий нет — база не в файле."}
       </p>
+      {data.mode === "sqlite" && <CryptLine data={data} />}
       <div className="adm-kpis">
         <Kpi title="Последняя копия" value={last ? dt(last.at) : "не было"} hint={last ? copyStatus(last).text : `ночью в ${data.at}`} tone={last ? copyStatus(last).tone : "warn"} />
         <Kpi title="Размер" value={bytesText(lastOk?.bytes || data.db_bytes)} hint={lastOk?.gz_bytes ? `сжатая ${bytesText(lastOk.gz_bytes)}` : data.db_bytes != null ? "база сейчас" : undefined} />
@@ -230,7 +253,7 @@ export function BackupsPage({ data, onChanged, note, setNote }: PageProps<Backup
         </div>
         <span className="adm-muted adm-small">
           Проверка поднимает последнюю копию во временную базу рядом, проверяет целостность и сверяет число людей и сообщений с живой
-          базой. Настоящую базу не трогает. Копия сейчас — то же, что ночная: снимок, сжатие, файл в Telegram.
+          базой. Настоящую базу не трогает. Копия сейчас — то же, что ночная: снимок, сжатие, шифрование (если задан ключ), файл в Telegram.
         </span>
         {note && <p className={note.ok ? "adm-muted" : "adm-err"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
       </section>

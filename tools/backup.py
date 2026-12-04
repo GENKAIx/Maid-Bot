@@ -20,7 +20,8 @@ MARK_MIN = 50
 # Не копировать: зависимости и сборки (восстанавливаются npm install / сборкой), сам резерв и ключи.
 SKIP_DIRS = {"node_modules", "dist", "build", "out-tsc", ".git", "РЕЗЕРВ", "secrets", "__pycache__"}
 def skip_file(name):
-    return name == ".env" or (name.startswith(".env.") and name != ".env.example")
+    # .pem — закрытые ключи (шифрование копий базы, ревью Б-13): в резерве рядом с проектом им не место.
+    return name == ".env" or (name.startswith(".env.") and name != ".env.example") or name.endswith(".pem")
 
 copied = 0
 def sync(src, dst):

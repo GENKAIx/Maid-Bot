@@ -24,7 +24,6 @@ const STUB = readFileSync(new URL("../preview/stub.js", import.meta.url), "utf8"
 async function stand() {
   config.allowedChatIds.splice(0, Infinity, OWNER, FRIEND);
   config.adminChatIds.splice(0, Infinity);
-  config.desktopToken = "desk-test-key";
   const store = await Store.open(":memory:");
   await store.createUser({ login: "owner", passwordHash: await hashPassword("owner-pass-1"), tz: "Europe/Moscow", chatId: OWNER, name: "Хозяин" });
   await store.createUser({ login: "friend", passwordHash: await hashPassword("friend-pass-1"), tz: "Europe/Moscow", chatId: FRIEND });
@@ -71,7 +70,7 @@ test("живой показ: файлы виджета — только адми
     assert.equal((await s.raw("/admin-preview/assets/star.png")).status, 401, "картинки — тоже по пропуску");
     // Пропуск выдаёт только /api/admin/*: не админу — как будто адреса нет, админу без кода — 403.
     assert.equal((await s.call("/api/admin/preview", friend, {})).status, 404);
-    assert.equal((await s.call("/api/admin/preview", "desk-test-key", {})).status, 404, "ключ ПК — не админ");
+    assert.equal((await s.call("/api/admin/preview", "desk-test-key", {})).status, 401, "прежний ключ ПК (DESKTOP_TOKEN, ревью Б-11) не пускает вовсе");
     assert.equal((await s.call("/api/admin/preview", owner, {})).status, 403);
     await s.enter(owner);
     const got = await s.call("/api/admin/preview", owner, {});

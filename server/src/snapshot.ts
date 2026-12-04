@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
+import { ENC_EXT, ENC_MAGIC, publicKeyOf, seal, type BackupKey } from "./backup-crypt.ts";
 import { Store, type DbCopyRow } from "./db.ts";
 import { dayKey, timeOf } from "./time.ts";
 
@@ -17,9 +19,24 @@ import { dayKey, timeOf } from "./time.ts";
 // PRAGMA integrity_check при проверке; база горничной — десятки МБ, поэтому ночью это допустимо. Чтение файла и сжатие (zlib.gzip)
 // идут в пуле потоков и сервер не держат.
 // Копии «перед обновлением» (Н-13, Б-16): pre-upgrade-… снимает сам сервер перед непройденными шагами схемы (takeUpgradeSnapshot),
-// pre-deploy-… — deploy/deploy.sh в ещё работающем старом контейнере (deploy/db-copy.cjs). Ночная чистка их не трогает.
+// pre-deploy-… — deploy/deploy.sh в ещё работающем старом контейнере (deploy/db-copy.cjs). Ночная чистка по счёту их не трогает.
+// Шифрование (ревью Б-13, решение 62, 04.12.2026; backup-crypt.ts): задан BACKUP_PUBLIC_KEY — всё, что уходит с сервера (файл в
+// Telegram, snapshots/latest.sqlite.gz.enc для pull-backup.ps1), закрыто открытым ключом, открытого latest.sqlite нет; прочитать
+// копию может только закрытый ключ владельца, на сервере его нет. Снимки на диске сервера (ночные, перед обновлением и выкладкой)
+// остаются открытыми: они лежат рядом с самой базой под той же защитой, и по ним откатывается выкладка. Ключа нет — копии как
+// раньше, но в подписи, в строке копии и в разделе «Копии базы» — «копия не зашифрована: задайте BACKUP_PUBLIC_KEY». Ключ задан,
+// но не читается — с сервера ничего не уходит (problem → оповещение), пока ключ не поправят.
+// Срок (ревью Б-20): из копий на сервере данные уходят не позже чем через COPY_KEEP_DAYS дней — каждую ночь стираются снимки,
+// копии перед обновлением и выкладкой и прежние базы после restore.sh (maid.sqlite.before-restore-…) старше срока (pruneOldCopies).
+// Файл в Telegram админа бот убирает сам через сутки с небольшим (index.ts → password.ts SecretMessages, kind dbcopy,
+// DB_COPY_MSG_KEEP_MS = 30 ч): к этому времени пришла следующая, а Telegram даёт удалять только сообщения моложе 48 часов.
 
 export const SNAPSHOT_KEEP = 14;
+/** Копии базы на сервере и на ПК (pull-backup.ps1) старше стольких дней стираются: срок, после которого удалённый аккаунт уходит
+ *  из копий (ревью Б-20, правила сервиса billing.ts TERMS_TEXT). */
+export const COPY_KEEP_DAYS = 30;
+/** Подсказка, как включить шифрование копий (подпись, строка копии, раздел «Копии базы», журнал при запуске). */
+export const NO_KEY_NOTE = "копия не зашифрована: задайте BACKUP_PUBLIC_KEY (npm --workspace server run backup-key -- new <файл вне проекта>)";
 /** Ночная копия — с этого времени по поясу владельца (раз в его сутки). */
 export const DB_COPY_AT = "04:00";
 /** Самый большой файл, который бот может отправить (sendDocument): 50 МБ. */
@@ -32,11 +49,25 @@ const SNAP_RE = /^maid-\d{4}-\d{2}-\d{2}\.sqlite$/;
 /** Копий «перед обновлением схемы» (takeUpgradeSnapshot) хранится столько последних; «перед выкладкой» (deploy/db-copy.cjs) — столько же. */
 export const UPGRADE_KEEP = 5;
 const UPGRADE_RE = /^pre-upgrade-\d{8}-\d{6}-v\d+-v\d+\.sqlite$/;
+/** Копии, которые стираются по сроку COPY_KEEP_DAYS (pruneOldCopies): время — из имени (ГГГГММДД[-ЧЧММСС]), иначе — дата файла. */
+const AGED_RE = /^(?:maid-(\d{4})-(\d{2})-(\d{2})\.sqlite|pre-(?:upgrade|deploy)-(\d{8}-\d{6})\b.*\.sqlite|latest\.sqlite(?:\.gz\.enc)?|\.verify-\d+\.sqlite.*)$/;
+const RESTORED_RE = /\.before-restore-(\d{8}-\d{6})$/;
+/** ГГГГММДД-ЧЧММСС (UTC) → мс; не разобралось — NaN (тогда — дата файла). */
+const stampMs = (s: string) => Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(9, 11)}:${s.slice(11, 13)}:${s.slice(13, 15)}Z`);
+/** Открытая копия для pull-backup.ps1 (ключа нет) и зашифрованная (ключ есть). */
+export const LATEST_PLAIN = "latest.sqlite";
+export const LATEST_ENC = `latest.sqlite.gz${ENC_EXT}`;
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0).replace(".", ",")} МБ`;
 
 /** Проверить файл базы: открывается, целый, в нём есть пользователи. Ошибка — текст, иначе null. */
 export function checkSnapshot(file: string): string | null {
   try {
+    // Зашифрованная или сжатая копия — не база: сказать, что с ней делать (deploy/restore.sh принимает их сам).
+    const fd = fs.openSync(file, "r");
+    const head = Buffer.alloc(8);
+    try { fs.readSync(fd, head, 0, 8, 0); } finally { fs.closeSync(fd); }
+    if (head.subarray(0, ENC_MAGIC.length).toString("latin1") === ENC_MAGIC) return "копия зашифрована — откройте её закрытым ключом (backup-key open) или передайте ключ deploy/restore.sh";
+    if (head[0] === 0x1f && head[1] === 0x8b) return "копия сжата (gzip) — сначала распакуйте её";
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       const ok = (db.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check;
@@ -84,6 +115,49 @@ export async function takeSnapshot(store: Store, dir: string, now = new Date(), 
   return file;
 }
 
+/** Стереть копии базы старше days дней (ревью Б-20, срок COPY_KEEP_DAYS): в папке снимков — ночные (maid-ГГГГ-ММ-ДД), перед
+ *  обновлением и выкладкой (pre-upgrade-…, pre-deploy-…), latest и забытые временные файлы проверки; рядом с базой — прежние базы
+ *  после restore.sh (maid.sqlite.before-restore-…). Время — из имени, иначе дата файла. Вернуть, сколько стёрто. */
+export function pruneOldCopies(dir: string | null, dbFile: string | null | undefined, now = new Date(), days = COPY_KEEP_DAYS): number {
+  const edge = now.getTime() - days * 86_400_000;
+  let n = 0;
+  const sweep = (d: string, pick: (f: string) => number | null) => {
+    if (!fs.existsSync(d)) return;
+    for (const f of fs.readdirSync(d)) {
+      const file = path.join(d, f);
+      let at: number | null;
+      try {
+        at = pick(f);
+        if (at === null) continue;
+        if (Number.isNaN(at)) at = fs.statSync(file).mtime.getTime();
+        if (at >= edge || !fs.statSync(file).isFile()) continue;
+        fs.rmSync(file, { force: true });
+        n++;
+      } catch (e) {
+        console.error("[snapshot] чистка по сроку", (e as Error).message);
+      }
+    }
+  };
+  if (dir) {
+    sweep(dir, (f) => {
+      const m = f.match(AGED_RE);
+      if (!m) return null;
+      // Ночной снимок maid-ГГГГ-ММ-ДД снят в этот день (по UTC — не раньше его начала).
+      if (m[1]) return Date.parse(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
+      return m[4] ? stampMs(m[4]) : NaN;
+    });
+  }
+  if (dbFile && dbFile !== ":memory:") {
+    const base = path.basename(dbFile);
+    sweep(path.dirname(dbFile), (f) => {
+      if (!f.startsWith(base)) return null;
+      const m = f.match(RESTORED_RE);
+      return m ? stampMs(m[1]) : null;
+    });
+  }
+  return n;
+}
+
 /** Время в имени копии: ГГГГММДД-ЧЧММСС по UTC — имена сортируются по времени. */
 const stampOf = (d: Date) => d.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
 
@@ -118,9 +192,12 @@ export interface DbCopyDeps {
   send?: (name: string, data: Buffer, caption: string) => Promise<number>;
   /** Потолок файла для Telegram (тесты ставят маленький). */
   maxSendBytes?: number;
-  /** Файл живой базы — размер в разделе «Копии базы». */
+  /** Файл живой базы — размер в разделе «Копии базы»; рядом с ним — прежние базы после restore.sh (чистка по сроку). */
   dbFile?: string | null;
   keep?: number;
+  /** Открытый ключ шифрования копий — строка BACKUP_PUBLIC_KEY из .env (backup-crypt.ts). Пусто — копии без шифрования
+   *  (с предупреждением); задан, но не читается — копия с сервера не уходит. */
+  publicKey?: string;
 }
 
 /** Отправить каждому получателю отдельно: сбой у одного (бот заблокирован, 403) не мешает остальным. Вернуть, скольким ушло;
@@ -149,7 +226,21 @@ type CopyResult = Omit<DbCopyRow, "id">;
 /** Ночная копия базы, отправка владельцу и проверка восстановления (этап 4): одно место для планировщика и админки. */
 export class DbCopies {
   private busy = false;
-  constructor(private store: Store, private o: DbCopyDeps) {}
+  private key: BackupKey | null = null;
+  /** Ключ задан, но не читается — почему (без самого ключа). */
+  readonly keyProblem: string = "";
+  constructor(private store: Store, private o: DbCopyDeps) {
+    try {
+      this.key = publicKeyOf(o.publicKey);
+    } catch (e) {
+      this.keyProblem = (e as Error).message;
+    }
+  }
+
+  /** Шифрование копий: on — ключ есть; off — ключа нет (копии открытые); bad — ключ задан, но не читается (копии не уходят). */
+  get encryption(): "on" | "off" | "bad" {
+    return this.keyProblem ? "bad" : this.key ? "on" : "off";
+  }
 
   get mode(): "sqlite" | "postgres" | "off" {
     return this.store.driver.dialect !== "sqlite" ? "postgres" : this.o.dir ? "sqlite" : "off";
@@ -189,21 +280,59 @@ export class DbCopies {
           row.bytes = fs.statSync(file).size;
           const gz = await gzip(await fs.promises.readFile(file));
           row.gz_bytes = gz.length;
-          if (!this.o.send) row.note = "бот выключен — копия только на сервере";
-          else if (gz.length > this.maxSendBytes) row.problem = `не влезает в Telegram: сжатая ${mb(gz.length)}, а бот отправляет до ${mb(this.maxSendBytes)}`;
-          else {
-            const caption = `Копия базы горничной ${row.file.slice(5, 15)}: ${mb(row.bytes)}, сжатая ${mb(gz.length)}. ` +
-              "Внутри все записи людей — не пересылайте и не выкладывайте. Поднять: gunzip, затем deploy/restore.sh.";
+          const dir = this.o.dir!;
+          const notes: string[] = [];
+          // Что уходит с сервера (Telegram и pull-backup.ps1): с ключом — только зашифрованное, открытого latest.sqlite нет.
+          let out: { name: string; data: Buffer; caption: string } | null = null;
+          if (this.keyProblem) {
+            for (const f of [LATEST_PLAIN, LATEST_ENC]) fs.rmSync(path.join(dir, f), { force: true });
+            row.problem = `копия не ушла с сервера: ${this.keyProblem}`;
+          } else if (this.key) {
+            const enc = seal(gz, this.key, `${row.file}.gz`, now);
+            const tmp = path.join(dir, `${LATEST_ENC}.tmp`);
             try {
-              row.sent = (await this.o.send(`${row.file}.gz`, gz, caption)) > 0 ? 1 : 0;
+              await fs.promises.writeFile(tmp, enc);
+              fs.renameSync(tmp, path.join(dir, LATEST_ENC));
+            } finally {
+              fs.rmSync(tmp, { force: true });
+            }
+            fs.rmSync(path.join(dir, LATEST_PLAIN), { force: true });
+            notes.push(`зашифрована, ключ ${this.key.kid}`);
+            out = {
+              name: `${row.file}.gz${ENC_EXT}`, data: enc,
+              caption: `Копия базы горничной ${row.file.slice(5, 15)}: ${mb(row.bytes)}, сжатая и зашифрованная ${mb(enc.length)}, ключ ${this.key.kid}. ` +
+                "Открыть — только закрытым ключом владельца (backup-key open), поднять — deploy/restore.sh с этим ключом.",
+            };
+          } else {
+            fs.rmSync(path.join(dir, LATEST_ENC), { force: true });
+            notes.push(NO_KEY_NOTE);
+            console.warn(`[snapshot] ${NO_KEY_NOTE}`);
+            out = {
+              name: `${row.file}.gz`, data: gz,
+              caption: `⚠️ Копия НЕ зашифрована: задайте BACKUP_PUBLIC_KEY (backup-key new). Копия базы горничной ${row.file.slice(5, 15)}: ` +
+                `${mb(row.bytes)}, сжатая ${mb(gz.length)}. Внутри все записи людей — не пересылайте и не выкладывайте. Поднять: gunzip, затем deploy/restore.sh.`,
+            };
+          }
+          // Ключ не читается (out нет) — дальше ничего не уходит.
+          if (out && !this.o.send) notes.push("бот выключен — копия только на сервере");
+          else if (out && out.data.length > this.maxSendBytes) row.problem = `не влезает в Telegram: сжатая ${mb(out.data.length)}, а бот отправляет до ${mb(this.maxSendBytes)}`;
+          else if (out && this.o.send) {
+            try {
+              row.sent = (await this.o.send(out.name, out.data, out.caption)) > 0 ? 1 : 0;
               if (!row.sent) row.problem = "некому отправить: у владельца нет Telegram";
             } catch (e) {
               row.problem = `Telegram не принял файл: ${(e as Error).message.slice(0, 120)}`;
             }
           }
+          row.note = notes.join("; ");
         } catch (e) {
           Object.assign(row, { status: "fail", problem: `копия не снялась: ${(e as Error).message.slice(0, 160)}` });
         }
+      }
+      // Срок копий (Б-20): старше COPY_KEEP_DAYS — стереть, даже если копия этой ночью не снялась.
+      if (this.mode === "sqlite") {
+        const gone = pruneOldCopies(this.o.dir, this.o.dbFile, now);
+        if (gone) row.note = [row.note, `стёрто копий старше ${COPY_KEEP_DAYS} дней: ${gone}`].filter(Boolean).join("; ");
       }
       row.ms = Date.now() - t0;
       await this.store.addDbCopy(row);
@@ -276,6 +405,8 @@ export class DbCopies {
     const strip = ({ id: _, ...r }: DbCopyRow) => r;
     return {
       mode: this.mode, at: DB_COPY_AT, keep: this.o.keep ?? SNAPSHOT_KEEP, telegram: Boolean(this.o.send), max_send_bytes: this.maxSendBytes,
+      // Шифрование того, что уходит с сервера (Б-13): on | off | bad, номер ключа и почему не читается; срок копий в днях (Б-20).
+      encryption: this.encryption, key_id: this.key?.kid ?? null, key_problem: this.keyProblem, keep_days: COPY_KEEP_DAYS,
       db_bytes: this.mode === "sqlite" ? dbFileBytes(this.o.dbFile) : null,
       local,
       copies: (await this.store.dbCopies("copy", 14)).map(strip),
@@ -286,7 +417,8 @@ export class DbCopies {
 
 // Из командной строки: node --import tsx server/src/snapshot.ts check <файл> — проверить снимок (deploy/restore.sh);
 // node --import tsx server/src/snapshot.ts take — снять снимок сейчас.
-if (process.argv[1] && import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, "/")}`).href) {
+// pathToFileURL: «file:///» + путь давал на Linux «file:////app/…» — проверка restore.sh молча ничего не делала (04.12.2026).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd, arg] = process.argv.slice(2);
   if (cmd === "check") {
     const bad = checkSnapshot(arg);

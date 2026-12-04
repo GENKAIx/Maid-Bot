@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("maid", {
   /** Тестовый аккаунт (settings.testId): вернуться в свой — тестовый ключ закрывается, свой отложенный встаёт на место (main.js). */
   switchBack: () => ipcRenderer.invoke("settings:switch-back"),
   trackNow: () => ipcRenderer.invoke("tracker:now"),
+  /** Ответ на вопрос «Считать время за компьютером?» (решение 62; trackask.js): "yes" | "no" → { consent, enabled, stale?, saveError? }. */
+  trackConsent: (answer) => ipcRenderer.invoke("tracker:consent", answer),
   idle: () => ipcRenderer.invoke("idle"),
   changed: () => ipcRenderer.send("changed"),
   openMain: () => ipcRenderer.send("open-main"),

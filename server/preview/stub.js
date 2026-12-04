@@ -165,6 +165,8 @@
     // Тестовый аккаунт (desktop main.js settings:switch-back): в витрине теста нет — возвращаться некуда, настройки как есть.
     switchBack: async () => clone(P.settings),
     trackNow: async () => ({}),
+    // Учёт времени за ПК (desktop main.js tracker:consent): в витрине учёта нет и вопроса нет (в settings нет trackAsk).
+    trackConsent: async () => ({ consent: null, enabled: false, stale: true }),
     idle: async () => 0,
     changed: quiet("changed"),
     openMain: quiet("openMain"),

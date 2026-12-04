@@ -13,22 +13,55 @@ import { currentSubscription, isIos, pushSupported, standalone, subscribe, unsub
 import { getTheme, setTheme, type Theme } from "../theme";
 import { track } from "../usage";
 import { UpdateCard } from "./Widget";
+import { PasswordSheet } from "./PasswordSheet";
+import { passwordDoneText, sessionName } from "../password";
 
 // «Настройки → Программа» (27.11.2026, дизайн v2 — docs/design/дизайн-v2-2026-11-27.html, экран «Настройки»): слева оглавление,
 // справа группы — Тариф (дни кольцом, остатки на сегодня полосками, оплата, промокод), Вид (тема на этом устройстве),
 // Уведомления (push на этом устройстве, «Проверить», куда доставлялись), Вход и устройства (входы, «Выйти там», обновление
-// программы на ПК), Ваши данные (копия, выход), Помощь («Написать нам»). Расход модели пользователю не показываем — он в админке.
+// программы на ПК), Ваши данные (кому уходят записи — ИИ-сервису, копия, как часто копия в Telegram, удалить аккаунт с отсрочкой
+// и отменой, выход), Помощь
+// («Написать нам»). Расход модели пользователю не показываем — он в админке.
 // Как и когда пишет Рина (характер, время сообщений, напоминания, игры) — «Рина → Персонализация» (MaidSettings.tsx).
 
 interface Me {
   id: number; login: string | null; name: string; tz: string;
   access?: Access;
+  /** Telegram привязан (копия записей приходит только туда). */
+  chat_id?: string | null;
+  /** Как часто копия записей приходит в Telegram (шаг 53, ревью Б-21). */
+  backup_every?: string;
+  /** Когда аккаунт сотрётся по просьбе (ревью Б-20); null — не просил или отменил. */
+  delete_at?: string | null;
+  /** Можно удалить аккаунт самому: владельцу и админам — false (сервер ответил бы 409); старый сервер — нет поля. */
+  can_delete?: boolean;
+  /** Кому уходят записи (ревью Б-07): абзац сервера, сервисы — из его настроек (server/src/ai-note.ts); старый сервер — нет. */
+  ai_note?: string;
   sessions: { id: string; label: string; created_at: string; last_seen: string; current?: boolean }[];
 }
 interface PushInfo { key: string; subs: { endpoint: string; label: string; created_at: string; last_ok: string | null }[] }
 
 const GROUPS = [["tariff", "Тариф"], ["look", "Вид"], ["push", "Уведомления"], ["devices", "Вход и устройства"], ["data", "Ваши данные"], ["help", "Помощь"]] as const;
 type GroupId = (typeof GROUPS)[number][0];
+
+/** Копия записей в Telegram (server/src/backup.ts BACKUP_EVERY): значение и подпись — как в боте (/backup). */
+type BackupEvery = "never" | "week" | "day";
+const COPY_EVERY: [BackupEvery, string][] = [["never", "Никогда"], ["week", "Раз в неделю"], ["day", "Каждый день"]];
+const copyEveryDone = (v: BackupEvery) =>
+  v === "never" ? "Копия в Telegram выключена." : v === "week" ? "Копия в Telegram — раз в неделю, в ночь на понедельник." : "Копия в Telegram — каждую ночь.";
+/** Отсрочка удаления и срок копий базы — как на сервере (self-delete.ts SELF_DELETE_DAYS, snapshot.ts COPY_KEEP_DAYS;
+ *  server/test/self-delete.test.ts сверяет). */
+const ERASE_DAYS = 7;
+const COPY_KEEP_DAYS = 30;
+/** Когда сотрётся аккаунт — по поясу человека: «11 декабря в 12:00». */
+function deleteWhen(iso: string, tz: string) {
+  const o: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" };
+  try {
+    return new Date(iso).toLocaleString("ru-RU", { ...o, timeZone: tz });
+  } catch {
+    return new Date(iso).toLocaleString("ru-RU", o);
+  }
+}
 
 /** Группа настроек: заголовок (справа — действие) и карточка со строками. */
 function Group({ id, title, action, children }: { id: GroupId; title: string; action?: ReactNode; children: ReactNode }) {
@@ -59,7 +92,9 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
   const [theme, pickTheme] = useState<Theme>(getTheme());
   const [at, setAt] = useState<GroupId>("tariff");
   // Открытый лист с вопросом: выйти на одном устройстве или на всех остальных.
-  const [ask, setAsk] = useState<{ one: Me["sessions"][number] } | { all: true } | null>(null);
+  const [ask, setAsk] = useState<{ one: Me["sessions"][number] } | { all: true } | { erase: true } | null>(null);
+  // Лист «Сменить пароль» (ревью Б-09).
+  const [pw, setPw] = useState(false);
   const [busy, setBusy] = useState(false);
   const body = useRef<HTMLDivElement>(null);
 
@@ -126,9 +161,9 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
     try {
       const r = await post<{ sessions: Me["sessions"] }>("/api/sessions/drop", { id: s.id });
       setMe({ ...me, sessions: r.sessions.map((x) => ({ ...x, current: me.sessions.find((y) => y.id === x.id)?.current })) });
-      say({ text: `Вышли на «${s.label || "устройство"}».` });
+      say({ text: `Вышли на «${sessionName(s.label)}».` });
     } catch (e) {
-      say(failNote(`Не получилось выйти на «${s.label || "устройство"}»`, e));
+      say(failNote(`Не получилось выйти на «${sessionName(s.label)}»`, e));
     } finally {
       setBusy(false);
       setAsk(null);
@@ -164,6 +199,37 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
       URL.revokeObjectURL(a.href);
     } catch (e) {
       say(failNote("Копия не скачалась", e));
+    }
+  }
+  // Копия записей в Telegram (ревью Б-21): как часто — сервер ставит выбранное (POST /api/settings), бот (/backup) — то же поле.
+  async function copyEvery(v: BackupEvery) {
+    if (!me || me.backup_every === v) return;
+    setBusy(true);
+    say(null);
+    try {
+      const r = await post<Me>("/api/settings", { backup_every: v });
+      setMe({ ...me, backup_every: r.backup_every });
+      say({ text: copyEveryDone(v) });
+    } catch (e) {
+      say(failNote("Не получилось поменять копию в Telegram", e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  // Удалить аккаунт (ревью Б-20): просьба после вопроса листом — сотрётся через 7 дней, до срока отменяется здесь или в боте.
+  async function eraseAccount(cancel: boolean) {
+    if (!me) return;
+    setBusy(true);
+    say(null);
+    try {
+      const r = await post<{ delete_at: string | null; text: string }>(cancel ? "/api/account/delete/cancel" : "/api/account/delete", cancel ? {} : { confirm: true });
+      setMe({ ...me, delete_at: r.delete_at });
+      say({ text: r.text });
+    } catch (e) {
+      say(failNote(cancel ? "Не получилось отменить удаление" : "Не получилось попросить удалить аккаунт", e));
+    } finally {
+      setBusy(false);
+      setAsk(null);
     }
   }
   const jump = (id: GroupId) => {
@@ -217,15 +283,20 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
           action={others > 1 ? <button type="button" onClick={() => setAsk({ all: true })}>Выйти на всех остальных</button> : undefined}>
           <div className="card set-card">
             <Row title={me.login ?? me.name} hint={`Часовой пояс ${me.tz} · вход, которым не пользовались 90 дней, закрывается сам`} />
+            {me.login && (
+              <Row title="Пароль" hint="Для сайта и программы на ПК. Забыли? Напишите горничной в Telegram /password">
+                <button type="button" onClick={() => setPw(true)}>Сменить пароль</button>
+              </Row>
+            )}
             {me.sessions.map((s) => (
-              <Row key={s.id} title={<>{s.label || "устройство"}{s.current && <span className="set-here"> ✓ вы здесь</span>}</>}
+              <Row key={s.id} title={<>{sessionName(s.label)}{s.current && <span className="set-here"> ✓ вы здесь</span>}</>}
                 hint={`был ${new Date(s.last_seen).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}`}>
                 {!s.current && <button type="button" onClick={() => setAsk({ one: s })}>Выйти там</button>}
               </Row>
             ))}
           </div>
           {ask && "one" in ask && (
-            <AskSheet title={`Выйти на «${ask.one.label || "устройство"}»?`} text="Там придётся войти заново. Записи останутся."
+            <AskSheet title={`Выйти на «${sessionName(ask.one.label)}»?`} text="Там придётся войти заново. Записи останутся."
               yes="Выйти там" busy={busy} onYes={() => void dropSession(ask.one)} onClose={() => !busy && setAsk(null)} />
           )}
           {ask && "all" in ask && (
@@ -233,18 +304,50 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
               text={<><p>Закроются {sessionsText(others)} — везде, кроме этого устройства. Там придётся войти заново.</p><p>Записи останутся.</p></>}
               yes="Выйти на остальных" busy={busy} onYes={() => void dropOthers()} onClose={() => !busy && setAsk(null)} />
           )}
+          {pw && (
+            <PasswordSheet onClose={() => setPw(false)}
+              onDone={(closed) => { setPw(false); say({ text: passwordDoneText(closed) }); void load(); }} />
+          )}
           <UpdateCard />
         </Group>
 
         <Group id="data" title="Ваши данные">
           <div className="card set-card">
+            {me.ai_note && <Row title="ИИ и ваши записи" hint={me.ai_note} />}
             <Row title="Копия всех записей" hint="Дневник, планы, задачи, привычки, сон и деньги одним файлом">
               <button onClick={() => void backup()}>Скачать копию</button>
             </Row>
+            <Row title="Копия в Telegram"
+              hint={me.chat_id ? "Тот же файл со всеми записями, кроме удалённых. Раз в неделю — в ночь на понедельник"
+                : "Telegram не привязан, туда копия не придёт. Скачать её можно здесь"}>
+              <div className="segment" role="radiogroup" aria-label="Копия в Telegram">
+                {COPY_EVERY.map(([v, name]) => {
+                  const on = (me.backup_every ?? "never") === v;
+                  return <button key={v} role="radio" aria-checked={on} className={on ? "on" : ""} disabled={busy || !me.chat_id}
+                    onClick={() => void copyEvery(v)}>{name}</button>;
+                })}
+              </div>
+            </Row>
+            {me.can_delete !== false && <Row title="Удалить аккаунт"
+              hint={me.delete_at ? `Аккаунт удалится ${deleteWhen(me.delete_at, me.tz)}. До этого удаление можно отменить`
+                : `Через ${ERASE_DAYS} дней сотрутся все записи, настройки и входы. До срока можно отменить`}>
+              {me.delete_at
+                ? <button type="button" disabled={busy} onClick={() => void eraseAccount(true)}>Отменить удаление</button>
+                : <button type="button" className="ghost danger" disabled={busy} onClick={() => setAsk({ erase: true })}>Удалить аккаунт…</button>}
+            </Row>}
             <Row title="Выйти на этом устройстве" hint="Записи останутся, войти можно снова">
               <button onClick={onLogout}>Выйти</button>
             </Row>
           </div>
+          {ask && "erase" in ask && (
+            <AskSheet title="Удалить аккаунт?"
+              text={<>
+                <p>Через {ERASE_DAYS} дней сотрутся все записи, настройки и входы: на сайте, в программе на ПК и в боте. До этого срока удаление можно отменить здесь или командой /delete_account в боте.</p>
+                <p>Если идёт подписка Telegram, её продление отменится перед удалением.</p>
+                <p>Из ночных копий базы записи уйдут не позже чем через {COPY_KEEP_DAYS} дней. Переписка с ботом и копии, которые уже пришли в Telegram файлом, остаются в чате: бот их удалить не может, их можно удалить в чате самому.</p>
+              </>}
+              yes={`Удалить через ${ERASE_DAYS} дней`} busy={busy} onYes={() => void eraseAccount(false)} onClose={() => !busy && setAsk(null)} />
+          )}
         </Group>
 
         <Group id="help" title="Помощь">

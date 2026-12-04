@@ -57,9 +57,11 @@ export const SWEEP_AFTER_MS = 120_000;
 export const ACCOUNT_ACTIONS = ["extend", "grant", "bonus", "freeze", "unfreeze", "delete"] as const;
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 
-/** Строки журнала админа про один аккаунт (карточка): действия отсюда, возврат звёзд и тестовые аккаунты (admin-tests.ts). */
+/** Строки журнала админа про один аккаунт (карточка): действия отсюда, возврат звёзд, тестовые аккаунты (admin-tests.ts) и
+ *  удаление самим человеком (self-delete.ts: просьба, отмена, удаление, сбой — от имени #0, системы). */
 const ACCOUNT_LOG = new Set<string>([
   ...ACCOUNT_ACTIONS, "refund", "refund-fail", "delete-fail", "ticket_answer", "ticket_status", "test_create", "test_token", "test_reset",
+  "delete_self_request", "delete_self_cancel", "delete_self", "delete_self_fail",
 ]);
 
 export interface AccountDeps {
@@ -107,12 +109,66 @@ function intIn(v: unknown, min: number, max: number, what: string): number {
   if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new AccountError(400, `${what}: целое от ${min} до ${max}`);
   return v;
 }
-const isOwner = (u: User, owners: string[]) => Boolean(u.chat_id) && owners.includes(String(u.chat_id));
+export const isOwner = (u: User, owners: string[]) => Boolean(u.chat_id) && owners.includes(String(u.chat_id));
 /** Идёт ли срок пробы, подарка или подписки (с запасом GRACE_MS, как accessOf) — по записи, без учёта заморозки. */
 const liveTerm = (u: User, now: Date) =>
   (u.plan === "trial" || u.plan === "paid") && Boolean(u.access_until) && Date.parse(u.access_until!) + GRACE_MS > now.getTime();
 /** Идёт оплаченная подписка и Telegram её продлевает (продление не отменено): в свой день спишет звёзды. */
 export const renewingSub = (u: User, now: Date) => u.plan === "paid" && Boolean(u.sub_charge_id) && !Number(u.sub_canceled) && liveTerm(u, now);
+
+/** Идёт подписка — отменить продление (заморозка и удаление — здесь и в self-delete.ts): canceled, failed или "" (подписки нет). */
+export async function stopRenewal(deps: Pick<AccountDeps, "cancelSub">, u: User, now: Date): Promise<"" | "canceled" | "failed"> {
+  if (!(u.sub_charge_id && !Number(u.sub_canceled) && liveTerm(u, now))) return "";
+  const r = deps.cancelSub ? await deps.cancelSub(u).catch((e: Error) => ({ ok: false, text: e.message })) : { ok: false, text: "оплата выключена" };
+  return r.ok ? "canceled" : "failed";
+}
+
+/** Итог eraseAccount: стёрто; продление подписки не отменилось — ничего не стёрто (sub-failed); просьба самого человека уже снята
+ *  или срок сдвинулся — ничего не стёрто (kept; sub — успело ли перед этим отмениться продление). */
+export type EraseResult =
+  | { status: "erased"; deleted: number; detached: number; sub: "" | "canceled" }
+  | { status: "sub-failed" }
+  | { status: "kept"; sub: "" | "canceled" };
+/** Ошибка базы при стирании: откат всего, аккаунт на месте; sub — отменилось ли до неё продление подписки. */
+export class EraseFailed extends Error {
+  constructor(readonly sub: "" | "canceled", readonly reason: unknown) {
+    super((reason as Error)?.message ?? String(reason));
+  }
+}
+
+/** Стереть аккаунт насовсем — один путь для админки (действие delete) и для просьбы самого человека (self-delete.ts, в срок):
+ *  1) идёт подписка — сперва отменить продление; не вышло — ничего не стёрто (после удаления Telegram id и charge_id стёрты, и
+ *     отменить подписку с сервера уже нечем);
+ *  2) всё одной транзакцией (Store.deleteAccount; с dueBy — Store.deleteAccountIfDue: только если просьба ещё в силе), строка
+ *     журнала админа (log) — в той же транзакции; сбой — EraseFailed, откат всего;
+ *  3) память сервера про номер — забыть, хвосты — убрать ещё раз через SWEEP_AFTER_MS, письмо (letter) — только в Telegram: ленты
+ *     уже нет. */
+export async function eraseAccount(deps: AccountDeps, u: User, o: {
+  now: Date;
+  log: (n: { deleted: number; detached: number }, sub: "" | "canceled") => Promise<void>;
+  letter: string;
+  dueBy?: string;
+}): Promise<EraseResult> {
+  const { store } = deps;
+  const sub = await stopRenewal(deps, u, o.now);
+  if (sub === "failed") return { status: "sub-failed" };
+  const chat = u.chat_id ? String(u.chat_id) : "";
+  let r: { deleted: number; detached: number } | null;
+  try {
+    const extra = (n: { deleted: number; detached: number }) => o.log(n, sub);
+    r = o.dueBy === undefined ? await store.deleteAccount(u.id, extra) : await store.deleteAccountIfDue(u.id, o.dueBy, extra);
+  } catch (e) {
+    throw new EraseFailed(sub, e);
+  }
+  if (!r) return { status: "kept", sub };
+  forgetAccount(u.id, deps.forget);
+  // Что дописали уже начатые дела (ответ модели, обход планировщика, пачка счётчиков) — убрать ещё раз чуть позже.
+  const sweep = setTimeout(() => void store.sweepOrphans().catch((e: Error) => console.error("[account] хвосты", e.message)), SWEEP_AFTER_MS);
+  sweep.unref?.();
+  // Письмо — после удаления и только в Telegram (лента удалена вместе со всем): не удалилось — письма нет.
+  if (chat && deps.tellChat) await deps.tellChat(chat, o.letter).catch((e: Error) => console.error("[account] письмо", e.message));
+  return { status: "erased", deleted: r.deleted, detached: r.detached, sub };
+}
 
 /** Продлить срок на days (действие «Продлить» и промокод, promo.ts): идёт срок — от его конца (проба остаётся пробой своего вида);
  *  кончился — от сейчас: кончилась проба — снова проба того же вида, подарок и подписка — подарок (подписку без оплаты не
@@ -178,6 +234,8 @@ export async function accountCard(store: Store, id: number, now = new Date(), ow
     is_test: Number(u.is_test ?? 0) === 1 ? 1 : 0,
     /** Владельца и админа заморозить нельзя. */
     protected: isOwner(u, owners),
+    /** Человек сам попросил удалить аккаунт (self-delete.ts): когда сотрётся; null — не просил. */
+    delete_at: u.delete_at ?? null,
     /** Что кончилось бы (или кончилось): проба, подарок, подписка. */
     ended: a.ok ? null : endedOf(u),
     today,
@@ -223,46 +281,34 @@ export async function accountAction(deps: AccountDeps, by: User, id: number, act
     }
   };
   const free = u.plan === "friend" || isOwner(u, owners);
-  /** Идёт подписка — отменить продление (заморозка и удаление): canceled, failed или "" (подписки нет). */
-  const stopRenewal = async (): Promise<"" | "canceled" | "failed"> => {
-    if (!(u.sub_charge_id && !Number(u.sub_canceled) && liveTerm(u, now))) return "";
-    const r = deps.cancelSub ? await deps.cancelSub(u).catch((e: Error) => ({ ok: false, text: e.message })) : { ok: false, text: "оплата выключена" };
-    return r.ok ? "canceled" : "failed";
-  };
   let text: string;
 
   if (action === "delete") {
     if (u.id === by.id || isOwner(u, owners)) throw new AccountError(403, "владельца и админа удалить нельзя");
     confirmedId(b.confirm, u.id, "удаляете");
-    // Продление не отменилось — не удалять: после удаления Telegram id и charge_id стёрты, отменить подписку с сервера уже нечем.
-    const sub = await stopRenewal();
-    if (sub === "failed") {
-      throw new AccountError(409, "сначала отмените продление подписки: Telegram не ответил (или оплата выключена) — повторите позже, аккаунт не удалён");
-    }
-    const chat = u.chat_id ? String(u.chat_id) : "";
-    let r: { deleted: number; detached: number };
+    let r: EraseResult;
     try {
-      r = await store.deleteAccount(u.id, (n) =>
-        log("delete", `удалён аккаунт, строк удалено: ${n.deleted}, отвязано (деньги): ${n.detached}${sub === "canceled" ? ", продление отменено" : ""}`));
+      r = await eraseAccount(deps, u, {
+        now,
+        log: (n, sub) => log("delete", `удалён аккаунт, строк удалено: ${n.deleted}, отвязано (деньги): ${n.detached}${sub === "canceled" ? ", продление отменено" : ""}`),
+        letter: "Аккаунт удалён администратором — все записи стёрты. Чтобы начать заново, напишите /start.",
+      });
     } catch (e) {
       // Откат: аккаунт на месте, письма не было. Продление (если было) уже отменено — это в журнал и админу.
+      const sub = e instanceof EraseFailed ? e.sub : "";
       console.error("[account] удаление", (e as Error).message);
       await store.addAdminLog(by.id, "delete-fail", `#${u.id} удаление не прошло${sub === "canceled" ? ", продление отменено" : ""}`, now, reason)
         .catch((x: Error) => console.error("[account] журнал", x.message));
       throw new AccountError(500, `Удаление #${u.id} не прошло (ошибка базы), аккаунт на месте.` +
         (sub === "canceled" ? " Продление подписки Telegram при этом уже отменено." : ""));
     }
-    forgetAccount(u.id, deps.forget);
-    // Что дописали уже начатые дела (ответ модели, обход планировщика, пачка счётчиков) — убрать ещё раз чуть позже.
-    const sweep = setTimeout(() => void store.sweepOrphans().catch((e: Error) => console.error("[account] хвосты", e.message)), SWEEP_AFTER_MS);
-    sweep.unref?.();
-    // Письмо — после удаления и только в Telegram (лента удалена вместе со всем): не удалилось — письма нет.
-    if (chat && deps.tellChat) {
-      await deps.tellChat(chat, "Аккаунт удалён администратором — все записи стёрты. Чтобы начать заново, напишите /start.")
-        .catch((e: Error) => console.error("[account] письмо", e.message));
+    // Продление не отменилось — не удалять: после удаления Telegram id и charge_id стёрты, отменить подписку с сервера уже нечем.
+    if (r.status === "sub-failed") {
+      throw new AccountError(409, "сначала отмените продление подписки: Telegram не ответил (или оплата выключена) — повторите позже, аккаунт не удалён");
     }
+    if (r.status !== "erased") throw new AccountError(409, `#${u.id} не удалён — повторите`);
     text = `Аккаунт #${u.id} удалён: строк ${r.deleted}, оплат и расхода отвязано ${r.detached}.` +
-      (sub === "canceled" ? " Продление подписки Telegram отменено." : "");
+      (r.sub === "canceled" ? " Продление подписки Telegram отменено." : "");
     return { ok: true, text, deleted: u.id, card: null };
   }
 
@@ -296,7 +342,7 @@ export async function accountAction(deps: AccountDeps, by: User, id: number, act
     if (what !== "calls" && what !== "draws" && what !== "voice_min") throw new AccountError(400, "что поднять: calls, draws или voice_min");
     const n = intIn(b.n, 1, BONUS_MAX[what], what === "calls" ? "запросов" : what === "draws" ? "картинок" : "минут");
     const kind = tariffKindOf(u, accessOf(u, now, owners));
-    if (free) throw new AccountError(409, `у #${u.id} нет лимитов — поднимать нечего`);
+    if (free) throw new AccountError(409, `у #${u.id} лимиты друзей — они общие, меняются в «Тарифах»`);
     if (!kind) throw new AccountError(409, `у #${u.id} нет доступа к ИИ — сначала продлите срок или разморозьте`);
     const q: Quota = what === "voice_min" ? "voice_sec" : what;
     const day = quotaDay(u, now);
@@ -310,7 +356,7 @@ export async function accountAction(deps: AccountDeps, by: User, id: number, act
     if (isFrozen(u)) throw new AccountError(409, `#${u.id} уже заморожен`);
     // Продление подписки Telegram — отменить: иначе звёзды списываются каждый месяц, а доступ закрыт. Не вышло (Telegram не
     // ответил, бот выключен) — заморозка всё равно идёт, админу — предупреждение, человеку — как отменить самому.
-    const sub = await stopRenewal();
+    const sub = await stopRenewal(deps, u, now);
     await store.updateUser(u.id, { frozen_at: now.toISOString() });
     const closed = await store.dropSessionsOf(u.id);
     await log("freeze", `входов закрыто: ${closed}${sub === "canceled" ? ", продление отменено" : sub === "failed" ? ", продление НЕ отменено" : ""}`);

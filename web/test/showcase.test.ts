@@ -51,8 +51,9 @@ test("реестр: анимации альбома с кадрами и гру�
   assert.deepEqual(r.map.site.map((s) => s.id), NAV_TABS.map((t) => t.id));
   assert.equal(r.map.site.length, 15);
   assert.deepEqual(r.map.windows.map((w) => w.file).sort(), ["flash.html", "index.html", "quick.html", "wait.html", "widget.html"]);
-  // 17 + подписка (24.11.2026, billing.ts): /terms, /paysupport, /cancel_sub, /resume_sub и владельцу /answer, /signups, /refund.
-  assert.equal(r.map.bot.length, 24);
+  // 17 + подписка (24.11.2026, billing.ts): /terms, /paysupport, /cancel_sub, /resume_sub и владельцу /answer, /signups, /refund;
+  // + /password (04.12.2026, ревью Б-09: новый пароль, «забыл пароль»), /backup (Б-21) и /delete_account (Б-20).
+  assert.equal(r.map.bot.length, 27);
   assert.deepEqual(r.map.bot.filter((b) => b.owner).map((b) => b.cmd), ["answer", "signups", "refund", "accounts", "invite", "model"]);
   assert.ok(!r.map.bot.find((b) => b.cmd === "chatid")!.feature, "у /chatid нет счётчика");
   assert.equal(r.map.features.length, FEATURE_IDS.size);

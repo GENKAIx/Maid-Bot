@@ -27,8 +27,8 @@ export const config = {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
-  /** Кто входит в админку сайта (/admin, admin.ts). Пусто — первый из ALLOWED_CHAT_IDS (тот же владелец, что у DESKTOP_TOKEN):
-   *  если в ALLOWED_CHAT_IDS несколько человек, админом становится только первый, остальные — лишь через этот список. */
+  /** Кто входит в админку сайта (/admin, admin.ts). Пусто — первый из ALLOWED_CHAT_IDS: если в ALLOWED_CHAT_IDS несколько человек,
+   *  админом становится только первый, остальные — лишь через этот список. */
   adminChatIds: env("ADMIN_CHAT_IDS")
     .split(",")
     .map((s) => s.trim())
@@ -64,8 +64,13 @@ export const config = {
   /** Postgres (Render). Если задан — главнее файла SQLite. */
   databaseUrl: env("DATABASE_URL"),
   dbFile: fromRoot(env("DB_FILE", "data/maid.sqlite")),
+  /** Открытый ключ шифрования копий базы, что уходят с сервера (ревью Б-13; backup-crypt.ts, snapshot.ts): строка из
+   *  «npm --workspace server run backup-key -- new <файл>». Закрытого ключа на сервере нет. Пусто — копии без шифрования, с предупреждением. */
+  backupPublicKey: env("BACKUP_PUBLIC_KEY"),
   defaultTimezone: env("DEFAULT_TIMEZONE", "Europe/Moscow"),
-  desktopToken: env("DESKTOP_TOKEN"),
+  /** Запасного ключа DESKTOP_TOKEN больше нет (ревью Б-11, 04.12.2026): вписан в .env — сервер при запуске пишет одну строку, что
+   *  ключ не действует (auth.ts desktopTokenNote), и по нему не пускает. Сам ключ нигде не хранится. */
+  desktopTokenLeft: Boolean(env("DESKTOP_TOKEN")),
   /** Web Push: ключи VAPID (npm --workspace server run vapid), subject — mailto: или https://. Пусто — push выключен. */
   push: {
     publicKey: env("VAPID_PUBLIC_KEY"),

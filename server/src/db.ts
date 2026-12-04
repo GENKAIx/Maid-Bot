@@ -898,6 +898,15 @@ CREATE TABLE IF NOT EXISTS request_keys (
 );
 CREATE INDEX IF NOT EXISTS request_keys_at ON request_keys (at);
 `,
+  // Шаг 53: копии и удаление аккаунта самим человеком (04.12.2026, ревью Б-21 и Б-20, решение 62 в ДИЗАЙН.md).
+  // backup_every — как часто присылать человеку копию его записей в Telegram (backup.ts BACKUP_EVERY): never | week (ночь на
+  // понедельник) | day. Новым — never; у прежних остаётся как было — каждый день. delete_at — когда стереть аккаунт по его просьбе
+  // (UTC ISO, через SELF_DELETE_DAYS после просьбы; стирает self-delete.ts SelfDeletes); NULL — не просил или отменил.
+  `
+ALTER TABLE users ADD COLUMN backup_every TEXT NOT NULL DEFAULT 'never';
+UPDATE users SET backup_every = 'day';
+ALTER TABLE users ADD COLUMN delete_at TEXT;
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1065,6 +1074,10 @@ export interface User {
   frozen_at?: string | null;
   /** 1 — тестовый аккаунт из админки (шаг 41, admin-tests.ts): не админ, не в счёте людей и аналитики; 0 — обычный. */
   is_test?: number;
+  /** Копия записей в Telegram (шаг 53, backup.ts BACKUP_EVERY): never | week | day; нет поля — never. */
+  backup_every?: string;
+  /** Когда стереть аккаунт по просьбе самого человека (шаг 53, UTC ISO); null или нет поля — не просил. */
+  delete_at?: string | null;
 }
 
 /** Оплата Telegram Stars (billing.ts): kind — first | renew | once; refunded_at — когда вернули. */
@@ -1354,10 +1367,14 @@ export const ACCOUNT_DETACH_TABLES = ["payments", "billing_events", "llm_usage",
 export const ACCOUNT_ACTOR_TABLES = ["admin_log", "tariff_history"] as const;
 /** Ключи kv с номером человека: ровно «<префикс>:<id>» и «<префикс>:<id>:…». series:<id>:<день> — раскладка серий человека, а
  *  series:<план>:laid — по номеру плана (ниже, по строкам events): у первых хвост — день, «laid» не трогается. */
-// tgcopies — вопросы с кнопками в Telegram, ещё не решённые (bot.ts tidyCopies).
-export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", "persona-first", "tgcopies"] as const;
+// tgcopies — вопросы с кнопками в Telegram, ещё не решённые (bot.ts tidyCopies). pwask — вопрос /password «Выдать новый пароль?»
+// (password.ts), admincodes — счёт кодов и неверных попыток входа в админку (admin.ts, ревью Б-36), pwchanged — когда сменили пароль
+// (auth.ts setPassword: кнопки push до этого не действуют).
+export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", "persona-first", "tgcopies", "pwask", "admincodes", "pwchanged"] as const;
 export const USER_KV_PREFIX = [
   "game", "subend", "backup", "rain", "late", "morning", "tomorrow", "evening", "escapes", "habitMinus", "patterns", "series", "youoffer", "wx:snow",
+  // selfdel:<id>:… — кнопка «Удалить» в боте использована, письмо «скоро удалю» ушло (self-delete.ts).
+  "selfdel",
 ] as const;
 /** Сколько часов помнить ответ на запрос с номером (шаг 52, request_keys): с запасом на ночь без связи — очередь виджета
  *  «сделаю сама, когда связь вернётся» повторяет действие с тем же номером, когда сеть вернулась. */
@@ -1371,7 +1388,7 @@ export const USER_RESET = {
   name: "", persona: "strict", morning_time: "09:00", tomorrow_time: "20:00", evening_time: "22:00", event_lead_min: 60, game_alerts: 1,
   game_first_min: 120, game_every_min: 120, event_reminders: "", habit_first: "12:00", habit_last: "23:00", maid_hair: "red", maid_eyes: "violet",
   address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1, steps_goal: 10000, weight_goal: null, app_kinds: "",
-  tour_seen: 0,
+  tour_seen: 0, backup_every: "never", delete_at: null,
 } as const satisfies Partial<Record<keyof User, string | number | null>>;
 export const USER_KEEP = [
   "id", "login", "password_hash", "chat_id", "tz", "created_at", "plan", "access_until", "tg_user_id", "sub_charge_id", "sub_canceled",
@@ -2449,6 +2466,11 @@ export class Store {
   async dropPushSub(endpoint: string) {
     await this.run("DELETE FROM push_subs WHERE endpoint = ?", endpoint);
   }
+  /** Убрать push-подписки человека (сменили пароль: браузер постороннего больше не получает уведомлений), кроме keep —
+   *  подписки браузера, где меняли пароль. Сколько убрано. */
+  dropPushSubsOf(userId: number, keep = ""): Promise<number> {
+    return this.run("DELETE FROM push_subs WHERE user_id = ? AND endpoint <> ?", userId, keep);
+  }
   async touchPushSub(endpoint: string) {
     await this.run("UPDATE push_subs SET last_ok = ? WHERE endpoint = ?", now(), endpoint);
   }
@@ -2787,14 +2809,40 @@ export class Store {
    *  любом шаге — откат всего. deleted — сколько строк удалено, detached — сколько отвязано; extra — в той же транзакции после
    *  (строка журнала админа: не записалась — не удалено ничего). */
   async deleteAccount(id: number, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null = null): Promise<{ deleted: number; detached: number }> {
+    return this.transaction(() => this.eraseUser(id, extra));
+  }
+  /** То же по просьбе самого человека (шаг 53, self-delete.ts): только если просьба ещё в силе и срок пришёл (delete_at не NULL и
+   *  не позже dueBy) — проверка и удаление одной транзакцией. Отменил за миг до этого (сайт, бот) — ничего не стёрто, ответ null.
+   *  Строка users берётся на запись первой (Postgres держит её до конца транзакции: отмена ждёт и потом ничего не находит). */
+  async deleteAccountIfDue(id: number, dueBy: string, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null = null): Promise<{ deleted: number; detached: number } | null> {
     return this.transaction(async () => {
-      const n = await this.wipeRows(id, true);
-      n.deleted += await this.run("DELETE FROM users WHERE id = ?", id);
-      const gone = Number((await this.kvGet(USERS_GONE_KEY)) ?? 0);
-      if (id > gone) await this.kvSet(USERS_GONE_KEY, String(id));
-      if (extra) await extra(n);
-      return n;
+      const still = await this.run("UPDATE users SET delete_at = delete_at WHERE id = ? AND delete_at IS NOT NULL AND delete_at <= ?", id, dueBy);
+      return still ? this.eraseUser(id, extra) : null;
     });
+  }
+  /** Общая часть deleteAccount и deleteAccountIfDue (транзакцию открывает вызывающий). */
+  private async eraseUser(id: number, extra: ((n: { deleted: number; detached: number }) => Promise<void>) | null) {
+    const n = await this.wipeRows(id, true);
+    n.deleted += await this.run("DELETE FROM users WHERE id = ?", id);
+    const gone = Number((await this.kvGet(USERS_GONE_KEY)) ?? 0);
+    if (id > gone) await this.kvSet(USERS_GONE_KEY, String(id));
+    if (extra) await extra(n);
+    return n;
+  }
+  // ——— Удаление аккаунта самим человеком (шаг 53, self-delete.ts; ревью Б-20). ———
+  /** Попросить удалить аккаунт к сроку at (UTC ISO). Уже просил — срок прежний. Ответ — срок, который в силе (нет записи — null). */
+  async requestDelete(id: number, at: string): Promise<string | null> {
+    await this.run("UPDATE users SET delete_at = ? WHERE id = ? AND delete_at IS NULL", at, id);
+    const r = await this.get<{ delete_at: string | null }>("SELECT delete_at FROM users WHERE id = ?", id);
+    return r?.delete_at ? String(r.delete_at) : null;
+  }
+  /** Отменить просьбу. true — была и снята; false — не было (уже отменили в другом месте или аккаунта нет). */
+  async cancelDelete(id: number): Promise<boolean> {
+    return (await this.run("UPDATE users SET delete_at = NULL WHERE id = ? AND delete_at IS NOT NULL", id)) > 0;
+  }
+  /** Кто просил удалить аккаунт к сроку не позже before (UTC ISO): пришёл срок — стереть, скоро — предупредить. Раньше срок — раньше. */
+  usersDeletingBy(before: string): Promise<User[]> {
+    return this.all<User>("SELECT * FROM users WHERE delete_at IS NOT NULL AND delete_at <= ? ORDER BY delete_at, id", before);
   }
   /** «Сбросить к чистому» тестовый аккаунт (admin-tests.ts reset) одной транзакцией: те же строки и ключи, что при удалении
    *  (wipeRows — общая часть с deleteAccount: строки ACCOUNT_TABLES, и входы тоже, ключи kv), а сама запись users остаётся с тем же
@@ -2975,7 +3023,7 @@ export class Store {
   /** Поставить отметку один раз; true — если её ещё не было. */
   /** Отметки «уже отправлено» (once), поставленные раньше before, — удалить: таблица иначе только растёт. Возвращает, сколько удалено. */
   pruneOnce(before: Date): Promise<number> {
-    const kinds = ["habit", "late", "backup", "game", "morning", "date", "dates", "tomorrow", "evening", "escapes", "series", "prune", "snapshot", "patterns", "rain", "alert", "billing", "subend", "digest", "paysupport"];
+    const kinds = ["habit", "late", "backup", "game", "morning", "date", "dates", "tomorrow", "evening", "escapes", "series", "prune", "snapshot", "patterns", "rain", "alert", "billing", "subend", "digest", "paysupport", "selfdel"];
     // series:<id>:laid — не отметка, а до какого дня серия разложена (repeat.ts): её не трогать, иначе копии лягут второй раз (Н-06).
     return this.run(
       `DELETE FROM kv WHERE value < ? AND key NOT LIKE '%:laid' AND (${kinds.map(() => "key LIKE ?").join(" OR ")})`,

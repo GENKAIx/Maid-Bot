@@ -66,6 +66,8 @@ test("«Тариф»: что показать и какие кнопки на к
   const owner = planView(a({ plan: "owner" }));
   assert.equal(owner.title, "Владелец");
   assert.ok(!owner.pay && !owner.cancel);
+  assert.doesNotMatch(owner.text, /без ограничений/, "с Б-06 у владельца есть частота и дневной потолок");
+  assert.match(owner.text, /дневной потолок/);
   const friend = planView(a({ plan: "friend" }));
   assert.ok(/навсегда/.test(friend.text) && !friend.pay && !friend.cancel);
 

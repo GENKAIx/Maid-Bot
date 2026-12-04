@@ -20,6 +20,7 @@ const DEF: TariffValues = {
   giftDayUsd: 0.3, giftCalls: 60, giftDraws: 3, giftVoiceMin: 10,
   limitText: "На сегодня мои силы кончились — продолжу завтра утром. Хотите больше — в подписке лимит выше.",
   paidLimitText: "На сегодня мои силы кончились — продолжу завтра утром.",
+  friendDayUsd: 5, friendDraws: 50,
 };
 const none = { people: 0, spenders: 0, avg_month_usd: null, worst_month_usd: null, worst_day_usd: null, capped_days: 0 };
 const DATA: TariffsData = {
@@ -89,6 +90,18 @@ test("«Тарифы»: карточки с полями и единицами, 
   assert.match(html, /Проба в среднем стоит<\/span><b class="adm-num ">—<\/b>/, "у пробы данных нет — «—»");
   assert.ok(!html.includes("Не применено"), "без изменений плашки нет");
   assert.ok(!html.includes("Регистраций в час"), "общие потолки — в своём разделе");
+});
+
+test("«Друзья и владелец» (решение 62): картинки и денежный предохранитель с пояснением; правка подписана в плашке и истории", () => {
+  const html = page("plans");
+  const card = html.slice(html.indexOf("Друзья и владелец"));
+  for (const s of ["утёкшего входа", "Картинок в день", "Денежный предохранитель", "Запросы и голос у них не считаются", "Сколько $ за 1 ⭐"]) assert.ok(card.includes(s), s);
+  assert.ok(!html.includes("Без лимитов"), "старой надписи «без лимитов» нет");
+  assert.equal(changeText({ key: "friendDraws", from: 50, to: 100 }), "Друзья и владелец: картинок в день: 50 шт. → 100 шт.");
+  assert.equal(changeText({ key: "friendDayUsd", from: 5, to: 3 }), "Друзья и владелец: денежный предохранитель: 5 $/день → 3 $/день");
+  assert.match(fromInput("friendDayUsd", "0").error!, /не меньше 0.01/, "денежный потолок 0 нельзя — как у тарифов");
+  assert.ok(page("plans", { friendDraws: 100 }).includes("Не применено: 1"));
+  assert.ok(page("caps").includes("одна на всех: проба, подписка, подарок, друзья и владелец"), "частота — общая");
 });
 
 test("плашка изменений: что поменялось, причина, «Применить» выключено без причины; ошибка в поле — применить нельзя", () => {

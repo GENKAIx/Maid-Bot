@@ -67,10 +67,10 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await store.driver.exec("ALTER TABLE users DROP COLUMN plan; ALTER TABLE users DROP COLUMN access_until; ALTER TABLE users DROP COLUMN tg_user_id;" +
       " ALTER TABLE users DROP COLUMN sub_charge_id; ALTER TABLE users DROP COLUMN sub_canceled; DROP TABLE payments; ALTER TABLE users DROP COLUMN trial_len_days; ALTER TABLE users DROP COLUMN frozen_at; ALTER TABLE admin_log DROP COLUMN reason;");
     // Шаг 39 (habits.finished_at) и шаг 41 (users.is_test) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at;");
     await store.kvSet("schema_version", "26");
     const again = await Store.over(store.driver);
-    assert.equal(await again.kvGet("schema_version"), "52");
+    assert.equal(await again.kvGet("schema_version"), "53");
     const was = (await again.user(old.id))!;
     assert.deepEqual([was.plan, was.access_until, Number(was.sub_canceled), was.name], ["friend", null, 0, "Старый"]);
     assert.equal(accessOf(was, new Date(), []).ok, true);
@@ -83,10 +83,10 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
   });
 }
 
-test("частота окном и денежный потолок: 3 подряд проходят, сверх окна — rate; потолок пробы — по расходу дня; друг — без ограничений", async () => {
+test("частота окном и денежный потолок: 3 подряд проходят, сверх окна — rate; потолок пробы — по расходу дня; друг — та же частота и свой потолок", async () => {
   const store = await Store.open(":memory:");
   let t = Date.parse("2026-11-24T12:00:00Z");
-  const gate = new AiGate(store, { owners: () => [OWNER], clock: () => new Date(t), burst: 3, windowMs: 60_000, trialDayUsd: 0.3, paidDayUsd: 1.5 });
+  const gate = new AiGate(store, { owners: () => [OWNER], clock: () => new Date(t), burst: 3, windowMs: 60_000, trialDayUsd: 0.3, paidDayUsd: 1.5, friendDayUsd: 5 });
   const u = await store.createUser({ login: "new", passwordHash: "x", tz: TZ, chatId: "7", plan: "trial", accessUntil: iso(t + 7 * DAY) });
   // Альбом из трёх фото — три обновления в одну секунду: все проходят.
   for (let i = 0; i < 3; i++) assert.equal((await gate.check(u)).ok, true, "сообщение из пачки");
@@ -102,10 +102,16 @@ test("частота окном и денежный потолок: 3 подря
   // Подписка: потолок выше.
   await store.updateUser(u.id, { plan: "paid", access_until: iso(t + 30 * DAY) });
   assert.equal((await gate.check((await store.user(u.id))!)).ok, true);
-  // Друг — ни частоты, ни потолка.
+  // Друг (решение 62, 04.12.2026): частота — как у всех, денежный потолок — свой, щедрый (friendDayUsd).
   const f = await store.createUser({ login: "fr", passwordHash: "x", tz: TZ, chatId: "8", plan: "friend" });
-  await store.addUsage(new Date(t), { kind: "parse", model: "m", input: 1, output: 1, cost: 50, userId: f.id });
-  for (let i = 0; i < 5; i++) assert.equal((await gate.check(f)).ok, true);
+  await store.addUsage(new Date(t), { kind: "parse", model: "m", input: 1, output: 1, cost: 4, userId: f.id });
+  for (let i = 0; i < 3; i++) assert.equal((await gate.check(f)).ok, true, "$4 из $5 — проходит");
+  const ff = await gate.check(f);
+  assert.equal(ff.ok ? "" : ff.why, "rate", "сверх окна — rate, как у пробы");
+  t += 60_000;
+  await store.addUsage(new Date(t), { kind: "parse", model: "m", input: 1, output: 1, cost: 1, userId: f.id });
+  const fm = await gate.check(f);
+  assert.equal(fm.ok ? "" : fm.reason, "day_cap", "$5 за день — потолок друга");
   await store.close();
 });
 

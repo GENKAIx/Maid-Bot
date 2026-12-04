@@ -11,7 +11,8 @@ case "$1 $2" in
   "compose exec")
     [ "${STUB_COPY_FAIL:-0}" = 1 ] && { echo "сбой копии" >&2; exit 1; }
     shift 2; while [ "$1" != maid ]; do shift; done; shift 2; node_in "$@"; exit ;;
-  "compose run") [ "${STUB_COPY_FAIL:-0}" = 1 ] && [ "${STUB_OLD_STATE:-running}" != running ] && { echo "сбой копии" >&2; exit 1; }
+  "compose run") case "$*" in *backup-crypt.ts*) cat > "$STATE/stdin" ;; esac   # restore.sh: ключ приходит на stdin
+    [ "${STUB_COPY_FAIL:-0}" = 1 ] && [ "${STUB_OLD_STATE:-running}" != running ] && { echo "сбой копии" >&2; exit 1; }
     shift 2; while [ "$1" != maid ]; do shift; done; shift
     # Номер схемы (откат deploy.sh) — настоящий node; restore.sh (проверка снимка, замена файла) — только в журнал.
     if [ "$1" = --no-warnings ]; then node_in "$@"; exit; fi; exit 0 ;;

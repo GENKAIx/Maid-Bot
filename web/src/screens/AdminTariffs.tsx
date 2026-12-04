@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import { ApiError, post } from "../api";
 import {
-  CAP_GROUPS, changeText, fromInput, LIMIT_TEXTS, money, PART_KEYS, paidRevenue, PLAN_CARDS, PLAN_EXTRA, TARIFF_KEYS, TARIFF_SOURCES, tariffDiff,
+  CAP_GROUPS, changeText, FRIEND_FIELDS, fromInput, LIMIT_TEXTS, money, PART_KEYS, paidRevenue, PLAN_CARDS, PLAN_EXTRA, TARIFF_KEYS, TARIFF_SOURCES, tariffDiff,
   tariffValueText, tariffWarnings, toInput, undoPreview, unitMoney, type PlanEconomy, type TariffField, type TariffKey, type TariffPart, type TariffsData,
   type TariffValue, type TariffValues,
 } from "../tariffs";
@@ -194,8 +194,11 @@ function Plans({ d, data, field }: { d: TariffValues; data: TariffsData; field: 
       </div>
       <div className="adm-tf-card adm-tf-wide">
         <h3>Друзья и владелец</h3>
-        <p className="adm-muted adm-small">Без лимитов и без оплаты — так в коде; ручек здесь нет специально.</p>
-        <div className="adm-tf-fields">{PLAN_EXTRA.map(field)}</div>
+        <p className="adm-muted adm-small">
+          Бесплатно, но со страховкой на случай утёкшего входа или зациклившегося скрипта: частота ИИ — как у всех («Общие потолки»),
+          картинки и деньги в день — не больше чисел ниже. Запросы и голос у них не считаются. Упёрлись — тот же ответ, что у остальных.
+        </p>
+        <div className="adm-tf-fields">{FRIEND_FIELDS.map(field)}{PLAN_EXTRA.map(field)}</div>
       </div>
       <details className="adm-tf-defs">
         <summary>Как считаются цифры</summary>
@@ -205,7 +208,7 @@ function Plans({ d, data, field }: { d: TariffValues; data: TariffsData; field: 
           <dt>Худший человек</dt><dd>самый большой расход одного человека за эти 30 дней; худший день — самый дорогой день одного человека.</dd>
           <dt>Дней у потолка</dt><dd>сколько раз человек за день дошёл до своего денежного предохранителя (по нынешнему).</dd>
           <dt>Дней у лимита шт.</dt><dd>сколько раз человек за день выбрал целиком хоть один лимит в штуках (запросы, картинки или голос; счётчики ai_quota, по нынешним лимитам).</dd>
-          <dt>Лимиты в штуках</dt><dd>на человека в день, сброс в его полночь (по поясу из настроек). Запрос — одно обращение человека: сообщение, голосовое, фото, /ask, поправка, «Повторить», /summary (внутренние вызовы модели и фоновые повторы не считаются); картинка — один рисунок; голос — секунды записи. 0 — функция на тарифе недоступна. Друзья и владелец — без лимитов.</dd>
+          <dt>Лимиты в штуках</dt><dd>на человека в день, сброс в его полночь (по поясу из настроек). Запрос — одно обращение человека: сообщение, голосовое, фото, /ask, поправка, «Повторить», /summary (внутренние вызовы модели и фоновые повторы не считаются); картинка — один рисунок; голос — секунды записи. 0 — функция на тарифе недоступна. У друзей и владельца считаются только картинки и деньги (карточка «Друзья и владелец»).</dd>
           <dt>Худший случай/день</dt><dd>то же, что «у лимита» в калькуляторе: человек выбирает все лимиты в штуках по средним ценам за 30 дней (запрос {unitMoney(calcP.call)}, картинка {unitMoney(calcP.draw)}, минута голоса {unitMoney(calcP.voiceMin)}), но не больше денежного предохранителя («предохр.»); цены ещё нет — оценка из «Общих потолков» («оценка», не ниже того, что люди уже тратят); запросов 0 — ИИ закрыт, $0.</dd>
           <dt>Нет данных</dt><dd>«—»: людей на плане нет или расхода ещё не было — ничего не выдумываем.</dd>
         </dl>

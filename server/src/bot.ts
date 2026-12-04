@@ -2,10 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
 import { config, ROOT } from "./config.ts";
-import { issueToken, notePresence } from "./auth.ts";
+import { issueToken, notePresence, setPassword, TOKEN_LABEL, tokenHash } from "./auth.ts";
 import { accountsText } from "./accounts.ts";
-import { createInvite, INVITE_DAYS, installerUrl, isMember, redeemInvite, signUp, type Invited } from "./invite.ts";
-import { accessOf, FROZEN_TEXT, isFrozen, RATE_AGAIN, type Access } from "./access.ts";
+import { createInvite, freeLogin, INVITE_DAYS, installerUrl, isMember, redeemInvite, signUp, type Invited } from "./invite.ts";
+import {
+  askNewPassword, newPasswordText, PASSWORD_ASK, passwordKeptText, passwordMark, passwordPrivateText, passwordStaleText, randomPassword,
+  SecretMessages, takePasswordAsk, tokenText, welcomePasswordText,
+} from "./password.ts";
+import { accessOf, FROZEN_TEXT, isFrozen, ownerIds, RATE_AGAIN, type Access } from "./access.ts";
+import { isOwner } from "./admin-account.ts";
+import { aiNote } from "./ai-note.ts";
+import { backupEveryOf, everyText, type BackupEvery } from "./backup.ts";
+import {
+  askText, cancelSelfDelete, requestedText, requestSelfDelete, SELF_DELETE_BUTTON_MS, SELF_DELETE_DAYS, SelfDeleteError,
+} from "./self-delete.ts";
 import { Billing, billingSecret, TERMS_TEXT, type StarsApi } from "./billing.ts";
 import { setSignupsOpen, signupsEnvClosed, signupsOpenNow, tariffs } from "./tariffs.ts";
 import type { Store, User } from "./db.ts";
@@ -21,7 +31,7 @@ import { dayKey, isTime } from "./time.ts";
 import { decideTrait } from "./profile.ts";
 import { youButton } from "./you.ts";
 import { sttReady, transcribe, VOICE_MAX_BYTES, voiceSeconds } from "./voice.ts";
-import { activeModel, asUser, IMAGE_MAX_BYTES, IMAGE_TYPES, isOpenRouter, LITE_MODEL, setLiteModel } from "./llm.ts";
+import { activeModel, asUser, errLine, IMAGE_MAX_BYTES, IMAGE_TYPES, isOpenRouter, LITE_MODEL, setLiteModel } from "./llm.ts";
 import { asksForList, WIDGET_CAPTION, WIDGET_HTML, widgetQuery, widgetState } from "./widget.ts";
 import { countFeature, countPersona } from "./feature-events.ts";
 import { noteActive } from "./server-metrics.ts";
@@ -38,6 +48,9 @@ export function emotionImage(personaId: string, emotion: Emotion): string | null
 
 export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Scheduler | null) {
   const bot = new Bot(config.telegramToken);
+  // Сообщения с паролем и ключом /token бот убирает сам (ревью Б-08, password.ts): через сутки (уборка — index.ts, такт
+  // планировщика) или сразу после входа паролем (api.ts /api/login).
+  const secrets = new SecretMessages(store, (chat, msg) => bot.api.deleteMessage(chat, msg));
   // Оплата (billing.ts): платежи и вопросы о них — админам (ADMIN_CHAT_IDS, пусто — первый из ALLOWED_CHAT_IDS, как в админке сайта).
   const payAdmins = config.adminChatIds.length ? config.adminChatIds : config.allowedChatIds.slice(0, 1);
   const billing = new Billing(store, bot.api satisfies StarsApi, { secret: billingSecret(config.telegramToken), owners: payAdmins });
@@ -176,24 +189,39 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     "Я сама разложу: дневник, планы, задачи, важные даты.\n\n" +
     "/list — список на сегодня с галочками\n/today — сегодня\n/plans — планы\n/tasks — задачи\n/dates — важные даты\n/memory — что я помню\n" +
     "/ask текст — просто поговорить\n/undo — отменить последнее\n/summary — итог дня\n/persona — характер\n" +
-    "/habits — привычки на сегодня\n/token — ключ для виджета на айфоне\n" +
-    "/terms — условия и подписка\n/cancel_sub — отменить продление\n/resume_sub — возобновить продление\n/paysupport — вопрос об оплате";
+    "/habits — привычки на сегодня\n/token — ключ для виджета на айфоне\n/password — новый пароль для сайта и программы на ПК\n" +
+    "/terms — условия и подписка\n/cancel_sub — отменить продление\n/resume_sub — возобновить продление\n/paysupport — вопрос об оплате\n" +
+    "/backup — копия записей в Telegram\n/delete_account — удалить аккаунт";
 
-  /** Новая запись (по приглашению или /start): логин и пароль, адрес сервера и установщик, справка. */
+  /** Новая запись (по приглашению или /start): логин, адрес сервера и установщик; пароль — отдельным сообщением, его бот уберёт
+   *  через сутки или после первого входа (ревью Б-08); справка. */
   async function welcome(ctx: Context, got: Invited, gift: boolean) {
     const name = ctx.from?.first_name ?? "";
     const setup = installerUrl(config.desktopDir, config.publicUrl);
     await ctx.reply(
       `Добро пожаловать${name ? `, ${esc(name)}` : ""}! ✨\n\n` +
         (gift ? `🎁 Вам подарок — полный доступ до ${dmy(got.until)}.\n\n`
+          // Аккаунт этого Telegram удаляли сам — проба уже была (invite.ts trialUsedKey).
+          : got.noTrial ? `Пробный период для этого Telegram уже был, поэтому сейчас без него: всё без ИИ бесплатно, с ИИ — подписка ⭐${price()} в месяц. Условия — /terms.\n\n`
           : `Первые ${tariffs().trialDays} дней — полный доступ бесплатно (до ${dmy(got.until)}), потом — подписка ⭐${price()} в месяц. Условия — /terms.\n\n`) +
+        // Кому уходят записи (ревью Б-07, решение 62): сервисы — из настроек сервера (ai-note.ts).
+        `${aiNote("welcome")}\n\n` +
         (setup ? `<b>Программа для ПК:</b> <a href="${esc(setup)}">скачать установщик</a>\n` : "") +
         "При первом запуске впишите адрес сервера, потом войдите логином и паролем — так же и на сайте.\n\n" +
-        `Адрес сервера: <code>${esc(config.publicUrl)}</code>\nЛогин: <code>${esc(got.login ?? "")}</code>\nПароль: <code>${esc(got.password ?? "")}</code>\n` +
-        "Пароль никому не показывайте.",
+        `Адрес сервера: <code>${esc(config.publicUrl)}</code>\nЛогин: <code>${esc(got.login ?? "")}</code>\n` +
+        "Пароль пришлю следующим сообщением.",
       { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
     );
+    if (got.password) await sendPassword(ctx, got.user, welcomePasswordText(got.user, esc(got.password)));
     await ctx.reply(HELP);
+  }
+  /** Сообщение с паролем: отправить и запомнить для уборки (password.ts SecretMessages). Хвост хеша — какой пароль в сообщении:
+   *  сменят — сообщение уберётся сразу. */
+  async function sendPassword(ctx: Context, u: User, text: string) {
+    const m = await ctx.reply(text, { parse_mode: "HTML" });
+    const ph = passwordMark((await store.user(u.id))?.password_hash);
+    await secrets.add({ user: u.id, chat: String(m.chat.id), msg: m.message_id, at: Date.now(), kind: "password", ph })
+      .catch((e) => console.error("[secret msg] не запомнила сообщение с паролем:", (e as Error)?.message ?? e));
   }
 
   // Приглашение (/start <код>) — подарок на giftDays дней (тарифы): новому — запись, у кого запись есть — продление срока.
@@ -232,11 +260,13 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
   // Замороженный аккаунт (admin-account.ts): на любое сообщение — один ответ FROZEN_TEXT, на кнопку — то же всплывающим окном;
   // ничего не разбирается и не записывается, данные остаются. /terms и /paysupport стоят выше фильтра — работают и замороженному;
   // /cancel_sub пропускается: остановить списания звёзд человек может и в заморозке (возобновить — /resume_sub — только после неё).
+  // /delete_account и его кнопки (acct:…) — тоже: удалить свои данные можно и в заморозке (ревью Б-20).
   bot.use(async (ctx, next) => {
     const chat = String(ctx.chat?.id ?? "");
     const u = chat ? await store.userByChat(chat) : undefined;
     if (!u || !isFrozen(u)) return next();
-    if (/^\/cancel_sub(?:@\w+)?(?:\s|$)/.test(ctx.message?.text ?? "")) return next();
+    if (/^\/(?:cancel_sub|delete_account)(?:@\w+)?(?:\s|$)/.test(ctx.message?.text ?? "")) return next();
+    if (/^acct:/.test(ctx.callbackQuery?.data ?? "")) return next();
     if (ctx.callbackQuery) return void (await ctx.answerCallbackQuery({ text: FROZEN_TEXT, show_alert: true }).catch(() => {}));
     if (ctx.message && ctx.chat?.type === "private") await ctx.reply(FROZEN_TEXT);
   });
@@ -478,11 +508,124 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     await ctx.reply("Какой мне быть?", { reply_markup: kb });
   });
 
+  // Ключ для виджета на айфоне (ревью Б-08): один на человека. Новый /token закрывает прежний ключ /token (входы с меткой
+  // TOKEN_LABEL; виден и закрывается в «Настройках → Вход и устройства» как «Виджет на айфоне»), прежнее сообщение с ключом
+  // убирается сразу, новое — через сутки или как только ключ закроют.
   bot.command("token", async (ctx) => {
     const u = await userOf(ctx);
     if (!u) return;
-    const token = await issueToken(store, u.id, "telegram /token");
-    await ctx.reply(`Ключ для виджета на айфоне (никому не показывайте):\n<code>${token}</code>`, { parse_mode: "HTML" });
+    const old = (await store.sessionsOf(u.id)).filter((s) => s.label === TOKEN_LABEL);
+    for (const s of old) await store.dropSessionOf(u.id, s.id);
+    await secrets.drop(u.id, "token").catch((e) => console.error("[secret msg]", (e as Error)?.message ?? e));
+    const token = await issueToken(store, u.id, TOKEN_LABEL);
+    const m = await ctx.reply(tokenText(u, token, old.length), { parse_mode: "HTML" });
+    await secrets.add({ user: u.id, chat: String(m.chat.id), msg: m.message_id, at: Date.now(), kind: "token", sid: tokenHash(token).slice(0, 16) })
+      .catch((e) => console.error("[secret msg] не запомнила сообщение с ключом:", (e as Error)?.message ?? e));
+  });
+
+  // «Забыл пароль» (ревью Б-09, 04.12.2026): /password — новый пароль для сайта и программы на ПК. Только в личке и после вопроса
+  // с кнопкой: случайная команда не закрывает входы. Кнопка одноразовая и живёт PASSWORD_ASK_MS (password.ts): старая ничего не
+  // меняет. Новый пароль закрывает все входы человека (auth.ts setPassword); прежние сообщения с паролем убираются сразу, новое —
+  // через сутки или после первого входа. Нет логина (владелец из ALLOWED_CHAT_IDS) — выдаётся, как при регистрации.
+  bot.command("password", async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u) return;
+    if (ctx.chat.type !== "private") return void (await ctx.reply(passwordPrivateText(u)));
+    const nonce = await askNewPassword(store, u.id);
+    await ctx.reply(PASSWORD_ASK, { reply_markup: new InlineKeyboard().text("✅ Новый пароль", `pw:${nonce}:y`).text("✖ Не надо", `pw:${nonce}:n`) });
+  });
+  bot.callbackQuery(/^pw:([\w-]{4,16}):(y|n)$/, async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u || ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
+    const [, nonce, yes] = ctx.match;
+    await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+    const fresh = await takePasswordAsk(store, u.id, nonce);
+    if (yes === "n") return void (await ctx.answerCallbackQuery({ text: passwordKeptText }));
+    if (!fresh) return void (await ctx.answerCallbackQuery({ text: passwordStaleText(u), show_alert: true }));
+    const me = (await store.user(u.id)) ?? u;
+    let login = me.login;
+    if (!login) {
+      login = await freeLogin(store, ctx.from?.username);
+      await store.updateUser(u.id, { login });
+    }
+    const password = randomPassword();
+    await setPassword(store, u.id, password);
+    await secrets.drop(u.id, "password").catch((e) => console.error("[secret msg]", (e as Error)?.message ?? e));
+    await sendPassword(ctx, me, newPasswordText(me, esc(login), esc(password)));
+    await ctx.answerCallbackQuery({ text: "Новый пароль ниже." }).catch(() => {});
+  });
+
+  // Копия записей в Telegram (ревью Б-21, backup.ts): как часто — никогда, раз в неделю (в ночь на понедельник), каждый день.
+  // Кнопки ставят выбранное значение (не переключают): старая кнопка не перевернёт выбор, сделанный на сайте.
+  const BACKUP_CHOICES: [BackupEvery, string][] = [["never", "Никогда"], ["week", "Раз в неделю"], ["day", "Каждый день"]];
+  const backupMenu = (u: User) => {
+    const e = backupEveryOf(u);
+    const kb = new InlineKeyboard();
+    for (const [id, name] of BACKUP_CHOICES) kb.text(`${id === e ? "● " : ""}${name}`, `bk:${id}`);
+    return {
+      text: `${e === "never" ? "Копию записей в Telegram сейчас не присылаю." : `Копию записей присылаю ${everyText(e)}.`} ` +
+        "В файле все записи, кроме удалённых. Как часто присылать?",
+      kb,
+    };
+  };
+  bot.command("backup", async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u) return;
+    const m = backupMenu((await store.user(u.id)) ?? u);
+    await ctx.reply(m.text, { reply_markup: m.kb });
+  });
+  bot.callbackQuery(/^bk:(never|week|day)$/, async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u) return ctx.answerCallbackQuery();
+    const e = ctx.match[1] as BackupEvery;
+    await store.updateUser(u.id, { backup_every: e });
+    const m = backupMenu((await store.user(u.id)) ?? u);
+    await ctx.answerCallbackQuery({ text: e === "never" ? "Больше не присылаю." : `Буду присылать ${everyText(e)}.` });
+    await ctx.editMessageText(m.text, { reply_markup: m.kb }).catch(() => {});
+  });
+
+  // Удалить свой аккаунт (ревью Б-20, self-delete.ts): вопрос с кнопкой «Удалить через 7 дней» — она одноразовая и живёт
+  // SELF_DELETE_BUTTON_MS (старая не назначит удаление, которое отменили где-то ещё); назначено — срок и «Отменить удаление».
+  // Только в личке. Письма из бота нет: ответ и так здесь.
+  const keepKb = () => new InlineKeyboard().text("↩ Отменить удаление", "acct:keep");
+  bot.command("delete_account", async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u) return;
+    if (ctx.chat.type !== "private") return void (await ctx.reply("Удалить аккаунт можно только в личной переписке со мной."));
+    const me = (await store.user(u.id)) ?? u;
+    if (me.delete_at) return void (await ctx.reply(requestedText(me, me.delete_at), { reply_markup: keepKb() }));
+    if (isOwner(me, ownerIds())) return void (await ctx.reply("Аккаунт владельца и админа так не удалить."));
+    const stamp = Date.now().toString(36);
+    await ctx.reply(askText(me), {
+      reply_markup: new InlineKeyboard().text(`🗑 Удалить через ${SELF_DELETE_DAYS} дней`, `acct:del:${stamp}`).text("✖ Не надо", "acct:no"),
+    });
+  });
+  bot.callbackQuery(/^acct:(?:del:([0-9a-z]{6,12})|keep|no)$/, async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u || ctx.chat?.type !== "private") return ctx.answerCallbackQuery();
+    const data = ctx.callbackQuery.data;
+    const done = async (text: string, keep = false) => {
+      await ctx.answerCallbackQuery().catch(() => {});
+      await ctx.editMessageText(text, { reply_markup: keep ? keepKb() : undefined }).catch(() => {});
+    };
+    if (data === "acct:no") return done("Хорошо, аккаунт остаётся.");
+    const sd = { store };
+    if (data === "acct:keep") return done((await cancelSelfDelete(sd, u)).text);
+    const stamp = ctx.match[1];
+    const at = parseInt(stamp, 36);
+    // Кнопка старая (или уже нажата) — ничего не назначаем: спросить заново.
+    if (!(Date.now() - at <= SELF_DELETE_BUTTON_MS && Date.now() >= at - 60_000) || !(await store.once(`selfdel:${u.id}:btn:${stamp}`))) {
+      await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+      const again = (u.persona || "strict") === "strict" ? "Напишите /delete_account ещё раз." : "Напиши /delete_account ещё раз.";
+      return void (await ctx.answerCallbackQuery({ text: `Кнопка устарела. ${again}`, show_alert: true }).catch(() => {}));
+    }
+    try {
+      const r = await requestSelfDelete(sd, (await store.user(u.id)) ?? u);
+      return done(r.text, true);
+    } catch (e) {
+      if (e instanceof SelfDeleteError) return done(e.message);
+      throw e;
+    }
   });
 
   /** Ряды кнопок → клавиатура Telegram. */
@@ -688,7 +831,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
         heard = await transcribe(Buffer.from(await res.arrayBuffer()), media.mime_type ?? "audio/ogg");
       } catch (e) {
         if (v?.ok) await pipeline.gate?.refund(u, v.taken);
-        console.error("[bot] voice", e);
+        console.error("[bot] voice", errLine(e));
         return void (await ctx.reply("Не получилось распознать голосовое, попробуй ещё раз."));
       }
       if (!heard) return void (await ctx.reply("Ничего не расслышала."));
@@ -753,10 +896,13 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
   }
 
   /** Файл в чат (резервная копия). */
-  const sendFile = async (u: User, name: string, data: Buffer, caption: string) => {
-    if (!u.chat_id) return;
-    await bot.api.sendDocument(u.chat_id, new InputFile(data, name), { caption });
+  /** Файл человеку (копия записей, копия базы владельцу); silent — без звука (ночная копия записей, backup.ts). */
+  /** Файл в чат человека. Номер сообщения — чтобы бот мог его потом убрать (ночная копия базы, index.ts). */
+  const sendFile = async (u: User, name: string, data: Buffer, caption: string, o: { silent?: boolean } = {}): Promise<number | undefined> => {
+    if (!u.chat_id) return undefined;
+    const m = await bot.api.sendDocument(u.chat_id, new InputFile(data, name), { caption, ...(o.silent ? { disable_notification: true } : {}) });
+    return m?.message_id;
   };
 
-  return { bot, send, sendFile, billing };
+  return { bot, send, sendFile, billing, secrets };
 }

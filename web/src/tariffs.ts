@@ -5,12 +5,14 @@
 // подсказка под полем и 400 сервера говорят одно и то же.
 // Этап 2 (24.11.2026): лимиты в штуках на человека в день (запросы к ИИ, картинки, минуты голоса), подарок по /invite — свой тариф,
 // тексты при упоре в лимит (поля-строки kind text). Тариф «Плюс» — потом.
+// Решение 62 (04.12.2026): у друзей и владельца — страховка, карточка «Друзья и владелец»: денежный потолок и картинки в день
+// (friendDayUsd, friendDraws); частота ИИ — общая для всех.
 
 export type TariffKey =
   | "price" | "trialDays" | "giftDays" | "signupsOpen" | "signupsPerHour" | "signupsPerDay" | "aiBurst" | "aiWindowMs"
   | "trialDayUsd" | "paidDayUsd" | "trialPoolDayUsd" | "unpricedDrawUsd" | "unpricedVoiceUsd" | "unpricedOtherUsd" | "starUsd"
   | "trialCalls" | "trialDraws" | "trialVoiceMin" | "paidCalls" | "paidDraws" | "paidVoiceMin"
-  | "giftDayUsd" | "giftCalls" | "giftDraws" | "giftVoiceMin" | "limitText" | "paidLimitText";
+  | "giftDayUsd" | "giftCalls" | "giftDraws" | "giftVoiceMin" | "limitText" | "paidLimitText" | "friendDayUsd" | "friendDraws";
 export type TariffTextKey = "limitText" | "paidLimitText";
 export type TariffValue = number | boolean | string;
 export type TariffValues = { [K in TariffKey]: K extends "signupsOpen" ? boolean : K extends TariffTextKey ? string : number };
@@ -46,6 +48,9 @@ export const TARIFF_SPEC: Record<TariffKey, TariffSpec> = {
   giftVoiceMin: { kind: "int", min: 0, max: 100_000 },
   limitText: { kind: "text", min: 1, max: 300 },
   paidLimitText: { kind: "text", min: 1, max: 300 },
+  // Друзья и владелец: страховка на утёкший вход или зациклившийся скрипт; запросы и голос у них не считаются.
+  friendDayUsd: { kind: "num", min: 0.01, max: 100 },
+  friendDraws: { kind: "int", min: 0, max: 100_000 },
 };
 export const isTextKey = (k: TariffKey): k is TariffTextKey => TARIFF_SPEC[k].kind === "text";
 export const TARIFF_KEYS = Object.keys(TARIFF_SPEC) as TariffKey[];
@@ -143,12 +148,17 @@ export const LIMIT_TEXTS: TariffField[] = [
   { key: "limitText", title: "Проба и подарок", unit: "", hint: "с выходом — подпиской", step: 0 },
   { key: "paidLimitText", title: "Подписка", unit: "", hint: "без фразы про подписку — она уже есть", step: 0 },
 ];
+/** Карточка «Друзья и владелец» (решение 62): бесплатно, но со страховкой — картинки и деньги в день; частота — общая. */
+export const FRIEND_FIELDS: TariffField[] = [
+  { key: "friendDraws", title: "Картинок в день", unit: "шт.", hint: "на человека, сброс в его полночь; 0 — рисовать нельзя", step: 5 },
+  { key: "friendDayUsd", title: "Денежный предохранитель", unit: "$/день", hint: "на человека за день UTC (llm_usage); обычной жизнью не достать — на случай утёкшего входа или зациклившегося скрипта", step: 1 },
+];
 /** Внизу «Тарифов»: курс звезды для экономики и аналитики. */
 export const PLAN_EXTRA: TariffField[] = [
   { key: "starUsd", title: "Сколько $ за 1 ⭐", unit: "$", hint: "оценка после комиссий — только для экономики и аналитики, людям не видна", step: 0.001 },
 ];
 
-/** «Общие потолки»: защита всего сервера и одна частота ИИ на пробу и подписку. */
+/** «Общие потолки»: защита всего сервера и одна частота ИИ на всех (с 04.12.2026 — и на друзей с владельцем, решение 62). */
 export const CAP_GROUPS: { title: string; hint: string; fields: TariffField[] }[] = [
   {
     title: "Регистрация", hint: "незнакомцы по /start без приглашения; /signups off|on в боте — тот же выключатель",
@@ -158,7 +168,7 @@ export const CAP_GROUPS: { title: string; hint: string; fields: TariffField[] }[
     ],
   },
   {
-    title: "Частота ИИ", hint: "одна на пробу и подписку; друзьям и владельцу — без ограничения",
+    title: "Частота ИИ", hint: "одна на всех: проба, подписка, подарок, друзья и владелец",
     fields: [
       { key: "aiBurst", title: "Вызовов за окно", unit: "шт.", step: 1 },
       { key: "aiWindowMs", title: "Окно частоты", unit: "с", hint: "за сколько секунд считаются вызовы", step: 10, scale: 1000 },
@@ -177,11 +187,11 @@ export const CAP_GROUPS: { title: string; hint: string; fields: TariffField[] }[
 
 /** Какие поля в каком разделе (выключатель регистрации — в «Общих потолках»). */
 export const PART_KEYS: Record<TariffPart, TariffKey[]> = {
-  plans: [...PLAN_CARDS.flatMap((c) => c.fields.map((f) => f.key)), ...PLAN_EXTRA.map((f) => f.key)],
+  plans: [...PLAN_CARDS.flatMap((c) => c.fields.map((f) => f.key)), ...FRIEND_FIELDS.map((f) => f.key), ...PLAN_EXTRA.map((f) => f.key)],
   caps: ["signupsOpen", ...CAP_GROUPS.flatMap((g) => g.fields.map((f) => f.key)), ...LIMIT_TEXTS.map((f) => f.key)],
 };
 
-const FIELD_OF = new Map<TariffKey, TariffField>([...PLAN_CARDS.flatMap((c) => c.fields), ...PLAN_EXTRA, ...CAP_GROUPS.flatMap((g) => g.fields), ...LIMIT_TEXTS].map((f) => [f.key, f]));
+const FIELD_OF = new Map<TariffKey, TariffField>([...PLAN_CARDS.flatMap((c) => c.fields), ...FRIEND_FIELDS, ...PLAN_EXTRA, ...CAP_GROUPS.flatMap((g) => g.fields), ...LIMIT_TEXTS].map((f) => [f.key, f]));
 export const fieldOf = (k: TariffKey): TariffField | undefined => FIELD_OF.get(k);
 
 /** Число сервера → текст поля (окно — в секундах); текст — как есть. */
@@ -212,7 +222,7 @@ export function tariffDiff(draft: TariffValues, applied: TariffValues, keys: Tar
 const TITLES: Partial<Record<TariffKey, string>> = { signupsOpen: "Регистрация новых", limitText: "Текст при упоре в лимит (проба и подарок)", paidLimitText: "Текст при упоре в лимит (подписка)" };
 /** Подпись поля для плашки и истории: «Подписка: цена», «Окно частоты». */
 export function tariffTitle(k: TariffKey): string {
-  const card = PLAN_CARDS.find((c) => c.fields.some((f) => f.key === k));
+  const card = PLAN_CARDS.find((c) => c.fields.some((f) => f.key === k)) ?? (FRIEND_FIELDS.some((f) => f.key === k) ? { title: "Друзья и владелец" } : undefined);
   const f = fieldOf(k);
   return TITLES[k] ?? (card ? `${card.title}: ${f!.title.toLowerCase()}` : f?.title ?? k);
 }

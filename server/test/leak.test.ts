@@ -12,6 +12,7 @@ import { callLlm, httpError, type LlmCall } from "../src/llm.ts";
 import { CHAT_FAILED, Pipeline } from "../src/pipeline.ts";
 
 // Тело ответа провайдера (модель, голос) не попадает ни в messages.reply, ни в ответы API: там код сбоя или своя фраза.
+// И в журнал сервера тоже (ревью Б-28): там код и поле message провайдера, остальное тело (flagged_input и т. п.) — нет.
 
 const SECRET = "SECRET-provider-body-7f3a";
 const BACKENDS: Record<string, () => Promise<Store>> = {
@@ -24,11 +25,14 @@ const BACKENDS: Record<string, () => Promise<Store>> = {
 const replies = (store: Store) =>
   (store as any).all("SELECT id, state, reply FROM messages ORDER BY id") as Promise<{ id: number; state: string; reply: string | null }[]>;
 
-test("провайдер отвечает ошибкой с телом: в базе и в ответах API — только код", async () => {
-  // Подставной провайдер: модель и распознавание отвечают 400 с «секретным» телом.
+test("провайдер отвечает ошибкой с телом: в базе, в ответах API и в журнале — только код и причина", async () => {
+  // Подставной провайдер: модель и распознавание отвечают 400 с «секретным» телом (у модели — в поле рядом с message).
   const fake = http.createServer((req, res) => {
     req.resume();
-    req.on("end", () => { res.statusCode = 400; res.end(`{"error":"${SECRET}"}`); });
+    req.on("end", () => {
+      res.statusCode = 400;
+      res.end(req.url?.includes("audio") ? `{"error":"${SECRET}"}` : `{"error":{"message":"Input was flagged","metadata":{"flagged_input":"${SECRET}"}}}`);
+    });
   }).listen(0);
   const url = `http://127.0.0.1:${(fake.address() as AddressInfo).port}/v1`;
   const savedLlm = { ...config.llm };
@@ -36,8 +40,8 @@ test("провайдер отвечает ошибкой с телом: в ба�
   Object.assign(config.llm, { baseUrl: url, apiKey: "test-llm", model: "test-model" });
   Object.assign(config.stt, { baseUrl: url, apiKey: "test-stt", model: "whisper-1" });
   const errs: unknown[] = [];
-  const quiet = console.error;
-  console.error = (...a: unknown[]) => void errs.push(a);
+  const quiet = { error: console.error, warn: console.warn, log: console.log };
+  console.error = console.warn = console.log = (...a: unknown[]) => void errs.push(a);
 
   const store = await Store.open(":memory:");
   const u = await store.ensureUser("100", "Тест", "Europe/Moscow");
@@ -68,10 +72,12 @@ test("провайдер отвечает ошибкой с телом: в ба�
     const again = await post(`/api/messages/${rows[0].id}/retry`, {}, token);
     assert.ok(!again.text.includes(SECRET), again.text);
     assert.ok(!JSON.stringify(await replies(store)).includes(SECRET));
-    // Журнал сервера тело видит — так и задумано (console.error).
-    assert.ok(errs.some((a) => (a as unknown[]).some((x) => String(x).includes(SECRET))));
+    // Журнал сервера: код и причина провайдера (поле message) есть, тела нет.
+    const log = errs.map((a) => (a as unknown[]).map((x) => (x instanceof Error ? `${x.message}\n${x.stack}` : String(x))).join(" ")).join("\n");
+    assert.match(log, /http_4xx 400 «Input was flagged»/);
+    assert.ok(!log.includes(SECRET), log);
   } finally {
-    console.error = quiet;
+    Object.assign(console, quiet);
     Object.assign(config.llm, savedLlm);
     Object.assign(config.stt, savedStt);
     server.close();
@@ -116,10 +122,10 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     // Столбцы шага 27 (платный доступ) — убрать: миграция с шага 24 добавит их снова.
     await store.driver.exec("ALTER TABLE users DROP COLUMN plan; ALTER TABLE users DROP COLUMN access_until; ALTER TABLE users DROP COLUMN tg_user_id; ALTER TABLE users DROP COLUMN sub_charge_id; ALTER TABLE users DROP COLUMN sub_canceled; ALTER TABLE users DROP COLUMN trial_len_days; ALTER TABLE users DROP COLUMN frozen_at; ALTER TABLE admin_log DROP COLUMN reason;");
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at;");
     await store.kvSet("schema_version", "24");
     const again = await Store.over(store.driver);
-    assert.equal(await again.kvGet("schema_version"), "52");
+    assert.equal(await again.kvGet("schema_version"), "53");
     assert.deepEqual((await replies(again)).map((r) => r.reply), ["other", `${CHAT_FAILED}other`, "Записала."]);
     await again.close();
   });

@@ -1,5 +1,5 @@
 import { config } from "./config.ts";
-import { llmErrorCode, reportCall, reportUsage, usageCost } from "./llm.ts";
+import { llmErrorCode, providerReason, reportCall, reportUsage, usageCost } from "./llm.ts";
 
 // Распознавание речи: OpenAI-совместимый /audio/transcriptions (OpenAI, Groq, локальный whisper-сервер).
 // По умолчанию — тот же адрес и ключ, что у LLM; свой задаётся STT_BASE_URL / STT_API_KEY / STT_MODEL.
@@ -52,8 +52,12 @@ export async function transcribe(audio: Buffer, mime: string): Promise<string> {
         body: form,
         signal: AbortSignal.timeout(60_000),
       });
-      if (res.status === 429 || res.status >= 500) throw Object.assign(new Error(`распознавание ${res.status}: ${await res.text()}`), { status: res.status });
-      if (!res.ok) throw Object.assign(new Error(`распознавание ${res.status}: ${(await res.text()).slice(0, 300)}`), { status: res.status, fatal: true });
+      // В тексте ошибки — код и причина провайдера до 100 знаков (providerReason), без тела ответа: он идёт в журнал (ревью Б-28).
+      if (!res.ok) {
+        const reason = providerReason(await res.text());
+        throw Object.assign(new Error(`распознавание ${res.status}${reason ? `: ${reason}` : ""}`),
+          { status: res.status, reason, ...(res.status === 429 || res.status >= 500 ? {} : { fatal: true }) });
+      }
       // usage есть не у всех: OpenAI — токены (input_tokens) или секунды, OpenRouter ещё и цену (cost).
       const data = (await res.json()) as { text?: string; usage?: { input_tokens?: number; output_tokens?: number; cost?: number } };
       const cost = usageCost(data.usage);

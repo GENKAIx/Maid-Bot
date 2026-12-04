@@ -267,6 +267,58 @@ test("restore.sh: копия в томе базы (/data/…) — без под�
   }
 });
 
+// Б-13: зашифрованная копия (.sqlite.gz.enc) — ключ только через stdin («-»), расшифровка в контейнере во временный файл тома,
+// проверка и подмена — с него, временный файл стирается; без «-» — отказ до любых действий. Сжатая (.sqlite.gz) — распаковка.
+test("restore.sh: зашифрованная копия — ключ через stdin во временный файл тома, проверка с него, временный стирается; без ключа — отказ", { skip }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "maid-restore-"));
+  try {
+    const bin = path.join(root, "bin"), state = path.join(root, "state");
+    for (const d of [bin, state]) fs.mkdirSync(d);
+    for (const name of ["docker", "sleep"]) put(path.join(STUBS, name), path.join(bin, name));
+    put(path.join(DEPLOY, "restore.sh"), path.join(root, "restore.sh"));
+    fs.writeFileSync(path.join(root, "copy.sqlite.gz.enc"), "MAIDENC");
+    fs.writeFileSync(path.join(root, "copy.sqlite.gz"), "");
+    const KEY = "-----BEGIN PRIVATE KEY-----\nтестовый ключ\n-----END PRIVATE KEY-----\n";
+    const run = (args: string[], input = "") => {
+      fs.rmSync(path.join(state, "calls.log"), { force: true });
+      fs.rmSync(path.join(state, "stdin"), { force: true });
+      const r = spawnSync(BASH!, ["-c", 'PATH="$(cygpath -u "$STUBS" 2>/dev/null || echo "$STUBS"):$PATH"; cd "$MAID_ROOT" && exec bash restore.sh "$@"', "sh", ...args], {
+        env: { ...process.env, STUBS: fwd(bin), STATE: fwd(state), DATA: fwd(root), MAID_ROOT: fwd(root) }, encoding: "utf8", timeout: 30_000, input,
+      });
+      const calls = fs.existsSync(path.join(state, "calls.log")) ? fs.readFileSync(path.join(state, "calls.log"), "utf8") : "";
+      const stdin = fs.existsSync(path.join(state, "stdin")) ? fs.readFileSync(path.join(state, "stdin"), "utf8") : null;
+      return { code: r.status, out: `${r.stdout}${r.stderr}`, calls, stdin };
+    };
+
+    const enc = run(["copy.sqlite.gz.enc", "-"], KEY);
+    assert.equal(enc.code, 0, enc.out);
+    const lines = enc.calls.trim().split("\n");
+    const open = lines.findIndex((l) => /--entrypoint node maid --import tsx server\/src\/backup-crypt\.ts open \/restore\.enc - \/data\/\.restore-\d{8}-\d{6}\.sqlite$/.test(l));
+    assert.ok(open >= 0, enc.calls);
+    assert.match(lines[open], /-v \S*copy\.sqlite\.gz\.enc:\/restore\.enc:ro/);
+    assert.equal(enc.stdin, KEY, "ключ — на stdin расшифровки, не файлом");
+    const tmp = lines[open].match(/(\/data\/\.restore-\d{8}-\d{6}\.sqlite)$/)![1];
+    const check = lines.findIndex((l) => l.endsWith(`server/src/snapshot.ts check ${tmp}`));
+    assert.ok(check > open, "проверка — расшифрованного файла, после расшифровки");
+    assert.doesNotMatch(lines[check], / -v /, "временный файл — в томе базы, без подключения с машины");
+    assert.match(enc.calls, new RegExp(`cp '${tmp.replace(/\./g, "\\.")}' /data/maid\\.sqlite`));
+    assert.equal(lines.at(-1), `compose run --rm --no-deps -T --entrypoint rm maid -f ${tmp}`, "временный файл стирается в конце");
+    assert.ok(!enc.calls.includes("PRIVATE KEY"), "ключа нет в аргументах");
+
+    const gz = run(["copy.sqlite.gz"]);
+    assert.equal(gz.code, 0, gz.out);
+    assert.match(gz.calls, /-v \S*copy\.sqlite\.gz:\/restore\.gz:ro --entrypoint sh maid -c gunzip -c '\/restore\.gz' > '\/data\/\.restore-\d{8}-\d{6}\.sqlite'/);
+    assert.equal(gz.stdin, null);
+
+    const nokey = run(["copy.sqlite.gz.enc"]);
+    assert.equal(nokey.code, 2);
+    assert.match(nokey.out, /Копия зашифрована: нужен закрытый ключ через stdin/);
+    assert.equal(nokey.calls, "", "без ключа — ничего не запускается");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // deploy/harden-ssh.sh (Б-14) сухим прогоном: sshd, systemctl, systemd-run, id, getent, sleep и шаги prepare (useradd, passwd,
 // install, usermod, chown, git) — заглушки, папка настроек sshd и /srv — временные (MAID_SSHD_DIR, MAID_ROOT). Пользователь
 // выкладки — владелец временных файлов (stat %U), чтобы отметка проверки с ПК и файлы /srv были «его»; user — другое имя (чужие файлы).
@@ -462,4 +514,39 @@ test("harden-ssh.sh без шага: prepare → ждёт проверки с П
   assert.match(none.calls, /^usermod -aG docker/m, "prepare прошёл");
   assert.equal(none.conf, null);
   assert.doesNotMatch(none.calls, /sshd|systemctl reload|systemd-run/);
+});
+
+// Б-13, Б-20: deploy/pull-backup.ps1 (копия базы на ПК). ssh и scp — заглушки .cmd в PATH (без сети). Срок 30 дней соблюдается и
+// тогда, когда сервер недоступен (чистка до скачивания); зашифрованная копия сохраняется как .sqlite.gz.enc.
+const PS = process.platform === "win32" ? "powershell.exe" : null;
+const skipPs = !fs.existsSync(path.join(DEPLOY, "pull-backup.ps1")) ? "нет deploy/pull-backup.ps1" : !PS ? "нет Windows PowerShell" : false;
+test("pull-backup.ps1: копии старше 30 дней стираются даже без сервера; зашифрованная копия — .sqlite.gz.enc с проверкой MAIDENC",
+  { skip: skipPs }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "maid-pull-"));
+  try {
+    const bin = path.join(root, "bin"), dest = path.join(root, "dest");
+    for (const d of [bin, dest]) fs.mkdirSync(d);
+    const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+    const oldEnc = `maid-${day(45)}.sqlite.gz.enc`, oldPlain = `maid-${day(31)}.sqlite`, fresh = `maid-${day(3)}.sqlite.gz.enc`;
+    for (const f of [oldEnc, oldPlain, fresh, "чужой.txt"]) fs.writeFileSync(path.join(dest, f), "x");
+    const run = (ok: boolean) => {
+      fs.writeFileSync(path.join(bin, "ssh.cmd"), ok ? "@echo enc\r\n@exit /b 0\r\n" : "@exit /b 255\r\n");
+      fs.writeFileSync(path.join(root, "enc.bin"), "MAIDENC\x01данные");
+      fs.writeFileSync(path.join(bin, "scp.cmd"), `@setlocal\r\n@for %%a in (%*) do @set "last=%%~a"\r\n@copy /y "${path.join(root, "enc.bin")}" "%last%" >nul\r\n@exit /b 0\r\n`);
+      return spawnSync(PS!, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(DEPLOY, "pull-backup.ps1"),
+        "-Dest", dest, "-Server", "u@example.invalid", "-Key", path.join(root, "k")], {
+        env: { ...process.env, PATH: `${bin};${process.env.PATH}` }, encoding: "utf8", timeout: 60_000,
+      });
+    };
+    const down = run(false);
+    assert.notEqual(down.status, 0, "сервер недоступен — ошибка");
+    assert.deepEqual(fs.readdirSync(dest).sort(), [fresh, "чужой.txt"].sort(), "старые стёрты до скачивания");
+    const up = run(true);
+    assert.equal(up.status, 0, `${up.stdout}${up.stderr}`);
+    const today = fs.readdirSync(dest).filter((f) => f.endsWith(".sqlite.gz.enc") && f !== fresh);
+    assert.equal(today.length, 1, fs.readdirSync(dest).join(","));
+    assert.equal(fs.readFileSync(path.join(dest, today[0]), "latin1").slice(0, 7), "MAIDENC");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

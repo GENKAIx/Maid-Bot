@@ -2,7 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { MarkRow, Message, ProposalRow, Store, Table, User } from "./db.ts";
 import type { LlmCall, Picture } from "./llm.ts";
 import type { DrawCall } from "./draw.ts";
-import { asUser, extractJson, llmErrorCode } from "./llm.ts";
+import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
+import { droppedLine } from "./log-redact.ts";
 import { buildPrompt, normalize, type Parsed, type Section } from "./parse.ts";
 import { finishPatch, habitBefore, habitsOfDay, isAutoMinus, markClosed, markRefusal, perDayOf, reopenPatch, scheduleText } from "./habits.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
@@ -554,19 +555,20 @@ export class Pipeline {
         json = extractJson(raw);
       } catch {
         // Модель иногда отвечает словами вместо JSON — один раз переспрашиваем, только потом это сбой.
-        console.warn("[parse] без JSON, переспрашиваю:", raw.slice(0, 200));
+        // В журнал — только длина ответа и номер сообщения: в ответе модели часто пересказ слов человека (ревью Б-28).
+        console.warn(`[parse] без JSON, переспрашиваю: ответ ${raw.length} зн., сообщение #${message.id}`);
         raw = await this.llm([...ask, { role: "assistant", content: raw }, { role: "user", content: prompt("common.json_retry") }], { json: true, kind: "parse" });
         json = extractJson(raw);
       }
       parsed = normalize(json, { today, now: ctx.now, text: inc.text });
     } catch (e) {
-      // В базу — только код сбоя (llmErrorCode): тело ответа провайдера остаётся в журнале сервера.
+      // В базу — только код сбоя (llmErrorCode); в журнал — код и причина провайдера до 100 знаков (errLine), без тела ответа.
       await s.setMessage(message.id, { state: "failed", reply: llmErrorCode(e) });
       await giveBack();
-      console.error("[parse]", e);
+      console.error(`[parse] сообщение #${message.id}:`, errLine(e, { stack: true }));
       return { text: p.failed, emotion: "worried", messageId: message.id, undoable: false, failed: true };
     }
-    if (parsed.dropped.length) console.warn("[parse] отброшено:", parsed.dropped.join("; "));
+    if (parsed.dropped.length) console.warn(`[parse] отброшено (сообщение #${message.id}):`, droppedLine(parsed.dropped));
     await s.setMessage(message.id, { parse_json: JSON.stringify(parsed) });
 
     // Уточнение — один вопрос, черновик ждёт. Повторно не спрашиваем: второй раз пишем как есть.
@@ -598,7 +600,7 @@ export class Pipeline {
       await s.setMessage(message.id, { state: "done", reply: answer });
       if (original) await s.setMessage(original.id, { state: "done" });
       // График к ответу (шаги, игры, задачи, сон) — не вышло посчитать, ответ всё равно уходит.
-      const panel = await answerPanel(s, u, inc.text, today, at).catch((e) => { console.error("[panel]", e); return null; });
+      const panel = await answerPanel(s, u, inc.text, today, at).catch((e) => { console.error("[panel]", errLine(e, { stack: true })); return null; });
       return { text: answer, emotion: parsed.emotion, messageId: message.id, undoable: false, days, ...(panel ? { panel } : {}) };
     }
 
@@ -621,7 +623,7 @@ export class Pipeline {
     // С горничной разговаривают — ответ разговором (как /ask), записанное — строками под ним; не вышло — короткая реплика.
     // Разговор знает, что из сообщения уже записано, — иначе отвечал «записывать не стану», а запись была.
     const talk = parsed.talk
-      ? await this.talkText(u, message, at, undefined, lines.map((l) => l.replace(/<[^>]+>/g, ""))).catch((e) => { console.error("[talk]", e); missBranch(); })
+      ? await this.talkText(u, message, at, undefined, lines.map((l) => l.replace(/<[^>]+>/g, ""))).catch((e) => { console.error("[talk]", errLine(e, { stack: true })); missBranch(); })
       : undefined;
     // Вопрос вместе с делом: ответ по записям (уже с только что записанным) — вместо короткой реплики, записанное — строками под ним.
     const answered = mixed ? await this.answer(u, parsed, inc.text, today, savedItems(parsed, lines)) : undefined;
@@ -663,7 +665,7 @@ export class Pipeline {
       this.aboutJob = new Promise<void>((done) => setTimeout(() => {
         aboutOffer(s, u, about, cities)
           .then((o) => (o ? onAbout(u, o.text, o.buttons) : undefined))
-          .catch((e) => console.error("[about]", e))
+          .catch((e) => console.error("[about]", errLine(e, { stack: true })))
           .finally(done);
       }, this.aboutDelayMs));
     }
@@ -674,8 +676,8 @@ export class Pipeline {
     const refs = await this.taskRefs(u.id, [...edited, ...taskRefsIn(head, ctx.tasks, otherIds)], changes);
     // Левая панель виджета: график записанного (сон, вес, траты, привычка); несколько дел — очередью (panel.ts).
     // Вопрос вместе с делом: график записанного нет — график ответа (сон, шаги, вес…).
-    const panels = await writtenPanels(s, u, today, changes, parsed.marks).catch((e) => { console.error("[panel]", e); return []; });
-    const asked = mixed && !panels.length ? await answerPanel(s, u, inc.text, today, at).catch((e) => { console.error("[panel]", e); return null; }) : null;
+    const panels = await writtenPanels(s, u, today, changes, parsed.marks).catch((e) => { console.error("[panel]", errLine(e, { stack: true })); return []; });
+    const asked = mixed && !panels.length ? await answerPanel(s, u, inc.text, today, at).catch((e) => { console.error("[panel]", errLine(e, { stack: true })); return null; }) : null;
     const side = panels.length === 1 ? { panel: panels[0] } : panels.length ? { panels } : asked ? { panel: asked } : {};
     return { text: reply, emotion: parsed.emotion, messageId: target.id, undoable: lines.length > 0, changes, ...(refs.length ? { refs } : {}), ...(answered?.days.length ? { days: answered.days } : {}), proposal, clash, ...side };
   }
@@ -715,7 +717,7 @@ export class Pipeline {
     } catch (e) {
       // Человек ничего не получил — картинка возвращается (как у голоса при сбое распознавания).
       if (v?.ok) await this.gate?.refund(u, v.taken);
-      console.error("[draw]", e);
+      console.error("[draw]", errLine(e, { stack: true }));
       missBranch();
       return done(`Не вышло нарисовать${d.title ? ` «${esc(d.title)}»` : ""} — художник не ответил. Попробуйте ещё раз чуть позже.`, "worried");
     }
@@ -1330,7 +1332,7 @@ export class Pipeline {
       try {
         json = extractJson(raw);
       } catch {
-        console.warn("[correct] без JSON, переспрашиваю:", raw.slice(0, 200));
+        console.warn(`[correct] без JSON, переспрашиваю: ответ ${raw.length} зн., сообщение #${message.id}`);
         raw = await this.llm([...ask, { role: "assistant", content: raw }, { role: "user", content: prompt("common.json_retry") }], { json: true, kind: "correct" });
         json = extractJson(raw);
       }
@@ -1338,7 +1340,7 @@ export class Pipeline {
     } catch (e) {
       // Не done: повтор с тем же id спросит модель снова. Не failed: фоновый повтор разбора её не подхватит.
       // Одним условным запросом, а не «прочитать и записать»: тот же id мог уже записать другой запрос — тогда его итог.
-      console.error("[correct]", e);
+      console.error(`[correct] сообщение #${message.id}:`, errLine(e, { stack: true }));
       await this.gate?.refund(u, taken); // модель не ответила — человек ничего не получил
       const failed = "Не получилось разобрать поправку — ничего не поменяла. Попробуйте ещё раз.";
       if (!(await s.replyUnlessDone(message.id, failed))) return stored();
@@ -1659,7 +1661,7 @@ export class Pipeline {
       const linked = linkDays(esc(wholeSentences(text) || text), this.publicUrl, today);
       return { ...linked, text: mdBold(linked.text) };
     } catch (e) {
-      console.error("[answer]", e);
+      console.error("[answer]", errLine(e, { stack: true }));
       missBranch();
       return { text: persona(u.persona, u).failed, days: [] };
     }
@@ -1689,7 +1691,7 @@ export class Pipeline {
       await this.store.setMessage(msg.id, { state: "done", reply: text });
       return { text, emotion: "neutral", messageId: msg.id, undoable: false };
     } catch (e) {
-      console.error("[chat]", e);
+      console.error("[chat]", errLine(e, { stack: true }));
       missBranch();
       await this.store.setMessage(msg.id, { state: "failed", reply: `${CHAT_FAILED}${llmErrorCode(e)}` });
       await giveBack?.();

@@ -1,7 +1,7 @@
 import type { Store } from "./db.ts";
 import { addDays, dayKey, timeOf } from "./time.ts";
 import { usageReport } from "./api.ts";
-import { clientFromLabel, desktopTokenSeen, SESSION_IDLE_DAYS } from "./auth.ts";
+import { clientFromLabel, SESSION_IDLE_DAYS } from "./auth.ts";
 import { CHAT_FAILED } from "./pipeline.ts";
 import { config } from "./config.ts";
 import { FEATURE_GROUPS, FEATURE_IDS, FEATURES } from "./feature-list.ts";
@@ -18,8 +18,8 @@ const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 const today = (now: Date) => dayKey(now, config.defaultTimezone);
 
 // Этап 2 (24.11.2026): данные шага 24 — входы с клиентом и версией (sessions), минуты присутствия по часам (presence),
-// вызовы модели на сообщение (messages.llm_calls / route) и журнал попыток модели (llm_calls). Запасной DESKTOP_TOKEN
-// сессий не пишет — его последний заход и версия только в памяти процесса (auth.ts, desktopTokenSeen), после перезапуска пусто.
+// вызовы модели на сообщение (messages.llm_calls / route) и журнал попыток модели (llm_calls). Запасного ключа DESKTOP_TOKEN
+// с его заходами в памяти больше нет (ревью Б-11, 04.12.2026): любой вход — строка sessions.
 
 /** «Онлайн сейчас» — вход за последние столько минут. */
 export const ADMIN_ONLINE_MIN = 5;
@@ -42,14 +42,13 @@ export function quantile(sorted: number[], q: number): number | null {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))];
 }
 
-/** Кто онлайн сейчас по клиентам: вход за ADMIN_ONLINE_MIN минут (last_seen пишется раз в минуту), DESKTOP_TOKEN — из памяти,
+/** Кто онлайн сейчас по клиентам: вход за ADMIN_ONLINE_MIN минут (last_seen пишется раз в минуту),
  *  Telegram — был запрос в этот час по поясу человека (у бота входа нет, точнее часа не знаем). */
 async function onlineNow(store: Store, now: Date, tests: Set<number>) {
   const since = iso(now.getTime() - ADMIN_ONLINE_MIN * 60_000);
   const by = new Map<string, Set<number>>();
   const add = (client: string, id: number) => void (tests.has(id) || (by.get(client) ?? by.set(client, new Set()).get(client)!).add(id));
   for (const s of await store.adminSessions(since)) add(clientOf(s), s.user_id);
-  for (const d of desktopTokenSeen()) if (d.at >= since) add("desktop", d.userId);
   const tz = new Map((await store.users()).map((u) => [u.id, u.tz]));
   const days = [...new Set([...tz.values()].map((z) => dayKey(now, z)))];
   for (const p of await store.adminPresenceUsers("telegram", days)) {
@@ -148,8 +147,6 @@ export async function adminUsers(store: Store, now = new Date()) {
   };
   // Только живые входы: просроченный (не заходили SESSION_IDLE_DAYS дней) удаляется при первой попытке им войти, а до того не в счёт.
   for (const s of await store.adminSessions(iso(now.getTime() - SESSION_IDLE_DAYS * DAY))) device(s.user_id, clientOf(s), s.version, s.last_seen);
-  // Ключ ПК из настроек сервера — отдельной строкой, не «ещё один вход программы».
-  for (const d of desktopTokenSeen()) device(d.userId, "desktop-key", d.version, d.at);
   return [...who.values()].map((p) => {
     const s = stats.get(p.id);
     return {
@@ -234,7 +231,7 @@ export async function adminAudience(store: Store, now = new Date()) {
     if (r.hour < 0 || r.hour > 23) continue;
     heat[(new Date(`${r.day}T00:00:00Z`).getUTCDay() + 6) % 7][r.hour] += r.minutes;
   }
-  // Версии программы на ПК: входы за 30 дней по версии (пустая — старая программа без заголовка) + DESKTOP_TOKEN из памяти.
+  // Версии программы на ПК: входы за 30 дней по версии (пустая — старая программа без заголовка).
   const ver = new Map<string, { devices: number; users: Set<number> }>();
   const addVer = (v: string, id: number) => {
     const x = ver.get(v) ?? ver.set(v, { devices: 0, users: new Set() }).get(v)!;
@@ -243,7 +240,6 @@ export async function adminAudience(store: Store, now = new Date()) {
   };
   const month = iso(now.getTime() - 30 * DAY);
   for (const s of await store.adminSessions(month)) if (DESKTOP_CLIENTS.includes(clientOf(s)) && !tests.has(s.user_id)) addVer(s.version, s.user_id);
-  for (const d of desktopTokenSeen()) if (d.at >= month) addVer(d.version, d.userId);
   const versions = [...ver].map(([version, x]) => ({ version, devices: x.devices, users: x.users.size })).sort((a, b) => cmpVersion(a.version, b.version));
   const clients = await store.adminPresenceClients(addDays(t, -6));
   return { today: t, series, cohorts, gone, sources, heat, versions, clients };

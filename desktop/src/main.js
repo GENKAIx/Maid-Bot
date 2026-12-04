@@ -25,7 +25,9 @@ const DEFAULTS = {
   server: app.isPackaged ? SERVER_DEFAULT : "http://localhost:3000",
   token: "",
   widget: { show: true, x: null, y: null, display: null, opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true } },
-  tracker: { enabled: true, games: ["dota2.exe", "cs2.exe", "VALORANT-Win64-Shipping.exe", "League of Legends.exe", "GenshinImpact.exe", "Minecraft.Windows.exe", ...MORE_GAMES] },
+  // Учёт времени за ПК (решение 62, 04.12.2026, ревью Б-05): у новой установки выключен, пока человек не ответил «Да» на вопрос
+  // виджета (consent: "ask" — ещё не ответил, "yes", "no"). У тех, кто стоял до вопроса, в файле consent нет — считается, как было.
+  tracker: { enabled: false, consent: "ask", games: ["dota2.exe", "cs2.exe", "VALORANT-Win64-Shipping.exe", "League of Legends.exe", "GenshinImpact.exe", "Minecraft.Windows.exe", ...MORE_GAMES] },
   keys: { quick: "Alt+Shift+Space", grab: "Alt+Shift+M" },
   autostart: true,
 };
@@ -133,7 +135,9 @@ function keepBadSettings(file, useBak = true) {
   settingsNote = bak
     ? "Файл настроек программы испортился. Настройки взяты из запасной копии."
     : `Файл настроек программы испортился, программа начала с настроек по умолчанию. Если вход пропал, войдите снова. Старый файл сохранён рядом: ${path.basename(bad)}.`;
-  return bak ?? {};
+  // Запасной нет — умолчания; учёт — как у первого запуска (firstRunTracker): «Нет», сказанное до порчи файла, не превращается
+  // в молчаливый учёт, а у того, кто уже считал (дни на диске), — как было.
+  return bak ?? { tracker: firstRunTracker() };
 }
 /** Значения не того типа (файл правили руками) — к умолчаниям, иначе падал запуск (Б-5): горячие клавиши — строки, место виджета —
  *  числа или пусто, прибавка к высоте — не выше экрана. */
@@ -153,6 +157,24 @@ function tidySettings() {
   if (!Array.isArray(settings.tracker.games) || settings.tracker.games.some((g) => typeof g !== "string")) settings.tracker.games = [...DEFAULTS.tracker.games];
   if (typeof settings.server !== "string") settings.server = DEFAULTS.server;
 }
+/** Учёт времени за ПК (решение 62, ревью Б-05): ответ на вопрос (tracker.consent) из файла. Нет ответа в файле — программа стояла до
+ *  вопроса: считает, как было (по умолчанию тогда считала), и не спрашивает. «Ещё не ответил» и «Нет» — не считает. */
+function trackerConsent(tr) {
+  if (!TRACK_CONSENT.includes(tr.consent)) {
+    delete settings.tracker.consent;
+    settings.tracker.enabled = tr.enabled !== false;
+  } else if (tr.consent !== "yes") settings.tracker.enabled = false;
+}
+const TRACK_CONSENT = ["ask", "yes", "no"];
+/** Учёт времени без файла настроек (первый запуск) или с испорченным файлом без запасной копии: дни учёта на диске есть — программа
+ *  уже стояла и считала, как было, без вопроса (ответа в файле нет); нет — вопрос, до ответа не считает. */
+function firstRunTracker() {
+  return countedBefore() ? { enabled: true } : { enabled: false, consent: "ask" };
+}
+/** Дни учёта на диске (userData/activity/ГГГГ-ММ-ДД.json): программа уже считала время. */
+function countedBefore() {
+  try { return fs.readdirSync(path.join(app.getPath("userData"), "activity")).some((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)); } catch { return false; }
+}
 /** Файл настроек есть, но не прочитался (занят): снимок настроек, с которых программа начала, — до перечитывания на диск не пишем. */
 let settingsUnread = null;
 let rereadTimer = null, rereadN = 0;
@@ -163,7 +185,11 @@ function loadSettings() {
   let s;
   try {
     const text = readSettingsText(file);
-    if (text === null) { settings = structuredClone(DEFAULTS); return; } // первый запуск
+    if (text === null) { // первый запуск
+      settings = structuredClone(DEFAULTS);
+      settings.tracker = { games: settings.tracker.games, ...firstRunTracker() };
+      return;
+    }
     s = parseSettings(text) ?? keepBadSettings(file);
   } catch (e) {
     maidLog("настройки не прочитались:", e?.code ?? e?.message ?? e, "— на диск не пишу, пока не прочитаются");
@@ -184,6 +210,7 @@ function loadSettings() {
 function applySettings(s) {
   const part = (k) => (isObj(s[k]) ? s[k] : {});
   settings = { ...DEFAULTS, ...s, widget: { ...DEFAULTS.widget, ...part("widget") }, tracker: { ...DEFAULTS.tracker, ...part("tracker") }, keys: { ...DEFAULTS.keys, ...part("keys") } };
+  trackerConsent(part("tracker"));
   tidySettings();
   // Окно виджета стало шире слева (там облачко): панель остаётся там, где её поставили.
   if (settings.widget.x != null && settings.widget.width !== WIDGET_W) settings.widget.x -= WIDGET_W - (Number(settings.widget.width) || 340);
@@ -286,6 +313,7 @@ function tellSettingsNote() {
 function afterReread() {
   if (tray) refreshTray();
   registerKeys();
+  startTracker(); // учёт — по прочитанному: файл был занят, и до него программа не считала и не спрашивала
   if (widget && !widget.isDestroyed() && !drag) widget.setBounds(widgetBounds());
   broadcast("changed", null);
 }
@@ -1247,7 +1275,8 @@ function patrolWidget() {
   const issue = why.join(", ");
   if (issue !== widgetIssue) {
     let fg = "";
-    try { fg = foreground()?.name ?? ""; } catch { /* не Windows или koffi не загрузился */ }
+    // Какая программа впереди — только если человек разрешил учёт времени (решение 62): без него программа окна не смотрит.
+    if (settings.tracker.enabled) try { fg = foreground()?.name ?? ""; } catch { /* не Windows или koffi не загрузился */ }
     maidLog(issue ? `виджет пропал: ${issue}` : `виджет снова виден (было: ${widgetIssue})`, fg && `· впереди ${fg}`);
     widgetIssue = issue;
   }
@@ -1402,7 +1431,8 @@ function startTracker() {
   clearInterval(tickTimer);
   clearInterval(saveTimer);
   counter?.save();
-  // Выключен «Отправлять время за ПК» — и не считаем: ничего не пишется даже на диск.
+  // Выключен «Отправлять время за ПК» или человек ещё не ответил на вопрос (consent "ask", решение 62) — и не считаем: ничего не
+  // пишется даже на диск, окна не смотрятся.
   if (!settings.tracker.enabled) return;
   counter ??= createTracker({
     dir: path.join(app.getPath("userData"), "activity"),
@@ -1532,7 +1562,10 @@ ipcMain.on("open-section", (e, p) => {
   mainWin?.loadURL(settings.server.replace(/\/$/, "") + p);
 });
 // Окнам — настройки без ключа и без своего отложенного ключа (тестовый аккаунт: только номер testId и признак hasHome).
-const shown = () => { const { token: _t, homeTokenEnc: _h, homeServer: _hs, ...rest } = settings; return { ...rest, hasToken: Boolean(token() || tokenEnc), loginStale, insecure: insecure(settings.server), testId: settings.testId ?? null, hasHome: Boolean(settings.homeTokenEnc), tracker: { ...settings.tracker, state: trackerState } }; };
+const shown = () => { const { token: _t, homeTokenEnc: _h, homeServer: _hs, ...rest } = settings; return { ...rest, hasToken: Boolean(token() || tokenEnc), loginStale, insecure: insecure(settings.server), testId: settings.testId ?? null, hasHome: Boolean(settings.homeTokenEnc), tracker: { ...settings.tracker, state: trackerState }, trackAsk: trackAskNow() }; };
+/** Спросить ли про учёт времени (виджет, trackask.js): человек ещё не ответил, и файл настроек прочитан (занятый файл — ещё не
+ *  знаем, новая ли это установка). */
+const trackAskNow = () => settings.tracker.consent === "ask" && !settingsUnread;
 // http:// не на этом компьютере — ключ и дневник идут открытым текстом.
 function insecure(s) {
   try { const u = new URL(String(s)); return u.protocol === "http:" && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(u.hostname); } catch { return false; }
@@ -1628,6 +1661,16 @@ ipcMain.handle("settings:set", (e, patch) => {
   delete patch.token;
   delete patch.homeTokenEnc;
   delete patch.testId;
+  // Учёт времени (решение 62): галочка «Считать и отправлять время за ПК» — тоже ответ. Включили — «Да»; выключили после «Да» — «Нет».
+  // Сохранили другое с невключённой галочкой — вопрос остаётся (это не ответ). Сам ответ окно не пишет — только так и tracker:consent.
+  const tr = isObj(patch.tracker) ? { ...patch.tracker } : null;
+  if (tr) {
+    delete tr.consent;
+    if (tr.enabled !== undefined) tr.enabled = tr.enabled === true;
+    if (settings.tracker.consent !== undefined && tr.enabled === true) tr.consent = "yes";
+    else if (settings.tracker.consent === "yes" && tr.enabled === false) tr.consent = "no";
+    patch.tracker = tr;
+  } else delete patch.tracker;
   settings ={ ...settings, ...patch, widget: { ...settings.widget, ...patch.widget }, tracker: { ...settings.tracker, ...patch.tracker }, keys: { ...settings.keys, ...patch.keys } };
   const saved = saveSettings(); // не вышло — настройки всё равно действуют, окну — saveError вместо «Сохранено»
   registerKeys();
@@ -2047,6 +2090,19 @@ ipcMain.handle("app:update-install", (e) => (fromApp(e) ? (countUse("widget.upda
 // «Обновить» в облачке виджета — то же, что кнопка в полной версии.
 ipcMain.on("update-install", (e) => { if (widget && e.sender === widget.webContents) { countUse("widget.update"); void updates.install(); } });
 ipcMain.handle("tracker:now", trackOnce);
+// Ответ на вопрос виджета «Считать время за компьютером?» (решение 62, ревью Б-05; renderer/trackask.js). Принимается, только пока
+// вопрос открыт (consent "ask"): включили или выключили учёт в настройках раньше — старая кнопка ничего не меняет (stale) и
+// возвращает, как есть. Не записалось на диск — ответ действует до перезапуска, виджет так и говорит (saveError).
+ipcMain.handle("tracker:consent", (_e, answer) => {
+  if (answer !== "yes" && answer !== "no") return null;
+  if (!trackAskNow()) return { consent: settings.tracker.consent ?? null, enabled: Boolean(settings.tracker.enabled), stale: true };
+  settings.tracker = { ...settings.tracker, consent: answer, enabled: answer === "yes" };
+  const saved = saveSettings();
+  maidLog("учёт времени за ПК:", answer === "yes" ? "разрешили" : "отказались");
+  startTracker();
+  broadcast("changed", null);
+  return { consent: answer, enabled: answer === "yes", ...(saved ? {} : { saveError: SAVE_FAIL }) };
+});
 // Сколько секунд человек не трогал мышь и клавиатуру (горничная засыпает, когда его нет; заблокированный экран — тоже нет).
 ipcMain.handle("idle", () => (powerMonitor.getSystemIdleState(1) === "locked" ? 86_400 : powerMonitor.getSystemIdleTime()));
 // Отладка: electron . --inspect → в инспекторе main maidDebug()

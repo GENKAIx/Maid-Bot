@@ -10,7 +10,8 @@
     "user": "tsx src/user.ts",
     "import": "tsx src/import.ts",
     "vapid": "tsx src/vapid.ts",
-    "backup": "tsx src/backup.ts"
+    "backup": "tsx src/backup.ts",
+    "backup-key": "tsx src/backup-crypt.ts"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

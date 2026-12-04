@@ -85,6 +85,7 @@ export const ADMIN_ACTIONS: Record<string, string> = {
   code: "запросил код в Telegram",
   enter: "вошёл в админку",
   wrong: "ввёл неверный код",
+  code_limit: "упёрся в предел кодов входа (пауза, сообщение в Telegram)",
   leave: "вышел из админки",
   refund: "вернул звёзды",
   "refund-fail": "не смог вернуть звёзды",
@@ -344,6 +345,9 @@ export interface DbCopy {
 export interface BackupsData {
   mode: "sqlite" | "postgres" | "off"; at: string; keep: number; telegram: boolean; max_send_bytes: number; db_bytes: number | null;
   local: { file: string; bytes: number; at: string }[]; copies: DbCopy[]; verifies: DbCopy[];
+  /** Шифрование того, что уходит с сервера (ревью Б-13, snapshot.ts DbCopies.encryption): on — ключ есть (key_id — его номер),
+   *  off — ключа нет (копии открытые), bad — ключ задан, но не читается (key_problem; копии не уходят). keep_days — срок копий. */
+  encryption?: "on" | "off" | "bad"; key_id?: string | null; key_problem?: string; keep_days?: number;
 }
 
 /** Размер: «512 Б», «3,4 КБ», «12,3 МБ», «184 МБ». */
@@ -503,7 +507,7 @@ export const SOURCE_NAMES: Record<string, string> = {
 
 /** Клиент входа (заголовок X-Maid-Client; у старых — по метке входа, server/src/auth.ts). */
 export const CLIENT_NAMES: Record<string, string> = {
-  web: "Сайт", desktop: "Программа на ПК", "desktop-key": "Ключ ПК (сервер)", widget: "Виджет на ПК", quick: "Быстрая запись", iphone: "Айфон",
+  web: "Сайт", desktop: "Программа на ПК", widget: "Виджет на ПК", quick: "Быстрая запись", iphone: "Айфон",
   "telegram-widget": "Виджет Telegram", telegram: "Telegram", push: "Push-уведомления", other: "Другое",
 };
 

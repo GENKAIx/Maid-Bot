@@ -20,7 +20,6 @@ const OWNER = "1001", FRIEND = "2002";
 async function stand(opts: { admins?: string[]; telegram?: boolean } = {}) {
   config.allowedChatIds.splice(0, Infinity, OWNER, FRIEND);
   config.adminChatIds.splice(0, Infinity, ...(opts.admins ?? []));
-  config.desktopToken = "desk-test-key";
   const store = await Store.open(":memory:");
   await store.createUser({ login: "owner", passwordHash: await hashPassword("owner-pass-1"), tz: "Europe/Moscow", chatId: OWNER, name: "Хозяин" });
   await store.createUser({ login: "friend", passwordHash: await hashPassword("friend-pass-1"), tz: "Europe/Moscow", chatId: FRIEND });
@@ -40,7 +39,7 @@ async function stand(opts: { admins?: string[]; telegram?: boolean } = {}) {
   return { store, codes, call, login, close: async () => { server.close(); await store.close(); } };
 }
 
-test("админка: не админ, ключ ПК — 404 и admin=false; админ — признан, но без кода данных нет", async () => {
+test("админка: не админ — 404 и admin=false, прежний ключ ПК не пускает; админ — признан, но без кода данных нет", async () => {
   const s = await stand();
   try {
     const owner = await s.login("owner", "owner-pass-1");
@@ -48,10 +47,18 @@ test("админка: не админ, ключ ПК — 404 и admin=false; а�
     // Пусто ADMIN_CHAT_IDS — админ только первый из ALLOWED_CHAT_IDS, а не все.
     assert.equal((await s.call("/api/me", owner)).body.admin, true);
     assert.equal((await s.call("/api/me", friend)).body.admin, false);
-    assert.equal((await s.call("/api/me", "desk-test-key")).body.admin, false, "DESKTOP_TOKEN — тот же владелец, но не админ");
+    // Запасного DESKTOP_TOKEN больше нет (ревью Б-11): даже вписанный в окружение, ключ не пускает.
+    const was = process.env.DESKTOP_TOKEN;
+    process.env.DESKTOP_TOKEN = "desk-test-key";
+    try {
+      assert.equal((await s.call("/api/me", "desk-test-key")).status, 401, "DESKTOP_TOKEN не пускает");
+    } finally {
+      if (was === undefined) delete process.env.DESKTOP_TOKEN;
+      else process.env.DESKTOP_TOKEN = was;
+    }
     for (const p of ["/api/admin/state", "/api/admin/overview", "/api/admin/log", "/api/admin/features", "/api/admin/whatever"]) {
       assert.equal((await s.call(p, friend)).status, 404, `друг: ${p}`);
-      assert.equal((await s.call(p, "desk-test-key")).status, 404, `ключ ПК: ${p}`);
+      assert.equal((await s.call(p, "desk-test-key")).status, 401, `прежний ключ ПК: ${p}`);
     }
     assert.equal((await s.call("/api/admin/code", friend, {})).status, 404);
     assert.equal((await s.call("/api/admin/state", owner)).body.until, null);

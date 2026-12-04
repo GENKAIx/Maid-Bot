@@ -78,11 +78,13 @@ async function renderSettings() {
         <label>Логин<input id="login" autocomplete="username" /></label>
         <label>Пароль<input id="password" type="password" autocomplete="current-password" /></label>
         <div class="row"><button class="primary" id="doLogin">Войти</button></div>
+        <p class="muted small">Забыли пароль? Напишите горничной в Telegram /password, и она пришлёт новый.</p>
       </div>
       <label class="row"><input type="checkbox" id="wshow" style="width:auto" ${s.widget.show ? "checked" : ""}/> Виджет поверх всех окон</label>
       <label>Прозрачность виджета <input id="wop" type="range" min="0.4" max="1" step="0.02" value="${s.widget.opacity}" /></label>
       <label class="row"><input type="checkbox" id="auto" style="width:auto" ${s.autostart ? "checked" : ""}/> Запускать вместе с Windows</label>
       <label class="row"><input type="checkbox" id="track" style="width:auto" ${s.tracker.enabled ? "checked" : ""}/> Считать и отправлять время за ПК</label>
+      <p class="small muted">На сервер уходят названия программ, их значки, минуты в них по часам дня и время простоя, из браузера только сайты вроде YouTube. Заголовки окон и файлы не уходят. Названия и минуты попадают в итог дня, его пишет ИИ-сервис.${!s.tracker.enabled ? " Пока галочки нет, программа ничего не считает." : ""}</p>
       <label>Игры — имена программ, по одной в строке<textarea id="games" rows="5">${esc(s.tracker.games.join("\n"))}</textarea></label>
       <label>Быстрая запись<input id="kq" value="${esc(s.keys.quick)}" /></label>
       <label>Взять/отпустить виджет<input id="kg" value="${esc(s.keys.grab)}" /></label>

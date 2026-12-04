@@ -1,10 +1,10 @@
-import { hashPassword, issueToken } from "./auth.ts";
+import { hashPassword, issueToken, PASSWORD_MIN, setPassword } from "./auth.ts";
 import { config } from "./config.ts";
 import { Store } from "./db.ts";
 
 // Учётные записи из командной строки:
 //   npm run user -- create <логин> --password <пароль> [--chat <chat id>] [--name <имя>]
-//   npm run user -- password <логин> --password <новый>
+//   npm run user -- password <логин> --password <новый>   все входы человека закрываются (ревью Б-09)
 //   npm run user -- link <логин> --chat <chat id>     привязать Telegram (или взять запись бота как есть)
 //   npm run user -- token <логин> [--label <устройство>]   ключ для десктопа или айфона
 //   npm run user -- list
@@ -43,9 +43,10 @@ try {
     if (!u) throw new Error(`нет пользователя «${loginName}»`);
     if (cmd === "password") {
       const password = arg("password");
-      if (!password || password.length < 8) throw new Error("пароль — от 8 символов: --password …");
-      await store.updateUser(u.id, { password_hash: await hashPassword(password) });
-      console.log("Пароль обновлён.");
+      if (!password || password.length < PASSWORD_MIN) throw new Error(`пароль — от ${PASSWORD_MIN} символов: --password …`);
+      // Новый пароль закрывает все входы человека (сайт, программа на ПК, ключи /token): старый ключ после смены не пускает.
+      const closed = await setPassword(store, u.id, password);
+      console.log(`Пароль обновлён, закрыто входов: ${closed}.`);
     } else if (cmd === "link") {
       const chat = arg("chat");
       if (!chat) throw new Error("нужен --chat <chat id>");

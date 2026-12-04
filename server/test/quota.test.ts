@@ -19,7 +19,8 @@ import { voiceSeconds } from "../src/voice.ts";
 import * as web from "../../web/src/tariffs.ts";
 
 // Лимиты в штуках (этап 2 тарифов, 24.11.2026, access.ts AiGate + таблица ai_quota, шаг 32): запросы к ИИ, картинки и секунды
-// голоса на человека в день по его поясу; атомарно; подарок — свои лимиты; друзья и владелец — без лимитов; 0 — нельзя;
+// голоса на человека в день по его поясу; атомарно; подарок — свои лимиты; друзья и владелец — только картинки (решение 62,
+// подробно — friend-limits.test.ts); 0 — нельзя;
 // текст при упоре — из тарифов; /api/me — остаток на сегодня.
 
 const BACKENDS: Record<string, () => Promise<Store>> = {
@@ -50,10 +51,10 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     try {
       await store.driver.exec("DROP TABLE ai_quota; ALTER TABLE users DROP COLUMN frozen_at; ALTER TABLE admin_log DROP COLUMN reason;");
       // Шаг 39 (habits.finished_at) — миграция добавит снова.
-      await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+      await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at;");
       await store.kvSet("schema_version", "31");
       const again = await Store.over(store.driver);
-      assert.equal(await again.kvGet("schema_version"), "52");
+      assert.equal(await again.kvGet("schema_version"), "53");
       assert.equal(await again.takeQuota(1, "2026-11-24", "calls", 1, 2), true);
       assert.equal(await again.takeQuota(1, "2026-11-24", "calls", 1, 2), true);
       assert.equal(await again.takeQuota(1, "2026-11-24", "calls", 1, 2), false, "третий сверх лимита 2");
@@ -171,15 +172,15 @@ test("подарок по /invite — свой тариф: свои лимиты
   await store.close();
 });
 
-test("друзья и владелец — без лимитов в штуках: при нулевых лимитах проходят и ничего не считается", async () => {
+test("друзья и владелец — запросы и голос не считаются: при нулевых лимитах тарифов проходят; картинки — свои, friendDraws", async () => {
   const store = await fresh({ trialCalls: 0, paidCalls: 0, giftCalls: 0, trialDraws: 0, paidDraws: 0, trialVoiceMin: 0 });
   const gate = new AiGate(store, { owners: () => [OWNER] });
   const f = await store.createUser({ login: "fr", passwordHash: "x", tz: VLAD, plan: "friend" });
   const o = await store.createUser({ login: "ow", passwordHash: "x", tz: VLAD, chatId: OWNER, plan: "trial", accessUntil: iso(Date.now() + DAY) });
   for (const u of [f, o]) {
     for (let i = 0; i < 3; i++) assert.equal((await gate.check(u, { take: { calls: 1, draws: 1, voiceSec: 120 } })).ok, true);
-    assert.deepEqual(await store.quotaOf(u.id, quotaDay(u, new Date())), { calls: 0, draws: 0, voice_sec: 0 });
-    assert.equal(await todayView(store, u, gate.access(u)), null, "остатка нет — без лимита");
+    assert.deepEqual(await store.quotaOf(u.id, quotaDay(u, new Date())), { calls: 0, draws: 3, voice_sec: 0 });
+    assert.equal(await todayView(store, u, gate.access(u)), null, "остатка на сайте нет — тарифа нет");
   }
   await store.close();
 });
@@ -232,7 +233,7 @@ test("текст при упоре: подписчику — без фразы �
 test("новые поля тарифов: проверка на сайте — копия серверной (числа и строки)", () => {
   assert.deepEqual(web.TARIFF_SPEC, TARIFF_SPEC);
   const samples: unknown[] = [0, 1, -1, 1.5, 0.01, 100_000, 100_001, "", " ", "ок", "x".repeat(300), "x".repeat(301), "<", "&", "a\tb", "a\nb", true, null];
-  for (const k of ["trialCalls", "trialDraws", "trialVoiceMin", "paidCalls", "paidDraws", "paidVoiceMin", "giftDayUsd", "giftCalls", "giftDraws", "giftVoiceMin", "limitText", "paidLimitText"]) {
+  for (const k of ["trialCalls", "trialDraws", "trialVoiceMin", "paidCalls", "paidDraws", "paidVoiceMin", "giftDayUsd", "giftCalls", "giftDraws", "giftVoiceMin", "limitText", "paidLimitText", "friendDayUsd", "friendDraws"]) {
     for (const v of samples) assert.equal(web.checkTariffValue(k, v), checkTariffValue(k, v), `${k}=${JSON.stringify(v)}`);
   }
 });

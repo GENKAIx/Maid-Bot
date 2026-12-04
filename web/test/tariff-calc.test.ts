@@ -15,6 +15,7 @@ const DEF: TariffValues = {
   giftDayUsd: 0.3, giftCalls: 60, giftDraws: 3, giftVoiceMin: 10,
   limitText: "На сегодня мои силы кончились — продолжу завтра утром. Хотите больше — в подписке лимит выше.",
   paidLimitText: "На сегодня мои силы кончились — продолжу завтра утром.",
+  friendDayUsd: 5, friendDraws: 50,
 };
 const none: PlanEconomy = { people: 0, spenders: 0, avg_month_usd: null, worst_month_usd: null, worst_day_usd: null, capped_days: 0 };
 const ECON: TariffsData["economy"] = {

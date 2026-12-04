@@ -1,6 +1,7 @@
+import { BACKUP_AT, BACKUP_WINDOW_MIN } from "./backup.ts";
 import type { EventRow, ReminderRow, Store, User } from "./db.ts";
 import { dueOn, habitLine, habitsOfDay, markClosed, markRefusal } from "./habits.ts";
-import { asUser, type LlmCall } from "./llm.ts";
+import { asUser, errLine, type LlmCall } from "./llm.ts";
 import { persona, type Emotion } from "./personas.ts";
 import {
   activityLines, dateLine, diaryBySection, esc, eventLine, metricLine, moneyLine, moneyTotals, plansText, sectionName,
@@ -267,8 +268,10 @@ export class Scheduler {
     return this.llm && (!this.aiFor || this.aiFor(u, now)) ? this.llm : null;
   }
 
-  /** backup — раз в сутки (03:30 по часам пользователя) отправить резервную копию, если есть куда. */
-  constructor(private store: Store, private llm: LlmCall | null, private send: Send, private backup?: (u: User) => Promise<void>) {}
+  /** backup — копия записей человека в Telegram (backup.ts sendUserCopy): зовётся в окне BACKUP_AT по его поясу, сама решает,
+   *  его ли это ночь (никогда, раз в неделю, каждый день) и не ушла ли уже; ответ — письмо человеку (копия слишком большая или
+   *  не ушла) — уходит через say: в тихие часы — утром. */
+  constructor(private store: Store, private llm: LlmCall | null, private send: Send, private backup?: (u: User, now: Date) => Promise<string | null>) {}
 
   /** Идёт остановка сервера: новые такты не начинаются, идущий бросает очередь людей (их письма придут после перезапуска). */
   private stopping = false;
@@ -334,8 +337,12 @@ export class Scheduler {
         await this.daily(u, now, guard);
         await guard("habits", this.habits(u, now));
         if (u.weather_rain) await guard("rain", this.rain(u, now));
-        if (this.backup && this.due(u, "03:30", now, 300) && (await this.store.once(`backup:${u.id}:${dayKey(now, u.tz)}`))) {
-          await this.backup(u).catch((e) => console.error("[backup]", u.id, e));
+        if (this.backup && this.due(u, BACKUP_AT, now, BACKUP_WINDOW_MIN)) {
+          const backup = this.backup;
+          await guard("backup", (async () => {
+            const letter = await backup(u, now);
+            if (letter) await this.say(u, now, letter, "worried", undefined, "other");
+          })());
         }
       }).catch((e) => console.error("[tick]", u.id, e));
     }
@@ -527,7 +534,7 @@ export class Scheduler {
     if (llm && this.due(u, "13:00", now) && (await s.once(`patterns:${u.id}:${today}`))) {
       try {
         for (const t of await findPatterns(s, llm, u, today)) await this.say(u, now, patternText(t, esc), "worried", traitButtons(t.id), "note");
-      } catch (err) { console.error("[patterns]", u.id, err); }
+      } catch (err) { console.error("[patterns]", u.id, errLine(err, { stack: true })); }
     }
     // Повторяющиеся планы: раз в день разложить серии дальше.
     if (await s.once(`series:${u.id}:${today}`)) {
@@ -595,7 +602,7 @@ export class Scheduler {
       const cut = text.length > EVENING_MAX * 1.5 ? `${text.slice(0, EVENING_MAX * 1.5).replace(/\s+\S*$/, "")}…` : wholeSentences(text);
       return cut ? `${short}\n\n${esc(cut)}` : short;
     } catch (e) {
-      console.error("[evening]", e);
+      console.error("[evening]", errLine(e, { stack: true }));
       return short;
     }
   }

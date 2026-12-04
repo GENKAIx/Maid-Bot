@@ -1,13 +1,16 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { z } from "zod";
 import { PERSONAS } from "./personas.ts";
 import { PREVIEW_PREFIX, PreviewFiles, PreviewPasses, previewCookie, previewKey, servePreview, WIDGET_DIR_DEFAULT } from "./preview.ts";
-import { authByToken, clientMeta, isAdmin, login, LoginGate, tokenHash } from "./auth.ts";
-import { adminJournal, adminUntil, confirmAdminCode, issueAdminCode, leaveAdmin } from "./admin.ts";
+import { authByToken, clientMeta, isAdmin, login, LoginGate, loginWaitText, PASSWORD_MAX, pwChangedKey, PASSWORD_MIN, setPassword, tokenHash, verifyPassword } from "./auth.ts";
+import { adminJournal, adminUntil, adminWaitText, confirmAdminCode, issueAdminCode, leaveAdmin } from "./admin.ts";
+import { guessingText, passwordChangedText, type SecretMessages } from "./password.ts";
 import { accountAction, accountCard, AccountError, accountReason, MAX_ACCOUNT_ID } from "./admin-account.ts";
+import { aiNote } from "./ai-note.ts";
 import { createTestAccount, testAccountAction, testsView } from "./admin-tests.ts";
 import { adminAudience, adminFeatures, adminHealth, adminOverview, adminPayments, adminQualityReport, adminSpend, adminUsers } from "./admin-stats.ts";
 import { cachedAnalytics, parseAnalyticsQuery } from "./admin-analytics.ts";
@@ -26,7 +29,7 @@ import { proposalView, TRASH_DAYS, type Pipeline } from "./pipeline.ts";
 /** Для поиска: нижний регистр, «ё» как «е». */
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
 const ShelfKey = z.enum(SHELF_KEYS as [Shelf, ...Shelf[]]);
-import { backupName, exportJson } from "./backup.ts";
+import { BACKUP_EVERY, backupName, exportJson } from "./backup.ts";
 import { Push } from "./push.ts";
 import { RepeatSpec, habitScheduleOf, setRepeat, specOf } from "./repeat.ts";
 import { moneyTotals, upcomingDates, yearKnown } from "./report.ts";
@@ -37,12 +40,13 @@ import { isOpusMime, transcribe, VOICE_MAX_BYTES, voiceSeconds } from "./voice.t
 import { moveToTomorrow, weatherFor } from "./weather.ts";
 import { metricPanel, summaryPanel } from "./panel.ts";
 import { ADDRESSES, addressWord, askNext, askOf, wakeAt, wakeMinOf, askShown, findCities, saveYou, youButton, youView, type City } from "./you.ts";
-import { enterUser, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_TYPES, IMAGES_MAX_BYTES, llmErrorCode } from "./llm.ts";
+import { enterUser, errLine, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_TYPES, IMAGES_MAX_BYTES, llmErrorCode } from "./llm.ts";
 import { accessOf, accessView, FROZEN_TEXT, RATE_AGAIN, todayView, type Access, type Refusal } from "./access.ts";
 import type { Billing } from "./billing.ts";
 import { applyTariffs, TariffError, tariffs, tariffsView, undoTariff } from "./tariffs.ts";
 import { AlertError, Alerts } from "./alerts.ts";
 import { DbCopies, DbCopyBusy } from "./snapshot.ts";
+import { cancelSelfDelete, canSelfDelete, requestSelfDelete, SelfDeleteError } from "./self-delete.ts";
 import { acceptCrashes, adminCrashes, CRASH_MAX_ITEMS, noteDesktopDay } from "./crashes.ts";
 import { changeRelease, editNotes, notesFile, ReleaseError, releasesView, servedYml, ymlVersion } from "./releases.ts";
 import { setSwitch, SwitchError, switchesView, switchOffText, switchOn } from "./switches.ts";
@@ -57,7 +61,7 @@ import { bumpSync, SYNC_QUIET, syncOf } from "./sync.ts";
 import { copySettled } from "./settled.ts";
 import { OpenRouterBill, OpenRouterBillError } from "./openrouter-bill.ts";
 
-// HTTP: API для веб-приложения, десктопа и айфона (Bearer-ключ после входа, /token в боте или DESKTOP_TOKEN)
+// HTTP: API для веб-приложения, десктопа и айфона (Bearer-ключ после входа логином и паролем или ключ из /token в боте)
 // и webhook Telegram.
 
 export { userByToken } from "./auth.ts";
@@ -83,6 +87,9 @@ export interface ApiDeps {
   botName?: () => string | undefined;
   /** Счётчик неудачных входов (тесты подставляют свой). */
   loginGate?: LoginGate;
+  /** Сообщения бота с паролем и ключом /token (password.ts): вошёл паролем или сменил его — бот убирает своё сообщение с паролем.
+   *  Нет бота — нечего убирать. */
+  secrets?: SecretMessages;
   /** Куда слать код входа в админку (admin.ts): Telegram владельца; нет — вход в админку недоступен (503). */
   adminCode?: (u: User, text: string) => Promise<void>;
   /** Поиск города для «О вас» (тесты подставляют свой; по умолчанию — геокодер Open-Meteo). */
@@ -336,13 +343,24 @@ export async function searchDiary(store: Store, u: User, q: { section?: string; 
   return rows.reverse().slice(0, 500);
 }
 
-/** Адрес клиента для ограничения входа. X-Forwarded-For верим, только если пришли с локального или внутреннего адреса
- *  (Caddy в Docker); с открытого адреса заголовок подделывается — берём сам сокет. */
+/** Локальный или внутренний адрес (свой прокси: Caddy в Docker, балансировщик Render). */
+const innerIp = (ip: string) => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/i.test(ip);
+/** Адрес клиента для ограничения входа (ревью Б-10, 04.12.2026). Пришли с открытого адреса — это сам клиент (сокет), заголовкам
+ *  не верим. Пришли со своего прокси — X-Forwarded-For, но только его правый край: левые значения клиент пишет сам, какие хочет,
+ *  а прокси дописывает справа адрес, с которого пришли к нему. Caddy 2 (deploy/Caddyfile) чужой X-Forwarded-For заменяет одним
+ *  адресом клиента; Render дописывает. Справа налево пропускаются внутренние адреса (цепочка своих прокси), первый открытый —
+ *  клиент. Мусор вместо адреса — сокет. */
 export function clientIp(req: http.IncomingMessage): string {
-  const sock = (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
-  const inner = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/.test(sock);
-  const fwd = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
-  return inner && fwd ? fwd : sock || "?";
+  const bare = (ip: string) => ip.trim().replace(/^::ffff:/i, "");
+  const sock = bare(req.socket.remoteAddress ?? "");
+  if (!innerIp(sock)) return sock || "?";
+  const hops = String(req.headers["x-forwarded-for"] ?? "").split(",").map(bare).filter(Boolean);
+  for (let i = hops.length - 1; i >= 0; i--) {
+    if (!net.isIP(hops[i])) return sock || "?";
+    if (!innerIp(hops[i])) return hops[i];
+  }
+  // Все внутренние (клиент в той же сети, что прокси) — тот, кого видел сам прокси.
+  return hops.at(-1) ?? (sock || "?");
 }
 
 export function createApi(deps: ApiDeps) {
@@ -357,6 +375,16 @@ export function createApi(deps: ApiDeps) {
   const copies = deps.copies ?? new DbCopies(store, { dir: null });
   const orBill = deps.openrouter ?? new OpenRouterBill(store);
   const gate = deps.loginGate ?? new LoginGate();
+  /** Неудачный вход или неверный старый пароль уже в счёте (LoginGate.begin → fail). Логин подбирают — его хозяину письмо
+   *  «кто-то подбирает пароль» (Send, вид other; ревью Б-10), не чаще раза в час; ответ отправки не ждёт. */
+  const guessAlert = (loginName: string) => {
+    if (!deps.send) return;
+    const send = deps.send;
+    void (async () => {
+      const owner = await store.userByLogin(loginName.trim());
+      if (owner && !owner.frozen_at) await send(owner, guessingText(owner), "worried", undefined, "other");
+    })().catch((e) => console.error("[login] письмо о подборе:", (e as Error)?.message ?? e));
+  };
   const previews = new PreviewPasses();
   /** Метки версий файлов живого показа (preview.ts): считаются при первом пропуске, дальше — из памяти. */
   const previewFiles = new PreviewFiles(deps.widgetDir ?? WIDGET_DIR_DEFAULT);
@@ -427,13 +455,19 @@ export function createApi(deps: ApiDeps) {
     if (m === "POST" && p === "/api/admin/code") {
       if (!deps.adminCode) throw new HttpError(503, "бот выключен — код некуда прислать");
       const r = await issueAdminCode(store, u, sid, deps.adminCode);
+      // Общий предел кодов и неверных попыток (admin.ts, ревью Б-36): пауза до конца окна, владельцу уже написано в Telegram.
+      if (r.limit) {
+        throw new HttpError(429, `${r.limit === "codes" ? "Слишком много кодов" : "Слишком много неверных кодов"} за последнее время. ` +
+          `Новый код можно получить через ${adminWaitText(r.wait * 1000)}.`);
+      }
       if (r.wait) throw new HttpError(429, `новый код — через ${r.wait} с`);
       return { sent: true };
     }
     if (m === "POST" && p === "/api/admin/confirm") {
       const b = parseBody(z.object({ code: z.string().trim().regex(/^\d{6}$/, "код — 6 цифр") }), await readJson(req));
-      const r = await confirmAdminCode(store, u, sid, b.code);
+      const r = await confirmAdminCode(store, u, sid, b.code, new Date(), deps.adminCode);
       if (r.ok) return { until: r.until };
+      if (r.why === "limit") throw new HttpError(429, `Слишком много неверных кодов. Код сгорел, новый можно получить через ${adminWaitText(r.wait)}.`);
       const msg = { none: "сначала попросите код", expired: "код устарел — попросите новый", locked: "слишком много попыток — попросите новый код", wrong: `неверный код, осталось попыток: ${r.left}` }[r.why];
       throw new HttpError(400, msg);
     }
@@ -729,19 +763,29 @@ export function createApi(deps: ApiDeps) {
         await readJson(req),
       );
       const ip = clientIp(req);
-      const wait = gate.wait(ip, b.login);
-      if (wait) throw new HttpError(429, `слишком много неудачных попыток, попробуйте через ${Math.ceil(wait / 60_000)} мин`);
-      const token = await login(store, b.login, b.password, b.label ?? "web", clientMeta(req.headers));
-      if (token && typeof token === "object") {
-        gate.passed(ip, b.login);
+      const a = gate.begin(ip, b.login);
+      if (typeof a === "number") throw new HttpError(429, loginWaitText(a));
+      let r: Awaited<ReturnType<typeof login>>;
+      try {
+        // Этот логин подбирают (с любых адресов) — проверка ждёт, до нескольких секунд; логин целиком не запирается (ревью Б-10).
+        await a.pause();
+        r = await login(store, b.login, b.password, b.label ?? "web", clientMeta(req.headers));
+      } catch (e) {
+        a.cancel();
+        throw e;
+      }
+      if (r && "frozen" in r) {
+        a.ok();
         throw new HttpError(403, FROZEN_TEXT);
       }
-      if (!token) {
-        gate.failed(ip, b.login);
+      if (!r) {
+        if (a.fail()) guessAlert(b.login);
         throw new HttpError(401, "неверный логин или пароль");
       }
-      gate.passed(ip, b.login);
-      return { token };
+      a.ok();
+      // Вошёл паролем — сообщение бота с паролем больше не нужно (ревью Б-08): убрать, не задерживая ответ.
+      void deps.secrets?.drop(r.user.id, "password").catch((e) => console.error("[secret msg]", (e as Error)?.message ?? e));
+      return { token: r.token };
     }
 
     // Открытые сведения для экрана входа: какой бот у этого сервера.
@@ -753,6 +797,8 @@ export function createApi(deps: ApiDeps) {
       const b = parseBody(z.object({ act: z.string().min(1).max(4000), action: z.coerce.number().int().min(0).max(9) }), await readJson(req));
       const a = deps.push.action(b.act, b.action);
       if (!a) throw new HttpError(403, "кнопка устарела");
+      // Пароль сменили после этого уведомления — его кнопки не действуют (браузер мог быть чужим; auth.ts setPassword).
+      if (a.issued < Number((await store.kvGet(pwChangedKey(a.userId))) ?? 0)) throw new HttpError(403, "кнопка устарела");
       const owner = await store.user(a.userId);
       if (!owner) throw new HttpError(404, "нет пользователя");
       const text = await runButton(owner, a.data, a.all);
@@ -833,7 +879,7 @@ export function createApi(deps: ApiDeps) {
     // Программа на ПК этой версии была у человека сегодня (crashes.ts desktop_days): база доли людей с падением по версии.
     if (client === "desktop") await noteDesktopDay(store, u, clientMeta(req.headers).version, new Date(), await knownDesktopVersion());
     if (p.startsWith("/api/admin/")) {
-      // Не админу (и админу, вошедшему по DESKTOP_TOKEN) — как будто адреса нет.
+      // Не админу — как будто адреса нет.
       if (!isAdmin(u, auth.via)) throw new HttpError(404, "нет такого адреса");
       return adminApi(u, tokenHash(token).slice(0, 16), m, p, req, res, tokenHash(token));
     }
@@ -879,6 +925,10 @@ export function createApi(deps: ApiDeps) {
         // Тестовый аккаунт (admin-tests.ts): 1 — да, 0 — нет. Программа на ПК принимает ключ из админки только при is_test === 1.
         is_test: Number(u.is_test ?? 0) === 1 ? 1 : 0,
         sessions: (await store.sessionsOf(u.id)).map((s) => ({ ...s, current: s.id === mine })),
+        // Кому уходят записи (ревью Б-07, решение 62): абзац для «Настроек → Ваши данные», сервисы — из настроек сервера (ai-note.ts).
+        ai_note: aiNote("site"),
+        // Удалить аккаунт самому (self-delete.ts): владельцу и админам нельзя — сайт не показывает кнопку.
+        can_delete: canSelfDelete(u),
       };
     }
     // Подписка (billing.ts): ссылка на оплату в Telegram (сайт — window.open, программа — shell.openExternal) и отмена продления.
@@ -923,12 +973,45 @@ export function createApi(deps: ApiDeps) {
       if (!(await store.dropSessionOf(u.id, b.id))) throw new HttpError(404, "нет такого входа");
       return { ok: true, sessions: await store.sessionsOf(u.id) };
     }
-    // Выйти на всех остальных устройствах (старые входы копятся). Вошли запасным DESKTOP_TOKEN — своего входа нет: 409, иначе
-    // закрылись бы все входы человека, включая сайт, на котором он сейчас.
+    // Выйти на всех остальных устройствах (старые входы копятся).
     if (m === "POST" && p === "/api/sessions/drop-others") {
-      if (auth.via !== "session") throw new HttpError(409, "этот вход — ключ из настроек сервера, выйти на остальных из него нельзя");
       const dropped = await store.dropOtherSessions(u.id, tokenHash(token));
       return { ok: true, dropped, sessions: await store.sessionsOf(u.id) };
+    }
+    // Сменить пароль самому (ревью Б-09, 04.12.2026; «Настройки → Вход и устройства»): старый и новый, от PASSWORD_MIN знаков.
+    // Подбор старого пароля ограничен так же, как вход (LoginGate по логину человека). Неверный старый — 403, не 401: на 401 сайт
+    // выходит из аккаунта. Удачно — закрыты все входы, кроме этого (closed — сколько), сообщение бота с паролем убирается,
+    // письмо «пароль изменён» (Send: лента, push, Telegram).
+    if (m === "POST" && p === "/api/password") {
+      const b = parseBody(z.object({
+        old: z.string().min(1).max(PASSWORD_MAX),
+        password: z.string().min(PASSWORD_MIN, `не короче ${PASSWORD_MIN} знаков`).max(PASSWORD_MAX),
+        endpoint: z.string().max(2000).optional(), // push-подписка этого браузера — остаётся, остальные убираются
+      }), await readJson(req));
+      const me = await store.user(u.id);
+      if (!me?.login) throw new HttpError(409, "у аккаунта нет логина для входа: напишите горничной /password в Telegram");
+      if (b.password.normalize("NFKC") === b.old.normalize("NFKC")) throw new HttpError(400, "новый пароль такой же, как старый");
+      const ip = clientIp(req);
+      const a = gate.begin(ip, me.login);
+      if (typeof a === "number") throw new HttpError(429, loginWaitText(a));
+      let right: boolean;
+      try {
+        await a.pause();
+        right = await verifyPassword(b.old, me.password_hash);
+      } catch (e) {
+        a.cancel();
+        throw e;
+      }
+      if (!right) {
+        if (a.fail()) guessAlert(me.login);
+        throw new HttpError(403, "старый пароль не подходит");
+      }
+      a.ok();
+      const mine = b.endpoint && (await store.pushSubsOf(u.id)).some((x) => x.endpoint === b.endpoint) ? b.endpoint : undefined;
+      const closed = await setPassword(store, u.id, b.password, tokenHash(token), mine);
+      void deps.secrets?.drop(u.id, "password").catch((e) => console.error("[secret msg]", (e as Error)?.message ?? e));
+      if (deps.send) void deps.send(me, passwordChangedText(me), "neutral", undefined, "other").catch((e) => console.error("[password] письмо:", (e as Error)?.message ?? e));
+      return { ok: true, closed, sessions: await store.sessionsOf(u.id) };
     }
     if (m === "POST" && p === "/api/settings") {
       const Time = z.string().refine(isTime, "время ЧЧ:ММ");
@@ -961,6 +1044,8 @@ export function createApi(deps: ApiDeps) {
           .refine((r) => Object.keys(r).length <= 500, "не больше 500 программ").transform((r) => JSON.stringify(r)).optional(),
         // Экскурсия виджета началась (шаг 49): дальше виджет на любом ПК её сам не начинает.
         tour_seen: z.coerce.number().int().min(0).max(1).optional(),
+        // Копия записей в Telegram (шаг 53, backup.ts): никогда, раз в неделю (в ночь на понедельник), каждый день.
+        backup_every: z.enum(BACKUP_EVERY, { message: "never, week или day" }).optional(),
       }), await readJson(req));
       if (b.event_reminders !== undefined) b.event_reminders = remindText(b.event_reminders);
       if ((b.habit_last ?? u.habit_last) <= (b.habit_first ?? u.habit_first)) throw new HttpError(400, "второй вопрос про привычки — позже первого");
@@ -1018,6 +1103,20 @@ export function createApi(deps: ApiDeps) {
       });
       res.end(JSON.stringify(data));
       return undefined;
+    }
+    // Удалить свой аккаунт (ревью Б-20, self-delete.ts): просьба с отсрочкой (confirm: true — вопрос на сайте пройден), отмена до
+    // срока. Ответ — delete_at (когда сотрётся; null — не назначено) и текст для плашки. Письмо — в ленту, push и Telegram.
+    if (m === "POST" && (p === "/api/account/delete" || p === "/api/account/delete/cancel")) {
+      const say = deps.billing ? (x: User, text: string) => deps.billing!.notify(x, text, false).then(() => {}) : undefined;
+      const sd = { store, say };
+      try {
+        if (p.endsWith("/cancel")) return await cancelSelfDelete(sd, u, { tell: true });
+        parseBody(z.object({ confirm: z.literal(true, { message: "подтвердите удаление" }) }), await readJson(req));
+        return await requestSelfDelete(sd, u, { tell: true });
+      } catch (e) {
+        if (e instanceof SelfDeleteError) throw new HttpError(e.status, e.message);
+        throw e;
+      }
     }
 
     // Web Push: ключ, подписка браузера, проверка.
@@ -1844,7 +1943,7 @@ export function createApi(deps: ApiDeps) {
         // Клиенту — своя фраза и код сбоя, не текст ошибки: в нём бывает тело ответа провайдера (оно — только в журнале сервера).
         const heard = await transcribe(audio, b.mime).catch(async (e) => {
           if (v?.ok) await pipeline.gate?.refund(u, v.taken);
-          console.error("[voice]", e);
+          console.error("[voice]", errLine(e));
           const code = llmErrorCode(e);
           throw new HttpError(502, code === "no_key" ? "распознавание речи не настроено на сервере" : `не получилось распознать голос (${code}), попробуйте ещё раз`);
         });

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { hashPassword } from "./auth.ts";
+import { randomPassword } from "./password.ts";
 import { signupsOpenNow, tariffs } from "./tariffs.ts";
 import type { BillingKind, Store, User } from "./db.ts";
 
@@ -27,7 +28,16 @@ export type Invited = {
   password: string | null;
   /** До какого времени доступ по подарку или пробе (ISO); null — человек и так бесплатно навсегда (друг). */
   until: string | null;
+  /** Проба этому Telegram уже была (аккаунт удаляли сам: markTrialUsed) — новая запись сразу без пробы (plan free). */
+  noTrial?: true;
 };
+
+/** kv-отметка «проба этому Telegram уже была»: ставится, когда человек сам удаляет аккаунт (self-delete.ts), иначе удаление
+ *  и новый /start давали бы новую пробу каждую неделю (проверка пачки 5). Хранится не chat id, а его хеш — без записей и имени. */
+export const trialUsedKey = (chatId: string) => `trialused:${crypto.createHash("sha256").update(`maid-trial:${chatId}`).digest("hex").slice(0, 32)}`;
+export async function markTrialUsed(store: Store, chatId: string | null | undefined, at = new Date()) {
+  if (chatId) await store.kvSet(trialUsedKey(String(chatId)), at.toISOString());
+}
 
 const plusDays = (now: Date, days: number) => new Date(now.getTime() + days * 86_400_000).toISOString();
 
@@ -75,6 +85,7 @@ export async function signUp(
   if (!o.open) return "closed";
   if ((await store.countUsersSince(new Date(now.getTime() - 3600_000).toISOString())) >= o.perHour) return "busy";
   if ((await store.countUsersSince(new Date(now.getTime() - 86_400_000).toISOString())) >= o.perDay) return "busy";
+  if (await store.kvGet(trialUsedKey(chat.id))) return newAccount(store, chat, tz, now.toISOString(), now, null, 0);
   return newAccount(store, chat, tz, plusDays(now, o.trialDays), now, "trial_started", o.trialDays);
 }
 
@@ -87,21 +98,25 @@ async function journal(store: Store, userId: number, kind: BillingKind, at: Date
   }
 }
 
-/** trialLen — вид срока (users.trial_len_days, access.ts trialLenOf): длина пробы в днях; 0 — подарок. */
+/** trialLen — вид срока (users.trial_len_days, access.ts trialLenOf): длина пробы в днях; 0 — подарок. kind null — без пробы
+ *  (проба уже была, trialUsedKey): plan free, срок — сейчас, в журнал подписки ничего. */
 async function newAccount(
-  store: Store, chat: { id: string; name: string; username?: string }, tz: string, until: string, now: Date, kind: "gift" | "trial_started", trialLen: number,
+  store: Store, chat: { id: string; name: string; username?: string }, tz: string, until: string, now: Date, kind: "gift" | "trial_started" | null, trialLen: number,
 ): Promise<Invited> {
   const login = await freeLogin(store, chat.username);
-  const password = crypto.randomBytes(9).toString("base64url").slice(0, 10);
+  const password = randomPassword();
   const user = await store.createUser({
-    login, passwordHash: await hashPassword(password), name: chat.name, tz, chatId: chat.id, plan: "trial", accessUntil: until, at: now, trialLenDays: trialLen,
+    login, passwordHash: await hashPassword(password), name: chat.name, tz, chatId: chat.id, plan: kind ? "trial" : "free", accessUntil: until, at: now,
+    trialLenDays: trialLen,
   });
+  if (!kind) return { user, login, password, until: null, noTrial: true };
   await journal(store, user.id, kind, now);
   return { user, login, password, until };
 }
 
-/** Логин из @username (латиница, цифры, _), занят — с числом: vasya, vasya2…; без username — friend, friend2… */
-async function freeLogin(store: Store, username?: string): Promise<string> {
+/** Логин из @username (латиница, цифры, _), занят — с числом: vasya, vasya2…; без username — friend, friend2…
+ *  Ещё — /password в боте человеку без логина (владелец из ALLOWED_CHAT_IDS, bot.ts). */
+export async function freeLogin(store: Store, username?: string): Promise<string> {
   const clean = (username ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24);
   const base = clean.length >= 3 ? clean : "friend";
   for (let n = 1; ; n++) {

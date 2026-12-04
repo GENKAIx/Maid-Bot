@@ -96,7 +96,8 @@ export interface PlanView { title: string; text: string; pay: boolean; cancel: b
 export function planView(a: Access | null | undefined, price = a?.price ?? 150): PlanView {
   const no = { pay: false, cancel: false, resume: false };
   if (!a) return { ...no, title: "—", text: "Сервер не сообщил тариф." };
-  if (a.plan === "owner") return { ...no, title: "Владелец", text: "Всё бесплатно и без ограничений." };
+  // С ревью Б-06 (решение 62) у владельца и друзей есть страховка: частота как у всех и дневной потолок (админка «Тарифы»).
+  if (a.plan === "owner") return { ...no, title: "Владелец", text: "Всё бесплатно. От сбоев страхуют частота запросов и дневной потолок, числа — в админке «Тарифы»." };
   if (a.plan === "friend") return { ...no, title: "Друг", text: "Бесплатно навсегда — спасибо, что с нами с самого начала." };
   if (a.plan === "frozen") return { ...no, title: "Приостановлен", text: "Аккаунт приостановлен — записи сохранены. Вопросы — /paysupport в боте." };
   if (a.plan === "trial") {

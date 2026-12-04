@@ -149,6 +149,9 @@ test("ключи kv с номером человека: каждый префи�
   const byTg = new Set(["paysupport"]); // по Telegram id — Store.deleteAccount (по users.tg_user_id и chat_id), и pruneOnce
   const global = new Set(["admin:code", "admin:pass", "billing", "digest", "invite", "prune", "release-start", "snapshot", "llm"]);
   const notKv = new Set(["clash"]); // данные кнопки Telegram (bot.ts), не ключ kv
+  // trialused:<хеш chat id> — проба этому Telegram уже была (invite.ts): переживает удаление аккаунта нарочно, без номера человека.
+  global.add("trialused");
+  notKv.add("maid-trial"); // соль хеша chat id в trialUsedKey, не ключ kv
   assert.ok(found.size >= 20, `нашлось мало ключей: ${[...found]}`);
   for (const p of found) assert.ok(user.has(p) || byRow.has(p) || byTg.has(p) || global.has(p) || notKv.has(p), `ключ kv «${p}:…» не разобран: с номером человека — в USER_KV_EXACT/USER_KV_PREFIX (db.ts), иначе — в список этого теста`);
 });

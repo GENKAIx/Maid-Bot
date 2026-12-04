@@ -11,6 +11,7 @@ import { addDays, dayKey, zonedToUtc } from "./time.ts";
 // слова горничной утром и вечером, закономерности, фоновый повтор разбора.
 // Кто с доступом: владелец (ALLOWED_CHAT_IDS и ADMIN_CHAT_IDS), друг (plan = friend: все, кто был в базе до шага 27, и записи из
 // командной строки), проба или подарок (trial) и подписка (paid) — пока не кончился access_until (+ GRACE_MS запаса на продление).
+// Друзья и владелец платят нулём, но со страховкой (решение 62, 04.12.2026): частота как у всех и щедрый потолок $ и картинок в день.
 
 /** Запас после конца срока: продление Telegram может прийти чуть позже. */
 export const GRACE_MS = 60 * 60_000;
@@ -79,7 +80,8 @@ export const accessView = (a: Access) => ({ plan: a.plan, until: a.until, cancel
 
 // ——— Лимиты в штуках (этап 2 тарифов, 24.11.2026). У каждого тарифа (проба, подарок по /invite, подписка) — запросы к ИИ,
 // картинки и секунды голоса на человека в день; день — по поясу человека (users.tz), сброс в его полночь. Счёт — таблица ai_quota
-// (шаг 32), атомарно: прибавка проходит, только если не выводит за лимит (db.ts takeQuota). Друзья и владелец — без лимитов.
+// (шаг 32), атомарно: прибавка проходит, только если не выводит за лимит (db.ts takeQuota). Друзья и владелец — свой тариф без
+// оплаты (решение 62): считаются только картинки (friendDraws) и деньги (friendDayUsd), запросы и голос — нет.
 
 /** Тариф человека с доступом: подписка, подарок (проба с trialLenOf 0) или проба; владелец, друг и кончившийся срок — null. */
 export type TariffKind = "trial" | "gift" | "paid";
@@ -102,6 +104,10 @@ export function limitsOf(kind: TariffKind, t: Readonly<TariffValues> = tariffs()
 /** Денежный предохранитель тарифа, $ в день (UTC, llm_usage). */
 export function dayCapOf(kind: TariffKind, t: Readonly<TariffValues> = tariffs()): number {
   return kind === "paid" ? t.paidDayUsd : kind === "gift" ? t.giftDayUsd : t.trialDayUsd;
+}
+/** Друзья и владелец (решение 62): считаются только картинки — friendDraws в день; запросы и голос не считаются (AiGate их не берёт). */
+export function freeLimits(t: Readonly<TariffValues> = tariffs()): Limits {
+  return { calls: Number.MAX_SAFE_INTEGER, draws: t.friendDraws, voice_sec: Number.MAX_SAFE_INTEGER };
 }
 /** Текст при упоре в лимит в штуках: подписчику — без фразы про подписку (paidLimitText), пробе и подарку — limitText. */
 export const limitTextOf = (kind: TariffKind, t: Readonly<TariffValues> = tariffs()): string => (kind === "paid" ? t.paidLimitText : t.limitText);
@@ -188,12 +194,14 @@ export interface GateOptions {
   trialDayUsd?: number;
   paidDayUsd?: number;
   giftDayUsd?: number;
+  friendDayUsd?: number;
   trialPoolDayUsd?: number;
 }
 
 /** Проверка перед вызовом модели: доступ (accessOf), частота (не больше burst вызовов за windowMs), денежные потолки за день
  *  (llm_usage, UTC: свой у человека по тарифу и общий у всех проб) и лимиты в штуках (take: ai_quota, день по поясу человека).
- *  Частота, потолки и лимиты — только для пробы, подарка и подписки: друзья и владелец без ограничений. Частота хранится в памяти
+ *  Друзья и владелец (решение 62, 04.12.2026) — та же частота, свой щедрый денежный потолок (friendDayUsd) и картинки в день
+ *  (friendDraws); запросы и голос у них не считаются: страховка на утёкший вход или зациклившийся скрипт. Частота хранится в памяти
  *  и отмечается сразу, до первого await: одновременные запросы не проходят пачкой (из 50 одновременных пройдут burst, остальные —
  *  rate). Штуки берутся последними (после денежных проверок — отказ по деньгам ничего не съедает), каждая — одной атомарной
  *  прибавкой «если не выше лимита»; не хватило одной — уже взятые возвращаются. Отказ по штукам — why money (как денежный
@@ -233,28 +241,30 @@ export class AiGate {
     const offId: SwitchId | null = !switchOn("ai") ? "ai" : (o.take?.draws ?? 0) > 0 && !switchOn("draw") ? "draw" : (o.take?.voiceSec ?? 0) > 0 && !switchOn("voice") ? "voice" : null;
     // Голосовое при выключенном ИИ — текст голосовых («напишите текстом»): его не распознать и заметкой не записать.
     if (offId) return no("money", "switch_off", a, switchOffText(offId === "ai" && (o.take?.voiceSec ?? 0) > 0 ? "voice" : offId));
-    if (a.plan === "owner" || a.plan === "friend") return { ok: true };
     if (o.rate !== false && !this.take(u.id, now.getTime())) return no("rate", "burst", a);
     const day = now.toISOString().slice(0, 10);
     const t = tariffs();
     const est = unpricedOf(t);
-    const kind = tariffKindOf(u, a)!;
-    const cap = kind === "paid" ? (this.opts.paidDayUsd ?? t.paidDayUsd) : kind === "gift" ? (this.opts.giftDayUsd ?? t.giftDayUsd) : (this.opts.trialDayUsd ?? t.trialDayUsd);
+    // Друзья и владелец: тарифа нет (tariffKindOf — null), страховка своя — friendDayUsd и friendDraws.
+    const free = a.plan === "owner" || a.plan === "friend";
+    const kind = tariffKindOf(u, a);
+    const cap = free ? (this.opts.friendDayUsd ?? t.friendDayUsd)
+      : kind === "paid" ? (this.opts.paidDayUsd ?? t.paidDayUsd) : kind === "gift" ? (this.opts.giftDayUsd ?? t.giftDayUsd) : (this.opts.trialDayUsd ?? t.trialDayUsd);
     if ((await this.store.daySpend(u.id, day, est)) >= cap) return no("money", "day_cap", a);
     if (a.plan === "trial" && (await this.store.trialsDaySpend(day, est)) >= (this.opts.trialPoolDayUsd ?? t.trialPoolDayUsd)) {
       return no("money", "trial_pool", a);
     }
     const want = ([["calls", o.take?.calls], ["draws", o.take?.draws], ["voice_sec", o.take?.voiceSec]] as [Quota, number | undefined][])
       .map(([q, n]): [Quota, number] => [q, Math.max(0, Math.ceil(n ?? 0))])
-      .filter(([, n]) => n > 0);
+      .filter(([q, n]) => n > 0 && (!free || q === "draws"));
     if (!want.length) return { ok: true };
     const qday = quotaDay(u, now);
-    const lim = await todayLimits(this.store, u, kind, qday, t);
+    const lim = free || !kind ? freeLimits(t) : await todayLimits(this.store, u, kind, qday, t);
     const got: [Quota, number][] = [];
     for (const [q, n] of want) {
       if (!(await this.store.takeQuota(u.id, qday, q, n, lim[q]))) {
         for (const [bq, bn] of got) await this.store.giveQuota(u.id, qday, bq, bn);
-        return no("money", CAP_REASON[q], a, lim[q] === 0 ? OFF_TEXT : (CAP_TEXT[q] ?? limitTextOf(kind, t)));
+        return no("money", CAP_REASON[q], a, lim[q] === 0 ? OFF_TEXT : (CAP_TEXT[q] ?? limitTextOf(kind ?? "paid", t)));
       }
       got.push([q, n]);
     }

@@ -6,6 +6,7 @@ import { SHELF_KEYS, SHELVES, NOTE_TEXT_MAX, NOTE_TITLE_MAX, shelfKey } from "./
 import { CURRENCY, HEALTH_TOPICS, MONEY_CATEGORIES, SECTIONS, normalize, num, promptHeader, topicOf, type Parsed } from "./parse.ts";
 import { EMOTIONS } from "./personas.ts";
 import { prompt, setPromptPreview } from "./prompts.ts";
+import { droppedLine } from "./log-redact.ts";
 import { esc } from "./report.ts";
 import { isDayKey, normalizeTime } from "./time.ts";
 
@@ -531,7 +532,7 @@ export function addOf(
   if (r.clarify) return { problem: r.clarify };
   const count = r.events.length + r.tasks.length + r.money.length + r.metrics.length + r.diary.length + r.stash.length + r.dates.length;
   if (r.dropped.length || count < asked) {
-    if (r.dropped.length) console.warn("[correct] новые записи:", r.dropped.join("; "));
+    if (r.dropped.length) console.warn("[correct] новые записи, отброшено:", droppedLine(r.dropped));
     return { problem: NOT_UNDERSTOOD };
   }
   const parsed: Parsed = {

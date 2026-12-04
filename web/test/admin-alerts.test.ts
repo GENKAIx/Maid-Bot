@@ -92,3 +92,17 @@ test("итог действия приходит от родителя и вид
   const b = renderToStaticMarkup(createElement(BackupsPage, { data: backups, onChanged: () => {}, note: { ok: true, text: "проверено — в копии людей 3" }, setNote: () => {} }));
   assert.match(b, /role="status">проверено — в копии людей 3/);
 });
+
+test("«Копии базы»: шифрование включено — номер ключа и срок; ключа нет — как включить; ключ не читается — тревога", () => {
+  const base: BackupsData = { mode: "sqlite", at: "04:00", keep: 14, telegram: true, max_send_bytes: 1, db_bytes: 1, local: [], copies: [], verifies: [], keep_days: 30 };
+  const page = (d: Partial<BackupsData>) => renderToStaticMarkup(createElement(BackupsPage, { data: { ...base, ...d }, onChanged: () => {}, note: null, setNote: () => {} }));
+  const on = page({ encryption: "on", key_id: "0123456789abcdef" });
+  assert.match(on, /Шифрование включено, ключ 0123456789abcdef/);
+  assert.match(on, /Копии старше 30 дней стираются/);
+  const off = page({ encryption: "off", key_id: null });
+  assert.match(off, /role="status">⚠ Копии не зашифрованы/);
+  assert.match(off, /backup-key -- new &lt;файл вне папки проекта&gt;/);
+  const bad = page({ encryption: "bad", key_problem: "в BACKUP_PUBLIC_KEY вписан ЗАКРЫТЫЙ ключ" });
+  assert.match(bad, /role="alert">Копии не уходят с сервера: в BACKUP_PUBLIC_KEY вписан ЗАКРЫТЫЙ ключ/);
+  assert.doesNotMatch(page({ mode: "postgres", encryption: "off" }), /не зашифрованы/, "у Postgres копий здесь нет");
+});

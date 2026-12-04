@@ -588,6 +588,7 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
   ibToastOff(); // «Прочитано · ↩ Вернуть» над списком (inbox.js) — только у своего списка
   const b = $("#bubble");
   delete b.dataset.quip;
+  delete b.dataset.trackask; // вопрос про учёт времени (trackask.js) сменило другое облачко — это не ответ
   stopProposal();
   bubblefxStop(); // прошлое превращение облачка (bubblefx.js) — сразу
   if (proposal && proposal.status !== "open") proposal = null;

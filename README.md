@@ -21,7 +21,6 @@ npm run server
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | разбор сообщений (OpenAI или OpenRouter) |
 | `STT_BASE_URL`, `STT_API_KEY`, `STT_MODEL` | распознавание голосовых; пусто — как у LLM; модель по адресу: OpenRouter `openai/whisper-large-v3`, Groq `whisper-large-v3`, иначе `whisper-1` |
 | `PUBLIC_URL` | пусто — бот опрашивает Telegram сам (удобно на своём ПК); адрес — webhook |
-| `DESKTOP_TOKEN` | ключ для приложения на ПК (или команда `/token` в боте) |
 | `DATABASE_URL` | Postgres (на Render — Internal Database URL); пусто — SQLite `data/maid.sqlite` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | push-уведомления в браузер и на iPhone: `npm --workspace server run vapid` |
 
@@ -33,6 +32,7 @@ npm run server
 
 ```
 npm --workspace server run user -- create <логин> --password <пароль> [--chat <chat id>]
+npm --workspace server run user -- password <логин> --password <новый>   новый пароль; все входы человека закрываются
 npm --workspace server run user -- token <логин> --label iphone      ключ для устройства
 npm --workspace server run import -- "<файл.xlsx>" [--login <логин>]
 ```
@@ -50,7 +50,10 @@ npm --workspace server run import -- "<файл.xlsx>" [--login <логин>]
 Под ответом — «↩ Отменить» и «📝 Это просто заметка».
 
 `/today` `/plans` `/tasks` `/dates` `/memory` `/habits` — посмотреть, `/ask текст` — просто поговорить,
-`/undo` — отменить последнее, `/summary` — итог дня, `/persona` — характер, `/token` — ключ для виджета на айфоне.
+`/undo` — отменить последнее, `/summary` — итог дня, `/persona` — характер, `/token` — ключ для виджета на айфоне
+(один на человека: новый закрывает прежний), `/password` — новый пароль для сайта и программы на ПК («забыл пароль»; все входы
+закрываются). Сообщения с паролем и ключом бот убирает сам через сутки, сообщение с паролем — и сразу после первого входа.
+Сменить пароль самому — на сайте: «Настройки → Вход и устройства».
 
 Сама присылает: утром план дня и даты (за 7 дней, за день, в день), вечером — что завтра,
 за час до плана со временем, привычки в их время (кнопки «✅ Сделал» / «➖ Пропуск»), вечерний итог,

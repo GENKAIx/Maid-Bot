@@ -48,14 +48,14 @@ export class Push {
     const body = Buffer.from(JSON.stringify({ u: userId, e: now + ACTION_TTL_MS, b: buttons.map((b) => b.data) })).toString("base64url");
     return `${body}.${this.mac(body)}`;
   }
-  verify(token: string, now = Date.now()): { userId: number; buttons: string[] } | null {
+  verify(token: string, now = Date.now()): { userId: number; buttons: string[]; issued: number } | null {
     const [body, mac] = token.split(".");
     if (!body || !mac || mac.length !== this.mac(body).length) return null;
     if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(this.mac(body)))) return null;
     try {
       const d = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as { u: number; e: number; b: string[] };
       if (typeof d.u !== "number" || typeof d.e !== "number" || !Array.isArray(d.b) || d.e < now) return null;
-      return { userId: d.u, buttons: d.b };
+      return { userId: d.u, buttons: d.b, issued: d.e - ACTION_TTL_MS };
     } catch {
       return null;
     }
@@ -121,10 +121,10 @@ export class Push {
   }
 
   /** Кнопка из уведомления: data выбранной кнопки, если подпись верна. */
-  action(token: string, index: number): { userId: number; data: string; all: string[] } | null {
+  action(token: string, index: number): { userId: number; data: string; all: string[]; issued: number } | null {
     const v = this.verify(token);
     if (!v || !v.buttons[index]) return null;
-    return { userId: v.userId, data: v.buttons[index], all: v.buttons };
+    return { userId: v.userId, data: v.buttons[index], all: v.buttons, issued: v.issued };
   }
 
   static readonly snoozeMinutes = SNOOZE_MIN;

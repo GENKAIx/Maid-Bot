@@ -1,9 +1,11 @@
 import { PGlite } from "@electric-sql/pglite";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApi } from "../src/api.ts";
-import { authByToken, clientFromLabel, clientMeta, desktopTokenSeen, hashPassword, resetSeen, tokenHash } from "../src/auth.ts";
+import { authByToken, clientFromLabel, clientMeta, desktopTokenNote, hashPassword, resetSeen, tokenHash } from "../src/auth.ts";
 import { config } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
@@ -52,10 +54,10 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       " ALTER TABLE messages DROP COLUMN llm_calls; ALTER TABLE messages DROP COLUMN route; DROP TABLE presence; DROP TABLE llm_calls;" +
       " ALTER TABLE users DROP COLUMN plan; ALTER TABLE users DROP COLUMN access_until; ALTER TABLE users DROP COLUMN tg_user_id; ALTER TABLE users DROP COLUMN sub_charge_id; ALTER TABLE users DROP COLUMN sub_canceled; ALTER TABLE users DROP COLUMN trial_len_days; ALTER TABLE users DROP COLUMN frozen_at; ALTER TABLE admin_log DROP COLUMN reason;");
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at;");
     await store.kvSet("schema_version", "23");
     const again = await Store.over(store.driver);
-    assert.equal(await again.kvGet("schema_version"), "52");
+    assert.equal(await again.kvGet("schema_version"), "53");
     const [s] = await q<{ client: string; version: string; label: string }>(again, "SELECT client, version, label FROM sessions");
     assert.deepEqual([s.client, s.version, s.label], ["", "", "web"]);
     const m = (await again.message(message.id))!;
@@ -194,27 +196,37 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
   });
 }
 
-test("DESKTOP_TOKEN: минута присутствия «desktop» раз в минуту, версия — в памяти для админки", async () => {
+test("DESKTOP_TOKEN больше не действует (ревью Б-11): ключ не пускает, при запуске — одна строка, без самого ключа", async () => {
   resetSeen();
   config.allowedChatIds.splice(0, Infinity, "1001");
-  config.desktopToken = "desk-test-key";
   const store = await Store.open(":memory:");
+  const was = process.env.DESKTOP_TOKEN;
+  process.env.DESKTOP_TOKEN = "desk-test-key";
   try {
-    const a = await authByToken(store, "desk-test-key", { client: "", version: "0.1.89" });
-    assert.equal(a?.via, "desktop");
-    await authByToken(store, "desk-test-key", { client: "", version: "0.1.90" }); // в ту же минуту — не считается
-    assert.deepEqual((await presence(store)).map((x) => [x.user_id, x.client, x.minutes]), [[a!.user.id, "desktop", 1]]);
-    const seen = desktopTokenSeen();
-    assert.deepEqual(seen.map((s) => [s.userId, s.version]), [[a!.user.id, "0.1.89"]]);
-    // Сайт в главном окне программы с этим ключом: версия сайта как версия программы не пишется, минута — программы.
-    resetSeen();
-    await authByToken(store, "desk-test-key", { client: "web", version: "26.328.1530" });
-    assert.deepEqual(desktopTokenSeen().map((s) => s.version), [""]);
-    assert.deepEqual((await presence(store)).map((x) => [x.client, x.minutes]), [["desktop", 2]]);
+    await store.ensureUser("1001", "Хозяин", TZ);
+    assert.equal(await authByToken(store, "desk-test-key", { client: "", version: "0.1.89" }), undefined, "владелец по ключу не входит");
+    assert.deepEqual(await presence(store), [], "минут присутствия по ключу нет");
+    assert.equal(desktopTokenNote(false), null, "ключа нет — ни строки");
+    assert.match(desktopTokenNote(true)!, /DESKTOP_TOKEN в \.env больше не действует/);
   } finally {
-    config.desktopToken = "";
+    if (was === undefined) delete process.env.DESKTOP_TOKEN;
+    else process.env.DESKTOP_TOKEN = was;
     await store.close();
   }
+  // Запуск с ключом в окружении (как строка в .env): конфиг его замечает, в журнал — ровно одна строка, значения ключа в ней нет.
+  const code = `import { config } from "./src/config.ts"; import { desktopTokenNote } from "./src/auth.ts";
+    const n = desktopTokenNote(config.desktopTokenLeft); if (n) console.warn(n); console.log("ok", "desktopToken" in config);`;
+  const r = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code],
+    { encoding: "utf8", cwd: new URL("..", import.meta.url), env: { ...process.env, DESKTOP_TOKEN: "desk-secret-value-42" } });
+  const all = r.stdout + r.stderr;
+  assert.equal(r.status, 0, all);
+  assert.equal(r.stderr.split(/\r?\n/).filter((l) => l.includes("DESKTOP_TOKEN")).length, 1, all);
+  assert.ok(!all.includes("desk-secret-value-42"), "значение ключа в журнал не попадает");
+  assert.match(r.stdout, /ok false/, "в конфиге самого ключа больше нет");
+  // Сервер при запуске зовёт ту же строку (index.ts), а значение ключа — в списке скрываемого в журнале.
+  const index = fs.readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  assert.match(index, /desktopTokenNote\(config\.desktopTokenLeft\)/);
+  assert.match(index, /process\.env\.DESKTOP_TOKEN/);
 });
 
 test("API: вход и запросы с X-Maid-* — сессия знает клиента и версию, мусорная версия — пусто", async () => {

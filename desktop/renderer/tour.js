@@ -184,5 +184,6 @@ setTimeout(function waitTour() {
     return;
   }
   if (napping || !$("#bubble").classList.contains("hidden")) return setTimeout(waitTour, 3000);
+  if (typeof trackAskBusy === "function" && trackAskBusy()) return setTimeout(waitTour, 3000); // сначала — вопрос про учёт времени (trackask.js), потом экскурсия
   startTour(true);
 }, 4000);

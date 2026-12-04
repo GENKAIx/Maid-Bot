@@ -101,7 +101,7 @@ export function AccountCardView({ card: c, onCard, onDeleted }: { card: AccountC
               <dt>Сегодня</dt>
               <dd className="adm-num">{usedText(t.calls)} запросов · {usedText(t.draws)} картинок · {usedText(t.voice_sec, true)} голоса · {usd(t.spend_usd)} из {usd(t.cap_usd)}</dd>
             </>
-          ) : <><dt>Сегодня</dt><dd className="adm-muted">{c.plan === "owner" || c.plan === "friend" ? "без лимитов" : "ИИ закрыт"}</dd></>}
+          ) : <><dt>Сегодня</dt><dd className="adm-muted">{c.plan === "owner" || c.plan === "friend" ? "лимиты друзей — в «Тарифах»" : "ИИ закрыт"}</dd></>}
           <dt>За 7 дней</dt><dd className="adm-num">{week.ai} с ИИ · {week.manual} без ИИ · {week.minutes} мин в сети · {usd(week.usd)}</dd>
           <dt>Устройства</dt>
           <dd>{c.devices.length ? c.devices.map((d) => `${clientName(d.client)}${d.version ? ` ${d.version}` : ""}${d.count > 1 ? ` ×${d.count}` : ""}`).join(", ") : <span className="adm-muted">входов нет</span>}</dd>
