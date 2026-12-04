@@ -21,6 +21,7 @@ const WINDOWS: Record<string, { title: string; text: string; feature?: string }>
   "index.html": { title: "Главное окно", text: "Сайт с сервера внутри программы; без связи — локальная страница настроек.", feature: "widget.main" },
   "widget.html": { title: "Виджет", text: "Рина на рабочем столе: облачко, список дня, привычки, ввод и голос.", feature: "widget.start" },
   "quick.html": { title: "Быстрая запись", text: "Строка ввода посреди экрана по горячей клавише.", feature: "widget.quick" },
+  "wait.html": { title: "Сайт не открылся", text: "Страница в главном окне, пока сервер отвечает ошибкой (502 при выкладке): Рина «Сервер обновляется», окно само пробует снова." },
   "flash.html": { title: "Вспышка «стираю память»", text: "Прозрачное окно на каждый монитор: вспышка от прибора в анимации forget." },
 };
 // Сцены погоды виджета (server/src/weather.ts skyOf → desktop/renderer/weather.js wxFx, style.css .wx-sky): после фразы о погоде, 30 с.

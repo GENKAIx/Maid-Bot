@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Заглушка curl для server/test/deploy-script.test.ts: ответ GitHub — из STUB_CI_JSON; нет — «сеть недоступна».
+echo "curl $*" >> "$STATE/calls.log"
+[ -n "${STUB_CI_JSON:-}" ] || exit 22
+printf '%s' "$STUB_CI_JSON"

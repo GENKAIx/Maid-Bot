@@ -18,7 +18,7 @@ export interface WidgetPrefs {
   sections?: { next?: boolean; habits?: boolean; tasks?: boolean };
   plans?: "list" | "off"; dateLead?: "0" | "1" | "3" | "7"; doneTasks?: "keep" | "hide"; laterTasks?: "hide" | "show";
   proposalWait?: number; clashWait?: number; mute?: boolean; typing?: "sound" | "quiet" | "off"; typeSpeed?: "slow" | "normal" | "fast";
-  accent?: Accent; textSize?: "s" | "m" | "l"; taskCount?: number; nextCount?: 1 | 3 | 5; doneHabits?: "dim" | "hide";
+  accent?: Accent; textSize?: "s" | "m" | "l"; taskCount?: number; doneHabits?: "dim" | "hide";
   napAfter?: 0 | 5 | 15 | 30 | 60; napNight?: boolean; napRecap?: boolean; napFold?: boolean; popSound?: Pop;
   xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
   weatherMorning?: boolean; weatherChip?: "noon" | "day" | "off";
@@ -105,7 +105,7 @@ export function UpdateCard() {
 const DEFAULTS: Required<WidgetPrefs> = {
   show: true, opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true },
   plans: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal",
-  accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim",
+  accent: "violet", textSize: "m", taskCount: 100, doneHabits: "dim",
   napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", xpBar: "always", fx: "normal",
   weatherMorning: true, weatherChip: "off", volume: 50,
 };

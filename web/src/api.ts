@@ -31,6 +31,13 @@ declare const __APP_VERSION__: string;
 const appVersion = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "";
 export const clientHeaders = (): Record<string, string> => ({ "X-Maid-Client": "web", "X-Maid-Version": appVersion });
 
+/** Ответ пришёл, но прочитать его нельзя (ревью Н-16): страница входа в Wi-Fi или заглушка прокси с кодом 200, пустой ответ,
+ *  ответ оборвался на середине. Это не успех, а обрыв связи: ошибка — не ApiError, как у fetch без сети, поэтому строка ввода
+ *  остаётся, а в плашке есть «Повторить» (replyview.ts retryable). Повтор безопасен: у фразы свой id. */
+export const NO_ANSWER = "ответ сервера не дошёл, попробуйте ещё раз";
+/** Прокси (Caddy) не достучался до сервера — тот перезапускается при выкладке: свой текст вместо «сервер 502». */
+const PROXY_DOWN = "сервер перезапускается, попробуйте ещё раз через минуту";
+
 let onUnauthorized: (() => void) | null = null;
 export const whenUnauthorized = (fn: () => void) => (onUnauthorized = fn);
 
@@ -42,7 +49,16 @@ export async function api<T = unknown>(method: "GET" | "POST" | "DELETE", path: 
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(90_000),
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  let raw: string;
+  try { raw = await res.text(); } catch { throw new Error(NO_ANSWER); } // оборвался на середине
+  let out: unknown = {};
+  let json = true;
+  try { out = JSON.parse(raw); } catch { json = false; }
+  // Удачный код, а данных нет: чужая страница или пусто. Ответ без тела по смыслу (204) — пустые данные.
+  if (res.ok && !json && res.status !== 204 && res.status !== 205) throw new Error(NO_ANSWER);
+  if (!json) out = {};
+  const data = (out !== null && typeof out === "object" ? out : {}) as { error?: string };
+  const own = typeof data.error === "string";
   // Только 401 — выход со входа. 402 (пробная неделя или подписка кончились) вход не трогает: ключ остаётся,
   // ошибка несёт текст и ссылку на оплату (billing.ts refusedOf).
   if (res.status === 401 && path !== "/api/login") {
@@ -50,11 +66,14 @@ export async function api<T = unknown>(method: "GET" | "POST" | "DELETE", path: 
     onUnauthorized?.();
   }
   // Версия данных (sync.ts): своя правка — запомнить, чужая — перечитать экран; своя удачная правка будит виджет ПК.
-  const own = method !== "GET";
-  noteSync(res.headers?.get?.("X-Maid-Sync") ?? null, own);
-  if (res.ok && own && !QUIET.test(path)) ownChange();
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `сервер ${res.status}`, data && typeof data === "object" ? (data as Record<string, unknown>) : {});
-  return data as T;
+  const write = method !== "GET";
+  noteSync(res.headers?.get?.("X-Maid-Sync") ?? null, write);
+  if (res.ok && write && !QUIET.test(path)) ownChange();
+  if (!res.ok) {
+    const text = data.error ?? (!own && res.status >= 502 && res.status <= 504 ? PROXY_DOWN : `сервер ${res.status}`);
+    throw new ApiError(res.status, text, data as Record<string, unknown>);
+  }
+  return out as T;
 }
 
 export const get = <T,>(path: string) => api<T>("GET", path);

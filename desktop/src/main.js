@@ -88,71 +88,223 @@ function maidLog(...a) {
 `); } catch { /* журнал не обязателен */ }
   }
 }
-function loadSettings() {
-  try {
-    const s = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
-    settings = { ...DEFAULTS, ...s, widget: { ...DEFAULTS.widget, ...s.widget }, tracker: { ...DEFAULTS.tracker, ...s.tracker }, keys: { ...DEFAULTS.keys, ...s.keys } };
-    // Окно виджета стало шире слева (там облачко): панель остаётся там, где её поставили.
-    if (settings.widget.x != null && settings.widget.width !== WIDGET_W) settings.widget.x -= WIDGET_W - (settings.widget.width ?? 340);
-    settings.widget.width = WIDGET_W;
-    // Ключ в файле — зашифрованный (tokenEnc); старый открытый перешифруется при первом сохранении.
-    if (s.tokenEnc) {
-      settings.token = "";
-      tokenEnc = s.tokenEnc;
-      token();
+// --- настройки на диске (каталог 05, «Настройки программы на диске») ---
+// Файл настроек не затирается молча: метка BOM (Блокнот, PowerShell) срезается; файл занят (антивирус, копирование) — несколько
+// попыток с паузой, потом программа работает с умолчаниями в памяти и на диск не пишет, пока файл не прочитается (rereadSettings);
+// не разбирается (пустой, оборван, «null») — сначала копия рядом (settings.json.bad-<время>), потом запасная копия
+// settings.json.bak (её пишет каждая удачная запись), и только потом умолчания.
+const SETTINGS_READ_PAUSE_MS = [100, 250, 500]; // паузы между попытками прочитать занятый файл при запуске (~0,85 с)
+const SETTINGS_SAVE_PAUSE_MS = [100, 300]; // паузы между попытками записать
+const SETTINGS_REREAD_MS = [2_000, 5_000, 15_000, 30_000, 60_000]; // файл не прочитался — когда пробовать снова (дальше раз в минуту)
+const SETTINGS_RESAVE_MS = [2_000, 10_000, 30_000, 60_000]; // запись не удалась — когда повторить сама (дальше — до следующей правки)
+/** Тексты человеку, когда записать настройки на диск не вышло (вместо «EPERM: operation not permitted, rename …»). */
+const SAVE_FAIL = "Настройки действуют, но записать их на диск не вышло: файл настроек занят или защищён от записи. Программа попробует ещё раз сама.";
+const LOGIN_SAVE_FAIL = "Вход выполнен, но запомнить его на диске не вышло: файл настроек занят или защищён от записи. Программа попробует ещё раз сама. Если не выйдет, после перезапуска войдите снова.";
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** Текст файла без метки BOM; null — файла нет. Не читается (занят) — ещё попытки с паузами pauses, потом ошибка. */
+function readSettingsText(file, pauses = SETTINGS_READ_PAUSE_MS) {
+  for (let i = 0; ; i++) {
+    try {
+      return fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    } catch (e) {
+      if (e?.code === "ENOENT") return null;
+      if (i >= pauses.length) throw e;
+      sleepSync(pauses[i]);
     }
-    delete settings.tokenEnc;
-    // Установленная программа с адресом для разработки (новые установки до 0.1.87) — на настоящий сервер.
-    if (app.isPackaged && DEV_SERVER.test(String(settings.server ?? ""))) {
-      maidLog("адрес сервера был для разработки:", settings.server, "→", SERVER_DEFAULT);
-      settings.server = SERVER_DEFAULT;
-      saveSettings();
-    }
-    delete settings.siteTokenEnc; // до 0.1.34 у сайта был свой вход — теперь один ключ на программу
-    // Тестовый аккаунт (settings:enter-test): номер — целое число, свой ключ — строка; другое (правили руками) — не тест.
-    if (settings.testId !== undefined && !(Number.isInteger(settings.testId) && settings.testId > 0)) delete settings.testId;
-    if (settings.homeTokenEnc !== undefined && typeof settings.homeTokenEnc !== "string") delete settings.homeTokenEnc;
-    if (settings.homeServer !== undefined && !serverBase(settings.homeServer)) delete settings.homeServer;
-    // Отложенный свой ключ без номера теста — «сирота» (правили руками, старая сборка писала их двумя записями): программа не в тесте,
-    // её ключ и есть свой — сирота при возврате подменил бы его старым.
-    if (!settings.testId && (settings.homeTokenEnc !== undefined || settings.homeServer !== undefined)) {
-      maidLog("тестовый: отложенный ключ без теста — убран");
-      delete settings.homeTokenEnc;
-      delete settings.homeServer;
-    }
-    // До 0.1.38 программам из Store и без своего значка уходил серый «программа» — разослать значки заново (icons.js).
-    if ((settings.tracker.iconsVer ?? 1) < 2) {
-      settings.tracker.iconsSent = [];
-      settings.tracker.iconsVer = 2;
-      saveSettings();
-    }
-    // До 0.1.45 «Сколько задач видно» выбиралось из 4 / 6 / 10 — теперь числом, по умолчанию 100: прежний выбор сбросить один раз.
-    if ((settings.widget.taskCountVer ?? 1) < 2) {
-      if ([4, 6, 10].includes(settings.widget.taskCount)) delete settings.widget.taskCount;
-      settings.widget.taskCountVer = 2;
-      saveSettings();
-    }
-    // До 29.11.2026 плашка погоды в шапке виджета была видна до полудня — теперь по умолчанию выключена: прежний выбор сбросить один раз.
-    if ((settings.widget.weatherChipVer ?? 1) < 2) {
-      delete settings.widget.weatherChip;
-      settings.widget.weatherChipVer = 2;
-      saveSettings();
-    }
-    // До 0.1.44 Hearthstone и Deadlock в списке игр не было — новый трекер писал их в программы. Дописать один раз.
-    if ((settings.tracker.gamesVer ?? 1) < 2) {
-      settings.tracker.games = addMissingGames(settings.tracker.games ?? []);
-      settings.tracker.gamesVer = 2;
-      saveSettings();
-    }
-    if (s.token && canEncrypt()) saveSettings();
-  } catch (e) {
-    if (fs.existsSync(settingsFile())) maidLog("настройки не прочитались:", e?.message ?? e);
-    settings = structuredClone(DEFAULTS);
   }
 }
+/** Настройки из текста: объект или null (пусто, оборвано, «null», не объект). */
+function parseSettings(text) {
+  try { const s = JSON.parse(text); return isObj(s) ? s : null; } catch { return null; }
+}
+/** Испорченный файл: сначала копия рядом (не вышла — ошибка, файл не трогаем), потом запасная копия .bak (useBak); её нет — {} (умолчания). */
+function keepBadSettings(file, useBak = true) {
+  const bad = `${file}.bad-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  fs.copyFileSync(file, bad);
+  let bak = null;
+  if (useBak) try { const t = readSettingsText(file + ".bak", []); bak = t === null ? null : parseSettings(t); } catch { /* запасной нет */ }
+  maidLog("настройки испорчены — копия", path.basename(bad) + ",", bak ? "взяты из запасной копии" : "запасной копии нет, начинаю с умолчаний");
+  settingsNote = bak
+    ? "Файл настроек программы испортился. Настройки взяты из запасной копии."
+    : `Файл настроек программы испортился, программа начала с настроек по умолчанию. Если вход пропал, войдите снова. Старый файл сохранён рядом: ${path.basename(bad)}.`;
+  return bak ?? {};
+}
+/** Значения не того типа (файл правили руками) — к умолчаниям, иначе падал запуск (Б-5): горячие клавиши — строки, место виджета —
+ *  числа или пусто, прибавка к высоте — не выше экрана. */
+function tidySettings() {
+  const w = settings.widget;
+  for (const k of ["x", "y"]) if (w[k] != null && !Number.isFinite(w[k])) w[k] = null;
+  if (w.x == null || w.y == null) w.x = w.y = null;
+  if (w.extra !== undefined) {
+    let most = 2000;
+    try { most = Math.max(...screen.getAllDisplays().map((d) => d.workArea.height)) - PANEL_H - 150; } catch { /* экранов ещё нет */ }
+    w.extra = Number.isFinite(w.extra) ? Math.min(Math.max(0, w.extra), Math.max(0, most)) : 0;
+  }
+  if (!(Number.isFinite(w.opacity) && w.opacity > 0 && w.opacity <= 1)) w.opacity = DEFAULTS.widget.opacity;
+  if (!isObj(w.sections)) w.sections = { ...DEFAULTS.widget.sections };
+  // Пустая строка — сочетание выключено (очистили поле в окне настроек): так и остаётся, не к умолчанию.
+  for (const k of Object.keys(DEFAULTS.keys)) if (typeof settings.keys[k] !== "string") settings.keys[k] = DEFAULTS.keys[k];
+  if (!Array.isArray(settings.tracker.games) || settings.tracker.games.some((g) => typeof g !== "string")) settings.tracker.games = [...DEFAULTS.tracker.games];
+  if (typeof settings.server !== "string") settings.server = DEFAULTS.server;
+}
+/** Файл настроек есть, но не прочитался (занят): снимок настроек, с которых программа начала, — до перечитывания на диск не пишем. */
+let settingsUnread = null;
+let rereadTimer = null, rereadN = 0;
+/** Что сказать человеку после запуска (файл настроек был испорчен) — один раз, уведомлением. */
+let settingsNote = "";
+function loadSettings() {
+  const file = settingsFile();
+  let s;
+  try {
+    const text = readSettingsText(file);
+    if (text === null) { settings = structuredClone(DEFAULTS); return; } // первый запуск
+    s = parseSettings(text) ?? keepBadSettings(file);
+  } catch (e) {
+    maidLog("настройки не прочитались:", e?.code ?? e?.message ?? e, "— на диск не пишу, пока не прочитаются");
+    settings = structuredClone(DEFAULTS);
+    settingsUnread = structuredClone(settings);
+    rereadSoon();
+    return;
+  }
+  try {
+    applySettings(s);
+  } catch (e) {
+    // Разобрался, но не применился (не должно быть после tidySettings) — как испорченный: копия рядом, умолчания.
+    maidLog("настройки не разобрались:", e?.message ?? e);
+    settings = structuredClone(DEFAULTS);
+    try { keepBadSettings(file, false); } catch { settingsUnread = structuredClone(settings); rereadSoon(); }
+  }
+}
+function applySettings(s) {
+  const part = (k) => (isObj(s[k]) ? s[k] : {});
+  settings = { ...DEFAULTS, ...s, widget: { ...DEFAULTS.widget, ...part("widget") }, tracker: { ...DEFAULTS.tracker, ...part("tracker") }, keys: { ...DEFAULTS.keys, ...part("keys") } };
+  tidySettings();
+  // Окно виджета стало шире слева (там облачко): панель остаётся там, где её поставили.
+  if (settings.widget.x != null && settings.widget.width !== WIDGET_W) settings.widget.x -= WIDGET_W - (Number(settings.widget.width) || 340);
+  settings.widget.width = WIDGET_W;
+  // Ключ в файле — зашифрованный (tokenEnc); старый открытый перешифруется при первом сохранении. tokenEnc из настроек убирается
+  // до token(): испорченный ключ token() стирает и сразу записывает — иначе он лёг бы на диск снова (С-9).
+  delete settings.tokenEnc;
+  if (s.tokenEnc) {
+    settings.token = "";
+    tokenEnc = String(s.tokenEnc);
+    token();
+  }
+  // Установленная программа с адресом для разработки (новые установки до 0.1.87) — на настоящий сервер.
+  if (app.isPackaged && DEV_SERVER.test(String(settings.server ?? ""))) {
+    maidLog("адрес сервера был для разработки:", settings.server, "→", SERVER_DEFAULT);
+    settings.server = SERVER_DEFAULT;
+    saveSettings();
+  }
+  delete settings.siteTokenEnc; // до 0.1.34 у сайта был свой вход — теперь один ключ на программу
+  // Тестовый аккаунт (settings:enter-test): номер — целое число, свой ключ — строка; другое (правили руками) — не тест.
+  if (settings.testId !== undefined && !(Number.isInteger(settings.testId) && settings.testId > 0)) delete settings.testId;
+  if (settings.homeTokenEnc !== undefined && typeof settings.homeTokenEnc !== "string") delete settings.homeTokenEnc;
+  if (settings.homeServer !== undefined && !serverBase(settings.homeServer)) delete settings.homeServer;
+  // Отложенный свой ключ без номера теста — «сирота» (правили руками, старая сборка писала их двумя записями): программа не в тесте,
+  // её ключ и есть свой — сирота при возврате подменил бы его старым.
+  if (!settings.testId && (settings.homeTokenEnc !== undefined || settings.homeServer !== undefined)) {
+    maidLog("тестовый: отложенный ключ без теста — убран");
+    delete settings.homeTokenEnc;
+    delete settings.homeServer;
+  }
+  // До 0.1.38 программам из Store и без своего значка уходил серый «программа» — разослать значки заново (icons.js).
+  if ((settings.tracker.iconsVer ?? 1) < 2) {
+    settings.tracker.iconsSent = [];
+    settings.tracker.iconsVer = 2;
+    saveSettings();
+  }
+  // До 0.1.45 «Сколько задач видно» выбиралось из 4 / 6 / 10 — теперь числом, по умолчанию 100: прежний выбор сбросить один раз.
+  if ((settings.widget.taskCountVer ?? 1) < 2) {
+    if ([4, 6, 10].includes(settings.widget.taskCount)) delete settings.widget.taskCount;
+    settings.widget.taskCountVer = 2;
+    saveSettings();
+  }
+  // До 29.11.2026 плашка погоды в шапке виджета была видна до полудня — теперь по умолчанию выключена: прежний выбор сбросить один раз.
+  if ((settings.widget.weatherChipVer ?? 1) < 2) {
+    delete settings.widget.weatherChip;
+    settings.widget.weatherChipVer = 2;
+    saveSettings();
+  }
+  // До 0.1.44 Hearthstone и Deadlock в списке игр не было — новый трекер писал их в программы. Дописать один раз.
+  if ((settings.tracker.gamesVer ?? 1) < 2) {
+    settings.tracker.games = addMissingGames(settings.tracker.games ?? []);
+    settings.tracker.gamesVer = 2;
+    saveSettings();
+  }
+  if (s.token && canEncrypt()) saveSettings();
+}
+function rereadSoon() {
+  clearTimeout(rereadTimer);
+  rereadTimer = setTimeout(() => { rereadTimer = null; if (!rereadSettings(true)) rereadSoon(); }, SETTINGS_REREAD_MS[Math.min(rereadN++, SETTINGS_REREAD_MS.length - 1)]);
+}
+/** Файл настроек, не прочитавшийся при запуске, прочитать снова: настройки с диска, поверх — то, что поменяли с тех пор в памяти
+ *  (вход, место виджета, правка настроек). save — записать итог (из saveSettings — не нужно, она запишет сама). true — прочитался. */
+function rereadSettings(save) {
+  if (!settingsUnread) return true;
+  try { if (readSettingsText(settingsFile(), []) === null) { settingsUnread = null; return true; } } catch { return false; }
+  const mem = settings, base = settingsUnread;
+  settingsUnread = null;
+  clearTimeout(rereadTimer);
+  rereadTimer = null;
+  loadSettings();
+  if (settingsUnread) { settings = mem; settingsUnread = base; return false; }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  let changed = false;
+  for (const k of new Set([...Object.keys(mem), ...Object.keys(base)])) {
+    if (same(mem[k], base[k])) continue;
+    changed = true;
+    if (isObj(mem[k]) && isObj(base[k]) && isObj(settings[k])) {
+      for (const j of new Set([...Object.keys(mem[k]), ...Object.keys(base[k])])) {
+        if (same(mem[k][j], base[k][j])) continue;
+        if (mem[k][j] === undefined) delete settings[k][j];
+        else settings[k][j] = mem[k][j];
+      }
+    } else if (mem[k] === undefined) delete settings[k];
+    else settings[k] = mem[k];
+  }
+  if (mem.token !== base.token) tokenEnc = ""; // вошли, пока файл был занят: ключ — новый
+  maidLog("настройки прочитались с повторной попытки");
+  tellSettingsNote();
+  setTimeout(afterReread, 0); // после того, кто сейчас записывает (вход, перетаскивание), — не посреди него
+  if (save && changed) saveSettings();
+  return true;
+}
+/** Файл настроек был испорчен (keepBadSettings) — сказать человеку один раз, уведомлением. */
+function tellSettingsNote() {
+  if (!settingsNote) return;
+  try { new Notification({ title: "Горничная", body: settingsNote }).show(); } catch (e) { maidLog("уведомление не показалось:", e?.message ?? e); }
+  settingsNote = "";
+}
+/** Настройки перечитались (будильник или перед записью): меню значка, клавиши, место виджета, окна — по ним. */
+function afterReread() {
+  if (tray) refreshTray();
+  registerKeys();
+  if (widget && !widget.isDestroyed() && !drag) widget.setBounds(widgetBounds());
+  broadcast("changed", null);
+}
 const canEncrypt = () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } };
+/** Записать файл и дождаться диска (иначе после выключения света файл бывает пустым). */
+function writeDurable(file, text) {
+  const fd = fs.openSync(file, "w");
+  try {
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+let resaveTimer = null, resaveN = 0;
+/** Записать настройки на диск. Не бросает: true — записано; false — не вышло (файл занят, «только для чтения», диск полон, файл
+ *  ещё не прочитался) — в журнал, повтор сама через SETTINGS_RESAVE_MS; настройки в памяти уже действуют, вызывающий доводит своё
+ *  действие до конца и, если нужно, говорит человеку SAVE_FAIL. */
 function saveSettings() {
-  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  if (settingsUnread && !rereadSettings(false)) {
+    maidLog("настройки ещё не прочитались — на диск не пишу");
+    resaveSoon();
+    return false;
+  }
   // Без защиты Windows (редко: другой пользователь, сломанный профиль) ключ остаётся как был — иначе пропал бы вход.
   const out = { ...settings };
   if (out.token && canEncrypt()) {
@@ -162,10 +314,44 @@ function saveSettings() {
     out.tokenEnc = tokenEnc; // ещё не расшифрован — оставить как был, иначе вход пропадёт
     delete out.token;
   }
+  const text = JSON.stringify(out, null, 2);
   // Через временный файл: если установщик обновления оборвёт программу на записи, старый файл останется целым.
-  const tmp = settingsFile() + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(out, null, 2));
-  fs.renameSync(tmp, settingsFile());
+  const file = settingsFile(), tmp = file + ".tmp";
+  for (let i = 0; ; i++) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      writeDurable(tmp, text);
+      fs.renameSync(tmp, file);
+      break;
+    } catch (e) {
+      if (i < SETTINGS_SAVE_PAUSE_MS.length) { sleepSync(SETTINGS_SAVE_PAUSE_MS[i]); continue; }
+      maidLog("настройки не записались:", e?.code ?? e?.message ?? e);
+      try { fs.rmSync(tmp, { force: true }); } catch { /* уберётся при следующей записи */ }
+      resaveSoon();
+      return false;
+    }
+  }
+  if (resaveN) maidLog("настройки записались с повторной попытки");
+  clearTimeout(resaveTimer);
+  resaveTimer = null;
+  resaveN = 0;
+  // Запасная копия — для испорченного основного файла (keepBadSettings); не записалась — не беда.
+  try { writeDurable(file + ".bak", text); } catch (e) { maidLog("запасная копия настроек не записалась:", e?.code ?? e?.message ?? e); }
+  return true;
+}
+let resaving = false;
+/** Повтор записи: будильники SETTINGS_RESAVE_MS по очереди; кончились — до следующей правки (она начинает их заново). */
+function resaveSoon() {
+  if (resaveTimer) return;
+  if (resaveN >= SETTINGS_RESAVE_MS.length) {
+    if (resaving) return;
+    resaveN = 0;
+  }
+  resaveTimer = setTimeout(() => {
+    resaveTimer = null;
+    resaving = true;
+    try { saveSettings(); } finally { resaving = false; }
+  }, SETTINGS_RESAVE_MS[resaveN++]);
 }
 // Адрес сервера: только http(s), без пути — иначе null.
 function serverBase(s = settings.server) {
@@ -174,9 +360,10 @@ function serverBase(s = settings.server) {
     return /^https?:$/.test(u.protocol) ? u.origin : null;
   } catch { return null; }
 }
-// Окно настроек программы — своя страница из папки renderer, а не сайт и не виджет.
+// Окно настроек программы — своя страница из папки renderer, а не сайт и не виджет. Только локальное окно (isLocal): у окна
+// сайта бывает своя file:-страница ожидания (wait.html, сервер ответил 5xx) — настройкам она не страница.
 const isSettingsPage = (wc) => {
-  try { return wc === mainWin?.webContents && new URL(wc.getURL()).protocol === "file:"; } catch { return false; }
+  try { return wc === mainWin?.webContents && mainWin.isLocal && new URL(wc.getURL()).protocol === "file:"; } catch { return false; }
 };
 
 /** Сервер перенаправил запрос на другой адрес https (http://IP → https://домен): новый адрес — иначе null.
@@ -208,7 +395,19 @@ const maidHeaders = (client = "desktop") => ({ "X-Maid-Client": client, "X-Maid-
 
 /** Паузы между повторами запроса без ответа сервера: всего ~10 с — столько длится перезапуск сервера при выкладке. */
 const API_RETRY_MS = [700, 1400, 2800, 5000];
-async function api(method, p, body, moved = false, client = "desktop") {
+/** Номер запроса (заголовок Idempotency-Key, защита от дублей при повторе, server/src/api.ts once): печатные ASCII без пробела,
+ *  8–100 знаков. Окно может дать свой (maid.api(…, { key }) — один и тот же на свои повторы), иначе main создаёт его сам. */
+const REQUEST_KEY_RE = /^[\x21-\x7e]{8,100}$/;
+/** Тело ответа — не JSON (страница входа в Wi-Fi, заглушка прокси, пусто). */
+const NOT_JSON = Symbol("не JSON");
+/** Ошибка от самого сервера горничной: JSON { error: "…" } (у прокси Caddy при выкладке — пусто или своя страница). */
+const ownError = (d) => d !== null && typeof d === "object" && typeof d.error === "string";
+/** Договор ошибок api() для окон (виджет, быстрая запись) — docs: web/src/catalog/05-vidzhet.md, «Сеть программы».
+ *  Через IPC доходит только текст: «нет связи с сервером» — сервер запрос не получил или ответ не дошёл (повторить можно, с тем же
+ *  номером — без дубля); «сервер не ответил» — запрос мог дойти и выполняться (повторять — только с тем же номером);
+ *  LOGIN_STALE — вход устарел, ничего не выполнено; PAY_MARK… — нужна подписка; KEEP_MARK… — сервер не записал или упал (5xx):
+ *  оставить в очереди, повтор с тем же номером безопасен; прочие тексты — сервер отказал по существу (4xx), повтор не поможет. */
+async function api(method, p, body, moved = false, client = "desktop", key = null) {
   if (!token()) {
     if (tokenEnc) throw new Error("Ключ ещё не расшифровался (защита Windows) — пробую снова.");
     // Входа нет (вышли на сайте или ещё не входили) — виджет показывает свою форму входа, как при устаревшем.
@@ -222,37 +421,51 @@ async function api(method, p, body, moved = false, client = "desktop") {
   const url = new URL(p, base);
   if (url.origin !== base) throw new Error("неверный запрос");
   if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new Error("неверный запрос");
+  if (key !== null && key !== undefined && (typeof key !== "string" || !REQUEST_KEY_RE.test(key))) throw new Error("неверный запрос");
+  // Меняющий запрос несёт номер — один на все повторы ниже (и на повтор после переезда сервера): сервер выполнит его один раз.
+  const rk = method === "GET" ? null : (key ?? crypto.randomUUID());
   const opts = {
     method,
-    headers: { Authorization: `Bearer ${settings.token}`, "Content-Type": "application/json", ...maidHeaders(client) },
+    headers: { Authorization: `Bearer ${settings.token}`, "Content-Type": "application/json", ...maidHeaders(client), ...(rk ? { "Idempotency-Key": rk } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   };
-  // Соединение иногда рвётся (VPN, сон компьютера, перезапуск сервера при выкладке) — «fetch failed» без ответа сервера.
-  // Повторять около 10 с (паузы API_RETRY_MS); POST тоже: сервер его не получил, раз ответа нет вовсе.
-  let res;
+  // Соединение иногда рвётся (VPN, сон компьютера, перезапуск сервера при выкладке) — «fetch failed» без ответа сервера; пока
+  // сервер перезапускается, прокси Caddy сам отвечает 502/503 без нашего тела; страница входа в Wi-Fi приходит с кодом 200,
+  // ответ может оборваться на середине. Всё это — «ответа сервера нет»: повторять около 10 с (паузы API_RETRY_MS), и запросы на
+  // запись тоже — номер запроса не даст серверу выполнить их дважды. Не помогло — «нет связи с сервером».
+  let res, data;
   for (let i = 0; ; i++) {
+    let why;
     try {
       res = await fetch(url, { ...opts, signal: AbortSignal.timeout(90_000) });
-      break;
+      const text = await res.text();
+      data = NOT_JSON;
+      try { data = JSON.parse(text); } catch { /* не JSON */ }
+      if ((res.status === 502 || res.status === 503) && !ownError(data)) why = `прокси ${res.status}`;
+      else if (res.ok && res.status !== 204 && res.status !== 205 && data === NOT_JSON) why = `ответ ${res.status} не JSON`;
+      else break;
     } catch (e) {
       // Понятные слова вместо «fetch failed»: по ним виджет понимает, что сообщение можно повторить позже.
       if (e?.name === "TimeoutError") throw new Error("сервер не ответил");
-      if (i >= API_RETRY_MS.length) {
-        maidLog("нет связи с сервером:", e?.cause?.code ?? e?.message ?? e);
-        throw new Error("нет связи с сервером");
-      }
-      await new Promise((r) => setTimeout(r, API_RETRY_MS[i]));
+      why = e?.cause?.code ?? e?.message ?? e;
     }
+    if (i >= API_RETRY_MS.length) {
+      maidLog("нет связи с сервером:", why);
+      throw new Error("нет связи с сервером");
+    }
+    await new Promise((r) => setTimeout(r, API_RETRY_MS[i]));
   }
-  // Сервер переехал на https-адрес: запомнить его и повторить запрос уже с ключом (один раз).
+  // Сервер переехал на https-адрес: запомнить его и повторить запрос уже с ключом (один раз, с тем же номером).
   const to = movedTo(base, res);
   if (to && !moved) {
     maidLog("сервер переехал:", base, "→", to);
     settings.server = to;
     saveSettings();
-    return api(method, p, body, true, client);
+    return api(method, p, body, true, client, rk);
   }
-  const data = await res.json().catch(() => ({}));
+  // Прокси не дождался ответа сервера (504): запрос мог дойти и выполниться — как истёкший срок.
+  if (res.status === 504 && !ownError(data)) throw new Error("сервер не ответил");
+  const d = data !== null && typeof data === "object" ? data : {};
   // Сервер не принял ключ (вышли на сайте, устройство удалено, аккаунта нет): это не обрыв связи — нужен вход заново.
   // Раньше виджет писал «Нет связи с сервером», хотя связь была.
   if (res.status === 401) {
@@ -262,15 +475,18 @@ async function api(method, p, body, moved = false, client = "desktop") {
   }
   loginStale = false;
   // Нужна подписка (402): ключ принят, вход не трогаем; текст — с меткой PAY_MARK, ссылка — в lastPay.
-  const keep = data.saved === false ? KEEP_MARK : "";
+  const keep = d.saved === false ? KEEP_MARK : "";
   if (res.status === 402) {
-    lastPay = { url: isPayUrl(data.pay_url) ? data.pay_url : null, at: Date.now() };
-    throw Object.assign(new Error(PAY_MARK + keep + (data.error ?? "нужна подписка")), { status: 402 });
+    lastPay = { url: isPayUrl(d.pay_url) ? d.pay_url : null, at: Date.now() };
+    throw Object.assign(new Error(PAY_MARK + keep + (d.error ?? "нужна подписка")), { status: 402 });
   }
-  if (res.status === 429 && keep) throw Object.assign(new Error(keep + (data.error ?? "слишком часто")), { status: 429 });
+  if (res.status === 429 && keep) throw Object.assign(new Error(keep + (d.error ?? "слишком часто")), { status: 429 });
+  // Сбой на сервере (5xx): записалось ли, неизвестно — метка KEEP_MARK, чтобы виджет не выбросил сообщение (ревью Н-15);
+  // повтор с тем же номером безопасен (удачный ответ сервер помнит, неудачный — выполняет заново).
   // status — для счётчиков (usage.js): по нему понятно, выбросить пачку или прислать позже.
-  if (!res.ok) throw Object.assign(new Error(data.error ?? `сервер ${res.status}`), { status: res.status });
-  return data;
+  if (res.status >= 500) throw Object.assign(new Error(KEEP_MARK + (d.error ?? `сервер ${res.status}`)), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(d.error ?? `сервер ${res.status}`), { status: res.status });
+  return data === NOT_JSON ? {} : data;
 }
 /** Сервер ответил 401 на ключ программы: виджет просит войти, настройки открывают форму входа. */
 let loginStale = false;
@@ -388,14 +604,27 @@ function showMain(settingsOnly = false) {
       if (/^https?:\/\//.test(url)) void shell.openExternal(url);
       return { action: "deny" };
     });
+    const win = mainWin;
     if (local) mainWin.loadFile(page("index.html"), { query: { tab: "settings" } });
     else {
-      mainWin.loadURL(settings.server.replace(/\/$/, "") + "/");
-      mainWin.webContents.on("did-fail-load", (_e, code, desc, url) => {
+      siteLoad(win, settings.server.replace(/\/$/, "") + "/");
+      win.webContents.on("did-fail-load", (_e, code, desc, url) => {
         if (code === -3 || !url.startsWith(settings.server.replace(/\/$/, ""))) return; // -3: отменено (переход внутри)
         console.warn("главное окно:", code, desc);
+        // Окно спрятано (крестик), а сайт не открылся при повторе siteWait (сети нет, сервер недоступен целиком) — окно само не
+        // выскакивает: повторы стоят, сайт загрузится при следующем показе (refreshIfStale, siteFailed).
+        if (!win.isDestroyed() && !win.isVisible()) {
+          clearTimeout(win.retry?.timer);
+          win.retry = null;
+          win.siteFailed = url;
+          maidLog("главное окно спрятано, сайт не открылся:", desc || code, "— загружу при показе");
+          return;
+        }
         showMain(true);
       });
+      // Сервер ответил 5xx (502 от прокси, пока идёт выкладка) — did-fail-load нет, страница «загружена»: см. siteWait.
+      win.webContents.on("did-navigate", (_e, url, code) => siteAnswered(win, url, code));
+      win.webContents.on("did-finish-load", () => { if (win.siteBad) siteWait(win); });
     }
     mainWin.on("close", (e) => {
       rememberMain();
@@ -404,7 +633,10 @@ function showMain(settingsOnly = false) {
         mainWin.hide();
       }
     });
-    mainWin.on("closed", () => (mainWin = null));
+    mainWin.on("closed", () => {
+      clearTimeout(win.retry?.timer);
+      if (mainWin === win) mainWin = null;
+    });
   } else {
     if (!local) refreshIfStale(mainWin);
     // Спрятанное окно ушло за экран (монитор отключили, сменили разрешение или масштаб) — обратно на экран; развёрнутое —
@@ -423,9 +655,55 @@ function showMain(settingsOnly = false) {
   mainWin.focus();
 }
 
+// Сервер ответил ошибкой 5xx (502 от прокси Caddy, пока на VPS пересоздаётся контейнер): Electron считает такую страницу
+// загруженной — did-fail-load не приходит, и окно оставалось на пустой странице прокси, пока программу не перезапустят
+// (меню убрано, Ctrl+R нет; крестик окно только прячет). Код ответа даёт did-navigate (siteAnswered); когда страница
+// дозагрузилась (did-finish-load — иначе прерванный loadURL уходит в журнал как сбой), окно показывает свою страницу
+// renderer/wait.html (Рина offline: «Сервер обновляется. Пробую открыть сайт ещё раз…») и через SITE_RETRY_MS грузит тот же
+// адрес снова (siteWait). Повторы кончились — «Сервер пока не отвечает» и кнопка «Повторить»; при следующем показе окна
+// refreshIfStale грузит сайт сам. Ответ сервера без ошибки сбрасывает счёт повторов.
+const SITE_RETRY_MS = [3000, 5000, 10000, 20000, 30000, 60000];
+const siteLoad = (win, url) => { if (!win.isDestroyed()) win.loadURL(url).catch(() => {}); }; // сбой — did-fail-load
+const onServer = (url) => { try { return new URL(url).origin === serverBase(); } catch { return false; } };
+function siteAnswered(win, url, code) {
+  if (!onServer(url)) return; // своя страница ожидания (file:)
+  if (code >= 500) { win.siteBad = { url, code }; return; }
+  win.siteBad = null;
+  if (win.retry) { clearTimeout(win.retry.timer); win.retry = null; }
+}
+function siteWait(win) {
+  const bad = win.siteBad;
+  win.siteBad = null;
+  if (win.isDestroyed()) return;
+  const r = (win.retry ??= { n: 0, timer: null, url: null });
+  clearTimeout(r.timer);
+  r.url = bad.url;
+  const ms = SITE_RETRY_MS[r.n++];
+  const look = barStart(false);
+  maidLog(`главное окно: сервер ответил ${bad.code}`, ms ? `— повтор через ${ms / 1000} с` : "— повторы кончились, сайт загрузится при следующем показе окна");
+  win.loadFile(page("wait.html"), { query: { code: String(bad.code), to: bad.url, bg: look.color, fg: look.symbolColor, bar: String(look.height), more: ms ? "1" : "" } })
+    .catch(() => {});
+  r.timer = ms ? setTimeout(() => { r.timer = null; siteLoad(win, r.url); }, ms) : null;
+}
+// В окне своя страница ожидания (сервер отвечал 5xx).
+const onWaitPage = (win) => { try { return !win.isLocal && new URL(win.webContents.getURL()).protocol === "file:"; } catch { return false; } };
+
 // Скрытое главное окно живёт, пока работает программа, и держит старую версию сайта. При показе сверяем сборку
-// (/assets/index-*.js в index.html сервера) с той, что загружена, и перезагружаем окно, если на сервере новая.
+// (/assets/index-*.js в index.html сервера) с той, что загружена, и перезагружаем окно, если на сервере новая — или если сайта
+// в окне нет вовсе (страница ошибки вместо него: скрипта сборки на ней нет). На странице ожидания (siteWait) — сразу грузим сайт
+// заново, с новым счётом повторов: человек открыл окно и ждёт.
 async function refreshIfStale(win) {
+  // Спрятанное окно не открыло сайт (did-fail-load, siteFailed) — грузим его снова теперь, на виду: не выйдет — страница настроек.
+  if (win.siteFailed) {
+    const to = win.siteFailed;
+    win.siteFailed = null;
+    return siteLoad(win, to);
+  }
+  if (onWaitPage(win)) {
+    const to = win.retry?.url ?? settings.server.replace(/\/$/, "") + "/";
+    if (win.retry) { clearTimeout(win.retry.timer); win.retry = null; }
+    return siteLoad(win, to);
+  }
   try {
     const base = settings.server.replace(/\/$/, "");
     const html = await (await fetch(base + "/", { cache: "no-store" })).text();
@@ -433,7 +711,7 @@ async function refreshIfStale(win) {
     if (!fresh || win.isDestroyed()) return;
     const loaded = await win.webContents.executeJavaScript(
       `[...document.scripts].map((s) => s.src).find((x) => x.includes("/assets/index-")) ?? ""`, true);
-    if (loaded && !loaded.endsWith(fresh)) win.webContents.reloadIgnoringCache();
+    if (!loaded || !loaded.endsWith(fresh)) win.webContents.reloadIgnoringCache();
   } catch (e) {
     console.warn("проверка версии сайта:", e.message);
   }
@@ -1069,9 +1347,11 @@ const clientOfWin = (wc) =>
 // Правка из виджета или быстрой записи прошла — сайт в главном окне перечитывает экран сразу (web/src/sync.ts), а не ждёт опроса.
 // Обратно: правка на сайте в главном окне — виджет сразу перечитывает данные дня («app:data-changed» ниже).
 const DATA_QUIET = /^\/api\/(events\/usage|usage|crashes|activity|album|push\/|login|logout|sync)/;
-ipcMain.handle("api", async (e, method, p, body) => {
+// opts (необязательно) — { key }: свой номер запроса окна (очередь «сделаю сама», «Повторить»), один на все повторы действия.
+ipcMain.handle("api", async (e, method, p, body, opts) => {
   const client = clientOfWin(e.sender);
-  const out = await api(method, p, body, false, client);
+  if (opts !== undefined && opts !== null && typeof opts !== "object") throw new Error("неверный запрос");
+  const out = await api(method, p, body, false, client, opts?.key ?? null);
   if (method !== "GET" && client !== "desktop" && !DATA_QUIET.test(String(p))) dataChanged(e.sender);
   return out;
 });
@@ -1235,16 +1515,22 @@ ipcMain.handle("settings:login", async (e, form) => {
     tokenEnc = "";
     loginStale = false;
     if (turned) { usage?.drop(); crashes?.drop(); } // счёт и падения прежнего аккаунта — не под новым ключом (как site-login:keep)
-    saveSettings();
+    // Записать на диск не вышло (файл занят, «только для чтения») — вход всё равно доводится до конца: ключ в памяти, сайт и окна
+    // о нём знают, прежний ключ закрыт; человеку — честно, что на диске входа нет: уведомлением (виджет saveError не показывает,
+    // окно настроек сразу уходит на сайт) и saveError в ответе.
+    const saved = saveSettings();
     refreshTray();
-    maidLog("вход в программу выполнен");
+    maidLog("вход в программу выполнен", saved ? "" : "(на диск не записан)");
+    if (!saved) {
+      try { new Notification({ title: "Горничная", body: LOGIN_SAVE_FAIL }).show(); } catch { /* текст есть и в ответе */ }
+    }
     // Сайт в главном окне — с тем же входом сразу (иначе он остался бы на странице входа).
     siteUse(key);
     broadcast("changed", null);
     // Прежний тестовый ключ — закрыть после того, как сайт получил новый (иначе его запросы с прежним ключом поймали бы 401).
     if (turned?.old) await dropKey(turned.oldBase, turned.old);
     else if (prev && !turned) await dropKey(prev.base, prev.key); // переход в тест — свой ключ отложен (testTurn), его не закрывать
-    return shown();
+    return saved ? shown() : { ...shown(), saveError: LOGIN_SAVE_FAIL };
   });
 });
 ipcMain.handle("settings:set", (e, patch) => {
@@ -1255,7 +1541,7 @@ ipcMain.handle("settings:set", (e, patch) => {
   delete patch.homeTokenEnc;
   delete patch.testId;
   settings ={ ...settings, ...patch, widget: { ...settings.widget, ...patch.widget }, tracker: { ...settings.tracker, ...patch.tracker }, keys: { ...settings.keys, ...patch.keys } };
-  saveSettings();
+  const saved = saveSettings(); // не вышло — настройки всё равно действуют, окну — saveError вместо «Сохранено»
   registerKeys();
   applyAutostart();
   refreshTray();
@@ -1263,7 +1549,7 @@ ipcMain.handle("settings:set", (e, patch) => {
   if (patch.widget && "show" in patch.widget) toggleWidget(patch.widget.show);
   if (patch.tracker) startTracker();
   broadcast("changed", null);
-  return shown();
+  return saved ? shown() : { ...shown(), saveError: SAVE_FAIL };
 });
 
 // --- тестовый аккаунт (27.11.2026, админка «Тестовые аккаунты»: server/src/admin-tests.ts, web/src/screens/AdminTests.tsx) ---
@@ -1525,7 +1811,6 @@ const WIDGET_PREFS = {
   accent: oneOf("violet", "blue", "green", "pink", "amber"),
   textSize: oneOf("s", "m", "l"),
   taskCount: (v) => Number.isInteger(v) && v >= 1 && v <= 500,
-  nextCount: oneOf(1, 3, 5),
   doneHabits: oneOf("dim", "hide"),
   napAfter: oneOf(0, 5, 15, 30, 60),
   napNight: (v) => typeof v === "boolean",
@@ -1741,6 +2026,7 @@ app.whenReady().then(() => {
   if (!haveLock) return;
   app.setAppUserModelId("Горничная");
   loadSettings();
+  tellSettingsNote();
   updatedNote = updatedFrom(settings.lastVersion ?? "", app.getVersion(), afterUpdate);
   if (settings.lastVersion !== app.getVersion()) {
     settings.lastVersion = app.getVersion();

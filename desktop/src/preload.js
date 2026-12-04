@@ -2,7 +2,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 // Окнам доступно только это — ни Node, ни ключ сервера.
 contextBridge.exposeInMainWorld("maid", {
-  api: (method, path, body) => ipcRenderer.invoke("api", method, path, body),
+  /** Запрос к серверу через main (ключ остаётся там). opts — { key }: свой номер запроса (8–100 знаков, crypto.randomUUID()) —
+   *  тот же на все повторы одного действия, чтобы сервер не выполнил его дважды; без него main даёт номер сам на свои повторы. */
+  api: (method, path, body, opts) => ipcRenderer.invoke("api", method, path, body, opts),
   /** Нужна подписка (сервер ответил 402): открыть счёт Telegram в браузере системы (main.js pay-open) → "" или текст ошибки. */
   openPay: () => ipcRenderer.invoke("pay-open"),
   settings: () => ipcRenderer.invoke("settings:get"),

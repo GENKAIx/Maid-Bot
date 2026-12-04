@@ -1,6 +1,8 @@
 // Поддельный сервер горничной для стресс-проверок: отвечает как настоящий на то, что спрашивает виджет, и умеет ломаться —
 // молчать, рвать соединение до и после обработки запроса, обрывать ответ на середине, отдавать не JSON, 401/500/502, перенаправлять.
-// Режим сбоя: srv.fault = { mode, ms, only } (only — регулярное выражение пути; без него — все /api/…).
+// Режим сбоя: srv.fault = { mode, ms, only, times } (only — регулярное выражение пути; без него — все /api/…; times — сколько
+// запросов сломать, дальше сбой снимается). Режимы: hang, reset, reset-after, 401, 500, 502 (страница прокси), 502json (ошибка
+// самого сервера с JSON), 503, 504, html200, empty200, truncate, redirect.
 const http = require("node:http");
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -120,6 +122,7 @@ function create() {
     shiftMs: 0,
     state: null, // текущие данные (задачи отмечаются по-настоящему)
     messages: new Map(), // id сообщения → ответ (повтор с тем же id не записывается дважды)
+    replies: new Map(), // номер запроса (Idempotency-Key) → прежний ответ
     // Поправка к ответу: записи за карточками («таблица:id» → запись), ответы с ними (messageId → { keys, asked, undone }),
     // итоги поправок по id (повтор не пишет второй раз). nextReply — следующий ответ /api/input целиком (один раз).
     records: new Map(),
@@ -237,14 +240,18 @@ function create() {
     const json = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify(obj)); };
 
     const f = srv.fault;
-    const hit = f && p.startsWith("/api/") && (!f.only || f.only.test(p)) && (!f.method || f.method === req.method);
-    if (hit && f.times !== undefined && f.times-- <= 0) srv.fault = null;
+    let hit = f && p.startsWith("/api/") && (!f.only || f.only.test(p)) && (!f.method || f.method === req.method);
+    // Сломано уже times запросов: сбой снят, и этот запрос — обычный (reset-after в finish его тоже не рвёт).
+    if (hit && f.times !== undefined && f.times-- <= 0) { srv.fault = null; hit = false; }
     else if (hit) {
       if (f.mode === "hang") return void setTimeout(() => { if (!res.destroyed) json(200, today()); }, f.ms ?? 120000);
       if (f.mode === "reset") return void req.socket.destroy(); // соединение оборвано, запрос не обработан
       if (f.mode === "401") return json(401, { error: "нужен вход (логин и пароль) или ключ" });
       if (f.mode === "500") return json(500, { error: "внутренняя ошибка" });
       if (f.mode === "502") { res.writeHead(502, { "Content-Type": "text/html" }); return res.end("<html><body><h1>502 Bad Gateway</h1></body></html>"); }
+      // Caddy при перезапуске сервера: 503 и 504 — без тела; 502json — ошибка самого сервера (распознавание голоса не удалось).
+      if (f.mode === "503" || f.mode === "504") { res.writeHead(Number(f.mode)); return res.end(); }
+      if (f.mode === "502json") return json(502, { error: "не получилось распознать голос, попробуйте ещё раз" });
       if (f.mode === "html200") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<html><body>Вход в сеть Wi-Fi: примите условия</body></html>"); }
       if (f.mode === "empty200") { res.writeHead(200); return res.end(); }
       if (f.mode === "truncate") { // половина JSON и обрыв
@@ -259,8 +266,12 @@ function create() {
 
     const d = srv.latency(p, req.method);
     if (d) await new Promise((r) => setTimeout(r, d));
+    // Номер запроса (Idempotency-Key, как server/src/api.ts once): удачный ответ запоминается под «ключ входа + метод, путь, номер»,
+    // повтор с тем же номером получает его, ничего не делая второй раз (srv.replies; rec.replay — ответ из запомненного).
+    let rkId = null;
     const finish = (code, obj) => {
       rec.handled = true;
+      if (rkId && code >= 200 && code < 300 && !rec.replay) srv.replies.set(rkId, obj);
       if (hit && f.mode === "reset-after") return void req.socket.destroy();
       json(code, obj);
     };
@@ -274,6 +285,13 @@ function create() {
     if (!p.startsWith("/api/")) { res.writeHead(404); return res.end("нет такого адреса"); }
     const key = rec.auth.replace(/^Bearer\s+/i, "");
     if (key !== srv.token && !srv.sessions.some((s) => s.token === key)) return finish(401, { error: "нужен вход (логин и пароль) или ключ" });
+    const rk = req.method !== "GET" ? req.headers["idempotency-key"] : undefined;
+    rec.key = rk ?? "";
+    if (rk) {
+      rkId = `${key}
+${req.method} ${p}${url.search} ${rk}`;
+      if (srv.replies.has(rkId)) { rec.replay = true; return finish(200, srv.replies.get(rkId)); }
+    }
 
     // Кто вошёл (как server/src/api.ts /api/me): у ключа тестового — его номер и is_test 1, у остальных — #1 и is_test 0.
     if (req.method === "GET" && p === "/api/me") {

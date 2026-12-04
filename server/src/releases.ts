@@ -7,7 +7,8 @@ import { addDays } from "./time.ts";
 // UUID в userData/.updaterId: доля = последние 4 байта UUID / 0xffffffff, обновление видно, если доля < процент/100
 // (node_modules/electron-updater/out/AppUpdater.js isStagingMatch). Поля нет или не число — обновление видят все; 0 — никто (пауза);
 // 100 — все. Уже обновившиеся не откатываются: одинаковую версию electron-updater не ставит, а старее — только с allowDowngrade (у нас
-// выключен), да и установщик на сервере лежит один, последний.
+// выключен). Путь назад (ревью К-08, 04.12.2026): на сервере лежат нынешний и прошлый установщик (tools/release-desktop.py оставляет
+// прошлый — его можно поставить руками), а прежний рабочий код выпускается заново под новым номером: release-desktop.py --from-tag vX.
 // Файл на диске не меняется: сервер при отдаче /desktop/latest.yml подставляет процент из настройки выпуска (kv «desktop:release»).
 // Новая версия в latest.yml (не та, что в настройке) — сервер сам начинает выпуск: процент — из stagingPercentage файла (его пишет
 // tools/release-desktop.py: по умолчанию 100 — сразу всем, поэтапно — только с --percent=N) или RELEASE_START_PERCENT (тоже 100: решение
@@ -26,6 +27,11 @@ export const RELEASE_CRASH_MIN_USERS = 3;
 export const RELEASE_CRASH_DAYS = 7;
 /** Сравнение с прошлой версией — только если на ней за окно было не меньше стольких людей (иначе 0 из 4 даёт «в бесконечность раз»). */
 export const RELEASE_CRASH_MIN_PREV = 20;
+/** Запасное правило для малой базы (ревью К-08, 04.12.2026): сравнить с прошлой нельзя (на ней меньше RELEASE_CRASH_MIN_PREV людей, она
+ *  не шлёт падений, на ней никого) или людей с падением меньше RELEASE_CRASH_MIN_USERS — но на новой упало не меньше стольких людей… */
+export const RELEASE_CRASH_ABS_MIN_USERS = 2;
+/** …и это не меньше такой доли её людей — пауза. Иначе при нескольких людях автопауза молчала бы всегда, даже если падают все. */
+export const RELEASE_CRASH_ABS_SHARE = 0.5;
 /** Первая версия программы, которая шлёт падения (desktop/src/crashes.js): у версий старше падений нет вовсе — сравнивать не с чем.
  *  Копия — web/src/admin.ts. */
 export const CRASH_FIRST_VERSION = "0.1.93";
@@ -174,6 +180,24 @@ export function crashRatio(cur: { active: number; crashed: number }, prev: { ver
   return { x: crashShare(cur) / (Math.max(1, prev.crashed) / prev.active), why: "ok" };
 }
 
+/** Решение автопаузы (правило release_crash, порог t — «во сколько раз»):
+ *  ratio — сравнение с прошлой работает, людей с падением не меньше RELEASE_CRASH_MIN_USERS и доля больше прошлой в t раз и выше;
+ *  small — запасное правило малой базы: упало не меньше RELEASE_CRASH_ABS_MIN_USERS людей и не меньше RELEASE_CRASH_ABS_SHARE людей
+ *  новой версии, и новая хуже прошлой в t раз и больше (по crashRatio; на прошлой меньше RELEASE_CRASH_MIN_PREV людей — по долям как
+ *  есть) или сравнивать не с чем (прошлой нет или никого на ней, она не шлёт падений). У прошлой падала такая же доля — не пауза. */
+export function crashVerdict(cur: { active: number; crashed: number }, prev: { version: string; active: number; crashed: number } | null, t: number):
+  { hit: boolean; by: "ratio" | "small" | null; x: number | null; why: ReturnType<typeof crashRatio>["why"] } {
+  const r = crashRatio(cur, prev);
+  if (r.x != null && cur.crashed >= RELEASE_CRASH_MIN_USERS && r.x >= t) return { hit: true, by: "ratio", ...r };
+  // Сравнить по правилу ratio нельзя (на прошлой мало людей), но прошлая шлёт падения и на ней кто-то был — сверяем доли как есть
+  // (без «хотя бы один упал бы»): новая не хуже прошлой в t раз — не пауза, иначе общий фон ошибок при малой базе вставал бы на паузу
+  // почти каждый выпуск, даже исправленный (ревью пачки 3).
+  const known = !!prev && prev.active > 0 && cmpVersion(prev.version, CRASH_FIRST_VERSION) >= 0;
+  const worse = r.x != null ? r.x >= t : !known || crashShare(cur) >= crashShare(prev!) * t;
+  const small = cur.crashed >= RELEASE_CRASH_ABS_MIN_USERS && crashShare(cur) >= RELEASE_CRASH_ABS_SHARE && worse;
+  return { hit: small, by: small ? "small" : null, ...r };
+}
+
 /** Выпуск закончен: всем (100%, не на паузе) и идёт дольше окна сравнения — автопауза его уже не проверяет (на прошлой версии
  *  к этому времени почти никого не остаётся, сравнение теряет смысл). */
 export const releaseDone = (r: Release, now = new Date()) =>
@@ -208,6 +232,7 @@ export async function releasesView(store: Store, yml: string | null, now = new D
     release: r, file_version: file, served: servedPercent(r), start_percent: RELEASE_START_PERCENT,
     notes: await readNotes(store), notes_max_items: NOTES_MAX_ITEMS, notes_max_len: NOTE_MAX_LEN,
     min_users: RELEASE_CRASH_MIN_USERS, crash_days: RELEASE_CRASH_DAYS,
+    small_min_users: RELEASE_CRASH_ABS_MIN_USERS, small_share: RELEASE_CRASH_ABS_SHARE,
     versions: vers.map((v) => ({ version: v.version, active: v.active, share_people: people ? v.active / people : 0, crashed: v.crashed, crash_share: crashShare(v) })),
     crash: crash && { version: crash.cur.version, active: crash.cur.active, crashed: crash.cur.crashed, share: crash.curShare,
       prev: crash.prev && { version: crash.prev.version, active: crash.prev.active, crashed: crash.prev.crashed, share: crash.prevShare } },

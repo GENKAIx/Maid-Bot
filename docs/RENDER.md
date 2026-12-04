@@ -6,7 +6,12 @@
 - На сервере: `/srv/docker-compose.yml` (Caddy на 80/443 + контейнер `maid`), `/srv/Caddyfile`, `/srv/.env` (`MAID_DOMAIN=:80` —
   без домена, обычный http), код — `/srv/maid` (клон GitHub), ключи приложения — `/srv/maid/.env`, база — том `srv_maid_data`
   (`/data/maid.sqlite` в контейнере).
-- Обновить: `ssh … root@187.126.11.122 /srv/deploy.sh` (git pull, пересборка образа, перезапуск).
+- Обновить: `ssh … root@187.126.11.122 /srv/deploy.sh` (git pull, пересборка образа, перезапуск). Проверки (типы, тесты) прошли в
+  GitHub — на сервере не гоняются; не узнать — гоняются в сборке (`MAID_SERVER_CHECKS=1` — всегда на сервере). Перед запуском —
+  копия базы `snapshots/pre-deploy-…` в старом контейнере (не работает, `restarting` — останавливается, копия отдельным `run`), работающий образ — `srv-maid:prev`. Новая версия не ответила на `/healthz`
+  за ~2 минуты — сам возвращает prev (и копию базы, если схема успела поменяться) и выходит с ошибкой. Подробно — каталог, глава 01.
+- Откатить руками на прошлую версию: `docker tag srv-maid:prev srv-maid && docker compose up -d maid`. Сервер пишет «база от более
+  новой версии программы» — схема уже новая: `bash /srv/maid/deploy/restore.sh /data/snapshots/pre-deploy-….sqlite` (или `pre-upgrade-…`).
 - Логи: `docker compose -f /srv/docker-compose.yml logs maid --tail 50`. Команды внутри: `docker compose -f /srv/docker-compose.yml
   exec maid node --import tsx server/src/user.ts list` (так же `import.ts`, `backup.ts`).
 - База перенесена с ПК как есть (пользователь #1 genkai со всеми записями из Excel).
@@ -73,7 +78,9 @@ npm --workspace server run import -- "<файл.xlsx>" --login <логин>
 ## 7. Резервные копии
 - Приложение → Настройки → **«Скачать копию»** — JSON со всеми записями.
 - Если бот включён — каждую ночь в 03:30 копия приходит в Telegram файлом.
-- Render Postgres Basic хранит свои снимки базы (Backups во вкладке базы).
+- Render Postgres Basic хранит свои снимки базы (Backups во вкладке базы). Своих копий «перед обновлением схемы» на Postgres сервер
+  не снимает (только на SQLite) — перед выкладкой с новыми шагами схемы стоит убедиться, что свежий Backup есть. База от более новой
+  версии (после отката кода) — сервер не стартует с понятной причиной в логе.
 - Восстановление из JSON — пока вручную (см. `docs/ROADMAP.md`).
 
 ## Если что-то не так

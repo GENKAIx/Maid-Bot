@@ -103,24 +103,27 @@ async function renderSettings() {
   // Вход: адрес, логин и пароль — программа получает ключ сама и открывает свой аккаунт (сайт) в этом окне.
   const doLogin = async () => {
     toast("Вхожу…");
+    let r;
     try {
-      await maid.login({ server: $("#server").value.trim(), login: $("#login").value.trim(), password: $("#password").value });
+      r = await maid.login({ server: $("#server").value.trim(), login: $("#login").value.trim(), password: $("#password").value });
     } catch (e) { return toast(esc(plain(e))); }
     today = null;
-    toast("Вход выполнен ✓");
+    // Вход есть, но на диск не записался (main.js saveSettings) — сказать честно, а не «✓».
+    toast(r?.saveError ? esc(r.saveError) : "Вход выполнен ✓");
     maid.openMain();
   };
   $("#doLogin").onclick = doLogin;
   $("#password").addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
   if (!logged) $(s.server ? "#login" : "#server").focus();
   $("#save").onclick = async () => {
-    try { await maid.saveSettings({
+    let r;
+    try { r = await maid.saveSettings({
       widget: { show: $("#wshow").checked, opacity: Number($("#wop").value) },
       tracker: { enabled: $("#track").checked, games: $("#games").value.split("\n").map((x) => x.trim()).filter(Boolean) },
       keys: { quick: $("#kq").value.trim(), grab: $("#kg").value.trim() },
       autostart: $("#auto").checked,
     }); } catch (e) { return toast(esc(plain(e))); }
-    toast("Сохранено ✓");
+    toast(r?.saveError ? esc(r.saveError) : "Сохранено ✓");
   };
   $("#tnow").onclick = async () => {
     await maid.trackNow();

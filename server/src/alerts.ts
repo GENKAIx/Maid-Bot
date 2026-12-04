@@ -1,7 +1,10 @@
 import { config } from "./config.ts";
 import type { AlertRuleRow, BillingKind, Store } from "./db.ts";
 import { newcomersText } from "./invite.ts";
-import { autoPause, crashRatio, readRelease, RELEASE_CRASH_DAYS, RELEASE_CRASH_MIN_USERS, releaseCrashes, releaseDone } from "./releases.ts";
+import {
+  autoPause, crashVerdict, readRelease, RELEASE_CRASH_ABS_MIN_USERS, RELEASE_CRASH_ABS_SHARE, RELEASE_CRASH_DAYS, RELEASE_CRASH_MIN_USERS, releaseCrashes,
+  releaseDone,
+} from "./releases.ts";
 import { cpuPct, memUsedPct } from "./server-metrics.ts";
 import { tariffs } from "./tariffs.ts";
 import { addDays } from "./time.ts";
@@ -76,7 +79,8 @@ export function alertSpecs(): AlertSpec[] {
     // Этап 5: падения новой версии программы на ПК (releases.ts). Сработало — выпуск сам встаёт на паузу (один раз на версию).
     spec({ id: "release_crash", title: "Падения новой версии программы — больше прошлой в", unit: "раз", kind: "state", recover: true, window: false, int: false, min: 1.1, max: 100,
       enabled: true, threshold: 2, window_min: RELEASE_CRASH_DAYS * 1440, every_min: 360,
-      hint: `доля людей с падением за ${RELEASE_CRASH_DAYS} дн., не меньше ${RELEASE_CRASH_MIN_USERS} человек; сработало — выпуск сам на паузу (раз на версию)` }),
+      hint: `доля людей с падением за ${RELEASE_CRASH_DAYS} дн., не меньше ${RELEASE_CRASH_MIN_USERS} человек; людей мало — если упали `
+        + `${Math.round(RELEASE_CRASH_ABS_SHARE * 100)}% и не меньше ${RELEASE_CRASH_ABS_MIN_USERS}; сработало — выпуск сам на паузу (раз на версию)` }),
     // Этап 6: новые обращения людей (support.ts) — одним письмом, только число (тексты — в карточке обращения в админке).
     spec({ id: "support_new", title: "Новые обращения людей — от", unit: "шт.", kind: "event", recover: false, window: false,
       enabled: true, threshold: 1, window_min: 60, every_min: 30, hint: "«Написать нам» на сайте; в письме только число, тексты — в «Обращениях»" }),
@@ -265,21 +269,27 @@ export class Alerts {
         const rel = await readRelease(this.store);
         if (!rel?.prev || releaseDone(rel, now)) return { value: null, hit: false, text: "" };
         const c = await releaseCrashes(this.store, rel, now);
-        // Сравнивать не с чем (прошлая не шлёт падений, на ней мало людей) — молчим, а не «в бесконечность раз» (releases.ts crashRatio).
-        const { x } = crashRatio(c.cur, c.prev);
-        if (x == null) return { value: null, hit: false, text: "" };
-        const hit = c.cur.crashed >= RELEASE_CRASH_MIN_USERS && x >= t;
+        // Сравнивать не с чем (прошлая не шлёт падений, на ней мало людей) — не «в бесконечность раз» (releases.ts crashRatio), но при
+        // малой базе работает запасное правило: упала половина людей новой версии и не меньше двух (crashVerdict, ревью К-08).
+        const { x, hit, by } = crashVerdict(c.cur, c.prev, t);
+        if (x == null && !hit) return { value: null, hit: false, text: "" };
         const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
         const was = c.prev ? `${pct(c.prevShare)} на ${rel.prev} (${c.prev.crashed} из ${c.prev.active})` : `на ${rel.prev} данных нет`;
-        let text = `⚠️ Программа ${rel.version} падает чаще: у ${pct(c.curShare)} людей (${c.cur.crashed} из ${c.cur.active}) против ${was} за ${RELEASE_CRASH_DAYS} дн.`;
+        let text = by === "small"
+          ? `⚠️ Программа ${rel.version} падает у ${pct(c.curShare)} людей (${c.cur.crashed} из ${c.cur.active}) за ${RELEASE_CRASH_DAYS} дн.; `
+            + `прошлая ${rel.prev}: ${c.prev?.active ? `${c.prev.crashed} из ${c.prev.active}` : "данных нет"} — людей мало, сработало правило малой базы `
+            + `(не меньше ${RELEASE_CRASH_ABS_MIN_USERS} человек и ${pct(RELEASE_CRASH_ABS_SHARE)}).`
+          : `⚠️ Программа ${rel.version} падает чаще: у ${pct(c.curShare)} людей (${c.cur.crashed} из ${c.cur.active}) против ${was} за ${RELEASE_CRASH_DAYS} дн.`;
         if (hit) {
-          const paused = await autoPause(this.store, `падения ${pct(c.curShare)} против ${pct(c.prevShare)} (порог — в ${num(t)} раза)`, now);
+          const why = by === "small" ? `падения у ${c.cur.crashed} из ${c.cur.active} (${pct(c.curShare)}), людей мало — правило малой базы`
+            : `падения ${pct(c.curShare)} против ${pct(c.prevShare)} (порог — в ${num(t)} раза)`;
+          const paused = await autoPause(this.store, why, now);
           const r2 = await readRelease(this.store);
           text += paused ? " Выпуск поставлен на паузу — новые люди её не получат." : r2?.paused ? " Выпуск на паузе." : " Выпуск идёт (его продолжили вручную).";
           text += " Подробности — «Падения» и «Выпуски».";
         }
         return {
-          value: Math.round(x * 100) / 100, hit, text,
+          value: x == null ? null : Math.round(x * 100) / 100, hit, text,
           ok: `✅ Падения ${rel.version} снова ниже порога: ${pct(c.curShare)} людей против ${pct(c.prevShare)} на ${rel.prev}. Выпуск сам не продолжается — «Выпуски».`,
         };
       }

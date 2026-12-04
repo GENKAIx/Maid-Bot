@@ -6,19 +6,24 @@ COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
 COPY desktop/package.json desktop/
-RUN npm ci --ignore-scripts
+# Сборка идёт на той же машине, что и живой сервер (К-09): самый низкий приоритет процессора (nice 19 — есть в busybox Alpine;
+# нет — без него), чтобы ответы бота и сайта не ждали сборку.
+RUN $(command -v nice >/dev/null && echo nice -n 19) npm ci --ignore-scripts
 COPY web web
-RUN npm --workspace web run build
+RUN $(command -v nice >/dev/null && echo nice -n 19) npm --workspace web run build
 
 # Проверки перед выпуском: типы и тесты сервера (сайт проверяет типы в своей сборке выше). Упало — образ не собран,
-# и /srv/deploy.sh оставляет работать прежний контейнер.
+# и /srv/deploy.sh оставляет работать прежний контейнер. SKIP_CHECKS=1 — deploy.sh узнал у GitHub, что задача check
+# (.github/workflows/check.yml: те же typecheck и test сервера) для этого коммита прошла: 5+ минут тестов не грузят боевую машину (К-09).
 FROM build AS check
+ARG SKIP_CHECKS=0
 COPY server server
 # Тест живого показа (server/test/preview.test.ts): заглушка window.maid сверяется с preload.js и скриптами виджета.
 COPY desktop/renderer desktop/renderer
 COPY desktop/src/preload.js desktop/src/preload.js
 COPY desktop/assets/star.png desktop/assets/star.png
-RUN npm --workspace server run typecheck && npm --workspace server test
+RUN if [ "$SKIP_CHECKS" = 1 ]; then echo "Проверки уже прошли в GitHub (check.yml) — в сборке пропущены"; \
+    else N="$(command -v nice >/dev/null && echo nice -n 19)"; $N npm --workspace server run typecheck && $N npm --workspace server test; fi
 
 FROM node:22-alpine
 ENV NODE_ENV=production

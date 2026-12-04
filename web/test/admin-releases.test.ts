@@ -6,7 +6,7 @@ import {
   ADMIN_ACTIONS, ADMIN_SECTIONS, adminSection, CRASH_PROCESS_NAMES, crashCompare, notesError, notesFromText, percentError, releaseState,
   type CrashesData, type ReleasesData,
 } from "../src/admin.ts";
-import { CrashesPage, ReleasesPage, saveReleaseNotes } from "../src/screens/AdminReleases.tsx";
+import { CrashesPage, ReleasesPage, saveReleaseNotes, smallRule } from "../src/screens/AdminReleases.tsx";
 import { ApiError } from "../src/api.ts";
 
 // Этап 5 «Тарифы и управление»: разделы «Выпуски» и «Падения» в «Системе», подписи журнала, фразы и рендер по готовым данным.
@@ -84,6 +84,16 @@ test("разделы рисуются по готовым данным: выпу
   for (const s of ["renderer/habitparty.js:212:7", "TypeError", "виджет", "новое в этой версии", "процесс упал целиком", "в 6,0 раза чаще прошлой", "Места падений 0.1.94", "С падением"]) {
     assert.ok(cr.includes(s), `в «Падениях» нет «${s}»`);
   }
+});
+
+test("подсказки «Выпусков» после пути назад (пачка 3): прошлый установщик лежит рядом, --from-tag, правило малой базы", () => {
+  const paused = renderToStaticMarkup(createElement(ReleasesPage, { data: REL, onChanged: () => {}, note: null, setNote: () => {} }));
+  assert.ok(!paused.includes("один установщик"), "на сервере теперь нынешний и прошлый установщик");
+  for (const s of ["--from-tag vX", "Прошлый", "установщик лежит на сервере рядом с нынешним"]) assert.ok(paused.includes(s), `нет «${s}»`);
+  const going = { ...REL, release: { ...REL.release!, paused: false, auto_paused_at: null }, small_min_users: 2, small_share: 0.5 };
+  const html = renderToStaticMarkup(createElement(ReleasesPage, { data: going, onChanged: () => {}, note: null, setNote: () => {} }));
+  assert.ok(html.includes("при малом числе людей — если упало не меньше 2 человек и не меньше 50% людей новой версии"), html);
+  assert.equal(smallRule({}), "", "старый сервер без полей — без хвоста");
 });
 
 test("«Что нового»: выпускаемая версия списком, прошлые — свёрнуто (версия, дата, пункты), «Изменить заметки» у каждой", () => {

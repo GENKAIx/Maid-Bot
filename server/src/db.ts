@@ -884,7 +884,34 @@ ALTER TABLE habits ADD COLUMN every_from TEXT;
 ALTER TABLE diary ADD COLUMN deleted_at TEXT;
 UPDATE diary SET deleted_at = '${new Date().toISOString()}' WHERE deleted = 1;
 `,
+  // Шаг 52: защита от дублей при повторе запроса (04.12.2026, ревью Н-08; api.ts once). Меняющий запрос /api с заголовком
+  // Idempotency-Key: удачный ответ запоминается под ключом «МЕТОД путь номер» этого человека; повтор с тем же номером (ответ
+  // потерялся при обрыве связи или перезапуске сервера при выкладке) получает прежний ответ, ничего не делая второй раз.
+  // body — JSON ответа, at — когда (UTC ISO). Хранится REQUEST_KEY_KEEP_H часов (pruneStats); удаляется с аккаунтом.
+  `
+CREATE TABLE IF NOT EXISTS request_keys (
+  user_id INTEGER NOT NULL,
+  req_key TEXT NOT NULL,
+  body TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (user_id, req_key)
+);
+CREATE INDEX IF NOT EXISTS request_keys_at ON request_keys (at);
+`,
 ];
+
+/** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
+export const SCHEMA_VERSION = MIGRATIONS.length;
+/** База от более новой версии программы (kv.schema_version больше SCHEMA_VERSION): старый код на ней не запускается (Н-13). */
+export class SchemaTooNew extends Error {}
+/** Как открыть базу (Store.open). */
+export interface OpenOptions {
+  /** Перед первым непройденным шагом схемы уже заполненной базы (номер в базе > 0): снять копию — index.ts передаёт
+   *  snapshot.ts takeUpgradeSnapshot. Бросила — ни один шаг не идёт, open падает с понятной причиной (Н-13). */
+  beforeMigrate?: (store: Store, from: number, to: number) => Promise<unknown>;
+  /** Только для тестов: пройти шаги лишь до этого номера (база «от прошлой версии»). */
+  upTo?: number;
+}
 
 /** Строка «Счёта OpenRouter» (шаг 38, openrouter-bill.ts): день UTC × модель × провайдер; деньги — миллионные доллара. */
 export interface OpenRouterBillRow {
@@ -1313,7 +1340,7 @@ const LOCKABLE = ["messages", "diary", "events", "tasks", "dates", "memory", "me
 export const ACCOUNT_TABLES = [
   "sessions", "messages", "diary", "events", "tasks", "dates", "memory", "metrics", "habits", "money", "reminders", "activity", "actions",
   "push_subs", "notices", "app_icons", "proposals", "clash_kept", "traits", "drawings", "notes", "presence", "feature_events", "ai_quota",
-  "desktop_days", "promo_uses", "support_tickets", "announcement_seen",
+  "desktop_days", "promo_uses", "support_tickets", "announcement_seen", "request_keys",
 ] as const;
 /** Деньги остаются, но отвязываются от человека — суммы и счёт людей в отчётах не меняются: оплаты и журнал подписки — на номер −id
  *  (отрицательных у живых нет; разные удалённые — разные плательщики), Telegram id плательщика в payments стирается; расход модели
@@ -1332,6 +1359,9 @@ export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", 
 export const USER_KV_PREFIX = [
   "game", "subend", "backup", "rain", "late", "morning", "tomorrow", "evening", "escapes", "habitMinus", "patterns", "series", "youoffer", "wx:snow",
 ] as const;
+/** Сколько часов помнить ответ на запрос с номером (шаг 52, request_keys): с запасом на ночь без связи — очередь виджета
+ *  «сделаю сама, когда связь вернётся» повторяет действие с тем же номером, когда сеть вернулась. */
+export const REQUEST_KEY_KEEP_H = 72;
 /** Наибольший номер удалённого аккаунта (SQLite: новый номер — больше него, Store.newUserId). */
 export const USERS_GONE_KEY = "users:gone_max";
 /** «Сбросить к чистому» тестовый аккаунт (Store.wipeAccountData, admin-tests.ts): поля users, которые возвращаются к значениям по
@@ -1365,23 +1395,42 @@ export class Store {
   private constructor(readonly driver: Driver) {}
 
   /** Адрес postgres://… — Postgres, иначе путь к файлу SQLite (или ":memory:"). */
-  static async open(target: string): Promise<Store> {
+  static async open(target: string, o: OpenOptions = {}): Promise<Store> {
     const d = /^postgres(ql)?:\/\//.test(target) ? await openPostgres(target) : new SqliteDriver(target);
-    return Store.over(d);
+    try {
+      return await Store.over(d, o);
+    } catch (e) {
+      await d.close().catch(() => {});
+      throw e;
+    }
   }
-  static async over(driver: Driver): Promise<Store> {
+  static async over(driver: Driver, o: OpenOptions = {}): Promise<Store> {
     const s = new Store(driver);
-    await s.migrate();
+    await s.migrate(o);
     return s;
   }
   close() {
     return this.driver.close();
   }
 
-  private async migrate() {
+  /** Шаги схемы, которых в базе ещё нет. База новее кода — SchemaTooNew; у заполненной базы перед шагами — o.beforeMigrate
+   *  (копия «перед обновлением»): не удалась — шагов нет (Н-13). Каждый шаг — целиком или никак (транзакция). */
+  private async migrate(o: OpenOptions = {}) {
     await this.driver.exec("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     let v = Number((await this.kvGet("schema_version")) ?? 0);
-    while (v < MIGRATIONS.length) {
+    if (v > SCHEMA_VERSION) {
+      throw new SchemaTooNew(`база от более новой версии программы: схема ${v}, а эта версия знает шаги до ${SCHEMA_VERSION}. ` +
+        "Верните новую версию или поднимите базу из копии «перед обновлением» (snapshots/pre-deploy-… или pre-upgrade-…, deploy/restore.sh)");
+    }
+    const last = Math.min(o.upTo ?? SCHEMA_VERSION, SCHEMA_VERSION);
+    if (v > 0 && v < last && o.beforeMigrate) {
+      try {
+        await o.beforeMigrate(this, v, last);
+      } catch (e) {
+        throw new Error(`копия базы перед обновлением схемы ${v} → ${last} не снялась, обновление не начато: ${(e as Error).message}`);
+      }
+    }
+    while (v < last) {
       const step = MIGRATIONS[v];
       await this.driver.tx(async () => {
         await this.driver.exec(schemaFor(this.driver.dialect, step));
@@ -2948,6 +2997,23 @@ export class Store {
     const crashDay = new Date(at.getTime() - CRASH_KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
     await this.run("DELETE FROM crash_events WHERE day_key < ?", crashDay);
     await this.run("DELETE FROM desktop_days WHERE day_key < ?", crashDay);
+    await this.pruneRequestKeys(new Date(at.getTime() - REQUEST_KEY_KEEP_H * 3600_000));
+  }
+  // ——— Защита от дублей при повторе (шаг 52, api.ts once): ответ на меняющий запрос под номером запроса (Idempotency-Key).
+  /** Запомненный ответ человека на запрос с ключом key («МЕТОД путь номер»); нет — undefined. */
+  async requestKey(userId: number, key: string): Promise<{ body: string; at: string } | undefined> {
+    return this.get<{ body: string; at: string }>("SELECT body, at FROM request_keys WHERE user_id = ? AND req_key = ?", userId, key);
+  }
+  /** Запомнить ответ; уже есть — не трогать (первый ответ главнее). */
+  async saveRequestKey(userId: number, key: string, body: string, at = new Date()) {
+    await this.run(
+      "INSERT INTO request_keys (user_id, req_key, body, at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, req_key) DO NOTHING",
+      userId, key, body, at.toISOString(),
+    );
+  }
+  /** Ответы, запомненные раньше before, — удалить; сколько удалено. */
+  pruneRequestKeys(before: Date): Promise<number> {
+    return this.run("DELETE FROM request_keys WHERE at < ?", before.toISOString());
   }
   // ——— Падения виджета и версии программы по дням (шаг 35, crashes.ts).
   /** Человек был в этот день с этой версией программы; crashes — сколько падений прибавить (0 — просто был). */

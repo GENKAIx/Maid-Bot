@@ -32,7 +32,8 @@ test("push: решённые уведомления закрываются, ос
     localStorage: { getItem: () => "tok-123", removeItem() {}, setItem() {} },
     fetch: async (_p: string, o: { body: string }) => {
       asked = JSON.parse(o.body).tags;
-      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ settled: ["maid-plan:17:00 — Крем"] }) };
+      const body = { settled: ["maid-plan:17:00 — Крем"] };
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
     },
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: {

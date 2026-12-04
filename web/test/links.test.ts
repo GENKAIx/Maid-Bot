@@ -8,7 +8,8 @@ import { oldPath, whereAmI } from "../src/nav.ts";
 // а не на прежние из oldPath — иначе каждый щелчок проходит через перенаправление.
 
 const root = new URL("../../", import.meta.url);
-const read = (p: string) => readFileSync(new URL(p, root), "utf8");
+// Переводы строк — к одному виду: на Windows git (core.autocrlf) кладёт файлы с CRLF, а конец функции ищется по «\n}\n».
+const read = (p: string) => readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
 const files = (dir: string, ext: RegExp): string[] => readdirSync(new URL(dir, root), { withFileTypes: true })
   .flatMap((d) => d.isDirectory() ? files(`${dir}${d.name}/`, ext) : ext.test(d.name) ? [`${dir}${d.name}`] : []);
 /** Адрес экрана без подстановок `${…}` и хвоста; служебные (API, админка, файлы, webhook) — мимо. */
@@ -25,7 +26,9 @@ function links(): { where: string; path: string }[] {
   }
   for (const f of files("server/src/", /\.ts$/)) for (const m of read(f).matchAll(/publicUrl\}?(\/[a-z][^"`\s]*)/g)) out.push({ where: f, path: m[1] });
   const widget = read("desktop/renderer/widget.js");
-  const sec = widget.slice(widget.indexOf("function sectionOf("), widget.indexOf("\n}\n", widget.indexOf("function sectionOf(")));
+  const from = widget.indexOf("function sectionOf("), to = widget.indexOf("\n}\n", from);
+  assert.ok(from >= 0 && to > from, "в widget.js не нашлась функция sectionOf целиком");
+  const sec = widget.slice(from, to);
   for (const m of sec.matchAll(/["`](\/[^"`]*)["`]/g)) out.push({ where: "desktop/renderer/widget.js sectionOf", path: m[1] });
   return out.flatMap((l) => { const p = screenPath(l.path); return p === null ? [] : [{ ...l, path: p }]; });
 }

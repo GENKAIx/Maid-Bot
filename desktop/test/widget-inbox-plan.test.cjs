@@ -17,7 +17,12 @@ let hidden = 0;
 const bubble = { dataset: { notice: "" }, shown: false, classList: { contains: (c) => c === "hidden" && !bubble.shown } };
 // День по часам ПК (ящик так считает день пришедшего): тест не зависит от даты запуска.
 const local = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const DAY = local(Date.now()), NEXT = local(Date.now() + 864e5 + 3600e3), PREV = local(Date.now() - 864e5 - 3600e3);
+// Часы ящика — сегодняшний полдень: иначе с 23:00 «Через 1 ч» уходило на завтра, а с 00:00 до 01:00 «−25 ч» было позавчера —
+// тест падал по ночам. Соседние дни — по календарю.
+const NOON = new Date(); NOON.setHours(12, 0, 0, 0);
+class NoonDate extends Date { constructor(...a) { if (a.length) super(...a); else super(NOON.getTime()); } static now() { return NOON.getTime(); } }
+const shiftDay = (n) => local(new Date(NOON.getFullYear(), NOON.getMonth(), NOON.getDate() + n, 12).getTime());
+const DAY = local(NOON.getTime()), NEXT = shiftDay(1), PREV = shiftDay(-1);
 const ev = (id, title, time, extra = {}) => ({ id, title, time, end_time: null, date_iso: DAY, status: "active", ...extra });
 const ctx = vm.createContext({
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
@@ -28,7 +33,7 @@ const ctx = vm.createContext({
     events: [ev(1, "Купить крем для рук", "17:00"), ev(2, "Врач", "18:00"), ev(3, "Ужин", "19:00"), ev(4, "Отдых & <чай>", "20:00"), ev(5, "Субботник", null)],
     upcoming: [ev(6, "Поезд", "09:00", { date_iso: NEXT })],
   },
-  Date, JSON, Math, Set, Map, Number, String, Array, console,
+  Date: NoonDate, JSON, Math, Set, Map, Number, String, Array, console,
 });
 vm.runInContext(src + "\n;globalThis.t = { inboxAdd, inboxTidy, ibPlanSettled, ibLeadMin, get inbox() { return inbox; } };", ctx);
 const t = ctx.t;

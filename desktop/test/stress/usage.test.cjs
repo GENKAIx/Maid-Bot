@@ -5,7 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { boot, loggedIn } = require("./harness.cjs");
+const { boot, loggedIn, rmTemp } = require("./harness.cjs");
 const fake = require("./fake-server.cjs");
 
 async function rig(t, opts = {}) {
@@ -67,7 +67,7 @@ test("нет связи: выход не дольше нескольких се�
   const userData = path.dirname(h.dir);
   const h2 = boot({ settings: loggedIn(srv2.url), userData });
   await h2.ready();
-  t.after(async () => { h2.stop(); await srv2.close(); fs.rmSync(userData, { recursive: true, force: true }); });
+  t.after(async () => { h2.stop(); await srv2.close(); rmTemp(userData); });
   assert.equal(fs.existsSync(file), false);
   await quit(h2);
   assert.deepEqual(srv2.usage[0].counts, { "widget.start": 2, "widget.hints": 1 });

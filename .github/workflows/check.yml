@@ -1,9 +1,12 @@
-# Проверки при каждой отправке в GitHub: типы и тесты сервера, сборка сайта (с проверкой типов), синтаксис программы на ПК.
+# Проверки при каждой отправке в GitHub. Те же, что «npm test» перед коммитом (Н-23): тесты сервера, сайта, программы на ПК и скрипта выпуска,
+# плюс типы сервера и сайта, сборка сайта, синтаксис программы на ПК. Стресс-стенд программы на ПК — отдельной задачей на Windows:
+# он проверяет запись настроек на диск (файл только для чтения, замена файла), а это ведёт себя по-разному в Windows и Linux.
 name: Проверки
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -12,6 +15,23 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm --workspace server run typecheck
+      - run: npm --workspace web run typecheck
       - run: npm --workspace server test
+      - run: npm --workspace web test
+      # Без Electron: тесты программы на ПК грузят её файлы в node (vm, подменный «electron»), Windows им не нужна.
+      - run: npm --workspace desktop test
+      # Скрипт выпуска программы на ПК (tools/release-desktop.py): проверки до сборки, check_build, путь назад — без сети и сборки.
+      - run: python3 tools/test_release_desktop.py
       - run: npm --workspace web run build
       - run: for f in desktop/src/*.js desktop/renderer/*.js; do node --check "$f"; done
+  stress:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm --workspace desktop run stress

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Заглушка docker для server/test/deploy-script.test.ts: каждый вызов — строкой в $STATE/calls.log; /data/ — папка $DATA;
+# node «в контейнере» — настоящий node. Поведение — переменными STUB_* (см. тест).
+echo "$*" >> "$STATE/calls.log"
+st() { cat "$STATE/$1" 2>/dev/null || true; }
+node_in() { local a=() x; for x in "$@"; do a+=("${x//\/data\//$DATA/}"); done; node "${a[@]}"; }
+case "$1 $2" in
+  "compose ps") [ "$3" = -q ] && st cid; exit 0 ;;
+  "compose build") exit "${STUB_BUILD_RC:-0}" ;;
+  "compose exec")
+    [ "${STUB_COPY_FAIL:-0}" = 1 ] && { echo "сбой копии" >&2; exit 1; }
+    shift 2; while [ "$1" != maid ]; do shift; done; shift 2; node_in "$@"; exit ;;
+  "compose run") [ "${STUB_COPY_FAIL:-0}" = 1 ] && [ "${STUB_OLD_STATE:-running}" != running ] && { echo "сбой копии" >&2; exit 1; }
+    shift 2; while [ "$1" != maid ]; do shift; done; shift
+    # Номер схемы (откат deploy.sh) — настоящий node; restore.sh (проверка снимка, замена файла) — только в журнал.
+    if [ "$1" = --no-warnings ]; then node_in "$@"; exit; fi; exit 0 ;;
+  "compose up")
+    if [ "$3" = -d ] && [ "$4" = --remove-orphans ]; then
+      echo new > "$STATE/cid"
+      if [ "${STUB_MIGRATES:-0}" = 1 ]; then
+        node --no-warnings -e 'const { DatabaseSync } = require("node:sqlite"); const d = new DatabaseSync(process.argv[1]);
+          d.prepare("UPDATE kv SET value = CAST(value AS INTEGER) + 1 WHERE key = ?").run("schema_version"); d.close();' "$DATA/maid.sqlite"
+      fi
+    else echo back > "$STATE/cid"; fi
+    exit 0 ;;
+esac
+if [ "$1" = inspect ]; then
+  case "$3" in
+    "{{.Config.Image}}") echo srv-maid ;;
+    "{{.Image}}") echo sha256:old ;;
+    "{{.State.Status}}") echo "${STUB_OLD_STATE:-running}" ;;
+    "{{.State.Health.Status}}") if [ "$4" = new ]; then echo "${STUB_NEW_HEALTH:-healthy}"; else echo healthy; fi ;;
+  esac
+fi
+exit 0

@@ -214,13 +214,22 @@ function boot(opts = {}) {
     stop: () => {
       for (const t of timers) { clearTimeout(t); clearInterval(t); }
       timers.clear();
-      if (!opts.userData && !opts.keep) fs.rmSync(userData, { recursive: true, force: true });
+      if (!opts.userData && !opts.keep) rmTemp(userData);
     },
     timers,
     bootError: () => boot.lastError,
     ready: () => ready.then(() => new Promise((r) => setImmediate(r))),
   };
   return h;
+}
+
+/** Стереть временную папку теста. Windows (антивирус, индексатор) держит только что записанный файл ещё миг — ENOTEMPTY,
+ *  EBUSY, EPERM: повторы с паузой, а не вышло — папка остаётся в %TEMP% (это мусор, не провал теста), строка в журнал (Н-48). */
+function rmTemp(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); return true; } catch (e) {
+    process.stderr.write(`[стенд] не стёрлась временная папка ${dir}: ${e.code ?? e.message} — оставляю\n`);
+    return false;
+  }
 }
 
 /** Монитор: bounds и рабочая область (без панели задач 40 px снизу). */
@@ -233,4 +242,4 @@ function loggedIn(server, extra = {}) {
   return { server, tokenEnc: Buffer.from("ENC:good-key").toString("base64"), tracker: { enabled: false, iconsVer: 2 }, ...extra, widget: { show: true, ...extra.widget } };
 }
 
-module.exports = { boot, display, loggedIn };
+module.exports = { boot, display, loggedIn, rmTemp };

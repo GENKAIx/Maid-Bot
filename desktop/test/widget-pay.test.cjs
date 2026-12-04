@@ -85,17 +85,17 @@ server.listen(0, "127.0.0.1", async () => {
   // Очередь (поведение, не текст исходника): pump в маленьком контексте с заглушками maid.api, say и прочего.
   const pumpSrc = widget.match(/\nasync function pump\(\) \{[^]*?\n\}\n/)[0];
   check(pumpSrc.indexOf("if (offline(e))") < pumpSrc.indexOf("payNeed(e)"), "pump: сначала «нет связи», потом подписка");
-  const helpers = ["offline", "errText", "payNeed", "unsaved"].map((x) => widget.match(new RegExp(`\\nconst ${x} = .*`))[0]).join("\n");
+  const helpers = ["offline", "errText", "payNeed", "unsaved", "loginGone", "savedNote", "whyOf", "obKey", "obTy", "OB_OTHER"].map((x) => widget.match(new RegExp(`\\nconst ${x} = .*`))[0]).join("\n");
   async function runPump(error, items = 1) {
     const box = vm.createContext({ setTimeout, said: [], changed: 0, payButtons: () => [{ text: "⭐ Оформить подписку" }] });
     vm.runInContext(`${helpers}
-      let outbox = [], pumping = false, amendFlying = false;
+      let outbox = [], pumping = false, amendFlying = false, loadFail = "", lastJson = "", collapsed = false, obAcct = null, data = null;
       const maid = { api: async () => { throw ERR; }, changed: () => { changed++; } };
       const say = (text, o) => said.push({ text, o });
-      const noop = () => {}; const drawOutbox = noop, saveOutbox = noop, setState = noop, hideBubble = noop, play = noop, react = noop, remember = noop;
+      const noop = () => {}; const drawOutbox = noop, saveOutbox = noop, setState = noop, hideBubble = noop, play = noop, react = noop, remember = noop, reactEv = noop, openForMessage = noop, render = noop, obReread = noop;
       const restState = () => "idle", failedButtons = () => [], clashButtons = () => [], heardMood = () => null;
       ${pumpSrc}
-      this.go = async (n) => { for (let i = 0; i < n; i++) outbox.push({ id: "m" + i, path: "/api/voice", body: {}, label: "голос", state: "wait" }); await pump(); await new Promise((r) => setTimeout(r, 20)); return outbox; };`, box);
+      this.go = async (n) => { for (let i = 0; i < n; i++) outbox.push({ id: "m" + i, path: "/api/voice", body: { audio: "x" }, label: "голос", state: "wait" }); await pump(); await new Promise((r) => setTimeout(r, 20)); return outbox; };`, box);
     box.ERR = error;
     vm.runInContext("ERR = this.ERR", box);
     const left = await box.go(items);
@@ -110,8 +110,11 @@ server.listen(0, "127.0.0.1", async () => {
   check(/осталось в очереди/.test(voice402.said.at(-1).text) && voice402.said.at(-1).o.buttons.length === 1, "pump: голос — сказано, что сообщение ждёт, и кнопка оплаты");
   const voice429 = await runPump(ipcErr("\u2064Много сообщений подряд"));
   check(voice429.left.length === 1 && voice429.left[0].state === "failed", "pump: 429 без записи — тоже в очереди");
+  // Ревью Н-15: прочие ошибки сообщение больше не выбрасывают — оно остаётся «не отправлено» с причиной (подробно — widget-outbox.test.cjs).
   const other = await runPump(ipcErr("сервер 500"));
-  check(other.left.length === 0 && other.said.at(-1).text === "сервер 500", "pump: прочие ошибки — как раньше");
+  check(other.left.length === 1 && other.left[0].state === "failed" && other.said.at(-1).text === "сервер 500", "pump: прочие ошибки — сообщение остаётся в очереди");
+  const note429 = await runPump(ipcErr("На сегодня лимит разбора исчерпан — завтра продолжу как обычно.\n\n📝 Это сообщение записала заметкой."));
+  check(note429.left.length === 0, "pump: 429, а текст записан заметкой — из очереди убрано");
   const btns = widget.match(/\nfunction payButtons\(\) \{[^]*?\n\}\n/)[0];
   check(btns.includes("maid.openPay()") && !/https?:/.test(btns), "кнопка: открывает main, адреса в окне нет");
 

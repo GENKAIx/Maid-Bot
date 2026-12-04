@@ -74,3 +74,25 @@ test("/desktop/Gornichnaya-Setup.exe и старые версии — переа
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("/desktop/: прошлый установщик рядом с нынешним (путь назад, ревью К-08) — отдаётся по прямой ссылке, постоянная ведёт на нынешний", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maid-desktop-"));
+  // Так оставляет папку tools/release-desktop.py (keep_prev_script): новый latest.yml, новый и прошлый установщик.
+  fs.writeFileSync(path.join(dir, "latest.yml"), "version: 0.1.135\npath: Gornichnaya-Setup-0.1.135.exe\n");
+  fs.writeFileSync(path.join(dir, "Gornichnaya-Setup-0.1.135.exe"), Buffer.from("MZnew"));
+  fs.writeFileSync(path.join(dir, "Gornichnaya-Setup-0.1.134.exe"), Buffer.from("MZprev"));
+  const store = await Store.open(":memory:");
+  const server = createApi({ store, pipeline: new Pipeline(store, async () => "{}"), desktopDir: dir }).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const prev = await fetch(base + "/desktop/Gornichnaya-Setup-0.1.134.exe", { redirect: "manual" });
+    assert.equal(prev.status, 200);
+    assert.equal(Buffer.from(await prev.arrayBuffer()).toString(), "MZprev");
+    const now = await fetch(base + "/desktop/Gornichnaya-Setup.exe", { redirect: "manual" });
+    assert.equal(now.headers.get("location"), "/desktop/Gornichnaya-Setup-0.1.135.exe");
+    assert.match(await (await fetch(base + "/desktop/latest.yml")).text(), /version: 0\.1\.135/);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -24,15 +24,18 @@ try {
   check(pickLogo(["Square44x44Logo.png"], "Square44x44Logo") === "Square44x44Logo.png", "нет размеров — не основной файл");
   check(pickLogo(["Other.png"], "Square44x44Logo") === "", "чужой файл выбран");
 
-  const pkg = path.join(root, "WindowsApps", "Claude_1.0_x64__abc");
-  fs.mkdirSync(path.join(pkg, "Assets"), { recursive: true });
-  fs.mkdirSync(path.join(pkg, "app"));
-  fs.writeFileSync(path.join(pkg, "AppxManifest.xml"), xml);
-  for (const f of files) fs.writeFileSync(path.join(pkg, "Assets", f), "png");
-  const got = storeLogoPath(path.join(pkg, "app", "Claude.exe"));
-  check(got === path.join(pkg, "Assets", "square44x44logo.targetsize-32_altform-unplated.png"), `путь логотипа: ${got}`);
-  check(storeLogoPath(String.raw`C:\Program Files\Google\Chrome\chrome.exe`) === "", "программа не из Store получила логотип");
-  check(storeLogoPath(path.join(root, "WindowsApps", "нет_пакета", "a.exe")) === "", "без манифеста — не пусто");
+  // Путь к логотипу на диске — только на Windows (пути exe с «\», папка WindowsApps); в CI на Linux этот кусок пропускается.
+  if (process.platform === "win32") {
+    const pkg = path.join(root, "WindowsApps", "Claude_1.0_x64__abc");
+    fs.mkdirSync(path.join(pkg, "Assets"), { recursive: true });
+    fs.mkdirSync(path.join(pkg, "app"));
+    fs.writeFileSync(path.join(pkg, "AppxManifest.xml"), xml);
+    for (const f of files) fs.writeFileSync(path.join(pkg, "Assets", f), "png");
+    const got = storeLogoPath(path.join(pkg, "app", "Claude.exe"));
+    check(got === path.join(pkg, "Assets", "square44x44logo.targetsize-32_altform-unplated.png"), `путь логотипа: ${got}`);
+    check(storeLogoPath(String.raw`C:\Program Files\Google\Chrome\chrome.exe`) === "", "программа не из Store получила логотип");
+    check(storeLogoPath(path.join(root, "WindowsApps", "нет_пакета", "a.exe")) === "", "без манифеста — не пусто");
+  }
 } catch (e) {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 } finally {

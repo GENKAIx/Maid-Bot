@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { boot, loggedIn } = require("./harness.cjs");
+const { boot, loggedIn, rmTemp } = require("./harness.cjs");
 
 const SERVER = "https://maid.example";
 const errOf = (p) => p.then(() => "", (e) => String(e.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
@@ -32,7 +32,7 @@ test("неизвестные поля в файле (новее или стар�
 });
 
 for (const [name, text] of [["пустой (0 байт)", ""], ["оборван на середине", '{"server":"https://maid.example","tokenEnc":"RU5DOmdvb2Q'], ["null", "null"]]) {
-  test(`Б-4: settings.json ${name} — прежний файл не должен молча затираться настройками по умолчанию`, { todo: "Б-4: нет запасной копии; первое же сохранение пишет поверх" }, async (t) => {
+  test(`Б-4: settings.json ${name} — прежний файл не должен молча затираться настройками по умолчанию`, async (t) => {
     const h = await start(t, { settings: text });
     assert.ok(h.widget(), "виджет при этом запускается");
     await anySave(h);
@@ -41,7 +41,7 @@ for (const [name, text] of [["пустой (0 байт)", ""], ["оборван 
   });
 }
 
-test("Б-4: файл цел, но не прочитался (занят антивирусом или копированием) — вход не должен пропасть насовсем", { todo: "Б-4: ошибка чтения = «настроек нет», следующее сохранение стирает ключ и адрес сервера" }, async (t) => {
+test("Б-4: файл цел, но не прочитался (занят антивирусом или копированием) — вход не должен пропасть насовсем", async (t) => {
   const real = fs.readFileSync;
   fs.readFileSync = (f, ...a) => {
     if (String(f).endsWith("settings.json")) throw Object.assign(new Error("EBUSY: resource busy or locked, open settings.json"), { code: "EBUSY" });
@@ -55,35 +55,41 @@ test("Б-4: файл цел, но не прочитался (занят анти
   assert.equal(h.disk().server, SERVER, "адрес сервера заменён на localhost");
 });
 
-test("Б-4: settings.json с меткой BOM (сохранён Блокнотом или PowerShell) читается", { todo: "Б-4: JSON.parse не понимает BOM — настройки сбрасываются" }, async (t) => {
-  const h = await start(t, { settings: "﻿" + JSON.stringify(loggedIn(SERVER)) });
+test("Б-4: settings.json с меткой BOM (сохранён Блокнотом или PowerShell) читается", async (t) => {
+  const h = await start(t, { settings: "\uFEFF" + JSON.stringify(loggedIn(SERVER)) });
   assert.equal(h.peek("settings.server"), SERVER);
 });
 
-test("Б-5: значения не того типа в файле (правили руками) не роняют запуск — виджет появляется", { todo: "Б-5: keys.quick — число: refreshTray падает до создания виджета" }, async (t) => {
+test("Б-5: значения не того типа в файле (правили руками) не роняют запуск — виджет появляется", async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER, { keys: { quick: 5, grab: null } }) });
   assert.ok(h.widget(), `виджет не создан: ${h.bootError()?.message}`);
 });
 
-test("Б-5: место и высота виджета не числом — виджет всё равно создаётся на экране", { todo: "Б-5: x, y, extra из файла идут в размеры окна без проверки" }, async (t) => {
+test("горячая клавиша выключена (поле очищено, пустая строка) — после перезапуска не включается сама", async (t) => {
+  const h = await start(t, { settings: loggedIn(SERVER, { keys: { quick: "", grab: 5 } }) });
+  assert.equal(h.peek("settings.keys.quick"), "", "пустое сочетание осталось пустым");
+  assert.equal(h.peek("settings.keys.grab"), "Alt+Shift+M", "не строка — к умолчанию");
+});
+
+test("Б-5: место и высота виджета не числом — виджет всё равно создаётся на экране", async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER, { widget: { show: true, x: "слева", y: {}, extra: "много" } }) });
   const b = h.widget()?.bounds;
   assert.ok(b && Object.values(b).every(Number.isFinite), `размеры окна: ${JSON.stringify(b)}`);
 });
 
-test("огромная высота панели в файле не даёт окно выше экрана", { todo: "Б-5: widget.extra из файла не ограничен высотой экрана" }, async (t) => {
+test("огромная высота панели в файле не даёт окно выше экрана", async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER, { widget: { show: true, extra: 100000 } }) });
   assert.ok(h.widget().bounds.height <= 1080 + 760, `высота окна ${h.widget().bounds.height}`);
 });
 
-test("Б-8: файл только для чтения — понятная ошибка, а не «EPERM…»", { todo: "Б-8: saveSettings бросает сырую ошибку Windows во все обработчики" }, async (t) => {
+test("Б-8: файл только для чтения — понятная ошибка, а не «EPERM…»", async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER) });
   fs.chmodSync(h.settingsFile, 0o444);
   const e = await errOf(anySave(h));
   assert.ok(!/EPERM|EACCES|operation not permitted/.test(e), e);
 });
 
-test("Б-8: файл только для чтения — вход из виджета всё равно завершается (ключ в памяти, окна оповещены)", { todo: "Б-8: вход падает на записи: сервер вход выдал, а программа говорит «ошибка»" }, async (t) => {
+test("Б-8: файл только для чтения — вход из виджета всё равно завершается (ключ в памяти, окна оповещены)", async (t) => {
   const srv = await require("./fake-server.cjs").create().listen();
   const h = await start(t, { settings: loggedIn(srv.url) });
   t.after(() => srv.close());
@@ -111,7 +117,7 @@ test("ключ не из латиницы (старые версии): вход 
   assert.equal(h.peek("loginStale"), true);
 });
 
-test("С-9: испорченный ключ стирается и с диска (а не находится заново при каждом запуске)", { todo: "С-9: loadSettings убирает tokenEnc из настроек уже после того, как token() сохранил файл" }, async (t) => {
+test("С-9: испорченный ключ стирается и с диска (а не находится заново при каждом запуске)", async (t) => {
   const h = await start(t, { settings: { server: SERVER, tokenEnc: Buffer.from("ENC:пароль").toString("base64"), tracker: { enabled: false, iconsVer: 2 } } });
   assert.equal(h.disk().tokenEnc, undefined);
 });
@@ -128,7 +134,7 @@ test("«Погода в шапке» теперь по умолчанию вык
   assert.equal(h.disk().widget.weatherChipVer, 2);
   assert.equal(h.disk().widget.weatherMorning, false, "остальные настройки погоды не тронуты");
   await h.invoke("settings:set", [{ widget: { weatherChip: "day" } }]);
-  t.after(() => fs.rmSync(h.app.paths.appData, { recursive: true, force: true }));
+  t.after(() => rmTemp(h.app.paths.appData));
   const again = await start(t, { userData: h.app.paths.appData });
   assert.equal(again.disk().widget.weatherChip, "day", "выбранное после сброса переживает перезапуск");
 });
@@ -186,4 +192,104 @@ test("запись настроек — через временный файл: 
   try { await errOf(anySave(h)); } finally { fs.renameSync = real; }
   assert.equal(h.disk().server, SERVER);
   assert.ok(h.disk().tokenEnc);
+});
+
+// --- Н-18, Н-19 (полное ревью 03.12.2026): испорченный или занятый файл не затирается; запись не удалась — действие доводится ---
+const path = require("node:path");
+const os = require("node:os");
+/** Папка программы с готовыми файлами (имя → содержимое) — для запасной копии рядом с settings.json. */
+function preparedDir(t, files) {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "maid-stress-"));
+  fs.mkdirSync(path.join(userData, "maid-desktop"));
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(userData, "maid-desktop", name), text);
+  t.after(() => rmTemp(userData));
+  return userData;
+}
+/** settings.json не читается (EBUSY), пока не вызвали release(). */
+function busyFile() {
+  const real = fs.readFileSync;
+  fs.readFileSync = (f, ...a) => {
+    if (String(f).endsWith("settings.json")) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+    return real(f, ...a);
+  };
+  return () => { fs.readFileSync = real; };
+}
+
+test("Н-18: испорченный файл — настройки из запасной копии (.bak), испорченный отложен рядом как .bad-<время>", async (t) => {
+  const userData = preparedDir(t, { "settings.json": '{"server":"https://maid.ex', "settings.json.bak": JSON.stringify(loggedIn(SERVER)) });
+  const h = await start(t, { userData });
+  assert.equal(h.peek("settings.server"), SERVER);
+  assert.equal(h.peek("settings.token"), "good-key", "вход из запасной копии");
+  const bad = fs.readdirSync(h.dir).filter((f) => /^settings\.json\.bad-/.test(f));
+  assert.equal(bad.length, 1);
+  assert.equal(fs.readFileSync(path.join(h.dir, bad[0]), "utf8"), '{"server":"https://maid.ex', "копия испорченного — как была");
+  assert.match(h.log(), /настройки испорчены.*взяты из запасной копии/);
+});
+
+test("Н-18: удачная запись кладёт рядом запасную копию settings.json.bak — то же содержимое", async (t) => {
+  const h = await start(t, { settings: loggedIn(SERVER) });
+  await anySave(h);
+  assert.equal(fs.readFileSync(h.settingsFile + ".bak", "utf8"), fs.readFileSync(h.settingsFile, "utf8"));
+  assert.equal(JSON.parse(fs.readFileSync(h.settingsFile + ".bak", "utf8")).widget.opacity, 0.8);
+});
+
+test("Н-18: файл занят при запуске — на диск не пишется; освободился — настройки перечитываются сами, правки с тех пор не теряются", async (t) => {
+  const release = busyFile();
+  let h, r;
+  try {
+    h = await start(t, { settings: loggedIn(SERVER) });
+    r = await anySave(h); // правка, пока файл ещё занят
+  } finally { release(); }
+  assert.equal(r.saveError, "Настройки действуют, но записать их на диск не вышло: файл настроек занят или защищён от записи. Программа попробует ещё раз сама.");
+  assert.equal(fs.readdirSync(h.dir).filter((f) => /^settings\.json\.bad/.test(f)).length, 0, "занятый файл — не испорченный");
+  await h.wait(2_300); // SETTINGS_REREAD_MS[0]
+  assert.equal(h.peek("settings.server"), SERVER, "адрес — с диска");
+  assert.equal(h.peek("settings.token"), "good-key", "вход — с диска");
+  assert.equal(h.peek("settings.widget.opacity"), 0.8, "правка, сделанная пока файл был занят, — поверх");
+  assert.equal(h.disk().widget.opacity, 0.8);
+  assert.ok(h.disk().tokenEnc);
+  assert.ok(h.sent.some((m) => m.channel === "changed"), "окна оповещены");
+  assert.match(h.log(), /настройки прочитались с повторной попытки/);
+});
+
+test("Н-19: файл только для чтения — «сохранить настройки» отвечает понятным текстом, .tmp не остаётся; освободился — запись повторяется сама", async (t) => {
+  const h = await start(t, { settings: loggedIn(SERVER) });
+  fs.chmodSync(h.settingsFile, 0o444);
+  const r = await anySave(h);
+  assert.equal(r.saveError, "Настройки действуют, но записать их на диск не вышло: файл настроек занят или защищён от записи. Программа попробует ещё раз сама.");
+  assert.equal(h.peek("settings.widget.opacity"), 0.8, "настройка действует");
+  assert.ok(!fs.existsSync(h.settingsFile + ".tmp"), "временный файл убран");
+  assert.match(h.log(), /настройки не записались: EPERM/);
+  fs.chmodSync(h.settingsFile, 0o666);
+  await h.wait(2_300); // SETTINGS_RESAVE_MS[0]
+  assert.equal(h.disk().widget.opacity, 0.8);
+  assert.match(h.log(), /настройки записались с повторной попытки/);
+});
+
+test("Н-19: вход из виджета при файле только для чтения — ключ в памяти, окна оповещены, прежний ключ закрыт, человеку честно", async (t) => {
+  const srv = await require("./fake-server.cjs").create().listen();
+  const h = await start(t, { settings: loggedIn(srv.url) });
+  t.after(() => srv.close());
+  fs.chmodSync(h.settingsFile, 0o444);
+  const before = h.sent.filter((m) => m.channel === "changed").length;
+  const r = await h.invoke("settings:login", [{ login: "user", password: "pass" }]);
+  assert.match(r.saveError, /^Вход выполнен, но запомнить его на диске не вышло/);
+  assert.equal(r.hasToken, true);
+  const key = h.peek("settings.token");
+  assert.notEqual(key, "good-key", "новый ключ в памяти");
+  assert.ok(h.sent.filter((m) => m.channel === "changed").length > before, "окна оповещены");
+  assert.deepEqual(srv.logouts, ["good-key"], "прежний ключ закрыт на сервере");
+  assert.equal(h.disk().tokenEnc, Buffer.from("ENC:good-key").toString("base64"), "на диске пока прежний");
+  fs.chmodSync(h.settingsFile, 0o666);
+  await h.wait(2_300);
+  assert.equal(h.disk().tokenEnc, Buffer.from("ENC:" + key).toString("base64"), "повтор записал новый ключ");
+});
+
+test("Н-19: файл только для чтения — виджет, переставленный вниз, всё равно получает «готово» (down-shown)", async (t) => {
+  const h = await start(t, { settings: loggedIn(SERVER) });
+  fs.chmodSync(h.settingsFile, 0o444);
+  const shownN = () => h.sent.filter((m) => m.win === "widget" && m.channel === "down-shown").length;
+  const before = shownN();
+  h.send("down-ready");
+  assert.equal(shownN(), before + 1);
 });

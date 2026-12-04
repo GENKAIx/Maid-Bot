@@ -13,7 +13,7 @@ import { WIDGET_UPDATES } from "./widget.ts";
 import { Push } from "./push.ts";
 import { Scheduler } from "./scheduler.ts";
 import { makeSend } from "./send.ts";
-import { DbCopies, dbFileBytes, sendEach } from "./snapshot.ts";
+import { DbCopies, dbFileBytes, sendEach, takeUpgradeSnapshot } from "./snapshot.ts";
 import { botWebhook, trackUpdates, webhookSecret } from "./webhook.ts";
 import { keepTrying } from "./tg-net.ts";
 import { Alerts, noteSendFailure } from "./alerts.ts";
@@ -36,7 +36,19 @@ import { OpenRouterBill } from "./openrouter-bill.ts";
 installLogRedaction([config.telegramToken, config.llm.apiKey, config.stt.apiKey, config.drawing.apiKey, config.drawing.openrouterKey,
   config.databaseUrl, config.desktopToken, config.push.privateKey, config.openrouterManagementKey]);
 
-const store = await Store.open(config.databaseUrl || config.dbFile);
+// Папка снимков (snapshot.ts): ночные копии и копии «перед обновлением схемы» — рядом с файлом SQLite; у Postgres — нет.
+const snapshotDir = config.dbFile && !config.databaseUrl ? path.join(path.dirname(config.dbFile), "snapshots") : null;
+// Есть непройденные шаги схемы — сначала копия базы (Н-13); не снялась или база от более новой версии — не запускаемся.
+const store = await Store.open(config.databaseUrl || config.dbFile, {
+  beforeMigrate: async (s, from, to) => {
+    const file = snapshotDir ? await takeUpgradeSnapshot(s, snapshotDir, from, to) : null;
+    console.log(`[start] схема базы ${from} → ${to}: ` + (file ? `копия перед обновлением — snapshots/${path.basename(file)}`
+      : s.driver.dialect === "sqlite" ? "без копии (база не в файле)" : "копию делает провайдер базы (Postgres)"));
+  },
+}).catch((e: Error) => {
+  console.error(`[start] база не открыта, сервер не запущен: ${e.message}`);
+  process.exit(1);
+});
 console.log(`[start] база: ${config.databaseUrl ? "Postgres" : "SQLite " + config.dbFile}`);
 // Тарифы из базы (tariffs.ts): прочитать сейчас и перечитывать раз в минуту — админка меняет их без выкладки.
 await loadTariffs(store);
@@ -117,7 +129,6 @@ const alerts = new Alerts(store, {
   webhookErrorAt: tg && config.publicUrl ? async () => ((await tg.bot.api.getWebhookInfo()).last_error_date ?? 0) * 1000 || null : undefined,
 });
 // Ночная копия всей базы (snapshot.ts): 04:00 по поясу владельца, снимок в snapshots/ рядом с базой, сжатый — владельцу в Telegram.
-const snapshotDir = config.dbFile && !config.databaseUrl ? path.join(path.dirname(config.dbFile), "snapshots") : null;
 const copies = new DbCopies(store, {
   dir: snapshotDir,
   dbFile: config.databaseUrl ? null : config.dbFile,

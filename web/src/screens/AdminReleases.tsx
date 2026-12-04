@@ -17,6 +17,11 @@ import type { ActNote } from "./AdminAlerts";
 // В макете этого блока нет — добавлен по просьбе владельца.
 
 const dt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
+/** Правило малой базы автопаузы (server/src/releases.ts crashVerdict) — хвостом к подсказке; старый сервер без полей — пусто. */
+export const smallRule = (d: { small_min_users?: number; small_share?: number }) =>
+  d.small_min_users && d.small_share
+    ? `; при малом числе людей — если упало не меньше ${d.small_min_users} человек и не меньше ${Math.round(d.small_share * 100)}% людей новой версии, а у прошлой падений в разы меньше`
+    : "";
 const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
 
 function Kpi({ title, value, hint, tone }: { title: string; value: string; hint?: string; tone?: string }) {
@@ -86,8 +91,8 @@ export function ReleasesPage({ data, onChanged, note, setNote, ...notesUi }: { d
           <b>Выпуск {r.version}</b>
           <p className={r.paused ? "adm-err" : "adm-muted"} role="status">
             {r.paused
-              ? `Выпуск на паузе${r.auto_paused_at ? ` — автопауза из-за падений (${dt(r.auto_paused_at)})` : ""}. Уже установленные программы не обновляются; новые установки с сайта всё равно получают ${r.version} (на сервере один установщик). «Продолжить» вернёт ${r.percent}%.`
-              : r.percent >= 100 ? "Обновление видят все." : `Обновление видят ${r.percent}% людей. Пауза включится сама, если падений станет в разы больше, чем у ${r.prev || "прошлой версии"} (не меньше ${data.min_users} человек).`}
+              ? `Выпуск на паузе${r.auto_paused_at ? ` — автопауза из-за падений (${dt(r.auto_paused_at)})` : ""}. Уже установленные программы не обновляются; новые установки с сайта всё равно получают ${r.version} (постоянная ссылка ведёт на установщик из latest.yml). «Продолжить» вернёт ${r.percent}%.`
+              : r.percent >= 100 ? "Обновление видят все." : `Обновление видят ${r.percent}% людей. Пауза включится сама, если падений станет в разы больше, чем у ${r.prev || "прошлой версии"} (не меньше ${data.min_users} человек)${smallRule(data)}.`}
           </p>
           <div className="adm-row">
             <span className="adm-al-num">
@@ -108,9 +113,10 @@ export function ReleasesPage({ data, onChanged, note, setNote, ...notesUi }: { d
             value={reason} onChange={(e) => setReason(e.target.value)} />
           {note && <p className={note.ok ? "adm-muted" : "adm-err"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
           <p className="adm-muted adm-small">
-            Уже обновившиеся не откатываются: пауза и меньшая доля только не дают обновление тем, у кого его ещё нет (откатить версию
-            нельзя — на сервере лежит один установщик, последний). Новые установки с сайта пауза не останавливает: постоянная ссылка
-            ведёт на этот же установщик. Кто в долю — решает программа по своему случайному номеру, поэтому
+            Уже обновившиеся не откатываются: пауза и меньшая доля только не дают обновление тем, у кого его ещё нет (поставить версию
+            старее программа сама не может). Вернуть прежний код — новым выпуском: tools/release-desktop.py --from-tag vX. Прошлый
+            установщик лежит на сервере рядом с нынешним (прямая ссылка), пока не выложен следующий выпуск. Новые установки с сайта пауза
+            не останавливает: постоянная ссылка ведёт на установщик из latest.yml. Кто в долю — решает программа по своему случайному номеру, поэтому
             при росте доли те, кто уже получил обновление, остаются в ней.{" "}
             {data.start_percent >= 100
               ? "Новая версия выкладывается сразу всем; поэтапно — tools/release-desktop.py --percent=20 (или другая доля меньше 100)."

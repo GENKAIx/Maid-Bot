@@ -62,6 +62,11 @@ import { OpenRouterBill, OpenRouterBillError } from "./openrouter-bill.ts";
 
 export { userByToken } from "./auth.ts";
 
+/** Номер запроса (Idempotency-Key, защита от дублей при повторе): печатные ASCII без пробела, 8–100 знаков (UUID — 36). */
+export const REQUEST_KEY_RE = /^[\x21-\x7e]{8,100}$/;
+/** Ответ длиннее (знаков JSON) не запоминается под номером: повтор такого выполнится заново. */
+const REQUEST_KEY_MAX_BODY = 256_000;
+
 export interface ApiDeps {
   store: Store;
   pipeline: Pipeline;
@@ -183,6 +188,9 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
   return {
     ...(await dayJson(store, u, today)),
     persona: u.persona,
+    // Номер аккаунта: очередь виджета ПК помнит, чей текст ждёт отправки, и после входа в другой аккаунт сама его не шлёт
+    // (desktop/renderer/widget.js obAcct, ревью 03.12.2026).
+    account: u.id,
     // Тег действующего набора Рины (rina.ts «<версия>:<hash>»): поменялся — программа на ПК берёт набор с GET /api/rina.
     rina: rinaTag(),
     // «Перекрасить Рину»: в каком цвете виджет ПК показывает её анимации (desktop/renderer/look.js) — с каждым опросом.
@@ -284,7 +292,8 @@ export async function serveDesktop(dir: string, pathname: string, res: http.Serv
   const file = path.join(dir, name);
   const st = await fs.promises.stat(file).catch(() => null);
   if (!st?.isFile()) {
-    // Постоянная ссылка «Gornichnaya-Setup.exe» и ссылки на старые версии (при выпуске старый установщик удаляется) —
+    // Постоянная ссылка «Gornichnaya-Setup.exe» и ссылки на старые версии (выпуск оставляет нынешний и прошлый установщик — прошлый
+    // отдаётся по прямой ссылке для ручной установки, а более старые удаляются) —
     // переадресация на нынешний установщик из latest.yml, а не «нет такого файла».
     const now = /^Gornichnaya-Setup(-[\w.-]+)?\.exe$/.test(name) ? await latestExe(dir) : null;
     if (!now || now === name) return false;
@@ -763,6 +772,62 @@ export function createApi(deps: ApiDeps) {
     // Клиент для счётчиков фич: виджет и быстрая запись — «desktop», без заголовка — «other» (feature-events.ts).
     const client = featureClient(clientMeta(req.headers).client);
     askedBy.set(req, { user: u, client });
+    // Защита от дублей при повторе (ревью Н-08): меняющий запрос с номером (заголовок Idempotency-Key) выполняется один раз —
+    // повтор с тем же номером получает прежний ответ (once). Без номера — как раньше.
+    const ctx: Ctx = { url, p, q, m, token, auth, u, client };
+    const rk = m === "GET" ? null : requestKeyOf(req.headers);
+    return rk ? once(req, u.id, `${m} ${p}${url.search} ${rk}`, () => routeAs(req, res, ctx)) : routeAs(req, res, ctx);
+  }
+
+  /** Номер запроса из заголовка Idempotency-Key: печатные ASCII без пробелов, до 100 знаков; нет — null; испорченный — 400. */
+  function requestKeyOf(h: http.IncomingHttpHeaders): string | null {
+    const v = h["idempotency-key"];
+    if (v === undefined) return null;
+    if (typeof v !== "string" || !REQUEST_KEY_RE.test(v)) throw new HttpError(400, "неверный номер запроса (Idempotency-Key)");
+    return v;
+  }
+  /** Идущие запросы с номером (человек + ключ → итог): одновременный повтор ждёт первый, а не выполняется второй раз. */
+  const running = new Map<string, Promise<{ out: unknown; again: boolean }>>();
+  /** Ответ взят из запомненного (повтор): не считать использование фичи и не менять версию данных. */
+  const replayed = new WeakSet<http.IncomingMessage>();
+  /** Выполнить меняющий запрос один раз на номер (шаг 52, request_keys). Повтор с тем же номером — прежний ответ из базы (переживает
+   *  перезапуск сервера при выкладке); пришёл, пока первый ещё идёт, — ждёт его итог. Запоминается только удачный ответ: ошибка
+   *  (4xx, 5xx) ничего не держит — повтор выполнится заново. Ответ больше REQUEST_KEY_MAX_BODY не запоминается. */
+  async function once(req: http.IncomingMessage, userId: number, key: string, run: () => Promise<unknown>): Promise<unknown> {
+    const id = `${userId}\n${key}`;
+    const busy = running.get(id);
+    if (busy) {
+      const r = await busy;
+      if (r.out === undefined) throw new HttpError(409, "этот запрос уже выполнен");
+      replayed.add(req);
+      return r.out;
+    }
+    const job = (async () => {
+      const saved = await store.requestKey(userId, key);
+      if (saved) return { out: JSON.parse(saved.body) as unknown, again: true };
+      const out = await run();
+      if (out !== undefined) {
+        const body = JSON.stringify(out);
+        if (body.length <= REQUEST_KEY_MAX_BODY) await store.saveRequestKey(userId, key, body).catch((e) => console.error("[request key]", e));
+      }
+      return { out, again: false };
+    })();
+    running.set(id, job);
+    try {
+      const r = await job;
+      if (r.again) replayed.add(req);
+      return r.out;
+    } finally {
+      running.delete(id);
+    }
+  }
+
+  type Ctx = {
+    url: URL; p: string; q: (k: string) => string | undefined; m: string; token: string;
+    auth: NonNullable<Awaited<ReturnType<typeof authByToken>>>; u: User; client: ReturnType<typeof featureClient>;
+  };
+  /** Ручки /api после входа (route: вход проверен, номер запроса учтён). */
+  async function routeAs(req: http.IncomingMessage, res: http.ServerResponse, { url, p, q, m, token, auth, u, client }: Ctx) {
     // Версия данных (sync.ts): сайт спрашивает её раз в несколько секунд и перечитывает экран, если правили где-то ещё.
     if (m === "GET" && p === "/api/sync") return { v: syncOf(u.id) };
     // Программа на ПК этой версии была у человека сегодня (crashes.ts desktop_days): база доли людей с падением по версии.
@@ -1865,13 +1930,19 @@ export function createApi(deps: ApiDeps) {
       // сообщения (/api/input, /api/voice с прежним id после обрыва связи: разбор ответил duplicate) — не в счёт.
       const who = askedBy.get(req);
       const used = who && featureOfApi(req.method ?? "GET", new URL(req.url ?? "/", "http://local").pathname);
-      const again = typeof out === "object" && out !== null && "messageId" in out && (out as { duplicate?: boolean }).duplicate === true;
+      // Повтор запроса с прежним номером (Idempotency-Key, once) — тоже: ответ запомненный, ничего не делалось.
+      const replay = replayed.has(req);
+      const again = replay || (typeof out === "object" && out !== null && "messageId" in out && (out as { duplicate?: boolean }).duplicate === true);
       if (who && used && !again) countFeature(who.user, who.client, used);
       // Удачная правка (не GET и не счётчики) — новая версия данных; в ответе — уже новая, чтобы сайт не перечитывал свою же правку.
       const path = new URL(req.url ?? "/", "http://local").pathname;
-      if (who && req.method !== "GET" && !SYNC_QUIET.test(path)) bumpSync(who.user.id);
+      if (who && req.method !== "GET" && !SYNC_QUIET.test(path) && !replay) bumpSync(who.user.id);
       if (out === undefined) return;
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", ...(who ? { "X-Maid-Sync": syncOf(who.user.id) } : {}) });
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        ...(who ? { "X-Maid-Sync": syncOf(who.user.id) } : {}),
+        ...(replay ? { "X-Maid-Replay": "1" } : {}),
+      });
       res.end(JSON.stringify(out));
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;

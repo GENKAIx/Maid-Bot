@@ -6,7 +6,9 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "test": "node --test \"test/*.test.cjs\"",
+    "stress": "node --test --test-timeout=120000 \"test/stress/*.test.cjs\""
   },
   "devDependencies": {
     "electron": "^45.2.3",

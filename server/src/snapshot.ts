@@ -16,6 +16,8 @@ import { dayKey, timeOf } from "./time.ts";
 // Нагрузка: VACUUM INTO в node:sqlite синхронный — на время копии сервер не отвечает (порядка секунды на 50–100 МБ на SSD), так же
 // PRAGMA integrity_check при проверке; база горничной — десятки МБ, поэтому ночью это допустимо. Чтение файла и сжатие (zlib.gzip)
 // идут в пуле потоков и сервер не держат.
+// Копии «перед обновлением» (Н-13, Б-16): pre-upgrade-… снимает сам сервер перед непройденными шагами схемы (takeUpgradeSnapshot),
+// pre-deploy-… — deploy/deploy.sh в ещё работающем старом контейнере (deploy/db-copy.cjs). Ночная чистка их не трогает.
 
 export const SNAPSHOT_KEEP = 14;
 /** Ночная копия — с этого времени по поясу владельца (раз в его сутки). */
@@ -27,6 +29,9 @@ export const VERIFY_TOLERANCE = { share: 0.1, users: 3, messages: 50 };
 
 const gzip = promisify(zlib.gzip);
 const SNAP_RE = /^maid-\d{4}-\d{2}-\d{2}\.sqlite$/;
+/** Копий «перед обновлением схемы» (takeUpgradeSnapshot) хранится столько последних; «перед выкладкой» (deploy/db-copy.cjs) — столько же. */
+export const UPGRADE_KEEP = 5;
+const UPGRADE_RE = /^pre-upgrade-\d{8}-\d{6}-v\d+-v\d+\.sqlite$/;
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0).replace(".", ",")} МБ`;
 
 /** Проверить файл базы: открывается, целый, в нём есть пользователи. Ошибка — текст, иначе null. */
@@ -46,27 +51,51 @@ export function checkSnapshot(file: string): string | null {
   }
 }
 
-/** Снять снимок в dir (только SQLite; у Postgres свои копии — вернёт null). Возвращает путь к снимку дня. */
-export async function takeSnapshot(store: Store, dir: string, now = new Date(), keep = SNAPSHOT_KEEP): Promise<string | null> {
-  if (store.driver.dialect !== "sqlite") return null;
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `maid-${now.toISOString().slice(0, 10)}.sqlite`);
+/** VACUUM INTO во временный файл рядом, проверка, переименование в file. Сбой — временного файла не остаётся, бросает. */
+async function vacuumTo(store: Store, file: string) {
   const tmp = `${file}.tmp`;
-  const latestTmp = path.join(dir, "latest.sqlite.tmp");
   fs.rmSync(tmp, { force: true });
   try {
     await store.raw("VACUUM INTO ?", tmp);
     const bad = checkSnapshot(tmp);
     if (bad) throw new Error(`снимок не прошёл проверку: ${bad}`);
     fs.renameSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/** Снять снимок в dir (только SQLite; у Postgres свои копии — вернёт null). Возвращает путь к снимку дня. */
+export async function takeSnapshot(store: Store, dir: string, now = new Date(), keep = SNAPSHOT_KEEP): Promise<string | null> {
+  if (store.driver.dialect !== "sqlite") return null;
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `maid-${now.toISOString().slice(0, 10)}.sqlite`);
+  const latestTmp = path.join(dir, "latest.sqlite.tmp");
+  try {
+    await vacuumTo(store, file);
     fs.copyFileSync(file, latestTmp);
     fs.renameSync(latestTmp, path.join(dir, "latest.sqlite"));
   } finally {
     // Сбой на любом шаге (диск полон, SQLITE_FULL) — недописанные временные файлы не держат место до следующей ночи.
-    fs.rmSync(tmp, { force: true });
     fs.rmSync(latestTmp, { force: true });
   }
   const old = fs.readdirSync(dir).filter((f) => SNAP_RE.test(f)).sort().slice(0, -keep);
+  for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
+  return file;
+}
+
+/** Время в имени копии: ГГГГММДД-ЧЧММСС по UTC — имена сортируются по времени. */
+const stampOf = (d: Date) => d.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+
+/** Копия перед шагами схемы (Н-13, Store.open → beforeMigrate): snapshots/pre-upgrade-<время UTC>-v<было>-v<станет>.sqlite.
+ *  Отдельное имя: ночная копия её не перезапишет, а её чистка (SNAP_RE) не тронет; своих хранится последние UPGRADE_KEEP.
+ *  Postgres — null (копии делает провайдер, на Render — его Backups). Не удалась — бросает: обновление схемы не начинается. */
+export async function takeUpgradeSnapshot(store: Store, dir: string, from: number, to: number, now = new Date(), keep = UPGRADE_KEEP): Promise<string | null> {
+  if (store.driver.dialect !== "sqlite") return null;
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `pre-upgrade-${stampOf(now)}-v${from}-v${to}.sqlite`);
+  await vacuumTo(store, file);
+  const old = fs.readdirSync(dir).filter((f) => UPGRADE_RE.test(f)).sort().slice(0, -keep);
   for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
   return file;
 }
@@ -265,9 +294,10 @@ if (process.argv[1] && import.meta.url === new URL(`file:///${process.argv[1].re
     process.exit(bad ? 1 : 0);
   } else if (cmd === "take") {
     const { config } = await import("./config.ts");
-    const store = await Store.open(config.databaseUrl || config.dbFile);
+    const dir = path.join(path.dirname(config.dbFile), "snapshots");
+    const store = await Store.open(config.databaseUrl || config.dbFile, { beforeMigrate: (s, from, to) => takeUpgradeSnapshot(s, dir, from, to) });
     try {
-      console.log((await takeSnapshot(store, path.join(path.dirname(config.dbFile), "snapshots"))) ?? "Снимки — только для SQLite.");
+      console.log((await takeSnapshot(store, dir)) ?? "Снимки — только для SQLite.");
     } finally {
       await store.close();
     }

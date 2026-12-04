@@ -5,7 +5,12 @@
   "scripts": {
     "server": "npm --workspace server run start",
     "dev": "npm --workspace server run dev",
-    "test": "npm --workspace server run test",
+    "test": "npm run test:server && npm run test:web && npm run test:desktop && npm run test:release",
+    "test:server": "npm --workspace server run test",
+    "test:web": "npm --workspace web run test",
+    "test:desktop": "npm --workspace desktop run test",
+    "test:stress": "npm --workspace desktop run stress",
+    "test:release": "python tools/test_release_desktop.py",
     "web": "npm --workspace web run dev",
     "build": "npm --workspace web run build",
     "desktop": "npm --workspace desktop run start"

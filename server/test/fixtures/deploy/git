@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Заглушка git для server/test/deploy-script.test.ts: pull — ничего, rev-parse — постоянный коммит.
+echo "git $*" >> "$STATE/calls.log"
+[ "$3 $4" = "rev-parse --short" ] && { echo abc1234; exit 0; }
+[ "$3" = rev-parse ] && { echo abc1234def; exit 0; }
+exit 0

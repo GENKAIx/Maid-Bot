@@ -107,7 +107,7 @@ function noteWakes(awake, later) {
     ? `Проснулись задачи: ${woke.map((t) => `«${t.title}»`).join(", ")} — срок уже близко ⏰`
     : `Вспомнила про «${woke[0].title}» — ${dueWhen(woke[0].due_date)} ⏰`, { ms: 8000 });
 }
-let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, nextCount: 3, doneHabits: "dim", napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", fx: "normal", volume: 50 };
+let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, doneHabits: "dim", napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", fx: "normal", volume: 50 };
 const MAID_W = { s: 160, m: 196, l: 236 };
 // Цвет панели (настройка «Цвет»): акцент (ссылки, выделение) и цвет галочек.
 const ACCENTS = { violet: ["#b79cff", "#4fd09a"], blue: ["#8ab8ff", "#5ec8f0"], green: ["#7fd9a8", "#4fd09a"], pink: ["#ff9cc8", "#ff7eb3"], amber: ["#ffc46b", "#f2b84b"] };
@@ -432,6 +432,7 @@ function fallAsleep(idleSec) {
 function wakeUp() {
   if (!napping) return;
   napping = false;
+  pollKick(); // во сне опрос шёл раз в минуту — новое сразу
   napWokeAt = Date.now();
   pokedAwake = false;
   learnBedtime(napSince, Date.now());
@@ -1355,22 +1356,120 @@ function startLife(total, shown) {
 
 // --- чат с горничной ---
 // Отправленное встаёт в очередь над строкой и уходит по одному: поле сразу свободно, можно писать следующее.
-// Нет связи — сообщение остаётся в очереди и на этом компьютере (localStorage): «Повторить» или «Отправить, когда появится связь».
-// Повтор безопасен: у сообщения свой id, сервер второй раз его не запишет.
+// Не ушло (нет связи, сбой сервера, вход устарел) — сообщение остаётся в очереди и на этом компьютере: «Повторить»,
+// «Отправить, когда появится связь» или само после нового входа (ревью Н-15). Уходит из очереди только при успехе или когда
+// сервер сам сказал, что записал его заметкой. Повтор безопасен: у сообщения свой id, и он же — номер запроса (obKey):
+// второй раз сервер его не запишет.
+// Где лежит (ревью Н-21): список и небольшие сообщения — localStorage «maid.outbox»; голос и картинки (мегабайты) — IndexedDB
+// «maid-outbox» (obDb), в списке от них только строка без тела (heavy). Тело уходит из списка, только когда IndexedDB
+// подтвердила запись (m.idb); до того оно лежит в списке целиком, если влезает (до OB_LS_MAX, m.ls): на диске всегда есть хоть
+// одна копия. Легло ли на диск — m.idb, m.ls и obLsOk (obOnDisk): плашка не говорит «сохранено», пока это не так.
 const chatInput = $("#chatInput");
 const OUTBOX_KEY = "maid.outbox";
+const OB_LIGHT_MAX = 50_000; // тело длиннее (знаков JSON) — в IndexedDB, не в localStorage
+const OB_LS_MAX = 400_000; // пока IndexedDB не подтвердила запись, тело до стольких знаков лежит и в списке (как до 04.12.2026)
 let outbox = (() => {
   try {
-    // Прервалось на отправке (закрыли виджет) — снова в очередь.
-    return (JSON.parse(localStorage.getItem(OUTBOX_KEY)) ?? []).map((m) => ({ ...m, state: m.state === "sending" ? "wait" : m.state }));
+    // Прервалось на отправке (закрыли виджет) — снова в очередь. Тяжёлые без тела — в IndexedDB: его достанет obHydrate.
+    return (JSON.parse(localStorage.getItem(OUTBOX_KEY)) ?? []).map((m) => ({ ...m, state: m.state === "sending" ? "wait" : m.state, idb: !m.body && m.heavy ? true : undefined }));
   } catch { return []; }
 })();
 let pumping = false;
-function saveOutbox() {
-  // Картинки и голос могут не влезть в хранилище — тогда на диск идут только небольшие сообщения.
-  const keep = outbox.filter((m) => JSON.stringify(m).length < 400_000);
-  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(keep)); } catch { try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(keep.filter((m) => !m.body.images && !m.body.audio))); } catch {} }
+let obLsOk = true; // последняя запись списка в localStorage прошла
+const obHeavy = (m) => Boolean(m.heavy || (m.body && (m.body.audio || m.body.images?.length || JSON.stringify(m.body).length > OB_LIGHT_MAX)));
+/** Сообщение переживёт закрытие программы: список записан, а тяжёлое тело — в IndexedDB или целиком в списке. */
+const obOnDisk = (m) => obLsOk && (!obHeavy(m) || m.idb === true || m.ls === true);
+// Аккаунт, в который вошла программа (/api/today account; старый сервер — null). Сообщение помнит свой (m.acct): само в другой
+// аккаунт не уходит (вошли под другим логином, вернулись из тестового) — «Не отправилось: вошли в другой аккаунт», «Повторить».
+let obAcct = null;
+const OB_OTHER = "вошли в другой аккаунт";
+// Номер запроса — id сообщения (crypto.randomUUID): один на все повторы, сервер узнаёт дубль (main.js api, Idempotency-Key).
+const obKey = (m) => (/^[\x21-\x7e]{8,100}$/.test(String(m.id ?? "")) ? { key: m.id } : undefined);
+const OB_DB = "maid-outbox", OB_STORE = "bodies";
+let obDbWait = null;
+function obDb() {
+  obDbWait ??= new Promise((ok, no) => {
+    if (typeof indexedDB === "undefined") return no(new Error("нет IndexedDB"));
+    const r = indexedDB.open(OB_DB, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(OB_STORE)) r.result.createObjectStore(OB_STORE); };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error ?? new Error("IndexedDB не открылась"));
+    r.onblocked = () => no(new Error("IndexedDB занята"));
+  }).catch((e) => { obDbWait = null; throw e; }); // не открылась — в следующий раз пробуем снова
+  return obDbWait;
 }
+/** Одна транзакция в хранилище тел: fn(store) → запрос или список запросов; ответ — их result, когда транзакция легла на диск. */
+async function obTx(mode, fn) {
+  const db = await obDb();
+  return new Promise((ok, no) => {
+    const tx = db.transaction(OB_STORE, mode, { durability: "strict" });
+    const req = fn(tx.objectStore(OB_STORE));
+    tx.oncomplete = () => ok(Array.isArray(req) ? req.map((q) => q.result) : req?.result);
+    tx.onerror = tx.onabort = () => no(tx.error ?? new Error("IndexedDB: запись не прошла"));
+  });
+}
+/** Тела, которых уже нет в очереди (ушло, удалили), — из IndexedDB вон. */
+async function obPrune() {
+  const keys = await obTx("readonly", (s) => s.getAllKeys());
+  const gone = keys.filter((k) => !outbox.some((m) => m.id === k));
+  if (gone.length) await obTx("readwrite", (s) => gone.map((k) => s.delete(k)));
+}
+/** Список очереди — в localStorage. Тяжёлое тело в нём — пока IndexedDB его не подтвердила (и если влезает); не влезло всё —
+ *  тяжёлые без тела (их копия — только в IndexedDB, если легла). m.ls — тело сообщения сейчас целиком в списке. */
+function obWriteList() {
+  const strip = (m) => ({ ...m, body: null, heavy: true });
+  const rowOf = ({ idb, pend, ls, unread, ...m }) => (obHeavy(m) && (idb === true || !m.body || JSON.stringify(m.body).length > OB_LS_MAX) ? strip(m) : m);
+  let rows = outbox.map(rowOf);
+  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(rows)); obLsOk = true; } catch {
+    rows = rows.map((r) => (obHeavy(r) ? strip(r) : r));
+    try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(rows)); obLsOk = true; } catch { obLsOk = false; }
+  }
+  outbox.forEach((m, i) => { m.ls = obLsOk && Boolean(rows[i].body) && obHeavy(m); });
+}
+function saveOutbox() {
+  // Тяжёлое тело — в IndexedDB (один раз на сообщение); легло — из списка его убирает obWriteList.
+  obWriteList();
+  for (const m of outbox) {
+    if (!m.body || !obHeavy(m) || m.idb === true || m.pend) continue;
+    m.heavy = true;
+    m.pend = true;
+    obTx("readwrite", (s) => s.put(m.body, m.id)).then(() => { m.idb = true; }, () => { m.idb = false; }).finally(() => {
+      m.pend = false;
+      if (!outbox.includes(m)) obPrune().catch(() => {}); // ушло, пока писали
+      else obWriteList(); // тело на диске в IndexedDB — из списка его можно убрать
+      drawOutbox();
+    });
+  }
+  obPrune().catch(() => {});
+}
+/** После запуска: тела тяжёлых сообщений — из IndexedDB. Прочиталось, а тела нет (прошлый раз не легло на диск) — такого
+ *  сообщения больше нет. Не прочиталось (база не открылась, ошибка чтения) — сообщения остаются как есть (m.unread, «читаю с
+ *  диска»), строка в списке тоже: чтение повторяет obReread (отправка, «Повторить», раз в минуту). */
+let obUnread = false, obReading = null;
+async function obHydrate() {
+  const need = outbox.filter((m) => !m.body);
+  if (!need.length) return void (obUnread = false);
+  let bodies;
+  try { bodies = await obTx("readonly", (s) => need.map((m) => s.get(m.id))); } catch {
+    obUnread = true;
+    for (const m of need) m.unread = true;
+    return;
+  }
+  obUnread = false;
+  need.forEach((m, i) => { m.unread = false; if (bodies[i]) { m.body = bodies[i]; m.idb = true; } });
+  outbox = outbox.filter((m) => m.body || !need.includes(m));
+}
+function obReread() {
+  if (!obUnread || obReading) return;
+  obReading = obHydrate().catch(() => {}).finally(() => {
+    obReading = null;
+    if (obUnread) return;
+    saveOutbox();
+    drawOutbox();
+    pump();
+  });
+}
+setInterval(obReread, 60_000);
 const offline = (e) => /нет связи с сервером|сервер не ответил/.test(e?.message ?? "");
 // Текст ошибки для облачка: без приставки Electron, «нет связи» — понятной фразой (что не получилось и что делать).
 const errText = (e) => { const t = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "").replace(/^\u2063?\u2064?/, ""); return t === "нет связи с сервером" ? "Нет связи с сервером — не получилось. Попробуйте ещё раз, когда связь вернётся." : t === "сервер не ответил" ? "Сервер не ответил — не получилось. Попробуйте ещё раз." : t; };
@@ -1381,6 +1480,14 @@ const payNeed = (e) => { const t = String(e?.message ?? e).replace(/^Error invok
 // Сервер отказал и ничего не записал (main.js KEEP_MARK U+2064: голос до распознавания, /ask, картинка без подписи) —
 // сообщение остаётся в очереди «не отправлено» с «Повторить»; иначе (текст записан заметкой) его можно убрать.
 const unsaved = (e) => /^\u2063?\u2064/.test(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+// Сервер не принял ключ (main.js LOGIN_STALE, 401): ничего не выполнено — сообщение ждёт нового входа (state «login»).
+// Рина на «ты» или «вы» — по характеру (ДИЗАЙН.md, решение 4): strict на «вы», kind, sassy, chill на «ты».
+const obTy = () => ["kind", "sassy", "chill"].includes(data?.persona);
+const loginGone = (e) => /^вход устарел/.test(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+// Отказ, но текст сервер записал заметкой (402 и 429 с saved, pipeline.ts blocked: «…записала заметкой.») — сообщение дошло.
+const savedNote = (e) => !unsaved(e) && /записала заметкой/.test(String(e?.message ?? e));
+// Почему не ушло — строкой в плашке очереди: «нет связи с сервером», «сервер не ответил», «сбой на сервере» или слова сервера.
+const whyOf = (e) => { const t = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "").replace(/^\u2063?\u2064?/, "").trim().replace(/\.$/, ""); return /^сервер \d+$/.test(t) ? "сбой на сервере" : /^[А-ЯЁ][а-яё]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t || "сбой на сервере"; };
 // Кнопка под таким ответом: счёт Telegram открывает main (pay-open, только https://t.me/…), не окно.
 function payButtons() {
   return [{ text: "⭐ Оформить подписку", run: async () => {
@@ -1402,7 +1509,7 @@ function sendChat() {
   chatInput.focus();
 }
 function enqueue(path, body, label, mini = false) {
-  outbox.push({ id: body.id, path, body, label, state: "wait", at: Date.now(), mini });
+  outbox.push({ id: body.id, path, body, label, state: "wait", at: Date.now(), mini, acct: obAcct });
   saveOutbox();
   play("send");
   drawOutbox();
@@ -1411,7 +1518,15 @@ function enqueue(path, body, label, mini = false) {
 // Отправляет первое ждущее сообщение; дошло — следующее.
 async function pump() {
   if (pumping) return;
-  const m = outbox.find((x) => x.state === "wait");
+  obReread(); // тела из IndexedDB при запуске не прочитались — пробуем снова (прочитались — pump позовут ещё раз)
+  // Сообщение другого аккаунта (вошли под другим логином) само не уходит: «Повторить» — уже осознанно в нынешний.
+  const other = outbox.filter((x) => x.state === "wait" && x.acct != null && obAcct != null && x.acct !== obAcct);
+  if (other.length) {
+    for (const x of other) Object.assign(x, { state: "failed", why: OB_OTHER, net: false });
+    saveOutbox();
+    drawOutbox();
+  }
+  const m = outbox.find((x) => x.state === "wait" && x.body);
   if (!m) return;
   pumping = true;
   m.state = "sending";
@@ -1420,7 +1535,7 @@ async function pump() {
   say("…", { ms: 0 });
   let next = true;
   try {
-    const r = await maid.api("POST", m.path, m.body);
+    const r = await maid.api("POST", m.path, m.body, obKey(m));
     outbox = outbox.filter((x) => x !== m);
     remember(m.body.text || r.heard || m.label, r);
     say(r.text, { emotion: r.emotion, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, ms: 16000, sound: r.changes?.length ? "ding" : null, heard: r.heard, mood: heardMood(m.body?.text ?? r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)], stay: m.mini && collapsed, drawing: r.drawing });
@@ -1430,24 +1545,40 @@ async function pump() {
   } catch (e) {
     if (offline(e)) {
       // Связи нет — дальше по очереди тоже не пройдёт: все ждущие остаются на этом компьютере.
-      for (const x of outbox) if (x === m || x.state === "wait") x.state = x.auto ? "later" : "failed";
+      for (const x of outbox) if (x === m || x.state === "wait") Object.assign(x, { state: x.auto ? "later" : "failed", why: whyOf(e), net: true });
       hideBubble();
       reactEv("net_lost"); // по умолчанию — звук oops и грусть 3,5 с
+      // Свёрнут — развернуть: плашка «Не отправилось» видна (refoldLater не свернёт, пока она есть). Фоновый повтор ждущих связи
+      // («Отправить, когда появится связь», раз в 20 с) плашки не даёт — свёрнутый виджет он не раскрывает.
+      if (outbox.some((x) => x.state === "failed")) openForMessage();
+      next = false;
+    } else if (loginGone(e)) {
+      // Вход устарел (401): ничего не выполнено, и дальше по очереди будет то же — все ждут нового входа (load → obRelogin).
+      // Аккаунт запоминается: после входа в другой сами не уйдут (pump).
+      for (const x of outbox) if (x === m || x.state === "wait") { x.state = "login"; x.acct ??= obAcct; }
+      loadFail = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+      lastJson = "";
+      render(); // вместо списка — форма входа; опрос встаёт до входа (poller)
+      say(obTy() ? "Вход устарел, войди снова. Сообщение я придержала: уйдёт само после входа." : "Вход устарел, войдите снова. Сообщение я придержала: уйдёт само после входа.", { kind: "error", emotion: "worried", ms: 8000 });
       next = false;
     } else if (payNeed(e)) {
       // Пробная неделя или подписка кончились: облачко с кнопкой оплаты. Текст сервер записал заметкой — из очереди убрать;
       // не записал (голос, /ask, картинка) — оставить «не отправлено»: после оплаты — «Повторить».
-      if (unsaved(e)) m.state = "failed";
+      if (unsaved(e)) Object.assign(m, { state: "failed", why: whyOf(e), net: false });
       else outbox = outbox.filter((x) => x !== m);
       say(payNeed(e) + (unsaved(e) ? "\nСообщение осталось в очереди — после оплаты нажмите «Повторить»." : ""), { emotion: "neutral", ms: 30000, buttons: payButtons() });
       maid.changed();
-    } else if (unsaved(e)) {
-      // Много сообщений подряд или лимит дня, а сервер ничего не записал (голос) — оставить в очереди для «Повторить».
-      m.state = "failed";
-      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops" });
-    } else {
+    } else if (savedNote(e)) {
+      // Лимит дня, а текст сервер записал заметкой — сообщение дошло: из очереди убрать.
       outbox = outbox.filter((x) => x !== m);
       say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops" });
+      maid.changed();
+    } else {
+      // Любой другой отказ или сбой (5xx с меткой KEEP_MARK, 429 без записи, 4xx): не записано или неизвестно — сообщение
+      // остаётся «не отправлено» с причиной в плашке и «Повторить» (с тем же номером дубля не будет).
+      Object.assign(m, { state: "failed", why: whyOf(e), net: false });
+      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops" });
+      openForMessage();
     }
   } finally {
     pumping = false;
@@ -1459,7 +1590,21 @@ async function pump() {
   }
 }
 function retryOutbox(auto) {
-  for (const x of outbox) if (x.state === "failed" || (auto === null && x.state === "later")) { x.state = "wait"; if (auto) x.auto = true; }
+  for (const x of outbox) if (x.state === "failed" || (auto === null && x.state === "later")) {
+    // «Повторить» под «вошли в другой аккаунт» — человек решил отправить в нынешний.
+    if (auto !== null && x.why === OB_OTHER) x.acct = obAcct;
+    x.state = "wait";
+    if (auto) x.auto = true;
+  }
+  saveOutbox();
+  drawOutbox();
+  pump();
+}
+/** Снова вошли (load прошёл, acct — аккаунт из /api/today): ждавшие входа уходят сами, если вошли в тот же аккаунт (pump). */
+function obRelogin(acct = null) {
+  if (acct != null) obAcct = acct;
+  if (!outbox.some((x) => x.state === "login")) return;
+  for (const x of outbox) if (x.state === "login") x.state = "wait";
   saveOutbox();
   drawOutbox();
   pump();
@@ -1468,23 +1613,40 @@ function retryOutbox(auto) {
 setInterval(() => { if (outbox.some((x) => x.state === "later")) retryOutbox(null); }, 20_000);
 window.addEventListener("online", () => { if (outbox.some((x) => x.state === "later")) retryOutbox(null); });
 
+/** Правда о диске для плашки: всё ли из list переживёт закрытие программы. */
+function obDiskNote(list) {
+  const n = list.length, kept = list.filter(obOnDisk).length;
+  if (kept === n) return n > 1 ? `Сообщения (${n}) сохранены на этом компьютере.` : "Сообщение сохранено на этом компьютере.";
+  if (!kept) return n > 1 ? `Сообщения (${n}) пока только в памяти программы: не закрывайте её, пока они не уйдут.` : "Сообщение пока только в памяти программы: не закрывайте её, пока оно не уйдёт.";
+  return `На этом компьютере сохранено ${kept} из ${n}. Остальные пока только в памяти программы: не закрывайте её, пока они не уйдут.`;
+}
 function drawOutbox() {
   const box = $("#chatQueue");
   const fails = outbox.filter((m) => m.state === "failed");
-  const rows = outbox.filter((m) => m.state !== "failed");
+  const logins = outbox.filter((m) => m.state === "login");
+  const rows = outbox.filter((m) => m.state !== "failed" && m.state !== "login");
   box.classList.toggle("hidden", !outbox.length);
+  const mem = (m) => (m.unread ? `<span class="ob-note">читаю с диска</span>` : obOnDisk(m) || m.pend ? "" : `<span class="ob-note">только в памяти</span>`);
   const row = (m, i) => {
     const icon = m.state === "sending" ? `<span class="ob-spin"></span>` : m.state === "later" ? `<span class="ob-wait" title="Ждёт связи">⏳</span>` : `<span class="ob-dot"></span>`;
     const note = m.state === "later" ? `<span class="ob-note">ждёт связи</span>` : "";
     const drop = m.state === "sending" ? "" : `<button type="button" class="ob-drop" data-ob-drop="${esc(m.id)}" title="Убрать из очереди" aria-label="Убрать из очереди">✕</button>`;
-    return `<div class="ob-row ${m.state}"><span class="ob-text" title="${esc(m.label)}">${icon}${esc(m.label)}</span>${note}${rows.length > 1 ? `<span class="ob-n">${i + 1}</span>` : ""}${drop}</div>`;
+    return `<div class="ob-row ${m.state}"><span class="ob-text" title="${esc(m.label)}">${icon}${esc(m.label)}</span>${note}${m.state === "later" || m.unread ? mem(m) : ""}${rows.length > 1 ? `<span class="ob-n">${i + 1}</span>` : ""}${drop}</div>`;
   };
+  // Не ушедшие — карточкой с причиной: одна на всех — в заголовке, разные — у каждой строки.
+  const whys = [...new Set(fails.map((m) => m.why || "нет связи с сервером"))];
+  const failRow = (m, note = "") => `<div class="ob-row ${m.state}"><span class="ob-text" title="${esc(m.label)}">${esc(m.label)}</span>${note}${mem(m)}<button type="button" class="ob-drop" data-ob-drop="${esc(m.id)}" title="Удалить сообщение" aria-label="Удалить сообщение">✕</button></div>`;
   const fail = fails.length
-    ? `<div class="ob-fail" role="alert"><div class="ob-msg">Не отправилось: нет связи с сервером. ${fails.length > 1 ? `Сообщения (${fails.length}) сохранены` : "Сообщение сохранено"} на этом компьютере.</div>`
-      + fails.map((m) => `<div class="ob-row failed"><span class="ob-text" title="${esc(m.label)}">${esc(m.label)}</span><button type="button" class="ob-drop" data-ob-drop="${esc(m.id)}" title="Удалить сообщение" aria-label="Удалить сообщение">✕</button></div>`).join("")
-      + `<div class="ob-acts"><button type="button" class="ob-retry" data-ob="retry">Повторить</button><button type="button" class="ob-later" data-ob="later">Отправить, когда появится связь</button></div></div>`
+    ? `<div class="ob-fail" role="alert"><div class="ob-msg">${whys.length === 1 ? `Не отправилось: ${esc(whys[0])}.` : "Не отправилось."} ${obDiskNote(fails)}</div>`
+      + fails.map((m) => failRow(m, whys.length > 1 ? `<span class="ob-note">${esc(m.why || "нет связи с сервером")}</span>` : "")).join("")
+      + `<div class="ob-acts"><button type="button" class="ob-retry" data-ob="retry">Повторить</button>${fails.some((m) => m.net !== false) ? `<button type="button" class="ob-later" data-ob="later">Отправить, когда появится связь</button>` : ""}</div></div>`
     : "";
-  box.innerHTML = fail + rows.map(row).join("");
+  // Ждут нового входа: кнопок нет — форма входа в самой панели, после входа уйдут сами (obRelogin).
+  const login = logins.length
+    ? `<div class="ob-fail" role="alert"><div class="ob-msg">Не отправилось: вход устарел. ${logins.length > 1 ? "Сообщения уйдут сами" : "Сообщение уйдёт само"}, когда вы войдёте снова. ${obDiskNote(logins)}</div>`
+      + logins.map((m) => failRow(m)).join("") + `</div>`
+    : "";
+  box.innerHTML = fail + login + rows.map(row).join("");
 }
 $("#chatQueue").addEventListener("click", (e) => {
   const drop = e.target.closest("[data-ob-drop]");
@@ -1497,7 +1659,8 @@ $("#chatQueue").addEventListener("click", (e) => {
   if (b) retryOutbox(b.dataset.ob === "later");
 });
 drawOutbox();
-setTimeout(pump, 1500); // что не ушло в прошлый раз — отправляется само
+// Что не ушло в прошлый раз — отправляется само: сначала тела голоса и картинок из IndexedDB.
+obHydrate().catch(() => {}).then(() => { saveOutbox(); drawOutbox(); setTimeout(pump, 1500); });
 
 // Последние ответы горничной (на этом компьютере): облачко исчезает, а ответ и «Отменить» остаются под рукой.
 const HIST_KEY = "maid.history";
@@ -1883,6 +2046,8 @@ function refoldLater() {
     if (!$("#bubble").classList.contains("hidden")) return; // новое сообщение — ждём, когда уйдёт и оно
     // Курсор на панели или в чате (или в строке поправки, amend.js) что-то пишут — не трогаем, пока не отпустят.
     if ($("#w").matches(":hover") || document.activeElement === chatInput || chatInput.value.trim() || amendHeld() || sleepAskHeld()) return (refoldTimer = setTimeout(again, 1500));
+    // Висит плашка «Не отправилось» (очередь чата) — тоже ждём: свернуть — значит спрятать ошибку.
+    if (outbox.some((x) => x.state === "failed" || x.state === "login")) return (refoldTimer = setTimeout(again, 1500));
     autoOpened = false;
     foldAnimated(true);
   }, 900);
@@ -1948,8 +2113,8 @@ $("#holChip")?.addEventListener("click", (ev) => {
   if (el.dataset.day) togglePlansOn(el.dataset.day, `[data-date="${el.dataset.date}"]`, true);
 });
 /** Дела дня без времени для ленты планов (решение 51): планы на сегодня без часа (не отмеченные и не отменённые) и открытые
- *  задачи со сроком ровно «сегодня» (без только что отмеченных — done). Висят в конце планов дня до конца дня, вне лимита
- *  cfg.nextCount; задачи из списка «Задачи» в этот день уходят. Просроченные остаются в «Задачах». */
+ *  задачи со сроком ровно «сегодня» (без только что отмеченных — done). Висят в конце планов дня до конца дня;
+ *  задачи из списка «Задачи» в этот день уходят. Просроченные остаются в «Задачах». */
 function dayLoose(events, tasks, day, done) {
   return {
     plans: (events ?? []).filter((e) => !e.time && e.date_iso === day && (!e.status || e.status === "active")),
@@ -2092,7 +2257,7 @@ function render() {
   // HERO_FAR — первой строкой ленты с тихим «через 9 ч». Остальные — лентой «● 16:00 Название», без подписи дня. Всего до
   // ограничения на число строк нет (настройка «Ближайшие планы» убрана 03.12.2026). Планы недели вне суток — в «Задачах» (решение 57, soonPlans). Щелчок — панель планов на этот день.
   // Важных дат в ленте нет: значок в шапке (holChip), в сам день — «🎂 сегодня» там же.
-  // Дела дня без времени (dayLoose) — планы без часа и задачи со сроком «сегодня» — в конце планов дня, сверх cfg.nextCount:
+  // Дела дня без времени (dayLoose) — планы без часа и задачи со сроком «сегодня» — в конце планов дня:
   // пустая точка-колечко, без часа и без галочки; ✓ справа при наведении (задача — сделано, план — состоялся), ПКМ — меню.
   const today = data.events.filter((e) => e.time && minutesUntil(e) > -30);
   const loose = dayLoose(data.events, sec.next ? data.tasks : [], data.day, doneNow);
@@ -2755,11 +2920,12 @@ function backOnline() {
     say(waiting ? "Связь вернулась — отправляю то, что ждало." : BACK_LINES[Math.floor(Math.random() * BACK_LINES.length)], { ms: 4500, mood: rinaMood("net_back") });
   else reactEv("net_back_short");
 }
+/** День с сервера. Ответ — для опроса (poller): true — получен (или свежий уже есть), "stale" — вход устарел, false — сбой. */
 async function load() {
   const seq = ++loadSeq;
   try {
     const fresh = await maid.api("GET", "/api/today");
-    if (seq < loadApplied) return;
+    if (seq < loadApplied) return true;
     loadApplied = seq;
     loadFail = "";
     rinaSync(fresh?.rina); // тег набора Рины другой — взять новый набор (rinaset.js); старый сервер без поля — ничего
@@ -2777,23 +2943,26 @@ async function load() {
     hpSync(data); // перекаты огоньков, рубежи серий, «все привычки дня» (habitparty.js) — до сравнения
     xpSync(data.xp); // полоса опыта в шапке (xp.js) — до сравнения, сама решает, рисовать ли
     if (!online) backOnline();
+    obRelogin(fresh?.account ?? null); // снова вошли — сообщения, ждавшие входа, уходят сами (в тот же аккаунт)
+    pollResume(); // опрос стоял из‑за «вход устарел» — снова идёт
     // Опрос каждые 5 с: перерисовывать только когда что-то изменилось, иначе сбивается прокрутка списка.
-    if (json === lastJson) return;
+    if (json === lastJson) return true;
     lastJson = json;
   } catch (err) {
-    if (seq < loadApplied) return; // свежий ответ уже пришёл — сбой старого запроса не в счёт
-    // Нет связи — старые данные пока оставить, следующий опрос через 5 с.
+    if (seq < loadApplied) return true; // свежий ответ уже пришёл — сбой старого запроса не в счёт
+    // Нет связи — старые данные пока оставить, следующий опрос позже (poller: 5 → 10 → 30 → 60 с).
     loadFail = String(err?.message ?? "").replace(/^Error invoking remote method '[^']*': (Error: )?/, "");
     if (online) { online = false; offlineSince = Date.now(); settle(); }
     // Вход устарел — вместо списка «Войти» (данные остаются: по ним работают часы и полоса дней).
     if (!data || /^вход устарел/.test(loadFail)) { lastJson = ""; render(); } // «Нет связи» и почему
-    return;
+    return /^вход устарел/.test(loadFail) ? "stale" : false;
   }
   noteGoneTasks();
   renderSoon();
   watchPlans();
   if (dayScore === null) tickDayMood();
   tickDue(); // недовольство просрочкой — сразу по свежим данным
+  return true;
 }
 
 // Ответ списком: три и больше строк, начинающихся с точки, тире или номера.
@@ -2962,7 +3131,7 @@ async function pollNotices() {
     if (!lastNotice) {
       // Первый запрос — только запомнить, где мы; старое не показываем.
       lastNotice = rows[0]?.id ?? 0;
-      return;
+      return true;
     }
     for (const n of rows.reverse()) {
       lastNotice = Math.max(lastNotice, n.id);
@@ -2975,8 +3144,10 @@ async function pollNotices() {
       unheardAt = Date.now();
       sayNotice(n, emotion);
     }
-  } catch {
-    /* нет связи — молчим */
+    return true;
+  } catch (e) {
+    // Нет связи — молчим; вход устарел — опрос встаёт до нового входа (poller). Ответ — для опроса, как у load.
+    return /вход устарел/.test(String(e?.message ?? e)) ? "stale" : false;
   }
 }
 
@@ -3739,7 +3910,7 @@ function applyCfg() {
 async function loadCfg() {
   const s = await maid.settings();
   const w = s.widget ?? {};
-  cfg = { opacity: w.opacity ?? 0.92, side: w.side === "center" ? "right" : w.side ?? "right", size: w.size ?? "m", sections: { ...cfg.sections, ...w.sections }, clock: dialOff(w.plans ?? "list"), dateLead: w.dateLead ?? "1", doneTasks: w.doneTasks === "hide" ? "hide" : "keep", laterTasks: w.laterTasks === "show" ? "show" : "hide", proposalWait: secs(w.proposalWait, 12), clashWait: secs(w.clashWait, 10), mute: Boolean(w.mute), typing: ["quiet", "off"].includes(w.typing) ? w.typing : "sound", typeSpeed: ["slow", "fast"].includes(w.typeSpeed) ? w.typeSpeed : "normal", accent: ACCENTS[w.accent] ? w.accent : "violet", textSize: TEXT_ZOOM[w.textSize] ? w.textSize : "m", taskCount: Number.isInteger(w.taskCount) && w.taskCount >= 1 && w.taskCount <= 500 ? w.taskCount : 100, nextCount: [1, 3, 5].includes(w.nextCount) ? w.nextCount : 3, doneHabits: w.doneHabits === "hide" ? "hide" : "dim",
+  cfg = { opacity: w.opacity ?? 0.92, side: w.side === "center" ? "right" : w.side ?? "right", size: w.size ?? "m", sections: { ...cfg.sections, ...w.sections }, clock: dialOff(w.plans ?? "list"), dateLead: w.dateLead ?? "1", doneTasks: w.doneTasks === "hide" ? "hide" : "keep", laterTasks: w.laterTasks === "show" ? "show" : "hide", proposalWait: secs(w.proposalWait, 12), clashWait: secs(w.clashWait, 10), mute: Boolean(w.mute), typing: ["quiet", "off"].includes(w.typing) ? w.typing : "sound", typeSpeed: ["slow", "fast"].includes(w.typeSpeed) ? w.typeSpeed : "normal", accent: ACCENTS[w.accent] ? w.accent : "violet", textSize: TEXT_ZOOM[w.textSize] ? w.textSize : "m", taskCount: Number.isInteger(w.taskCount) && w.taskCount >= 1 && w.taskCount <= 500 ? w.taskCount : 100, doneHabits: w.doneHabits === "hide" ? "hide" : "dim",
     napAfter: [0, 5, 15, 30, 60].includes(w.napAfter) ? w.napAfter : 15, napNight: w.napNight !== false, napRecap: w.napRecap !== false, napFold: w.napFold !== false,
     popSound: ["chime", "off"].includes(w.popSound) ? w.popSound : "bubble", xpBar: ["event", "off"].includes(w.xpBar) ? w.xpBar : "always",
     fx: ["quiet", "festive"].includes(w.fx) ? w.fx : "normal", volume: Number.isInteger(w.volume) && w.volume >= 0 && w.volume <= 150 ? w.volume : 50,
@@ -4428,10 +4599,47 @@ setState("idle");
 if (!afterBedtime()) reactEv("sleep_start");
 setInterval(render, 15_000);
 // Что записано из Telegram или с телефона — появляется здесь через несколько секунд.
-setInterval(load, 5_000);
-setInterval(pollNotices, 5_000);
-loadCfg().then(load);
-pollNotices();
+// Опрос сервера (ревью Н-20): день (load) и письма (pollNotices) — каждый своим ходом, и следующий запрос — только когда вернулся
+// прошлый (main.js ждёт ответа до 90 с: раньше при медленном сервере запросы копились десятками). Неудачи подряд — реже
+// (POLL_MS: 5 → 10 → 30 → 60 с), удача — снова 5 с; спит (человека нет за ПК) — не чаще раза в минуту (POLL_NAP_MS), проснулась —
+// сразу (pollKick); вход устарел — опрос стоит до нового входа (load прошёл → pollResume). Сверять сначала короткий номер версии
+// (/api/sync, как сайт) здесь нельзя: время за ПК, смена дня, погода и письма его не меняют.
+const POLL_MS = [5_000, 10_000, 30_000, 60_000];
+const POLL_NAP_MS = 60_000;
+/** Пауза до следующего опроса: fails — неудач подряд, nap — спит. */
+const pollDelay = (fails, nap) => Math.max(POLL_MS[Math.min(fails, POLL_MS.length - 1)], nap ? POLL_NAP_MS : 0);
+/** Опрос одной ручки: fn() → true (удача), "stale" (вход устарел — встать), иначе неудача. */
+function poller(fn) {
+  const p = { busy: false, fails: 0, timer: 0, halted: false };
+  p.run = async () => {
+    clearTimeout(p.timer);
+    if (p.busy) return; // прошлый ещё не вернулся — следующий назначит он сам
+    p.busy = true;
+    p.halted = false;
+    let r = false;
+    try { r = await fn(); } catch {} finally { p.busy = false; }
+    if (r === "stale") { p.halted = true; p.fails = 0; return; }
+    p.fails = r === true ? 0 : p.fails + 1;
+    p.timer = setTimeout(p.run, pollDelay(p.fails, napping));
+  };
+  return p;
+}
+const dayPoll = poller(() => load());
+const noticePoll = poller(() => pollNotices());
+/** Проснулась: опросить сейчас же, не дожидаясь минутной паузы сна (вставший из‑за входа — не трогать). */
+function pollKick() { for (const p of [dayPoll, noticePoll]) if (!p.busy && !p.halted) p.run(); }
+/** Снова вошли (load прошёл): вставший опрос идёт снова, первый — через обычные 5 с. */
+function pollResume() {
+  for (const p of [dayPoll, noticePoll]) {
+    if (!p.halted || p.busy) continue;
+    p.halted = false;
+    p.fails = 0;
+    clearTimeout(p.timer);
+    p.timer = setTimeout(p.run, POLL_MS[0]);
+  }
+}
+loadCfg().catch(() => {}).then(() => dayPoll.run());
+noticePoll.run();
 maid.widgetReady();
 // Отклик сторожу (main.js, patrolWidget): страница жива, фигурка нарисована, страница не считает себя скрытой — иначе запись
 // в журнал; молчит — перезагрузка, скрыта — окно показывается заново (сразу при visibilitychange и раз в 20 с).

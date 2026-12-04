@@ -138,6 +138,8 @@ export interface ReleaseInfo {
 export interface ReleaseNotesInfo { version: string; date: string; notes: string[]; edited_at: string | null; by: number }
 export interface ReleasesData {
   release: ReleaseInfo | null; file_version: string | null; served: number | null; start_percent: number; min_users: number; crash_days: number;
+  /** Правило малой базы автопаузы (ревью К-08): упало не меньше small_min_users людей и не меньше доли small_share людей новой версии. */
+  small_min_users?: number; small_share?: number;
   /** История выпусков, новые сверху (не больше 30). */
   notes: ReleaseNotesInfo[]; notes_max_items: number; notes_max_len: number;
   versions: { version: string; active: number; share_people: number; crashed: number; crash_share: number }[];

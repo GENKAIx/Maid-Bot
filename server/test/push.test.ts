@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import * as webpush from "web-push";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
@@ -44,7 +44,13 @@ test("push: подпись кнопок — верная проходит, чу�
   await store.close();
 });
 
-test("push: подписка, кнопка без входа отмечает привычку, «отложить» ставит напоминание с кнопками, настройки и копия", async () => {
+// Часы в тестах ниже — заданные (Н-49): тик «отложенного» на +31 мин после ~23:29 по Москве уходил за полночь, планировщик
+// ставил сегодняшней привычке минус, и «30 мин» отвечало «уже отмечено» вместо ожидаемого — тест зависел от часа запуска.
+// Подменяется только Date (mock.timers, apis: ["Date"]); setTimeout и сеть идут как обычно.
+const fixClock = (t: TestContext, iso: string) => t.mock.timers.enable({ apis: ["Date"], now: new Date(iso) });
+
+test("push: подписка, кнопка без входа отмечает привычку, «отложить» ставит напоминание с кнопками, настройки и копия", async (t) => {
+  fixClock(t, "2026-11-20T15:00:00+03:00"); // день по Москве: «30 мин» ещё доступно
   const { store, u, pipe, push, hid } = await setup();
   const server = createApi({ store, pipeline: pipe, push }).listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -105,10 +111,9 @@ test("push: подписка, кнопка без входа отмечает п
     // Кнопка второго шага «Позже» (s<мин>) через push: тот же ответ, что в Telegram; t<ЧЧММ> с неверным временем — 400.
     const today = dayKey(now, u.tz);
     const s30 = (await call("/api/push/act", { act: push.sign(u.id, [{ text: "30 мин", data: `habit:${hid}:${today}:s30` }]), action: 0 })).json.text;
-    if (snoozeOptions(u, today, now).steps.includes(30)) {
-      assert.match(s30, /^⏰ Витамины — напомню в \d\d:\d\d\. Не отметите до 00:00 — поставлю минус\.$/);
-      assert.equal((await store.pendingReminders("habit", hid)).length, 1);
-    } else assert.match(s30, /не успеть/);
+    assert.ok(snoozeOptions(u, today, now).steps.includes(30));
+    assert.equal(s30, "⏰ Витамины — напомню в 15:30. Не отметите до 00:00 — поставлю минус.");
+    assert.equal((await store.pendingReminders("habit", hid)).length, 1);
     assert.equal((await call("/api/push/act", { act: push.sign(u.id, [{ text: "?", data: `habit:${hid}:${today}:t0960` }]), action: 0 })).status, 400);
 
     assert.equal((await call("/api/push/unsubscribe", { endpoint: sub.endpoint }, token)).json.ok, true);
@@ -141,6 +146,27 @@ test("push: подписка, кнопка без входа отмечает п
     assert.equal(b.habit_marks.filter((m: any) => m.day_key === day).length, 1);
     assert.equal(b.user.password_hash, undefined);
     assert.deepEqual(Object.keys(await exportJson(store, u.id)).sort(), Object.keys(b).sort());
+  } finally {
+    server.close();
+    await store.close();
+  }
+});
+
+// Поздний вечер (Н-49): в 23:40 по Москве «30 мин» за сегодня — «до 00:00 уже не успеть», без перемотки за полночь
+// (ответ «уже отмечено» верен, только когда минус за день уже поставлен).
+test("push: «30 мин» в 23:40 — до полуночи не успеть, напоминание не ставится", async (t) => {
+  fixClock(t, "2026-11-20T23:40:00+03:00");
+  const { store, u, push, pipe, hid } = await setup();
+  const server = createApi({ store, pipeline: pipe, push }).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const today = dayKey(new Date(), u.tz);
+    assert.equal(today, "2026-11-20");
+    assert.deepEqual(snoozeOptions(u, today, new Date()).steps, [15]);
+    const act = push.sign(u.id, [{ text: "30 мин", data: `habit:${hid}:${today}:s30` }]);
+    const r = await fetch(`${base}/api/push/act`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ act, action: 0 }) });
+    assert.match(((await r.json()) as any).text, /не успеть/);
+    assert.equal((await store.pendingReminders("habit", hid)).length, 0);
   } finally {
     server.close();
     await store.close();

@@ -5,7 +5,7 @@
 // и «Выйти» на сайте; свой устарел (401) — обычная форма входа. Ключ не тестового аккаунта не принимается.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { boot, loggedIn } = require("./stress/harness.cjs");
+const { boot, loggedIn, rmTemp } = require("./stress/harness.cjs");
 const fake = require("./stress/fake-server.cjs");
 
 const errOf = (p) => p.then(() => "", (e) => String(e.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
@@ -19,7 +19,7 @@ async function stand(t, opts = {}) {
   h.peek(`globalThis.__drops = { usage: 0, crashes: 0 };
     usage.drop = ((d) => () => { globalThis.__drops.usage++; return d(); })(usage.drop);
     crashes.drop = ((d) => () => { globalThis.__drops.crashes++; return d(); })(crashes.drop);`);
-  t.after(async () => { h.stop(); await srv.close(); require("node:fs").rmSync(h.app.paths.appData, { recursive: true, force: true }); });
+  t.after(async () => { h.stop(); await srv.close(); rmTemp(h.app.paths.appData); });
   return { srv, h };
 }
 /** Сайт в главном окне программы; path — страница (по умолчанию админка «Тестовые аккаунты»). */
@@ -120,7 +120,8 @@ test("возврат из меню значка у часов (окно сайт
   await enter(h, srv, key);
   h.mainWin().destroy(); // окно сайта сломано или закрыто
   trayItem(h).click();
-  await until(h, () => h.peek("settings.token") === "good-key");
+  // Тестовый ключ закрывается на сервере после смены ключа (запрос) — ждать и его.
+  await until(h, () => h.peek("settings.token") === "good-key" && srv.logouts.length > 0);
   assert.equal(h.peek("settings.token"), "good-key");
   assert.deepEqual(srv.logouts, [key]);
   assert.equal(trayItem(h), undefined);
@@ -193,7 +194,7 @@ test("«Выйти» на сайте в тестовом — возврат в �
   // Вошли на сайте другим тестовым (логином и паролем на сайте) — тест → тест.
   const k8 = srv.testKey(8);
   h.send("site-login:keep", [k8], s.win, s.url);
-  await until(h, () => h.peek("settings.token") === k8);
+  await until(h, () => h.peek("settings.token") === k8 && srv.logouts.length > 0);
   assert.equal(h.disk().testId, 8);
   assert.equal(dec(h.disk().homeTokenEnc), "ENC:good-key");
   assert.deepEqual(srv.logouts, [k7]);

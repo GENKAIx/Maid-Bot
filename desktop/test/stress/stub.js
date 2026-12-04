@@ -35,7 +35,7 @@
   stress.emit = (channel, data) => { for (const fn of subs[channel] ?? []) fn(data); };
   stress.ctl = (b) => post("/__ctl", b);
   window.maid = {
-    api: (method, path, body) => invoke("api", method, path, body),
+    api: (method, path, body, opts) => invoke("api", method, path, body, opts),
     settings: () => invoke("settings:get"),
     saveSettings: (patch) => invoke("settings:set", patch),
     track: (name) => send("usage", name),

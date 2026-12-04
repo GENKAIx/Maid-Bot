@@ -50,8 +50,8 @@ server.listen(0, "127.0.0.1", async () => {
       settings.server = "http://10.0.0.1";
       globalThis.fetch = async (url, o) => {
         seen.push(`${url} ${o.headers.Authorization}`);
-        if (String(url).startsWith("http://10.0.0.1")) return { redirected: true, url: "https://maid.example/api/today", status: 401, ok: false, json: async () => ({}) };
-        return { redirected: false, url: String(url), status: 200, ok: true, json: async () => ({ day: "moved" }) };
+        if (String(url).startsWith("http://10.0.0.1")) return { redirected: true, url: "https://maid.example/api/today", status: 401, ok: false, text: async () => "{}" };
+        return { redirected: false, url: String(url), status: 200, ok: true, text: async () => JSON.stringify({ day: "moved" }) };
       };
       const m = await A.api("GET", "/api/today");
       check(m.day === "moved", "https-переадресация: запрос не повторён");
@@ -61,12 +61,12 @@ server.listen(0, "127.0.0.1", async () => {
       // На http ключ не переносится: адрес прежний, 401 — «вход устарел».
       settings.server = "http://10.0.0.1";
       seen.length = 0;
-      globalThis.fetch = async (url) => { seen.push(String(url)); return { redirected: true, url: "http://other.example/api/today", status: 401, ok: false, json: async () => ({}) }; };
+      globalThis.fetch = async (url) => { seen.push(String(url)); return { redirected: true, url: "http://other.example/api/today", status: 401, ok: false, text: async () => "{}" }; };
       const e2 = await errOf(A.api("GET", "/api/today"));
       check(e2 === "вход устарел — войдите снова" && settings.server === "http://10.0.0.1" && seen.length === 1, `переадресация на http: ${e2}, ${settings.server}, запросов ${seen.length}`);
       // Переадресация по кругу — повтор только один.
       seen.length = 0;
-      globalThis.fetch = async (url) => { seen.push(String(url)); return { redirected: true, url: `https://hop${seen.length}.example/api/today`, status: 401, ok: false, json: async () => ({}) }; };
+      globalThis.fetch = async (url) => { seen.push(String(url)); return { redirected: true, url: `https://hop${seen.length}.example/api/today`, status: 401, ok: false, text: async () => "{}" }; };
       await errOf(A.api("GET", "/api/today"));
       check(seen.length === 2, `переадресация по кругу: запросов ${seen.length}`);
     } finally { globalThis.fetch = realFetch; }

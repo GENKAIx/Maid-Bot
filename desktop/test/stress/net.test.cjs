@@ -13,7 +13,7 @@ async function rig(t, opts = {}) {
   const h = boot({ settings: loggedIn(srv.url, opts.extra), ...opts });
   await h.ready();
   t.after(async () => { h.stop(); await srv.close(); });
-  return { srv, h, api: (m, p, b) => h.invoke("api", [m, p, b]) };
+  return { srv, h, api: (m, p, b, o) => h.invoke("api", o === undefined ? [m, p, b] : [m, p, b, o]) };
 }
 
 test("сервер работает: данные приходят, ключ уходит в запросе", async (t) => {
@@ -44,13 +44,54 @@ test("сервер перезапустился посреди запроса (�
   assert.equal(d.tasks.length, 4);
 });
 
-test("500 с объяснением и 502 от прокси: понятная ошибка, вход не «устаревает»", async (t) => {
+// Метка KEEP_MARK (U+2064) перед текстом 5xx: сервер упал посреди запроса — записалось ли, неизвестно; виджет не выбрасывает
+// сообщение из очереди (ревью Н-15), повтор с тем же номером безопасен.
+const KEEP = "\u2064";
+
+test("500 с объяснением: текст сервера с меткой «не выбрасывать», без повторов; вход не «устаревает»", async (t) => {
   const { srv, h, api } = await rig(t);
   srv.fault = { mode: "500" };
-  assert.equal(await errOf(api("GET", "/api/today")), "внутренняя ошибка");
-  srv.fault = { mode: "502" };
-  assert.equal(await errOf(api("GET", "/api/today")), "сервер 502");
+  const n = srv.log.length;
+  assert.equal(await errOf(api("POST", "/api/input", { text: "купить хлеб", id: "m-500" })), KEEP + "внутренняя ошибка");
+  assert.equal(srv.log.length - n, 1, "500 не повторяется сам");
   assert.equal(h.peek("loginStale"), false);
+});
+
+test("Н-17: 502 и 503 от прокси при выкладке — повтор с паузами, сервер вернулся — запрос прошёл", async (t) => {
+  const { srv, h, api } = await rig(t);
+  srv.fault = { mode: "502", times: 2 };
+  assert.equal((await api("GET", "/api/today")).tasks.length, 4);
+  srv.fault = { mode: "503", times: 1, only: /^\/api\/events$/ };
+  const n = srv.log.length;
+  await api("POST", "/api/events", { title: "Стоматолог", date: "2026-11-20" });
+  assert.equal(srv.log.length - n, 2, "503, потом повтор");
+  assert.equal(srv.posts.filter((x) => x.p === "/api/events").length, 1);
+  assert.equal(h.peek("loginStale"), false);
+});
+
+test("Н-17: прокси отвечает 502 все ~10 с — «нет связи с сервером» (виджет ставит действие в очередь «сделаю сама»)", async (t) => {
+  const { srv, h, api } = await rig(t);
+  srv.fault = { mode: "502" };
+  const n = srv.log.length;
+  assert.equal(await errOf(api("GET", "/api/today")), "нет связи с сервером");
+  assert.equal(srv.log.length - n, 5, "пять попыток");
+  assert.match(h.log(), /нет связи с сервером: прокси 502/);
+});
+
+test("Н-17: 502 с ошибкой самого сервера (JSON) — не повторяется: текст сервера с меткой «не выбрасывать»", async (t) => {
+  const { srv, api } = await rig(t);
+  srv.fault = { mode: "502json" };
+  const n = srv.log.length;
+  assert.equal(await errOf(api("POST", "/api/voice", { audio: "x", id: "v-1" })), KEEP + "не получилось распознать голос, попробуйте ещё раз");
+  assert.equal(srv.log.length - n, 1);
+});
+
+test("Н-17: 504 — «сервер не ответил» (запрос мог дойти), сам не повторяется", async (t) => {
+  const { srv, api } = await rig(t);
+  srv.fault = { mode: "504" };
+  const n = srv.log.length;
+  assert.equal(await errOf(api("POST", "/api/tasks", { title: "Позвонить" })), "сервер не ответил");
+  assert.equal(srv.log.length - n, 1);
 });
 
 test("401: «вход устарел», а когда сервер снова принял ключ — признак снят", async (t) => {
@@ -72,14 +113,27 @@ test("сервер молчит: запрос обрывается по срок
   assert.ok(Date.now() - t0 < 3000);
 });
 
-test("Б-1: соединение оборвалось ПОСЛЕ того, как сервер выполнил POST, — запрос не должен уходить второй раз", { todo: "Б-1: main.js api() повторяет любой POST до трёх раз" }, async (t) => {
+// Б-1 (ревью Н-08): повторы несут тот же номер запроса (Idempotency-Key) — сервер узнаёт повтор и отдаёт прежний ответ.
+test("Б-1: соединение оборвалось ПОСЛЕ того, как сервер выполнил POST, — второй записи нет, повтор получает прежний ответ", async (t) => {
+  const { srv, api } = await rig(t);
+  srv.fault = { mode: "reset-after", only: /^\/api\/events$/, times: 1 };
+  const r = await api("POST", "/api/events", { title: "Стоматолог", date: "2026-11-20" });
+  assert.equal(r.text, "Готово", "повтор получил ответ первого раза");
+  assert.equal(srv.posts.filter((x) => x.p === "/api/events").length, 1, "план создан на сервере столько раз");
+  const tries = srv.log.filter((x) => x.method === "POST" && x.path === "/api/events");
+  assert.equal(tries.length, 2);
+  assert.ok(tries[0].key && tries[0].key === tries[1].key, "один номер на все повторы");
+  assert.equal(tries[1].replay, true);
+});
+
+test("Б-1: ответ так и не дошёл — запрос выполнен один раз", async (t) => {
   const { srv, api } = await rig(t);
   srv.fault = { mode: "reset-after", only: /^\/api\/events$/ };
-  await errOf(api("POST", "/api/events", { title: "Стоматолог", date: "2026-11-20" }));
+  assert.equal(await errOf(api("POST", "/api/events", { title: "Стоматолог", date: "2026-11-20" })), "нет связи с сервером");
   assert.equal(srv.posts.filter((x) => x.p === "/api/events").length, 1, "план создан на сервере столько раз");
 });
 
-test("Б-1: то же для «Отменить» и оценки дня", { todo: "Б-1" }, async (t) => {
+test("Б-1: то же для «Отменить» и оценки дня", async (t) => {
   const { srv, api } = await rig(t);
   srv.fault = { mode: "reset-after" };
   await errOf(api("POST", "/api/undo", { messageId: 7 }));
@@ -94,16 +148,43 @@ test("сообщение горничной при таком обрыве не 
   assert.equal(srv.inputs.length, 1);
 });
 
-test("Б-2: вместо JSON пришла страница (вход в Wi-Fi, заглушка прокси) с кодом 200 — это ошибка, а не пустые данные", { todo: "Б-2: res.json().catch(() => ({})) превращает что угодно в {}" }, async (t) => {
+test("Б-2: вместо JSON пришла страница (вход в Wi-Fi, заглушка прокси) с кодом 200 — это «нет связи с сервером», а не пустые данные", async (t) => {
   const { srv, api } = await rig(t);
   srv.fault = { mode: "html200" };
-  await assert.rejects(api("GET", "/api/today"));
+  assert.equal(await errOf(api("POST", "/api/input", { text: "купить хлеб", id: "m-wifi" })), "нет связи с сервером");
+  srv.fault = { mode: "empty200" };
+  assert.equal(await errOf(api("GET", "/api/today")), "нет связи с сервером");
 });
 
-test("Б-2: ответ оборвался на середине — это ошибка, а не пустые данные", { todo: "Б-2" }, async (t) => {
+test("Б-2: ответ оборвался на середине — это ошибка, а не пустые данные; разовый обрыв — повтор проходит", async (t) => {
   const { srv, api } = await rig(t);
   srv.fault = { mode: "truncate" };
-  await assert.rejects(api("GET", "/api/today"));
+  assert.equal(await errOf(api("GET", "/api/today")), "нет связи с сервером");
+  srv.fault = { mode: "truncate", times: 1 };
+  assert.equal((await api("GET", "/api/today")).tasks.length, 4);
+});
+
+test("Н-08: номер запроса — у каждого меняющего запроса свой, у GET нет; окно может дать свой — повтор действия не задваивает", async (t) => {
+  const { srv, api } = await rig(t);
+  await api("GET", "/api/today");
+  assert.equal(srv.log.at(-1).key, "", "у GET номера нет");
+  await api("POST", "/api/rate", { day: "2026-11-15", value: 8 });
+  await api("POST", "/api/rate", { day: "2026-11-15", value: 8 });
+  const [a, b] = srv.log.slice(-2).map((x) => x.key);
+  assert.ok(a && b && a !== b, "без своего номера — каждый вызов новый");
+  // Очередь виджета «сделаю сама, когда связь вернётся»: тот же номер на повтор того же действия.
+  const key = "c0ffee00-1111-4222-8333-444455556666";
+  await api("POST", "/api/tasks", { title: "Купить хлеб" }, { key });
+  const again = await api("POST", "/api/tasks", { title: "Купить хлеб" }, { key });
+  assert.equal(srv.log.at(-1).key, key);
+  assert.equal(srv.log.at(-1).replay, true);
+  assert.equal(again.text, "Готово");
+  assert.equal(srv.posts.filter((x) => x.p === "/api/tasks").length, 1);
+  for (const bad of ["коротко", 5, "a b c d e f g h", { key: 1 }]) {
+    assert.equal(await errOf(api("POST", "/api/tasks", { title: "x" }, typeof bad === "object" ? bad : { key: bad })), "неверный запрос", String(bad));
+  }
+  assert.equal(await errOf(api("POST", "/api/tasks", { title: "x" }, "строка")), "неверный запрос");
+  assert.equal(srv.posts.filter((x) => x.p === "/api/tasks").length, 1, "с испорченным номером на сервер ничего не ушло");
 });
 
 test("Б-3: сервер перенаправил на ЧУЖОЙ https-адрес — адрес в настройках не меняется и ключ туда не уходит", { todo: "Б-3: movedTo() доверяет любому https-адресу" }, async (t) => {
@@ -115,7 +196,7 @@ test("Б-3: сервер перенаправил на ЧУЖОЙ https-адре
   // Подмена DNS или страница провайдера: запрос ушёл на «свой» адрес, ответ пришёл с другого.
   globalThis.fetch = async (url, o) => {
     seen.push(`${new URL(url).origin} ${o?.headers?.Authorization ?? ""}`);
-    return { redirected: String(url).startsWith(mine), url: "https://portal.example/blocked", status: 401, ok: false, json: async () => ({}) };
+    return { redirected: String(url).startsWith(mine), url: "https://portal.example/blocked", status: 401, ok: false, text: async () => "{}" };
   };
   await errOf(api("GET", "/api/today"));
   assert.equal(h.peek("settings.server"), mine, "адрес сервера в настройках");
