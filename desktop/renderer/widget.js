@@ -2215,6 +2215,40 @@ async function doneDayTask(id, el) {
 // Щелчок по заголовку «Привычки» / «Задачи» сворачивает список (решение 53): остаётся заголовок со счётом и стрелкой ▸;
 // ещё щелчок — разворачивает. Помнит это окно (localStorage «maid.folded»), счёт и «Всё на сегодня» не меняются.
 const folded = (() => { try { return JSON.parse(localStorage.getItem("maid.folded") ?? "{}") ?? {}; } catch { return {}; } })();
+// Кружок привычки, квадратик задачи и заголовок «Привычки» / «Задачи» — кнопки (ревью Д-08, 04.12.2026): Tab доходит до них,
+// Enter и пробел отмечают и сворачивают (щелчок кнопки — тот же обработчик #body). Подпись — с названием: «Сделано: Зарядка»,
+// как у TaskBox на сайте; подсказка (title) — прежняя. Счётчик «2/5» у «Задач» — своя кнопка рядом, не внутри.
+const tickBtn = (cls, attrs, label, inner = "", tip = "") =>
+  `<button type="button" class="${cls}" ${attrs} aria-label="${esc(label)}"${tip ? ` title="${esc(tip)}"` : ""}>${inner}</button>`;
+const foldBtn = (key, text) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${folded[key] ? "false" : "true"}">${esc(text)}</button>`;
+// Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
+// в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
+// вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
+const FOCUS_KEYS = ["data-habit", "data-done", "data-reopen", "data-plan", "data-fold-btn", "data-undo"];
+const FOCUS_KBD_MS = 8000;
+let bodyFocus = null; // последняя кнопка списка в фокусе: { sel, at }
+let kbdAt = 0;
+addEventListener("keydown", () => { kbdAt = Date.now(); }, true);
+function focusKeyOf(el, box) {
+  const k = FOCUS_KEYS.find((a) => el.hasAttribute(a));
+  const all = [...box.querySelectorAll("button, [tabindex]")];
+  return { sel: k ? `[${k}="${CSS.escape(el.getAttribute(k))}"]` : el.id ? `#${CSS.escape(el.id)}` : "", at: all.indexOf(el) };
+}
+function focusKeyIn(box) {
+  const el = document.activeElement;
+  if (el && el !== box && box.contains(el)) return focusKeyOf(el, box);
+  const lost = !el || el === document.body;
+  return lost && bodyFocus && Date.now() - kbdAt < FOCUS_KBD_MS ? bodyFocus : null;
+}
+$("#body").addEventListener("focusin", (e) => { bodyFocus = focusKeyOf(e.target, $("#body")); });
+// Ушли из списка сами (Tab дальше, щелчок в поле) — забыть; строку убрали из-под фокуса (relatedTarget пуст) — помнить.
+$("#body").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("#body").contains(e.relatedTarget)) bodyFocus = null; });
+function focusKeyBack(box, was) {
+  if (!was || (document.activeElement && document.activeElement !== document.body && !box.contains(document.activeElement))) return;
+  const all = [...box.querySelectorAll("button, [tabindex]")];
+  const el = (was.sel && box.querySelector(was.sel)) || all[Math.min(Math.max(was.at, 0), all.length - 1)];
+  el?.focus({ preventScroll: true });
+}
 function toggleFold(key) {
   folded[key] = !folded[key];
   try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
@@ -2232,7 +2266,8 @@ function render() {
   }
   const now = new Date();
   const sec = cfg.sections;
-  $("#clock").textContent = $("#miniClock").textContent = now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  drawClock(now);
+  netDraw();
   if (/^вход устарел/.test(loadFail)) {
     // Сервер не принял ключ (main.js, 401): связь есть, нужен вход заново — логин и пароль прямо здесь.
     // Опрос перерисовывает каждые 5 с — форму, которая уже стоит, не трогать, иначе пропадёт набранное.
@@ -2240,12 +2275,18 @@ function render() {
       $("#next").innerHTML = reloginHtml;
       bindRelogin();
     }
+    if (!data) { miniLines = ["Вход устарел — войдите снова"]; fitMiniSub(); } // не «Загружаю планы…»
     $("#body").innerHTML = "";
     renderCourses();
     return;
   }
   if (!data) {
-    $("#next").innerHTML = `<span class="muted">Нет связи с сервером${loadFail && !/^нет связи с сервером$/i.test(loadFail) ? `<br><small>${esc(loadFail)}</small>` : ""}</span>`;
+    // Данных ещё нет: «Загружаю планы…» с кружком, не получилось — причина словами и «Повторить» (ревью Д-03, Д-24).
+    // Стоит то же состояние — не пересобирать: кружок не начинается заново, фокус на «Повторить» не теряется.
+    const cur = $("#next").querySelector(".w-state");
+    if (!cur || cur.dataset.fail !== loadFail) $("#next").innerHTML = loadStateHtml(loadFail, loadWaitSec());
+    miniLines = [loadFail ? loadFailHead(loadFail) : "Загружаю планы…"];
+    fitMiniSub();
     $("#body").innerHTML = "";
     renderCourses();
     return;
@@ -2359,10 +2400,11 @@ function render() {
     // ×N — «3/5» сразу за названием (улетающая строка — уже «5/5»).
     const n = habitNHtml(go ? { ...h, status: "done" } : h);
     const name = i >= 0 ? `<span class="t">${esc(h.title)}${n}</span>${sub}` : `<span class="t">${esc(h.title)}${n}${sub}</span>`;
-    if (go) return `<li class="habit ${rowLeaving(go)}" data-key="h${h.id}"><span class="mark done" data-habit="${h.id}" title="Отменить"><i>${HABIT_TICK}</i><b>×</b></span>${habitTmHtml({ ...h, status: "done" })}${name}</li>`;
+    if (go) return `<li class="habit ${rowLeaving(go)}" data-key="h${h.id}">${tickBtn("mark done", `data-habit="${h.id}"`, `Отменить: ${h.title}`, `<i>${HABIT_TICK}</i><b>×</b>`, "Отменить")}${habitTmHtml({ ...h, status: "done" })}${name}</li>`;
     const fresh = habitArriving(h) ? ` arrive" data-arrive="h${h.id}` : "";
-    const tip = habitNeed(h) > 1 && !h.status ? ` title="Отмечено ${habitCount(h)} из ${habitNeed(h)} · правый щелчок по кольцу — снять одну"` : "";
-    return `<li class="habit${h.status ? " did" : ""}${i < 0 ? flameRowClass(h) : ""}${fresh}"><span class="mark ${habitMarkClass(h)}" data-habit="${h.id}"${tip}>${habitMarkHtml(h)}</span>${habitTmHtml(h)}${name}${i < 0 ? flameTagHtml(h) : ""}</li>`;
+    const tip = habitNeed(h) > 1 && !h.status ? `Отмечено ${habitCount(h)} из ${habitNeed(h)} · правый щелчок по кольцу — снять одну` : "";
+    const lbl = h.status ? `Снять отметку: ${h.title}` : habitNeed(h) > 1 ? `Сделано: ${h.title}, ${habitCount(h)} из ${habitNeed(h)}` : `Сделано: ${h.title}`;
+    return `<li class="habit${h.status ? " did" : ""}${i < 0 ? flameRowClass(h) : ""}${fresh}">${tickBtn(`mark ${habitMarkClass(h)}`, `data-habit="${h.id}"`, lbl, habitMarkHtml(h), tip)}${habitTmHtml(h)}${name}${i < 0 ? flameTagHtml(h) : ""}</li>`;
   };
   const allTasks = taskRows();
   const later = allTasks.filter(asleep).sort((a, b) => a.due_date.localeCompare(b.due_date));
@@ -2399,22 +2441,22 @@ function render() {
   ];
   const items = [
     // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
-    ...soon.map((e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}"><span class="check" data-plan="${e.id}" title="Состоялось"></span>`
+    ...soon.map((e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}">${tickBtn("check", `data-plan="${e.id}"`, `Состоялось: ${e.title}`, "", "Состоялось")}`
       + `<span class="t">${esc(e.title)}</span>${planWokeFresh(e) ? `<span class="wake-tag">⏰ ${esc(dueWhen(e.date_iso))}</span>` : planTag(e)}</li>`),
     ...(sec.tasks ? shownTasks : []).map((t) => {
       if (binTasks.has(t.id)) return `<li class="bin-out" data-bin="${t.id}"><span class="check"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></li>`;
       const go = leavingRows.get(`t${t.id}`);
       if (go?.gone) return `<li class="undo-row${undoFresh(go)}" data-key="t${t.id}"><button type="button" class="undo-back" data-undo="t${t.id}">↶ Вернуть</button></li>`;
       return go
-        ? `<li class="${rowLeaving(go)}" data-key="t${t.id}"><span class="check done" data-done="${t.id}" title="Отменить">${UNDO_MARK}</span><span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span></li>`
+        ? `<li class="${rowLeaving(go)}" data-key="t${t.id}">${tickBtn("check done", `data-done="${t.id}"`, `Отменить: ${t.title}`, UNDO_MARK, "Отменить")}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span></li>`
         : wokeFresh(t)
-          ? `<li class="woke" data-woke="${t.id}" data-tid="${t.id}"><span class="check" data-done="${t.id}"></span><span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span><span class="wake-tag">⏰ ${esc(dueWhen(t.due_date))}</span></li>`
-          : `<li${arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""} data-tid="${t.id}"><span class="check" data-done="${t.id}"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
+          ? `<li class="woke" data-woke="${t.id}" data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span><span class="wake-tag">⏰ ${esc(dueWhen(t.due_date))}</span></li>`
+          : `<li${arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""} data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
     }),
     ...(moreTasks > 0 ? [`<li class="more-tasks"><button type="button" id="moreTasks">Ещё ${Math.min(TASKS_STEP, moreTasks)}</button></li>`] : []),
     // Сделанное: в режиме «прятать» — только пока открыт счётчик.
     ...(hiding && !showingDone() ? [] : [
-      ...(sec.tasks ? recentDone() : []).map((t) => `<li class="did"><span class="check done" data-reopen="${t.id}" title="Снять галочку"><i>✓</i><b>↶</b></span><span>${esc(t.title)}</span></li>`),
+      ...(sec.tasks ? recentDone() : []).map((t) => `<li class="did">${tickBtn("check done", `data-reopen="${t.id}"`, `Снять галочку: ${t.title}`, "<i>✓</i><b>↶</b>", "Снять галочку")}<span>${esc(t.title)}</span></li>`),
     ]),
   ];
   // Улетевшие, но ещё не отправленные (идёт «Вернуть») уже считаются сделанными.
@@ -2435,12 +2477,14 @@ function render() {
   const habitWas = habitRects();
   const habitKey = (li) => li.querySelector("[data-habit]")?.dataset.habit ?? (li.dataset.later ? `l${li.dataset.later}` : undefined);
   const habitSnap = snapRows($("#body"), ".habit-list li", habitKey, "habits");
+  const focusWas = focusKeyIn($("#body")); // фокус с клавиатуры — на ту же кнопку после пересборки (ревью Д-08)
   $("#body").innerHTML =
-    (habitItems.length ? `<h4 class="fold-h${folded.habits ? " folded" : ""}" data-fold="habits">Привычки${daily.length ? ` · ${daily.filter((h) => h.status).length}/${daily.length}` : ""}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
-    (sec.tasks ? `<h4 class="fold-h${folded.tasks ? " folded" : ""}" data-fold="tasks">Задачи${counter}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showingDone() ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
+    (habitItems.length ? `<h4 class="fold-h${folded.habits ? " folded" : ""}" data-fold="habits">${foldBtn("habits", `Привычки${daily.length ? ` · ${daily.filter((h) => h.status).length}/${daily.length}` : ""}`)}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
+    (sec.tasks ? `<h4 class="fold-h${folded.tasks ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи")}${counter}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showingDone() ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !habitItems.length && !items.length && !allDone && !$("#pins").childElementCount);
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
+  focusKeyBack($("#body"), focusWas);
   flipHabits(habitWas);
   settleRows($("#body"), ".habit-list li", habitKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });
   for (const x of $("#body").querySelectorAll(".cm-bar i")) x.style.width = `${x.dataset.w}%`; // style="" в разметке запрещает CSP
@@ -2465,6 +2509,7 @@ function render() {
   askSettled();
   if (binTasks.size) flyTasksToBin();
   hpAfterRender(); // праздники привычек: дотянуть анимации огоньков и начать волну или салют (habitparty.js)
+  requestAnimationFrame(fitPanel); // высота панели по содержимому (ревью Д-02)
   wxDraw(); // погода: плашка в шапке, значок у задетого плана (weather.js)
 }
 
@@ -2697,15 +2742,78 @@ let showDoneTimer = 0;
 const showingDone = () => Date.now() < showDoneUntil;
 const rowLeaving = (x) => `leaving${x.fly ? " fly" : ""}${x.pausedAt ? " hold" : ""}`;
 const rowEl = (key) => $("#body").querySelector(`li[data-key="${key}"]`);
-// Растворение у края списка: есть что листать выше или ниже — край тает (style.css, .more-above / .more-below).
-function scrollEdges() {
-  const b = $("#body");
-  b.classList.toggle("more-above", b.scrollTop > 2);
-  b.classList.toggle("more-below", b.scrollTop + b.clientHeight < b.scrollHeight - 2);
+// Растворение у края ленты и списка: есть что листать выше или ниже — край тает (style.css, .more-above / .more-below).
+// Ниже края есть целые скрытые строки — подсказка «ещё 3 задачи ↓» над краем (ревью Д-02), щелчок прокручивает.
+const MORE_BOXES = [["#next", "#nextMore"], ["#body", "#bodyMore"]];
+/** Подпись подсказки по скрытым строкам: лента — «ещё 4 дела ↓», список — «ещё 2 привычки и 3 задачи ↓». Пусто — "". */
+function moreHintText(box, habits, tasks) {
+  if (box === "#next") return tasks ? `ещё ${tasks} ${plural(tasks, "дело", "дела", "дел")} ↓` : "";
+  const parts = [habits ? `${habits} ${plural(habits, "привычка", "привычки", "привычек")}` : "", tasks ? `${tasks} ${plural(tasks, "задача", "задачи", "задач")}` : ""].filter(Boolean);
+  return parts.length ? `ещё ${parts.join(" и ")} ↓` : "";
 }
-$("#body").addEventListener("scroll", scrollEdges, { passive: true });
-new ResizeObserver(scrollEdges).observe($("#body"));
-new MutationObserver(() => requestAnimationFrame(scrollEdges)).observe($("#body"), { childList: true, subtree: true });
+/** Сколько строк ниже видимого края box (строка, у которой видно меньше половины, считается скрытой). */
+function hiddenBelow(b, sel) {
+  const edge = b.getBoundingClientRect().bottom;
+  let habits = 0, tasks = 0;
+  for (const el of b.querySelectorAll(sel)) {
+    const r = el.getBoundingClientRect();
+    if (!r.height || r.top + r.height / 2 <= edge) continue;
+    if (el.closest(".habit-list")) habits++;
+    else tasks++;
+  }
+  return { habits, tasks };
+}
+function scrollEdges() {
+  const w = $("#w").getBoundingClientRect();
+  for (const [id, hintId] of MORE_BOXES) {
+    const b = $(id), hint = $(hintId);
+    const below = b.scrollTop + b.clientHeight < b.scrollHeight - 2;
+    b.classList.toggle("more-above", b.scrollTop > 2);
+    b.classList.toggle("more-below", below);
+    const n = below && b.offsetParent ? hiddenBelow(b, id === "#next" ? ".nx[data-id]" : ".list > li:not(.did, .more-tasks, .undo-row, .bin-out, .leaving)") : null;
+    const text = n ? moreHintText(id, n.habits, n.tasks) : "";
+    hint.classList.toggle("hidden", !text);
+    if (!text) continue;
+    if (hint.textContent !== text) hint.textContent = text;
+    hint.style.top = `${Math.round(b.getBoundingClientRect().bottom - w.top - 24)}px`;
+  }
+}
+for (const [id, hintId] of MORE_BOXES) {
+  $(id).addEventListener("scroll", scrollEdges, { passive: true });
+  new ResizeObserver(scrollEdges).observe($(id));
+  new MutationObserver(() => requestAnimationFrame(scrollEdges)).observe($(id), { childList: true, subtree: true });
+  $(hintId).addEventListener("click", () => {
+    const b = $(id);
+    b.scrollBy({ top: Math.max(40, b.clientHeight * 0.7), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  });
+}
+// Высота панели по содержимому (ревью Д-02): сколько панели нужно под все строки ленты и списков — main.js (fitWidget) растит
+// окно до 540 px панели, пока высоту не задали ручкой. Первый раз за запуск — и вверх, и вниз; дальше только вверх, чтобы панель
+// не прыгала под мышью, когда строка уходит.
+let fitSent = 0;
+function fitPanel() {
+  const w = $("#w");
+  if (!data || $("#stage").classList.contains("folded") || w.classList.contains("hidden") || w.classList.contains("hist-open")) return;
+  if (taskDrag?.on || $("#grip").classList.contains("on") || !w.offsetParent) return;
+  const now = w.getBoundingClientRect().height;
+  let want = now;
+  for (const id of ["#next", "#body"]) {
+    const b = $(id);
+    if (!b.offsetParent || !b.clientHeight) continue;
+    const r = b.getBoundingClientRect();
+    const k = r.height / b.offsetHeight || 1; // крупный текст (zoom) — внутренние px в экранные
+    if (b.scrollHeight > b.clientHeight + 1) want += (b.scrollHeight - b.clientHeight) * k;
+    else if (id === "#body") {
+      const last = Math.max(r.top, ...[...b.children].map((c) => c.getBoundingClientRect().bottom));
+      want -= Math.max(0, r.bottom - last - 6);
+    }
+  }
+  want = Math.ceil(want);
+  if (fitSent && want <= Math.max(now, fitSent)) return; // уже не первый раз — только вверх
+  if (Math.abs(want - now) < 4 && fitSent) return;
+  fitSent = want;
+  maid.resizeWidget("fit", want);
+}
 $("#body").addEventListener("mouseleave", () => {
   if (!showingDone()) return;
   clearTimeout(showDoneTimer);
@@ -2846,7 +2954,68 @@ $("#body").addEventListener("mouseout", (e) => {
 });
 
 let lastJson = "";
-let loadFail = ""; // почему не загрузилось — пишется под «Нет связи с сервером»
+let loadFail = ""; // почему не загрузилось (текст main.js без меток): «нет связи с сервером», «сервер 502»…
+let loadNextAt = 0; // когда опрос дня попробует снова (poller) — «Новая попытка через 10 с»
+let lastOkAt = 0; // когда сервер последний раз отдал день — «Нет связи · данные на 22:05»
+
+// --- пока данных нет и пока нет связи (ревью Д-03, Д-04, Д-24, 04.12.2026) ---
+// Часы и дата — по часам компьютера сразу при открытии: сервер на Render после простоя просыпается до минуты, а «--:--» и
+// пустая панель выглядели сломанными. Пришёл день с сервера — дата его (data.day).
+const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const clockHM = (d) => d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+function drawClock(now = new Date()) {
+  $("#clock").textContent = $("#miniClock").textContent = clockHM(now);
+  if (data) return;
+  $("#day").textContent = wxDay(localDay(now));
+  $("#miniClock").title = miniDay(localDay(now));
+}
+/** Вид сбоя по тексту main.js: net — до сервера не дошло, slow — не ответил вовремя, server — ответил ошибкой (5xx и др.). */
+const failKind = (fail) => (/нет связи/i.test(fail) ? "net" : /не ответил/i.test(fail) ? "slow" : "server");
+/** Причина словами, без кодов: код («сервер 502») — только в подсказке. */
+const loadFailHead = (fail) => ({ net: "Нет связи с сервером", slow: "Сервер не ответил вовремя", server: "Сервер не отвечает" })[failKind(fail)];
+/** Через сколько секунд опрос попробует снова (0 — уже пробует или неизвестно). */
+const loadWaitSec = (now = Date.now()) => Math.max(0, Math.ceil((loadNextAt - now) / 1000));
+const loadWhenText = (sec) => (sec > 0 ? `Новая попытка через ${sec} с` : "Новая попытка…");
+/** Панель без данных (глава 4.6): «Загружаю планы…» с кружком; сбой — причина, когда снова, «Повторить». */
+function loadStateHtml(fail, waitSec) {
+  if (!fail) return `<div class="w-state" data-fail="" role="status"><i class="w-spin" aria-hidden="true"></i><span>Загружаю планы…</span></div>`;
+  return `<div class="w-state err" data-fail="${esc(fail)}" role="alert"><span class="w-state-tx" title="${esc(fail)}"><b>${esc(loadFailHead(fail))}</b>`
+    + `<span class="w-state-when" id="loadWhen">${esc(loadWhenText(waitSec))}</span></span><button type="button" class="w-retry" id="loadRetry">Повторить</button></div>`;
+}
+// «Новая попытка через N с» — раз в секунду, только строка времени (кнопка и фокус на месте).
+setInterval(() => {
+  const el = document.getElementById("loadWhen");
+  const t = el && loadWhenText(loadWaitSec());
+  if (el && el.textContent !== t) el.textContent = t;
+}, 1000);
+$("#next").addEventListener("click", (e) => {
+  if (!e.target.closest("#loadRetry")) return;
+  e.stopPropagation();
+  loadFail = "";
+  render(); // сразу «Загружаю планы…»
+  dayPoll.run();
+});
+/** Нет связи при данных на экране: что и на какое время показано. Связь есть, данных нет, вход устарел — null. */
+function netParts(now = new Date()) {
+  if (online || !data || !lastOkAt || /^вход устарел/.test(loadFail)) return null;
+  const at = new Date(lastOkAt);
+  const day = localDay(at) === localDay(now) ? "" : `${at.getDate()} ${MONTHS[at.getMonth()].slice(0, 3)} `;
+  return { head: failKind(loadFail) === "net" ? "Нет связи" : "Сервер не отвечает", at: `${day}${clockHM(at)}` };
+}
+/** Тихая строка в шапке панели и под часами свёрнутой карточки; связь вернулась — уходит. */
+function netDraw() {
+  const p = netParts();
+  const el = $("#netOff");
+  el.classList.toggle("hidden", !p);
+  // Шапка узкая (часы, опыт, кнопки): не влезает целиком — «Нет связи · 22:05», потом «Нет связи»; полная — в подсказке.
+  const lines = p ? [`${p.head} · данные на ${p.at}`, `${p.head} · ${p.at}`, p.head] : [""];
+  el.title = p ? `${lines[0]}. Показаны последние данные, полученные от сервера` : "";
+  for (const t of lines) {
+    if (el.textContent !== t) el.textContent = t;
+    if (!el.clientWidth || el.scrollWidth <= el.clientWidth) break;
+  }
+  fitMiniSub();
+}
 // Вход устарел: адрес сервера, логин и пароль в самом виджете (main.js settings:login). Адрес — из настроек; адрес для
 // разработки (localhost) не подставляется — пустое поле с подсказкой (23.11.2026: раньше поля адреса не было, и новая установка
 // с адресом localhost:3000 могла войти только через полную версию). Пока идёт вход — крутилка на кнопке и «Вхожу…» не красным,
@@ -2855,7 +3024,8 @@ const RELOGIN_MIN_MS = 600;
 const RELOGIN_DEV = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i;
 const reloginHtml = `<form class="relogin" id="reloginForm" autocomplete="off">
   <div class="relogin-msg">Вход устарел — войдите снова</div>
-  <input id="rlServer" placeholder="Адрес сервера из приглашения бота" autocomplete="url" spellcheck="false" title="Адрес сервера" />
+  <div class="relogin-srv hidden" id="rlSrv"><span id="rlSrvName"></span><button type="button" id="rlSrvChange">Сменить</button></div>
+  <input id="rlServer" class="hidden" placeholder="Адрес сервера (из Telegram)" autocomplete="url" spellcheck="false" title="Адрес сервера — его прислала горничная в Telegram вместе с логином" aria-label="Адрес сервера" />
   <input id="rlLogin" placeholder="Логин" autocomplete="username" spellcheck="false" />
   <input id="rlPass" type="password" placeholder="Пароль" autocomplete="current-password" />
   <div class="relogin-row"><span class="relogin-err" id="rlErr" role="alert"></span><button type="submit" id="rlGo"><i class="relogin-spin" aria-hidden="true"></i><span>Войти</span></button></div>
@@ -2865,15 +3035,24 @@ function bindRelogin() {
   // Окно «сквозное»: щелчок по форме — окну нужна клавиатура (как строке чата), ушли из формы — отдаёт.
   form.addEventListener("mousedown", () => maid.focusInput(true));
   form.addEventListener("focusout", (e) => { if (!form.contains(e.relatedTarget) && !grabbed) maid.focusInput(false); });
+  // Адрес уже сохранён — поля нет, только «Сервер: адрес · Сменить» (ревью Д-05: поле с подсказкой путало); нет — поле.
+  const srvField = (show) => {
+    $("#rlServer").classList.toggle("hidden", !show);
+    $("#rlSrv").classList.toggle("hidden", show);
+  };
+  $("#rlSrvChange").onclick = () => { srvField(true); $("#rlServer").focus(); };
   maid.settings().then((s) => {
     const server = String(s?.server ?? "");
     if (!$("#rlServer").value) $("#rlServer").value = RELOGIN_DEV.test(server) ? "" : server;
+    const saved = $("#rlServer").value.trim();
+    $("#rlSrvName").textContent = saved ? `Сервер: ${saved.replace(/^https?:\/\//i, "").replace(/\/$/, "")}` : "";
+    srvField(!saved);
     // Устарел тестовый ключ (сброс в админке) — свой отложен: вернуться в него без пароля.
     if (s?.testId && s.hasHome && !$("#rlBack")) {
       form.querySelector(".relogin-msg").insertAdjacentHTML("afterend", `<button type="button" class="relogin-back" id="rlBack">Вернуться в свой аккаунт</button>`);
       $("#rlBack").onclick = () => void testGo($("#rlBack"));
     }
-  }).catch(() => {});
+  }).catch(() => srvField(true));
   const busy = (on, text = "", bad = false) => {
     $("#rlGo").disabled = on;
     form.classList.toggle("busy", on);
@@ -2883,7 +3062,7 @@ function bindRelogin() {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const server = $("#rlServer").value.trim(), login = $("#rlLogin").value.trim(), password = $("#rlPass").value;
-    if (!server) return void busy(false, "Впишите адрес сервера", true);
+    if (!server) { srvField(true); return void busy(false, "Впишите адрес сервера", true); }
     if (!login || !password) return void busy(false, "Впишите логин и пароль", true);
     busy(true, "Вхожу…");
     const started = Date.now();
@@ -2930,6 +3109,7 @@ async function load() {
     loadApplied = seq;
     loadFail = "";
     rinaSync(fresh?.rina); // тег набора Рины другой — взять новый набор (rinaset.js); старый сервер без поля — ничего
+    lastOkAt = Date.now();
     const json = JSON.stringify(fresh);
     data = fresh;
     syncMarks(); // день сервера и часы идут — «через 2 часа», «завтра» в метке не устаревают (перерисовка — только если поменялись)
@@ -2944,6 +3124,7 @@ async function load() {
     hpSync(data); // перекаты огоньков, рубежи серий, «все привычки дня» (habitparty.js) — до сравнения
     xpSync(data.xp); // полоса опыта в шапке (xp.js) — до сравнения, сама решает, рисовать ли
     if (!online) backOnline();
+    netDraw(); // «Нет связи · данные на …» уходит
     obRelogin(fresh?.account ?? null); // снова вошли — сообщения, ждавшие входа, уходят сами (в тот же аккаунт)
     pollResume(); // опрос стоял из‑за «вход устарел» — снова идёт
     // Опрос каждые 5 с: перерисовывать только когда что-то изменилось, иначе сбивается прокрутка списка.
@@ -2952,8 +3133,9 @@ async function load() {
   } catch (err) {
     if (seq < loadApplied) return true; // свежий ответ уже пришёл — сбой старого запроса не в счёт
     // Нет связи — старые данные пока оставить, следующий опрос позже (poller: 5 → 10 → 30 → 60 с).
-    loadFail = String(err?.message ?? "").replace(/^Error invoking remote method '[^']*': (Error: )?/, "");
+    loadFail = String(err?.message ?? "").replace(/^Error invoking remote method '[^']*': (Error: )?/, "").replace(/^[\u2063\u2064]+/, "");
     if (online) { online = false; offlineSince = Date.now(); settle(); }
+    netDraw(); // данные на экране — «Нет связи · данные на 22:05»
     // Вход устарел — вместо списка «Войти» (данные остаются: по ним работают часы и полоса дней).
     if (!data || /^вход устарел/.test(loadFail)) { lastJson = ""; render(); } // «Нет связи» и почему
     return /^вход устарел/.test(loadFail) ? "stale" : false;
@@ -3344,8 +3526,12 @@ function miniSubLines(rel, late, left, total) {
 let miniLines = [];
 function fitMiniSub() {
   const el = $("#miniSub");
-  el.textContent = miniLines[0] ?? "";
-  for (const line of miniLines) {
+  // Нет связи при данных (ревью Д-04) — строка под часами говорит об этом вместо сводки: полная → короче → «Нет связи».
+  const net = netParts();
+  const lines = net ? [`${net.head} · данные на ${net.at}`, `${net.head} · ${net.at}`, net.head] : miniLines;
+  el.classList.toggle("net", Boolean(net));
+  el.textContent = lines[0] ?? "";
+  for (const line of lines) {
     el.textContent = line;
     if (!el.clientWidth || el.scrollWidth <= el.clientWidth) return;
   }
@@ -4596,6 +4782,7 @@ async function reopenTask(id) {
 }
 
 setCollapsed(Boolean(localStorage.getItem("maid.collapsed")));
+render(); // часы, дата и «Загружаю планы…» сразу, до ответа сервера (ревью Д-03)
 setState("idle");
 if (!afterBedtime()) reactEv("sleep_start");
 setInterval(render, 15_000);
@@ -4610,7 +4797,7 @@ const POLL_NAP_MS = 60_000;
 /** Пауза до следующего опроса: fails — неудач подряд, nap — спит. */
 const pollDelay = (fails, nap) => Math.max(POLL_MS[Math.min(fails, POLL_MS.length - 1)], nap ? POLL_NAP_MS : 0);
 /** Опрос одной ручки: fn() → true (удача), "stale" (вход устарел — встать), иначе неудача. */
-function poller(fn) {
+function poller(fn, onWait = () => {}) {
   const p = { busy: false, fails: 0, timer: 0, halted: false };
   p.run = async () => {
     clearTimeout(p.timer);
@@ -4621,11 +4808,13 @@ function poller(fn) {
     try { r = await fn(); } catch {} finally { p.busy = false; }
     if (r === "stale") { p.halted = true; p.fails = 0; return; }
     p.fails = r === true ? 0 : p.fails + 1;
-    p.timer = setTimeout(p.run, pollDelay(p.fails, napping));
+    const wait = pollDelay(p.fails, napping);
+    p.timer = setTimeout(p.run, wait);
+    onWait(Date.now() + wait);
   };
   return p;
 }
-const dayPoll = poller(() => load());
+const dayPoll = poller(() => load(), (at) => { loadNextAt = at; }); // «Новая попытка через 10 с» в панели без данных
 const noticePoll = poller(() => pollNotices());
 /** Проснулась: опросить сейчас же, не дожидаясь минутной паузы сна (вставший из‑за входа — не трогать). */
 function pollKick() { for (const p of [dayPoll, noticePoll]) if (!p.busy && !p.halted) p.run(); }
@@ -4651,7 +4840,8 @@ function aliveNote() {
 setInterval(aliveNote, 20_000);
 document.addEventListener("visibilitychange", aliveNote);
 
-// --- уголок: вытянуть панель вниз (окно растит main.js, панель — 100vh − 380 px), высота запоминается ---
+// --- ручка внизу: вытянуть панель вниз (окно растит main.js, панель — 100vh − 380 px), высота запоминается; двойной щелчок —
+// снова по содержимому (fitPanel) ---
 {
   const grip = $("#grip");
   let raf = 0;
@@ -4673,6 +4863,6 @@ document.addEventListener("visibilitychange", aliveNote);
   };
   grip.addEventListener("pointerup", end);
   grip.addEventListener("lostpointercapture", end);
-  grip.addEventListener("dblclick", (e) => { e.stopPropagation(); maid.resizeWidget("reset"); setTimeout(render, 60); });
+  grip.addEventListener("dblclick", (e) => { e.stopPropagation(); fitSent = 0; maid.resizeWidget("reset"); setTimeout(render, 60); });
   addEventListener("resize", () => { if (!grip.classList.contains("on")) render(); });
 }

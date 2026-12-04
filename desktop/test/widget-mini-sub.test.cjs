@@ -22,8 +22,10 @@ const code = [
 ].join("\n");
 
 // Строка карточки: ширина текста — 6,6 px на знак (Onest 12 px, как на стенде: «через 40 мин · 5 дел» ≈ 132 px), места 136 px.
-const el = { textContent: "", clientWidth: 136, get scrollWidth() { return Math.max(this.clientWidth, Math.round(this.textContent.length * 6.6)); } };
-const ctx = { $: () => el };
+const el = { textContent: "", clientWidth: 136, classes: new Set(), classList: { toggle: (c, on) => (on ? el.classes.add(c) : el.classes.delete(c)) },
+  get scrollWidth() { return Math.max(this.clientWidth, Math.round(this.textContent.length * 6.6)); } };
+// netParts — нет связи при данных (ревью Д-04): строка карточки говорит об этом вместо сводки.
+const ctx = { $: () => el, netParts: () => ctx.net ?? null };
 vm.createContext(ctx);
 try {
   vm.runInContext(`${code}\nthis.lines = miniSubLines; this.fit = fitMiniSub; this.set = (l) => { miniLines = l; };`, ctx);
@@ -53,6 +55,14 @@ if (ctx.lines) {
 
 if (ctx.fit) {
   const fitted = (lines) => { ctx.set(lines); ctx.fit(); return el.textContent; };
+  // Нет связи (ревью Д-04): вместо сводки — «Нет связи · …», точка и цвет (класс net); связь вернулась — снова сводка.
+  ctx.net = { head: "Нет связи", at: "22:05" };
+  check(fitted(["через 40 мин · осталось 5 из 9"]) === "Нет связи · 22:05" && el.classes.has("net"), `нет связи на карточке: ${el.textContent}`);
+  el.clientWidth = 400;
+  check(fitted(["через 40 мин"]) === "Нет связи · данные на 22:05", `место есть — полная строка: ${el.textContent}`);
+  el.clientWidth = 136;
+  ctx.net = null;
+  check(fitted(["через 40 мин"]) === "через 40 мин" && !el.classes.has("net"), `связь вернулась — сводка: ${el.textContent}`);
   const cases = [
     ["через 40 мин", 2, 5, 9], ["через 59 мин", 12, 14, 27], ["идёт", 1, 3, 4], ["через 2 ч", 12, 14, 30], ["через 12 ч", 2, 2, 2], ["через 40 мин", 0, 14, 27],
     ["через 1 ч", 0, 23, 24], ["через 1 ч", 0, 0, 24], [undefined, 3, 2, 5],

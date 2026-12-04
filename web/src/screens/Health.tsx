@@ -30,7 +30,7 @@ export function Health({ version }: { version: number }) {
     return () => { alive = false; clearTimeout(t); };
   }, [topic, q, version]);
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!topics) return <Spinner />;
 
   const byDay = new Map<string, DiaryRow[]>();

@@ -54,7 +54,7 @@ check(!/["']?soon["']?: true/.test(widget.match(/\nlet cfg = .*/)?.[0] ?? ""), "
 check(!/"soon"/.test(main.match(/sections: \(v\) =>.*/)?.[0] ?? "") && !/soon: true/.test(main), "main.js всё ещё знает раздел «Скоро»");
 check(!/soon/.test(site), "на сайте остался выключатель «Скоро»");
 // Шапка: дата сверху, значки (погода, праздники) под ней.
-check(/<span class="hd-date"><span class="muted small" id="day"><\/span><span class="hd-chips" id="hdChips"><button type="button" class="hol-chip hidden" id="holChip"><\/button><\/span><\/span>/.test(html), "в шапке нет колонки «дата + значки»");
+check(/<span class="hd-date"><span class="muted small" id="day"><\/span>(<span class="net-off hidden" id="netOff" role="status"><\/span>)?<span class="hd-chips" id="hdChips"><button type="button" class="hol-chip hidden" id="holChip"><\/button><\/span><\/span>/.test(html), "в шапке нет колонки «дата + значки»");
 check(/\.w \.head\.wx-on \.hd-date, \.w \.head\.hol-on \.hd-date \{ align-self: center; \}/.test(css), "колонка даты не по центру часов, когда есть значки");
 check(/\.w \.head \.hol-chip:hover \.hol-pop/.test(css), "наведение на значок не показывает список");
 check(/\$\("#holChip"\)\?\.addEventListener\("click"[^]*?togglePlansOn\(el\.dataset\.day, `\[data-date=/.test(widget), "щелчок по значку не открывает панель дня даты");

@@ -39,7 +39,7 @@ export function Notes({ version, onChanged }: { version: number; onChanged: () =
     return () => clearTimeout(t);
   }, [note]);
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!data) return <Spinner />;
 
   const shelves = data.shelves;

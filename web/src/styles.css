@@ -259,6 +259,9 @@ button.link.forever:hover { color: var(--bad-ink); text-decoration: none; }
 .box:hover { border-color: var(--green); color: var(--green); }
 .box.on { background: var(--green); border-color: var(--green); color: #fff; animation: pop .25s ease; }
 .task.did .task-title { text-decoration: line-through; color: var(--muted); }
+/* Длинное слово без пробелов (ссылка, склеенный текст) в названии строки списка переносится в любом месте, а не раздвигает
+   экран вбок (ревью Д-18: на 360 px «Сегодня» и «Планы» становились шириной 723 px). */
+.task-title, .list .grow { overflow-wrap: anywhere; }
 .task { transition: opacity .3s; }
 .task.did { opacity: .6; }
 .due { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--panel-2); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -287,8 +290,22 @@ button.link.forever:hover { color: var(--bad-ink); text-decoration: none; }
   .task-note .note-close { min-width: 44px; }
   /* Квадрат задачи остаётся 18 px, зона нажатия — 44 px. */
   .list li.task { min-height: 44px; }
+  /* Строка привычки и заметки тоже не ниже 44 px: иначе зона 44 px кружка (шаг строк был 29 px) ложилась на соседний кружок,
+     и нажатие у нижнего края отмечало следующую привычку. */
+  .habit-list li, .notes-list li { min-height: 44px; }
   button.box { position: relative; }
   button.box::after { content: ""; position: absolute; inset: -13px; }
+  /* Так же кружок привычки (18 px), «Готово» в заметках (20 px), «?» в «Персонализации» и крестик картинки в строке ввода (20 px), шаг дня в «Обзоре → Компьютер»
+     (32 px), ссылки «Все», «Месяц», «и ещё N» (20 px) и сегменты периода (29 px): значок прежний, зона — 44 px (ревью Д-22). */
+  .habit-list .dot, .check, .you-q > button, .pc-step, .side-head .link, .segment button { position: relative; }
+  .habit-list .dot::after { content: ""; position: absolute; inset: -13px; }
+  .check::after, .you-q > button::after, .composer .pic button::after { content: ""; position: absolute; inset: -12px; }
+  .pc-step::after { content: ""; position: absolute; inset: -6px; }
+  .side-head .link::after { content: ""; position: absolute; inset: -12px -6px; }
+  .task-more { min-height: 44px; margin-top: 0; }
+  .segment button::after { content: ""; position: absolute; inset: -8px 0; }
+  .day-nav .ghost { min-width: 44px; min-height: 44px; }
+  .sleep-row.editable { min-height: 44px; }
   .diary-section li.entry .entry-del { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
 }
 .day-side { display: flex; flex-direction: column; gap: 18px; }
@@ -748,6 +765,8 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .login-card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 30px 28px; width: min(360px, 100%); box-shadow: var(--lift); display: grid; gap: 12px; text-align: center; animation: reveal .4s ease; }
 .login-card h1 { margin: 6px 0 0; font-size: 26px; letter-spacing: -.02em; }
 .login-card label { text-align: left; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+/* Поля входа не берут 13 px от подписи: 16 px, иначе iPhone приближает страницу на первом же экране (ревью Д-23). */
+.login-card input { font-size: 16px; }
 .pass-wrap { position: relative; display: block; }
 .pass-wrap input { width: 100%; padding-right: 42px; }
 .pass-wrap .peek { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0; padding: 6px; color: var(--muted); cursor: pointer; display: grid; border-radius: 8px; }
@@ -792,7 +811,7 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .rail-item { flex: 1; width: auto; min-height: 52px; justify-content: center; }
   .top { flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; }
   .top-tabs { order: 3; flex-basis: 100%; }
-  .top-find, .top-gear { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); }
+  .top-find, .top-gear { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--muted); }
   .top-find { margin-left: auto; }
   .top-find.on, .top-gear.on { color: var(--accent-ink); background: var(--accent-soft); }
   .content { padding: 18px 14px 8px; }
@@ -810,6 +829,10 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .rings .ring svg { width: 64px; height: 64px; }
   .composer-wrap { padding: 6px 10px 8px; }
   .diary-section li.entry .tiny { opacity: 1; }
+  /* Поля ввода, списки и строка ввода на телефоне — 16 px: мельче iPhone приближает страницу при нажатии (ревью Д-23).
+     !important — потому что у части полей свой меньший размер или `font: inherit` от мелкой подписи (.notes-move, .pc-apps
+     select, .date-form select, .steam-form input и др.). */
+  input, textarea, select { font-size: 16px !important; }
 }
 /* Окно программы без полосы Windows (html.win-own, выше) на самой узкой ширине (окно не уже 760 px, main.js MAIN_MIN_W, — правила
    телефона выше ещё срабатывают): не телефон — колонка разделов слева, шапка в одну строку. */
@@ -868,8 +891,10 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .date-form .df-title { grid-column: 1 / -1; }
   .date-form .df-yearly, .date-form .df-actions { grid-column: 1 / -1; }
 }
-.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 16px; }
-.week-day { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 96px; font-size: 13px; }
+/* Неделя: семь равных колонок, ширина не зависит от текста; длинное название — многоточие, целиком в подсказке (weekview.ts,
+   ревью Д-13: на 1280 и 1600 px выходные уезжали за край). */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.week-day { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 96px; font-size: 13px; }
 .week-day.today { outline: 2px solid var(--accent); }
 .week-day.past { opacity: .7; }
 .week-head { margin-bottom: 6px; }
@@ -1041,6 +1066,11 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .pc-avg { border-top: 1.5px dashed var(--muted); z-index: 1; }
 .pc-avg span { position: absolute; right: 0; bottom: 2px; font-size: 11px; color: var(--muted); background: var(--panel); padding: 0 4px; border-radius: 4px; white-space: nowrap; }
 .pc-col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+/* Нажатие — на всю колонку дня с подписью под ней и половинами промежутков, а не только на полосу (на телефоне она 6 px, ревью
+   Д-22). Сама полоса — position: static, поэтому её ::after меряется колонкой и не срезается overflow: hidden полосы. */
+button.pc-bar::after { content: ""; position: absolute; inset: 0 -1.5px -22px; }
+button.pc-bar:active { transform: none; } /* иначе на нажатии полоса становится опорой для ::after и обрезает его */
+.pc-lbl { pointer-events: none; }
 .pc-bar { display: flex; flex-direction: column-reverse; justify-content: flex-start; width: 100%; height: 100%; padding: 0; border: 0;
   border-radius: 5px; background: color-mix(in srgb, var(--ring-bg) 70%, transparent); overflow: hidden; cursor: pointer; transition: opacity .15s; }
 .pc-bar i { display: block; width: 100%; flex: none; }
@@ -1119,7 +1149,7 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .week { grid-template-columns: 1fr; gap: 6px; }
   .week-day { min-height: 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
   .week-day .week-head { margin: 0; min-width: 52px; }
-  .week-event { white-space: normal; }
+  .week-event { white-space: normal; overflow-wrap: anywhere; }
   .shares li { grid-template-columns: 80px 1fr auto; }
   .sleep-row { grid-template-columns: 48px 1fr 40px; gap: 6px; }
   .sleep-legend { margin-left: 54px; }
@@ -2055,3 +2085,30 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .chart-goal.labeled span { position: absolute; left: 2px; bottom: 2px; font-size: 11px; color: var(--muted); background: var(--panel); padding: 0 3px; border-radius: 4px; }
 .chart-goal.labeled { opacity: 1; border-top-color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .bc-path, .bc-area, .bc-form { animation: none; } .bc-plus { transition: none; } }
+
+/* Планы руками (Д-15, PlanEdit.tsx): план в «Неделе» и в «Плане дня» — кнопка, открывает лист «План»; «+» у дня — новый план. */
+.week-head { display: flex; align-items: baseline; gap: 4px; }
+.week-add { margin-left: auto; padding: 0 8px; min-width: 28px; min-height: 28px; line-height: 1; font-size: 18px; color: var(--muted); }
+.week-add:hover { color: var(--accent); }
+.side-head { gap: 6px; }
+.side-head .week-add { margin-left: auto; }
+button.week-event { display: block; width: 100%; text-align: left; border: 0; font-size: inherit; cursor: pointer; }
+button.week-event:hover { background: var(--accent-soft); outline: 1px solid var(--accent); }
+button.week-event:active, .plan-open:active { transform: none; }
+.plan-open { display: flex; gap: inherit; align-items: baseline; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: none; text-align: left; }
+.plan-open:hover { background: var(--panel-2); }
+.pe-del { margin-right: auto; }
+@media (pointer: coarse) { .week-add { min-width: 44px; min-height: 44px; } }
+
+/* Связь и сбой экрана (ревью Н-44, Д-14; docs/ДИЗАЙН.md 4.6). Пометка «Нет связи · данные на ЧЧ:ММ» — над экраном, янтарная
+   (предупреждение, не ошибка); упавший экран — плашка с «Повторить» и «На Сегодня» внутри .content, меню и строка ввода на месте. */
+.net-off { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 32px; background: var(--fire-bg); color: var(--fire-ink); font-size: 13.5px; font-weight: 600; }
+.net-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.screen-failed { padding: 18px 20px; border-radius: var(--r); background: var(--bad-bg); color: var(--bad-ink); }
+.screen-failed-title { margin: 0 0 4px; font-weight: 700; font-size: 16px; }
+.screen-failed-text { margin: 0 0 12px; }
+.screen-failed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 760px) {
+  .net-off { padding: 6px 16px; }
+  .screen-failed-actions button { min-height: 44px; }
+}

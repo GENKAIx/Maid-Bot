@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { get, getToken, post, setToken, whenUnauthorized } from "./api";
 import { Composer } from "./Composer";
 import { hubs, navCount, oldPath, whereAmI } from "./nav";
 import { closeSettled } from "./push";
-import { onRemoteChange } from "./sync";
+import { netLabel, netNow, onNet, onRemoteChange, watchNet } from "./sync";
+import { ScreenGuard } from "./ScreenGuard";
 import { navigate, parsePath, usePath } from "./router";
 import { Album } from "./screens/Album";
 import { Diary } from "./screens/Diary";
@@ -80,6 +81,10 @@ export function App() {
   // Правили где-то ещё (виджет ПК, Telegram, телефон, другая вкладка) — перечитать экран (sync.ts: версия данных с сервера,
   // в программе на ПК виджет говорит сразу).
   useEffect(() => (authed ? onRemoteChange(onChanged, () => get("/api/sync")) : undefined), [authed, onChanged]);
+  // Связь (ревью Н-44): пропала, когда экран открыт, — над экраном «Нет связи · данные на ЧЧ:ММ», данные остаются; вернулась —
+  // пометка уходит и экран перечитывается (sync.ts noteNet). Браузер сказал online — сразу спросить сервер.
+  useEffect(() => (authed ? watchNet(() => get("/api/sync")) : undefined), [authed]);
+  const net = useSyncExternalStore(onNet, netNow);
   // Уведомления на этом устройстве о том, что уже решено (отмечено здесь или где-то ещё), — закрыть: при входе, возврате во вкладку
   // и каждом обновлении данных (push.ts closeSettled).
   useEffect(() => {
@@ -194,7 +199,9 @@ export function App() {
           <a className={`top-gear ${here.hub === "settings" ? "on" : ""}`} href={gear.path} onClick={go(gear.path)} aria-label="Настройки"><Icon name="settings" /></a>
         </header>
         {own && <NewsBar />}
-        <div className="content" key={tab}>{screen}</div>
+        {net.down && <div className="net-off" role="status"><span className="net-dot" aria-hidden="true" />{netLabel(net)}</div>}
+        {/* Страховка (ревью Д-14): упал экран — плашка с «Повторить» и «На Сегодня», меню и строка ввода на месте. */}
+        <div className="content" key={tab}><ScreenGuard resetKey={path}>{screen}</ScreenGuard></div>
         <Composer onChanged={onChanged} />
       </main>
     </div>

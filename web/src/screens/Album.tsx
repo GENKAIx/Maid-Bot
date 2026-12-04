@@ -20,7 +20,7 @@ export function Album({ version }: { version: number }) {
     return () => { alive = false; };
   }, [version]);
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!album) return <Spinner />;
 
   const open = albumCount(album.seen);

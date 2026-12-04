@@ -7,6 +7,7 @@ import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, parts, plain
 import { markTip } from "../habitview";
 import { navigate } from "../router";
 import type { EventRow, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
+import { PlanEditSheet } from "./PlanEdit";
 
 // «Сегодня» — как панель виджета ПК: сверху «что сейчас» с горничной и полосой дня; задачи (квадратная галочка, срок справа,
 // просроченное сверху, дальние спят до недели, «+ Новая задача»); план дня и привычки; строка фактов. Ниже — даты и дневник.
@@ -35,7 +36,7 @@ export function Today({ version, onChanged }: { version: number; onChanged: () =
     return () => clearInterval(t);
   }, []);
 
-  if (error && !data) return <Empty>Нет связи с сервером: {error}</Empty>;
+  if (error && !data) return <Empty>Не загрузилось: {error}</Empty>;
   if (!data) return <Spinner />;
   const d = data;
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -50,7 +51,7 @@ export function Today({ version, onChanged }: { version: number; onChanged: () =
       <div className="today-grid">
         <Tasks d={d} onChanged={onChanged} />
         <Card className="reveal day-side">
-          <DayPlan d={d} nowMin={nowMin} />
+          <DayPlan d={d} nowMin={nowMin} onChanged={onChanged} />
           <Daily habits={d.habits} day={d.day} onChanged={onChanged} />
         </Card>
       </div>
@@ -248,7 +249,10 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
 
 // --- план дня и привычки ---
 
-function DayPlan({ d, nowMin }: { d: TodayData; nowMin: number }) {
+function DayPlan({ d, nowMin, onChanged }: { d: TodayData; nowMin: number; onChanged: () => void }) {
+  // Щелчок по плану — лист «План» (Д-15, PlanEdit.tsx): название, день, время, «Удалить»; итог — плашкой с «Отменить».
+  const [sheet, setSheet] = useState<{ plan?: EventRow; day: string } | null>(null);
+  const [note, say] = useNote();
   const today = d.events.filter(live).sort((a, b) => (a.time ? hm(a.time) : -1) - (b.time ? hm(b.time) : -1));
   const next = today.find((e) => e.time && hm(e.time) > nowMin);
   const running = today.find((e) => e.time && e.end_time && hm(e.time) <= nowMin && hm(e.end_time) > nowMin);
@@ -256,14 +260,20 @@ function DayPlan({ d, nowMin }: { d: TodayData; nowMin: number }) {
   const soon = d.upcoming.filter(live).slice(0, 3);
   return (
     <div className="side-block">
-      <div className="side-head"><h3>План дня</h3><button className="link" onClick={() => navigate("/plans")}>Все</button></div>
+      <div className="side-head">
+        <h3>План дня</h3>
+        <button type="button" className="ghost week-add" onClick={() => setSheet({ day: d.day })} aria-label="Новый план на сегодня" title="Новый план">+</button>
+        <button className="link" onClick={() => navigate("/plans")}>Все</button>
+      </div>
       {free && <p className="side-free">{free}</p>}
       {today.length ? (
         <ul className="list plan-list">
           {today.map((e) => (
             <li key={e.id} className={e.time && hm(e.end_time ?? e.time) < nowMin ? "past" : ""}>
-              <span className="time">{e.time ?? "день"}</span>
-              <span className="grow">{e.title}</span>
+              <button type="button" className="plan-open" onClick={() => setSheet({ plan: e, day: e.date_iso })} title="Изменить план">
+                <span className="time">{e.time ?? "день"}</span>
+                <span className="grow">{e.title}</span>
+              </button>
             </li>
           ))}
         </ul>
@@ -272,12 +282,16 @@ function DayPlan({ d, nowMin }: { d: TodayData; nowMin: number }) {
         <ul className="list plan-list soon">
           {soon.map((e) => (
             <li key={e.id}>
-              <span className="time">{daysFrom(d.day, e.date_iso) === 1 ? "завтра" : shortDay(e.date_iso)}</span>
-              <span className="grow">{e.title}{e.time && <span className="muted small"> · {e.time}</span>}</span>
+              <button type="button" className="plan-open" onClick={() => setSheet({ plan: e, day: e.date_iso })} title="Изменить план">
+                <span className="time">{daysFrom(d.day, e.date_iso) === 1 ? "завтра" : shortDay(e.date_iso)}</span>
+                <span className="grow">{e.title}{e.time && <span className="muted small"> · {e.time}</span>}</span>
+              </button>
             </li>
           ))}
         </ul>
       )}
+      {note && <NoteBar note={note} onUndo={(id) => void undoNote(id, say, onChanged)} onClose={() => say(null)} />}
+      {sheet && <PlanEditSheet plan={sheet.plan} day={sheet.day} onClose={() => setSheet(null)} onDone={(n) => { setSheet(null); say(n); onChanged(); }} />}
     </div>
   );
 }

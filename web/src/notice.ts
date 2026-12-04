@@ -13,8 +13,22 @@ export const noteMs = (n: Note): number => (n.bad ? 0 : NOTE_MS);
 /** Сбой читается сразу (alert), итог — спокойно (status). */
 export const noteRole = (n: Note): "alert" | "status" => (n.bad ? "alert" : "status");
 
+/** Сырые тексты браузера о сбое связи (Chrome, Safari, Firefox, срок ожидания) — человек их не видит (ревью Н-44). api.ts
+ *  переводит свои сбои сам (NetError); это страховка для ошибок мимо api(). */
+const RAW_NET = /failed to fetch|load failed|networkerror|network ?error|network request failed|err_internet|the internet connection appears/i;
+const RAW_TIMEOUT = /aborted|timed? ?out|timeout/i;
+
+/** Причина сбоя по-русски: текст ошибки; сырой английский текст браузера — «нет связи с сервером» или «сервер не ответил вовремя». */
+export function errorText(e: unknown): string {
+  const m = e instanceof Error ? e.message : "";
+  const name = e instanceof Error ? e.name : "";
+  if (name === "TimeoutError" || name === "AbortError" || (RAW_TIMEOUT.test(m) && !/[а-яё]/i.test(m))) return "сервер не ответил вовремя, попробуйте ещё раз";
+  if (!m || RAW_NET.test(m)) return "нет связи с сервером";
+  return m;
+}
+
 /** Причина сбоя словами: «Не получилось …: причина». */
-export const failNote = (what: string, e: unknown): Note => ({ text: `${what}: ${e instanceof Error && e.message ? e.message : "нет связи с сервером"}`, bad: true });
+export const failNote = (what: string, e: unknown): Note => ({ text: `${what}: ${errorText(e)}`, bad: true });
 
 /** Запись в тексте плашки: длинная обрезается, чтобы плашка осталась в одну-две строки. */
 export const shortText = (text: string, max = 60): string => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text);

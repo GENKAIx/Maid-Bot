@@ -1612,6 +1612,9 @@ export function createApi(deps: ApiDeps) {
         time: Time.nullable().optional(),
         end_time: Time.nullable().optional(),
         title: z.string().trim().min(1).max(200).optional(),
+        // Лист плана на сайте (Д-15): правит только то, что ещё в планах. Убрали или отметили где-то ещё, пока лист был открыт, —
+        // 409, старая копия не переписывает отметку и не правит план в корзине.
+        if_active: z.literal(true).optional(),
       }), await readJson(req));
       if (!b.status && !b.date && b.time === undefined && !b.title) throw new HttpError(400, "нужно status, date, time или title");
       if (b.end_time !== undefined && !b.time) throw new HttpError(400, "end_time — только вместе с time");
@@ -1621,9 +1624,13 @@ export function createApi(deps: ApiDeps) {
       // План уже стал задачей или удалён где-то ещё — старая кнопка не отмечает его и не возвращает вторым экземпляром.
       if (e.status === "tasked") throw new HttpError(409, "план уже стал задачей");
       if (e.status === "deleted" && b.status === "done") throw new HttpError(409, "план уже удалён — вернуть его можно в «Корзине»");
+      if (b.if_active && e.status !== "active") {
+        throw new HttpError(409, e.status === "done" ? "план уже отмечен: состоялся" : "план уже убран — вернуть его можно в «Корзине»");
+      }
       const what = b.status === "done" ? "✓" : b.status === "cancelled" ? "✕" : b.status || b.title ? "✎" : "↪";
       const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
-        await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title });
+        // if_status — какой статус поставила эта правка: «Отменить» вернёт прежний, только если план всё ещё в нём (pipeline undoOne).
+        await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, if_status: b.status ?? e.status });
         await store.updateEvent(e.id, {
           ...(b.title ? { title: b.title } : {}),
           ...(b.status ? { status: b.status } : {}),

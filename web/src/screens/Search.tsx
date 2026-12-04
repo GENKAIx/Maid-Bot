@@ -62,7 +62,7 @@ export function Search({ query, version }: { query?: string; version: number }) 
         <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Что найти: «врач», «купить», «Дюна»…"
           aria-label="Поиск по задачам, планам и заметкам" onKeyDown={(e) => e.key === "Escape" && setQ("")} />
       </div>
-      {error ? <Empty>Нет связи: {error}</Empty>
+      {error ? <Empty>Не загрузилось: {error}</Empty>
         : !q.trim() ? <p className="muted small search-hint">Ищет по задачам, планам и заметкам «на потом» — и в корзине тоже. Ctrl+K или «/» — открыть поиск с любого экрана.</p>
         : !found ? <Spinner />
         : !found.tasks.length && !found.events.length && !found.notes.length ? <Empty>Ничего не нашлось по «{q.trim()}»</Empty>

@@ -1193,7 +1193,12 @@ export class Pipeline {
           await s.cancelReminders("event", a.row_id);
           if (a.kind === "add") await s.updateEvent(a.row_id, { status: "deleted" });
           else if (before) {
-            await s.updateEvent(a.row_id, before);
+            // Правка мышью помнит, какой статус она поставила (if_status, api.ts POST /api/events/:id). С тех пор план убрали,
+            // отметили «состоялся» или сделали задачей где-то ещё — статус не трогать: старая «Отменить» не воскрешает убранное
+            // и не снимает чужую отметку (CLAUDE.md, синхронизация); название, день и время возвращаются.
+            const { if_status: ifStatus, ...back } = before;
+            if (ifStatus !== undefined && (await s.event(a.row_id))?.status !== ifStatus) delete back.status;
+            await s.updateEvent(a.row_id, back);
             const ev = await s.event(a.row_id);
             if (ev?.status === "active") await planEventReminders(s, u, ev, new Date());
           }

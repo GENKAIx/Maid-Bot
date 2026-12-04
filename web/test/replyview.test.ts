@@ -27,20 +27,28 @@ test("id черновика: тот же текст после сбоя — пр
   assert.equal(draftKey("чек", [pic]), draftKey("чек", [{ data: "a".repeat(100) }]));
 });
 
-test("состояние ответа: сохранено, не сохранено, нужно уточнение", () => {
+test("состояние ответа: сохранено, не сохранено, ещё не разобрала, нужно уточнение", () => {
   const saved: Shown = { text: "Записала", reply: reply({ undoable: true }) };
   const failed: Shown = { text: "Не получилось", reply: reply({ failed: true }) };
   const ask: Shown = { text: "Утра или вечера?", reply: reply({ clarify: true }) };
   const offline: Shown = { text: "Failed to fetch", error: true, again: "draft" };
   const pay: Shown = { text: "Проба кончилась", pay: "https://t.me/$x", again: "voice" };
-  assert.deepEqual([saved, failed, ask, offline, pay].map(replyState), ["saved", "unsaved", "clarify", "unsaved", "unsaved"]);
+  assert.deepEqual([saved, failed, ask, offline, pay].map(replyState), ["saved", "later", "clarify", "unsaved", "unsaved"]);
   assert.equal(replyState({ text: "Распознаю…", wait: true }), "wait");
   assert.equal(replyState({ text: "Нет доступа к микрофону", error: true }), "error");
-  assert.deepEqual(["saved", "unsaved", "clarify", "wait", "error"].map((s) => stateLabel(s as never)), ["", "Не сохранено", "Нужно уточнение", "", ""]);
+  assert.deepEqual(["saved", "unsaved", "later", "clarify", "wait", "error"].map((s) => stateLabel(s as never)),
+    ["", "Не сохранено", "Ещё не разобрала — повторю сама", "Нужно уточнение", "", ""]);
 
   assert.deepEqual(stateLook(saved), { bad: false, role: "status" });
   assert.deepEqual(stateLook(ask), { bad: false, role: "status" });
-  assert.deepEqual(stateLook(failed), { bad: true, role: "alert" }, "сбой разбора не выглядит как успех");
+  // Ревью Д-16: фраза у сервера, разбор позже (сервер сам повторит через 2, 10, 30 минут) — не красная и не тревога,
+  // но и не «сохранено»: своя подпись. «Не сохранено» и красный — только когда до сервера не дошло.
+  assert.deepEqual(stateLook(failed), { bad: false, role: "status" });
+  assert.notEqual(stateLabel(replyState(failed)), "", "сбой разбора не выглядит как успех");
+  // Разбор с картинками не удался: картинки сервер не хранит и сам не повторит — набранное в строке, «Не сохранено».
+  const withPics: Shown = { text: "Не получилось", reply: reply({ failed: true }), again: "draft" };
+  assert.equal(replyState(withPics), "unsaved");
+  assert.deepEqual(stateLook(withPics), { bad: true, role: "alert" });
   assert.deepEqual(stateLook(offline), { bad: true, role: "alert" });
   assert.deepEqual(stateLook(pay), { bad: false, role: "alert" }, "отказ с кнопкой оплаты не красный");
   // Вопрос остаётся вопросом, даже если ответ на него не дошёл (again) — крестик должен снять ожидание на сервере.

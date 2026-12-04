@@ -191,7 +191,7 @@ export function AboutYou({ version, onChanged }: { version?: number; onChanged?:
     return () => clearTimeout(t);
   }, [note]);
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!you) return <Spinner />;
 
   // said — что сказать после сохранения; функция — по ответу сервера (например, какой пояс он на самом деле поставил).

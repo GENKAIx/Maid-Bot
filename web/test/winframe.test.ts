@@ -86,9 +86,9 @@ test("шапка на ПК без кнопки поиска: поиск — Ctrl
   assert.match(head, /<a className=\{`top-find \$\{tab === "search" \? "on" : ""\}`\} href="\/search" onClick=\{go\("\/search"\)\} aria-label="Поиск"><Icon name="search" \/><\/a>/);
   assert.doesNotMatch(css, /\.top-find (span|kbd)|\.top-find:hover/);
   assert.match(rule(".top-find, .top-gear"), /^ display: none; $/);
-  // Телефон (до 760 px): лупа и шестерёнка — одинаковые кнопки 36×36, лупа прижата вправо.
+  // Телефон (до 760 px): лупа и шестерёнка — одинаковые кнопки 44×44 (зона нажатия, решение 11; ревью Д-22), лупа прижата вправо.
   const phone = css.slice(css.indexOf("@media (max-width: 760px) {\n  .app {"));
-  assert.ok(phone.includes("  .top-find, .top-gear { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); }"));
+  assert.ok(phone.includes("  .top-find, .top-gear { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--muted); }"));
   assert.ok(phone.includes("  .top-find { margin-left: auto; }"));
   assert.ok(phone.includes("  .top-find.on, .top-gear.on { color: var(--accent-ink); background: var(--accent-soft); }"));
   // Шапка одной высоты с вкладками и без (под ряд вкладок 36 px): заголовок и вкладки не прыгают, кнопки окна той же высоты.

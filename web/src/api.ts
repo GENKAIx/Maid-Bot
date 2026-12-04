@@ -1,6 +1,6 @@
 // Запросы к серверу. Ключ входа — в localStorage; без него любой запрос ведёт на экран входа.
 
-import { noteSync, ownChange } from "./sync";
+import { noteNet, noteSync, ownChange } from "./sync";
 
 const KEY = "maid.token";
 // Запросы, что данных не меняют (как SYNC_QUIET на сервере), — виджет ими не будим.
@@ -41,21 +41,77 @@ const PROXY_DOWN = "сервер перезапускается, попробу�
 let onUnauthorized: (() => void) | null = null;
 export const whenUnauthorized = (fn: () => void) => (onUnauthorized = fn);
 
+/** Сбой связи до ответа сервера (ревью Н-44): браузер пишет его по-английски и по-разному — Chrome «Failed to fetch»,
+ *  Safari «Load failed», Firefox «NetworkError when attempting…», срок ожидания — «The operation was aborted due to timeout».
+ *  Человек видит только русский текст: offline — ответа нет, timeout — сервер не ответил за TIMEOUT_MS (запрос мог дойти).
+ *  Это не ApiError: строка ввода оставляет фразу и даёт «Повторить» (replyview.ts retryable). */
+export const OFFLINE = "нет связи с сервером";
+export const TIMEOUT = "сервер не ответил вовремя, попробуйте ещё раз";
+export class NetError extends Error {
+  constructor(public kind: "offline" | "timeout") {
+    super(kind === "timeout" ? TIMEOUT : OFFLINE);
+  }
+}
+const TIMEOUT_MS = 90_000;
+/** Пауза перед единственным повтором запроса после обрыва (меняется в тестах). */
+export const retry = { pauseMs: 700 };
+
+/** Ошибка fetch → NetError. Отмена по сроку (TimeoutError, AbortError) — timeout, прочее (TypeError и др.) — offline. */
+export function netError(e: unknown): NetError {
+  const name = e instanceof Error || (typeof e === "object" && e !== null) ? String((e as { name?: unknown }).name ?? "") : "";
+  return new NetError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "offline");
+}
+
+/** Номер меняющего запроса (Idempotency-Key, глава каталога «Устройство», «Повтор без дубля»): повтор с тем же номером сервер
+ *  не выполняет второй раз, а отдаёт прежний ответ. crypto.randomUUID есть только на https и localhost — иначе свой. */
+export function requestKey(): string {
+  try { if (typeof crypto?.randomUUID === "function") return crypto.randomUUID(); } catch { /* не https */ }
+  const b = new Uint8Array(16);
+  try { crypto.getRandomValues(b); } catch { for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256); }
+  return `w-${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Прокси ответил «сервера нет» (502/503 без JSON сервера) — как обрыв связи: повторить можно, сервер не достигнут. */
+const proxyDown = (status: number, raw: string) => (status === 502 || status === 503) && !/^\s*\{/.test(raw);
+
+/** Запрос к серверу. Обрыв связи (ответа нет) повторяется один раз после паузы: GET — всегда, меняющий — с тем же номером
+ *  Idempotency-Key, так что дубля не будет. Срок ожидания (90 с) не повторяется: человек и так ждал долго. Состояние связи —
+ *  sync.ts noteNet (пометка «Нет связи» в App.tsx). */
 export async function api<T = unknown>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   const token = getToken();
-  const res = await fetch(path, {
+  const key = method === "GET" ? null : requestKey();
+  const once = () => fetch(path, {
     method,
-    headers: { "Content-Type": "application/json", ...clientHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "Content-Type": "application/json", ...clientHeaders(),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(key ? { "Idempotency-Key": key } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  let raw: string;
-  try { raw = await res.text(); } catch { throw new Error(NO_ANSWER); } // оборвался на середине
+  let res!: Response;
+  let raw = "";
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await once();
+    } catch (e) {
+      const err = netError(e);
+      if (err.kind === "offline" && attempt === 0) { await new Promise((r) => setTimeout(r, retry.pauseMs)); continue; }
+      noteNet(false);
+      throw err;
+    }
+    try { raw = await res.text(); } catch { noteNet(false); throw new Error(NO_ANSWER); } // оборвался на середине
+    if (proxyDown(res.status, raw) && method === "GET" && attempt === 0) { await new Promise((r) => setTimeout(r, retry.pauseMs)); continue; }
+    break;
+  }
   let out: unknown = {};
   let json = true;
   try { out = JSON.parse(raw); } catch { json = false; }
   // Удачный код, а данных нет: чужая страница или пусто. Ответ без тела по смыслу (204) — пустые данные.
-  if (res.ok && !json && res.status !== 204 && res.status !== 205) throw new Error(NO_ANSWER);
+  const lost = res.ok && !json && res.status !== 204 && res.status !== 205;
+  noteNet(!lost && !proxyDown(res.status, raw));
+  if (lost) throw new Error(NO_ANSWER);
   if (!json) out = {};
   const data = (out !== null && typeof out === "object" ? out : {}) as { error?: string };
   const own = typeof data.error === "string";

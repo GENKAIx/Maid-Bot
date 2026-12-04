@@ -77,7 +77,7 @@ export function Stats({ section, version }: { section?: string; version: number 
     get<Record<string, string>>("/api/icons").then(setIcons).catch(() => setIcons({}));
   }, [version]);
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!activity) return <Spinner />;
 
   const bs = statBuckets(from, to, r.group, last);

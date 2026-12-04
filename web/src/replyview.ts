@@ -39,23 +39,27 @@ export interface Shown {
   aside?: string;
 }
 
-/** Состояние плашки. Три состояния ответа из 5.8 — saved, unsaved, clarify; wait — ещё нет ответа; error — сбой без записи
- *  (микрофон, картинка, кнопка), не про сохранение. */
-export type ReplyState = "wait" | "saved" | "unsaved" | "clarify" | "error";
+/** Состояние плашки. Состояния ответа из 5.8 — saved, unsaved, later, clarify; wait — ещё нет ответа; error — сбой без записи
+ *  (микрофон, картинка, кнопка), не про сохранение. later (ревью Д-16) — фраза у сервера, разбор не удался, сервер сам повторит
+ *  его через RETRY_AFTER_MIN (server/src/pipeline.ts: 2, 10 и 30 минут, потом — заметкой). unsaved — до сервера не дошло
+ *  или сервер отказал (again), либо разбор с картинками: их сервер не хранит и сам не повторит (набранное осталось в строке). */
+export type ReplyState = "wait" | "saved" | "unsaved" | "later" | "clarify" | "error";
 
 export function replyState(s: Shown): ReplyState {
   if (s.wait) return "wait";
   if (s.reply?.clarify) return "clarify";
-  if (s.reply?.failed || s.again) return "unsaved";
+  if (s.again) return "unsaved";
+  if (s.reply?.failed) return s.reply.messageId > 0 ? "later" : "unsaved";
   return s.error ? "error" : "saved";
 }
 
 /** Подпись состояния в плашке. У «сохранено» подписи нет: что записано, говорит сам ответ. */
 export function stateLabel(st: ReplyState): string {
-  return st === "unsaved" ? "Не сохранено" : st === "clarify" ? "Нужно уточнение" : "";
+  return st === "unsaved" ? "Не сохранено" : st === "later" ? "Ещё не разобрала — повторю сама" : st === "clarify" ? "Нужно уточнение" : "";
 }
 
-/** Красная ли плашка и её роль для экранного диктора. Отказ с оплатой (pay) не красный, но тоже «не сохранено». */
+/** Красная ли плашка и её роль для экранного диктора. Отказ с оплатой (pay) не красный, но тоже «не сохранено».
+ *  «Ещё не разобрала» не красная и не тревога: фраза не потерялась. */
 export function stateLook(s: Shown): { bad: boolean; role: "alert" | "status" } {
   const st = replyState(s);
   const bad = st === "error" || (st === "unsaved" && !s.pay);

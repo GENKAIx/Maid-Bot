@@ -74,7 +74,7 @@ export function Dates({ version, onChanged }: { version: number; onChanged: () =
     }
   }
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!dates) return <Spinner />;
   const { soon, months } = dateGroups(dates);
   const set = (p: Partial<DateForm>) => setEdit((x) => (x ? { ...x, f: { ...x.f, ...p } } : x));

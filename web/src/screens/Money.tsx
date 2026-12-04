@@ -29,7 +29,7 @@ export function Money({ range, end, version }: { range: Range; end: string; vers
     return () => { alive = false; };
   }, [from, to, version]);
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!rows) return <Spinner />;
 
   const { currencies, c, mine, spent, income, expense, order, sel, shown, shownExpense, forecast } = moneyTotals(rows, { last, today, month, cur, pick });

@@ -140,7 +140,7 @@ export function Profile({ version, onChanged }: { version: number; onChanged: ()
   const setStatus = (t: Trait, status: string) => run(() => post<{ text?: string; profile: ProfileData }>(`/api/traits/${t.id}`, { status }));
   const toggleAdd = (kind: "debuff" | "buff") => setAdding((a) => (a === kind ? null : kind));
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!p) return <Spinner />;
 
   const debuffs = p.traits.filter((t) => t.kind === "debuff");

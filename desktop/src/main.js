@@ -50,6 +50,12 @@ const PANEL_H = 400;
 const WIDGET_H = 760;
 const CLOCK_LEFT = 8; // левый край развёрнутых «Планов на день» в окне (CSS .plan-clock: right 342 + ширина 270)
 const extraH = () => Math.max(0, Math.round(settings.widget.extra ?? 0));
+// Высота панели по содержимому (ревью Д-02, 04.12.2026): пока панель не тянули рукой, виджет сам просит высоту под свои строки
+// (widget-resize «fit»): от исходной (WIDGET_H − 380 = 380 px) до FIT_PANEL. Тянули уголок — высота ручная (widget.hand),
+// двойной щелчок по ручке — снова по содержимому. Старые настройки: прибавка уже есть — значит, тянули рукой.
+const FIT_PANEL = 540;
+const PANEL_BASE = WIDGET_H - 380; // высота панели без прибавки (CSS .w: max(380px, 100vh − 380px))
+const handSized = () => settings.widget.hand ?? extraH() > 0;
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 let settings = structuredClone(DEFAULTS);
 // Зашифрованный ключ из файла, пока он не расшифровался (защита Windows бывает недоступна в первые секунды после
@@ -150,6 +156,7 @@ function tidySettings() {
     try { most = Math.max(...screen.getAllDisplays().map((d) => d.workArea.height)) - PANEL_H - 150; } catch { /* экранов ещё нет */ }
     w.extra = Number.isFinite(w.extra) ? Math.min(Math.max(0, w.extra), Math.max(0, most)) : 0;
   }
+  if (w.hand !== undefined && typeof w.hand !== "boolean") delete w.hand; // высота «рукой» или по содержимому (fitWidget)
   if (!(Number.isFinite(w.opacity) && w.opacity > 0 && w.opacity <= 1)) w.opacity = DEFAULTS.widget.opacity;
   if (!isObj(w.sections)) w.sections = { ...DEFAULTS.widget.sections };
   // Пустая строка — сочетание выключено (очистили поле в окне настроек): так и остаётся, не к умолчанию.
@@ -1063,7 +1070,7 @@ function followCursor() {
 // Верх панели стоит на месте, растёт низ; у нижнего края экрана расти некуда — тогда панель растёт вверх.
 // «reset» (двойной щелчок по уголку) — исходная высота.
 let sizing = null;
-ipcMain.on("widget-resize", (_e, phase) => {
+ipcMain.on("widget-resize", (_e, phase, want) => {
   if (!widget || widget.isDestroyed()) return;
   const c = screen.getCursorScreenPoint();
   if (phase === "start") {
@@ -1079,15 +1086,34 @@ ipcMain.on("widget-resize", (_e, phase) => {
     followResize();
     clearInterval(sizing.timer);
     sizing = null;
+    settings.widget.hand = true;
     rememberWidget();
   } else if (phase === "reset") {
     const b = widget.getBounds();
     const bottom = b.y + b.height - extraH(); // верх панели на месте
     settings.widget.extra = 0;
+    settings.widget.hand = false; // дальше — снова по содержимому (fit)
     widget.setBounds({ x: b.x, y: bottom - WIDGET_H, width: b.width, height: WIDGET_H });
     rememberWidget();
+  } else if (phase === "fit" && !sizing && !handSized()) {
+    fitWidget(want);
   }
 });
+/** Высота панели по содержимому: want — сколько панели нужно под все строки (px). Низ панели стоит на месте, растёт верх;
+ *  не выше FIT_PANEL и не выше экрана (над панелью — место для головы горничной, как у ручки). */
+function fitWidget(want) {
+  if (!Number.isFinite(want)) return;
+  const b = widget.getBounds();
+  const area = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height - 40 }).workArea;
+  const most = Math.max(0, area.height - PANEL_H - 150);
+  const extra = Math.min(most, FIT_PANEL - PANEL_BASE, Math.max(0, Math.round(want - PANEL_BASE)));
+  settings.widget.hand = false; // прибавка от fit — не ручная
+  if (extra === extraH() && b.height === WIDGET_H + extra) return;
+  const bottom = b.y + b.height;
+  settings.widget.extra = extra;
+  widget.setBounds(widgetBounds({ x: b.x, y: bottom - WIDGET_H - extra }));
+  rememberWidget();
+}
 function followResize() {
   if (!sizing || !widget || widget.isDestroyed()) return;
   const { b, area } = sizing;

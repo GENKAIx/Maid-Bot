@@ -16,7 +16,7 @@ for (const f of ["taskOrder", "taskDropOrder", "applyTaskPos", "taskDragAt", "ta
 
 // Разметка и связи: строки задач помечены data-tid, render ждёт конца перетаскивания, опрос не откатывает отправленный порядок.
 check(/data-woke="\$\{t\.id\}" data-tid="\$\{t\.id\}"/.test(src), "у проснувшейся задачи нет data-tid");
-check(/\} data-tid="\$\{t\.id\}"><span class="check" data-done/.test(src), "у обычной задачи нет data-tid");
+check(/\} data-tid="\$\{t\.id\}">\$\{tickBtn\("check", `data-done/.test(src), "у обычной задачи нет data-tid");
 check(/function render\(\) \{\r?\n[^\n]*\r?\n\s*if \(taskDrag\?\.on\) return void \(taskDrag\.redraw = true\);/.test(src), "render не ждёт конца перетаскивания");
 check(/\n\s*applyTaskPos\(data\.tasks\);[^\n]*\r?\n\s*forgetReopened\(data\.tasks\);/.test(src), "опрос не накладывает отправленный порядок");
 check(/maid\.api\("POST", "\/api\/tasks\/order", \{ ids \}\)/.test(src), "порядок не уходит на сервер");

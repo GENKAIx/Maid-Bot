@@ -172,7 +172,7 @@ export function MaidSettings({ version }: { version?: number } = {}) {
   // Характер сменили кнопкой в Telegram (или в другой вкладке) — перечитать, не мешая вводу (remote.ts).
   useRemoteReload(version, () => void load());
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!me || !personas) return <Spinner />;
 
   // say — куда сказать итог: по умолчанию общая плашка страницы (сбой — красная, role="alert"; «Сохранено.» — обычная, role="status").

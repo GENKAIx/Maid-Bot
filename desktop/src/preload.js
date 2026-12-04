@@ -41,8 +41,8 @@ contextBridge.exposeInMainWorld("maid", {
   dragWidget: (phase) => ipcRenderer.send("widget-drag", phase),
   /** Вернуть виджет в правый нижний угол основного экрана. */
   resetWidget: () => ipcRenderer.send("widget-reset"),
-  /** Вытянуть панель за правый нижний угол: start / move / end, reset — исходная высота. */
-  resizeWidget: (phase) => ipcRenderer.send("widget-resize", phase),
+  /** Высота панели: ручка внизу — start / move / end, reset — снова по содержимому; fit, want — сколько панели нужно под строки. */
+  resizeWidget: (phase, want) => ipcRenderer.send("widget-resize", phase, want),
   /** Свёрнут ли виджет и высота свёрнутой карточки — main решает, раскрываться ли панели вниз (у верха экрана). */
   foldState: (folded, miniH, head) => ipcRenderer.send("widget-fold", folded, miniH, head),
   /** Вспышка «стираю память» из точки экрана (x, y) — окнами поверх всех мониторов, чтобы свет не обрезал край виджета. */

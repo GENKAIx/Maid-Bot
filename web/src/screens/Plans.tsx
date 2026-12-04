@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { get } from "../api";
-import { Card, Chip, Empty, NoteBar, Spinner } from "../components";
+import { Card, Chip, Empty, NoteBar, Spinner, undoNote, useNote } from "../components";
 import { WEEKDAYS, addDays, shortDay, todayKey } from "../format";
 import { TaskBox, taskListOrder, useTaskDone } from "../taskdone";
 import type { EventRow, TaskRow } from "../types";
 import { Dates } from "./Dates";
+import { PlanEditSheet } from "./PlanEdit";
+import { weekHint } from "../weekview";
 
 // Планы: неделя днями, что дальше, все задачи; «Даты» (screens/Dates.tsx) — по адресу /plans/dates. Вкладки «Неделя», «Привычки»,
 // «Даты» — в шапке раздела «Планы» (App.tsx, nav.ts hubs; 27.11.2026, раньше — свой ряд вкладок здесь).
@@ -43,8 +45,11 @@ function Week({ version, onChanged }: { version: number; onChanged: () => void }
 
   // Отметка задачи — та же, что на «Сегодня» (taskdone.tsx): плашка «Отменить» на 8 секунд, при сбое отметка снимается и видна причина.
   const { closing, note, say, close, undo } = useTaskDone(tasks, onChanged);
+  // Лист плана (Д-15): щелчок по плану — правка, «+» у дня — новый; итог — своя плашка под неделей с «Отменить».
+  const [sheet, setSheet] = useState<{ plan?: EventRow; day: string } | null>(null);
+  const [planNote, sayPlan] = useNote();
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!events) return <Spinner />;
   const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
 
@@ -62,16 +67,26 @@ function Week({ version, onChanged }: { version: number; onChanged: () => void }
           const list = events.filter((e) => e.date_iso === d);
           return (
             <div key={d} className={`week-day ${d === today ? "today" : ""} ${d < today ? "past" : ""}`}>
-              <div className="week-head"><span className="muted small">{WEEKDAYS[i]}</span> <b>{Number(d.slice(-2))}</b></div>
+              <div className="week-head">
+                <span className="muted small">{WEEKDAYS[i]}</span> <b>{Number(d.slice(-2))}</b>
+                <button type="button" className="ghost week-add" onClick={() => setSheet({ day: d })} aria-label={`Новый план на ${shortDay(d)}`} title="Новый план">+</button>
+              </div>
               {list.length ? list.map((e) => (
-                <div key={e.id} className="week-event" title={e.details || e.title}>
+                <button type="button" key={e.id} className="week-event" title={weekHint(e)} onClick={() => setSheet({ plan: e, day: d })}>
                   {e.time && <span className="time">{e.time}</span>}{e.title}
-                </div>
+                </button>
               )) : <div className="muted small week-empty">—</div>}
             </div>
           );
         })}
       </div>
+      {planNote && <NoteBar note={planNote} onUndo={(id) => void undoNote(id, sayPlan, onChanged)} onClose={() => sayPlan(null)} />}
+      {sheet && (
+        <PlanEditSheet
+          plan={sheet.plan} day={sheet.day} onClose={() => setSheet(null)}
+          onDone={(n) => { setSheet(null); sayPlan(n); onChanged(); }}
+        />
+      )}
 
       <div className="cards">
         <Card title="Дальше" className="reveal">

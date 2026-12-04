@@ -52,7 +52,8 @@ const render = pick(/\nfunction render\(\) \{[^]*?\n\}\n/);
 check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\)/.test(render), "неотмеченные не по часу");
 check(/\.\.\.\(sec\.habits \? data\.habits_later \?\? \[\] : \[\]\)\.map\(habitLaterHtml\)/.test(render), "нет привычек не своего дня внизу");
 check(/Привычки\$\{daily\.length \? ` · \$\{daily\.filter/.test(render), "счёт «Привычки N/M» с привычками не своего дня");
-check(/data-habit="\$\{h\.id\}"\$\{tip\}>\$\{habitMarkHtml\(h\)\}<\/span>\$\{habitTmHtml\(h\)\}\$\{name\}/.test(render), "час не между кружком и названием");
+// С 04.12.2026 (ревью Д-08) кружок — кнопка tickBtn с подписью «Сделано: …».
+check(/tickBtn\(`mark \$\{habitMarkClass\(h\)\}`, `data-habit="\$\{h\.id\}"`, lbl, habitMarkHtml\(h\), tip\)\}\$\{habitTmHtml\(h\)\}\$\{name\}/.test(render), "час не между кружком и названием");
 check(/\.w \.list li \.h-tm \{ flex: none; width: 50px;/.test(css), "колонка часа не 50 + 10 px (как 54 у планов)");
 check(/\.w \.list li\.habit\.later \.mark\.off \{ background: var\(--muted\)/.test(css), "кружок не своего дня не серый");
 check(!/at_time/.test(pick(/\nfunction habitTmHtml\([^]*?\n\}/)), "время отметки вернулось (убрано 27.11.2026)");

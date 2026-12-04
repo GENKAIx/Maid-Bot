@@ -59,7 +59,7 @@
     regions: (list) => send("regions", list),
     dragWidget: (phase) => send("widget-drag", phase),
     resetWidget: () => send("widget-reset"),
-    resizeWidget: (phase) => send("widget-resize", phase),
+    resizeWidget: (phase, want) => send("widget-resize", phase, want),
     foldState: (folded, miniH, head) => send("widget-fold", folded, miniH, head),
     memFlash: (x, y) => send("mem-flash", x, y),
     memFlashPrep: () => send("mem-flash-prep"),

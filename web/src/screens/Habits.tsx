@@ -243,7 +243,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
     requestAnimationFrame(() => document.querySelector(`[data-habit-row="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
   }, [doneOpen, doneStats]);
 
-  if (error) return <Empty>Нет связи: {error}</Empty>;
+  if (error) return <Empty>Не загрузилось: {error}</Empty>;
   if (!data) return <Spinner />;
 
   const days = data.habits[0]?.days.map((d) => d.day) ?? [];

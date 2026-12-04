@@ -75,7 +75,7 @@ check(JSON.stringify(A.habitDoneBody?.(1)) === JSON.stringify({ day: "2026-11-28
 
 // Строка списка берёт отметку из помощников; старых «✓» и «–» в разметке строки нет.
 const item = widget.match(/const dayItem = \(h\) => \{[^]*?\n  \};/)?.[0] ?? "";
-check(/class="mark \$\{habitMarkClass\(h\)\}"/.test(item) && /\$\{habitMarkHtml\(h\)\}/.test(item), "dayItem рисует отметку не через habitMarkClass/habitMarkHtml");
+check(/tickBtn\(`mark \$\{habitMarkClass\(h\)\}`/.test(item) && /[ ,]habitMarkHtml\(h\)[,)]/.test(item), "dayItem рисует отметку не через habitMarkClass/habitMarkHtml");
 check(!/"✓" : h\.status === "skipped" \? "–"/.test(item), "в dayItem остались тонкие ✓ и –");
 check(/habitNHtml\(/.test(item), "в dayItem нет «3/5» (habitNHtml)");
 check(/<i>\$\{HABIT_TICK\}<\/i><b>×<\/b>/.test(item), "улетающая привычка — со старой тонкой галочкой");

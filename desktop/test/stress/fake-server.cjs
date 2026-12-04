@@ -47,6 +47,33 @@ const DATASETS = {
     upcoming: [{ id: 13, title: "Стоматолог", date_iso: dayPlus(1, now), time: "10:30", end_time: null, status: "active" }],
   }),
   empty: () => ({ tasks: [], habits: [], events: [], upcoming: [] }),
+  // Обычный загруженный день (ревью 03.12.2026, Д-01): 3 плана, 6 дел на сегодня (лента), 3 привычки, просроченная задача.
+  busy: (now) => ({
+    tasks: [
+      ...["Оплатить интернет", "Купить продукты", "Забрать посылку", "Записаться к врачу", "Полить цветы", "Ответить на письмо"]
+        .map((title, i) => ({ id: 70 + i, title, priority: i ? "normal" : "high", due_date: dayKey(now) })),
+      { id: 80, title: "Сдать отчёт", priority: "normal", due_date: dayPlus(-1, now) },
+      { id: 81, title: "Позвонить маме", priority: "normal", due_date: null },
+    ],
+    habits: [
+      { id: 1, title: "Зарядка", status: null, streak: 4 },
+      { id: 2, title: "Пить воду", status: null, streak: 12 },
+      { id: 3, title: "Читать 20 минут", status: null, streak: 0 },
+    ],
+    events: [0, 1, 2].map((i) => ({ id: 90 + i, title: ["Спортзал", "Созвон с командой", "Ужин с друзьями"][i], date_iso: dayKey(now), time: hm(new Date(now.getTime() + (44 + i * 90) * 60000)), end_time: null, status: "active" })),
+    upcoming: [],
+  }),
+  // Плотный день (Д-01): 2 плана и 10 дел на сегодня — лента выше половины панели, 2 привычки.
+  crowded: (now) => ({
+    tasks: Array.from({ length: 10 }, (_, i) => ({ id: 300 + i, title: `Дело на сегодня ${i + 1}`, priority: "normal", due_date: dayKey(now) }))
+      .concat([{ id: 320, title: "Сдать отчёт", priority: "normal", due_date: dayPlus(-1, now) }]),
+    habits: [
+      { id: 1, title: "Зарядка", status: null, streak: 4 },
+      { id: 2, title: "Пить воду", status: null, streak: 12 },
+    ],
+    events: [0, 1].map((i) => ({ id: 330 + i, title: ["Спортзал", "Созвон с командой"][i], date_iso: dayKey(now), time: hm(new Date(now.getTime() + (44 + i * 120) * 60000)), end_time: null, status: "active" })),
+    upcoming: [],
+  }),
   many: (now) => ({
     tasks: Array.from({ length: 500 }, (_, i) => ({ id: 1000 + i, title: `Задача номер ${i + 1} из пятисот`, priority: ["high", "normal", "low"][i % 3], due_date: i % 4 ? dayPlus((i % 9) - 2, now) : null })),
     habits: Array.from({ length: 40 }, (_, i) => ({ id: 100 + i, title: `Привычка ${i + 1}`, status: i % 3 ? null : "done", streak: i })),

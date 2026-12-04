@@ -68,8 +68,9 @@
     <div class="w" id="w">
       <div class="head" id="head">
         <span class="clock" id="clock">--:--</span>
-        <!-- Дата сверху, под ней значки: погода (weather.js, #wxChip) и праздники впереди (widget.js drawHolChip) — решение 52. -->
-        <span class="hd-date"><span class="muted small" id="day"></span><span class="hd-chips" id="hdChips"><button type="button" class="hol-chip hidden" id="holChip"></button></span></span>
+        <!-- Дата сверху, под ней значки: погода (weather.js, #wxChip) и праздники впереди (widget.js drawHolChip) — решение 52.
+             Нет связи при данных — под датой тихая строка «Нет связи · данные на 22:05» (widget.js netDraw, ревью Д-04). -->
+        <span class="hd-date"><span class="muted small" id="day"></span><span class="net-off hidden" id="netOff" role="status"></span><span class="hd-chips" id="hdChips"><button type="button" class="hol-chip hidden" id="holChip"></button></span></span>
         <!-- Тестовый аккаунт (main.js settings:enter-test): метка «ТЕСТ», щелчок — вернуться в свой аккаунт (widget.js testMarkShow). -->
         <button type="button" class="test-mark hidden" id="testMark">ТЕСТ</button>
         <span class="xp-tag"><span class="xp-lvl" id="xpLvl"></span></span>
@@ -84,8 +85,11 @@
       <div class="pins" id="pins"></div>
       <div class="next" id="next"></div>
       <div class="scroll" id="body"></div>
-      <!-- Уголок справа внизу: тянуть вниз — панель длиннее, двойной щелчок — обычная высота. -->
-      <div class="grip" id="grip" title="Тяните, чтобы сделать панель длиннее · двойной щелчок — обычная высота"></div>
+      <!-- Скрытые строки ниже края ленты и списка: «ещё 3 задачи ↓» (widget.js, scrollEdges), щелчок — прокрутить. -->
+      <button type="button" class="more-hint hidden" id="nextMore"></button>
+      <button type="button" class="more-hint hidden" id="bodyMore"></button>
+      <!-- Ручка внизу по центру: тянуть вниз — панель длиннее, двойной щелчок — снова по содержимому. -->
+      <div class="grip" id="grip" title="Тяните вниз — панель длиннее · двойной щелчок — высота по содержимому"></div>
       <div class="bar"><button id="open">Окно</button><button id="release">Отпустить</button></div>
       <form class="chat" id="chat" autocomplete="off">
         <div class="hist hidden" id="chatHist" aria-label="Последние ответы"></div>

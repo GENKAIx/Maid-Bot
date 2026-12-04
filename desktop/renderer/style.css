@@ -140,6 +140,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .mini-sub { min-height: 15px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-sub.late { color: #f0a46b; }
+.mini-sub.net { color: var(--warn); } /* нет связи (ревью Д-04) — важнее просрочки */
 /* Второй строке нечего сказать (планов нет, просрочки нет) — её нет, «Задачи · 7» встаёт по центру рядом с часами. */
 .mini-sub:empty { display: none; }
 /* Карточка по времени суток (widget.js, miniView): ряд под верхом — утром три ближайших плана плашками цвета плана (время, под ним
@@ -197,8 +198,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .stage.beside-hide { opacity: 0; }
 .mini-ask input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); color: var(--text); font: inherit; font-size: 13.5px; }
 .mini-ask input:focus { outline: none; border-color: var(--accent); }
-.mini-mic { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; flex: none; }
-.mini-mic:hover { filter: brightness(1.12); }
+/* Белый значок — на тёмном варианте акцента, как .main облачка (ревью Д-09): на светлом акценте было 1,6–2,3:1. */
+.mini-mic { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; cursor: pointer; flex: none; }
+.mini-mic:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); }
 .mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .mini-open { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 11px; border: 0; background: var(--panel-2); color: var(--text); cursor: pointer; }
 .mini-open:hover { background: #3b3352; }
@@ -518,10 +520,17 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .relogin.busy #rlGo { opacity: .8; }
 @keyframes reloginSpin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .relogin .relogin-spin { animation-duration: 2.4s; } }
-.relogin button { width: auto; height: 28px; padding: 0 14px; border-radius: 14px; font-size: 12px; font-weight: 600; background: var(--accent); color: #fff; border: 0; }
-.relogin button:hover { filter: brightness(1.1); }
+/* «Войти» — тёмный вариант акцента, как .main облачка (ревью Д-05): белый на светлом акценте читался на 1,6–2,3:1. */
+.relogin button { width: auto; height: 28px; padding: 0 14px; border-radius: 14px; font-size: 12px; font-weight: 600; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; border: 0; }
+.relogin button:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); }
 .relogin button:disabled { opacity: .6; }
-.relogin .relogin-back { justify-self: start; background: rgba(240, 164, 107, .9); }
+.relogin .relogin-back { justify-self: start; background: rgba(240, 164, 107, .9); color: var(--ink); }
+.relogin .relogin-back:hover { background: #f0a46b; }
+/* Адрес сервера уже сохранён — поля нет, строка «Сервер: адрес · Сменить» (ревью Д-05). */
+.relogin .relogin-srv { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.relogin .relogin-srv.hidden, .relogin input.hidden { display: none; }
+.relogin .relogin-srv button { height: auto; padding: 0; margin-left: 4px; border-radius: 4px; background: none; color: var(--accent); font-weight: 600; }
+.relogin .relogin-srv button:hover { background: none; text-decoration: underline; }
 /* Тестовый аккаунт (widget.js testMarkShow): маленькая метка «ТЕСТ» в шапке и на свёрнутой карточке, щелчок — вернуться в свой. */
 .test-mark { flex: none; align-self: center; padding: 2px 6px; border: 1px solid rgba(240, 164, 107, .7); border-radius: 6px; background: rgba(240, 164, 107, .18);
   color: #f6b98a; font-size: 10px; font-weight: 700; letter-spacing: .06em; line-height: 1.2; cursor: pointer; }
@@ -601,7 +610,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions button.ghost { margin-left: auto; background: transparent; border-color: transparent; }
 /* Главная кнопка облачка — залитая тёмным вариантом акцента виджета (белый текст читается), остальные серые. */
 .bubble-actions button.main { background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; border-color: transparent; font-weight: 600; }
-.bubble-actions button.main:hover { background: color-mix(in oklab, var(--accent, #b79cff) 62%, #1d1830); border-color: transparent; }
+.bubble-actions button.main:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); border-color: transparent; }
 /* «⏰ Позже» у вопроса о привычке (widget.js, habitSnoozeStep): второй шаг — те же кнопки; «Выбрать» — поле времени, «Ок», «←»
    и строка ошибки во всю ширину под ними. Пока спрашивает сервер — кнопки шага бледнее и не нажимаются, а ✕ живой. */
 .bubble-actions.busy > :not([data-i="close"]) { opacity: .6; pointer-events: none; }
@@ -760,7 +769,15 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 /* Лента планов (решение 55, ревью ленты v4, К3 + З1 + У1): одна сетка «точка 20 px · час 54 px · название» и одна линия для всех
    строк — прошедший неотмеченный, ближайший (крупный час), планы дня, дела без времени, черта «Завтра, чт 3», планы завтра. */
-.w .next { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+/* Лента не выталкивает привычки, задачи и строку ввода (ревью Д-01, 04.12.2026): не выше половины панели, дальше — своя прокрутка;
+   строки не прячутся (решение 57, лимита строк нет). Поля 6 / 8 px с отрицательным отступом — место свечению точки ближайшего,
+   которое иначе срезала бы прокрутка; строки стоят там же, где стояли. */
+.w .next { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; flex: 0 1 auto; min-height: 0; max-height: 50%;
+  overflow-y: auto; overflow-x: hidden; padding: 6px 0 6px 8px; margin: -6px 0 -6px -8px; }
+/* Форма «Вход устарел» и панель без данных стоят в ленте, а список под ней пуст (widget.js, render): предел в половину панели
+   снят, иначе «Войти» (с «Вернуться в свой аккаунт» или текстом ошибки) уходит за нижний край ленты над пустым местом. */
+.w .next:has(#reloginForm, .w-state) { flex: 1 1 auto; max-height: none; }
+.w:has(#next #reloginForm, #next .w-state) .scroll { flex: none; min-height: 0; }
 .w .next .nx-rows { display: grid; padding-right: 6px; } /* точки — ровно под центрами галочек привычек и задач */
 .w .next .nx-row { position: relative; display: grid; grid-template-columns: 20px 54px minmax(0, 1fr); align-items: center; column-gap: 6px; padding: 3px 0; }
 .w .next .nx-row + .nx-row::before { content: ""; position: absolute; left: 7px; top: -7px; width: 2px; height: 14px; border-radius: 1px;
@@ -820,13 +837,39 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w h4.fold-h.folded::after { transform: rotate(-90deg); }
 .w h4.folded + .list, .w h4.folded + p, .w h4.folded + .list + p { display: none; }
 .w .list { gap: 3px; font-size: 13px; }
-.w .scroll { flex: 1; overflow: auto; min-height: 0; padding-right: 6px; } /* отступ — чтобы полоса прокрутки не лезла на сроки задач */
-/* Уголок для вытягивания панели вниз (окно растёт в main.js, высота панели следует за окном). */
-.w .grip { position: absolute; right: 2px; bottom: 2px; width: 11px; height: 11px; cursor: ns-resize; z-index: 3; opacity: .35; transition: opacity .15s ease;
-  background: linear-gradient(135deg, transparent 0 46%, var(--muted) 46% 54%, transparent 54% 66%, var(--muted) 66% 74%, transparent 74% 86%, var(--muted) 86% 94%, transparent 94%); -webkit-app-region: no-drag; }
-.w:hover .grip { opacity: .7; }
-.w .grip:hover, .w .grip.on { opacity: 1; }
+/* Панель без данных и без связи (ревью Д-03, Д-04, Д-24, 04.12.2026): «Загружаю планы…» с кружком (глава 4.6); сбой — причина
+   словами, когда снова и «Повторить» (код — в подсказке); при данных — тихая строка под датой и под часами свёрнутой карточки. */
+.w .w-state { display: flex; align-items: center; gap: 10px; min-height: 36px; color: var(--muted); font-size: 13px; }
+.w .w-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(168, 161, 189, .3); border-top-color: var(--accent); animation: reloginSpin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .w .w-spin { animation-duration: 2.4s; } }
+.w .w-state-tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.w .w-state-tx b { color: var(--text); font-weight: 600; }
+.w .w-state-when { font-size: 12px; }
+.w .w-retry { flex: none; height: 28px; padding: 0 14px; border-radius: 14px; border: 0; font-size: 12px; font-weight: 600; color: #fff; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); }
+.w .w-retry:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); }
+.w .net-off { display: block; font-size: 11.5px; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w .net-off::before, .mini-sub.net::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; border-radius: 50%; background: var(--warn); }
+.w .net-off.hidden { display: none; }
+.w .scroll { flex: 1 1 0; overflow: auto; min-height: 64px; padding-right: 6px; } /* отступ — чтобы полоса прокрутки не лезла на сроки задач */
+/* Слева поле 4 px с таким же отрицательным отступом: рамка фокуса у кружка, квадратика и заголовка (outline 2 + offset 2) видна
+   со всех сторон, а не срезана прокруткой; строки стоят там же. */
+.w .scroll { padding-left: 4px; margin-left: -4px; }
+/* Ручка высоты панели (ревью Д-02): полоска 36×4 внизу по центру, зона захвата 72×24 (окно растёт в main.js, высота панели —
+   за окном). Под строкой ввода для неё 18 px (.w > .chat, margin-bottom), с полем ввода зона перекрывается на 6 px. */
+.w .grip { position: absolute; left: 50%; bottom: 0; width: 72px; height: 24px; margin-left: -36px; cursor: ns-resize; z-index: 3;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; box-sizing: border-box; -webkit-app-region: no-drag; }
+.w .grip::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .35; transition: opacity .15s ease, width .15s ease; }
+.w:hover .grip::before { opacity: .6; }
+.w .grip:hover::before, .w .grip.on::before { opacity: 1; width: 44px; }
+.w > .chat { margin-bottom: 6px; }
 .stage.folded .grip { display: none; }
+/* «ещё 3 задачи ↓» у нижнего края ленты и списка справа (названия слева не закрывает), когда там есть скрытые строки
+   (widget.js, scrollEdges); щелчок — прокрутить. */
+.w .more-hint { position: absolute; z-index: 3; right: 24px; height: 20px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.w .more-hint:hover { color: var(--text); border-color: var(--accent); }
+.w .more-hint.hidden, .w.hist-open .more-hint { display: none; }
 .w .bar { display: none; gap: 6px; }
 .w.grab .bar { display: flex; }
 
@@ -895,6 +938,10 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Галочки списка — тоже «чпок». */
 .w .check, .w .mark { position: relative; }
 .w .check.done { background: var(--accent-2); border-color: var(--accent-2); }
+/* Кружок привычки, квадратик задачи и заголовок «Привычки» / «Задачи» — кнопки (ревью Д-08): Tab, Enter и пробел; рамку,
+   радиус и заливку задают правила .mark / .check выше, у кнопки по умолчанию — только поля и фон убрать. */
+.w button.check, .w button.mark { padding: 0; background: transparent; }
+.w h4 .fold-t { padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .w .check.pressed, .w .mark.pressed { animation: pipPress .42s cubic-bezier(.3, 1.6, .4, 1) both; }
 .w .check:active, .w .mark:active { transform: scale(.85); }
 
@@ -1561,7 +1608,7 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .tm-err { min-height: 0; color: #ff9b9b; font-size: 11.5px; }
 .tm-err:empty { display: none; }
 .tm-act { display: flex; justify-content: flex-end; }
-.rp-box .tm-save { background: var(--accent, #6c5ce7); color: #fff; padding: 5px 14px; }
+.rp-box .tm-save { background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; padding: 5px 14px; } /* тёмный вариант акцента (ревью Д-09) */
 
 /* Карточка записи в облачке — ссылка на раздел приложения. */
 .card.go { cursor: pointer; transition: transform .12s, background .12s; }
@@ -1604,9 +1651,9 @@ body.widget :hover::-webkit-scrollbar-thumb { background: rgba(180, 156, 255, .4
 body.widget ::-webkit-scrollbar-thumb:hover { background: rgba(180, 156, 255, .62); }
 body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .8); }
 /* Список длиннее окна — край, за которым есть ещё, мягко растворяется. */
-.w .scroll.more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
-.w .scroll.more-above.more-below { -webkit-mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 26px), transparent); }
-.w .scroll.more-above:not(.more-below) { -webkit-mask-image: linear-gradient(transparent, #000 18px); mask-image: linear-gradient(transparent, #000 18px); }
+.w :is(.scroll, .next).more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+.w :is(.scroll, .next).more-above.more-below { -webkit-mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 26px), transparent); }
+.w :is(.scroll, .next).more-above:not(.more-below) { -webkit-mask-image: linear-gradient(transparent, #000 18px); mask-image: linear-gradient(transparent, #000 18px); }
 .qrow img.hidden { display: none; }
 
 /* Карточка, по которой открыли панель планов (план из блока «Дальше» или задача из списка): обводка её цветом и проблеск поперёк.
@@ -1631,7 +1678,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .next-add { margin-left: 8px; padding: 2px 9px; font-size: 12px; border-radius: 8px; background: rgba(183, 156, 255, .14); border: 1px dashed rgba(183, 156, 255, .5); color: var(--accent); cursor: pointer; }
 .next-add:hover { background: rgba(183, 156, 255, .24); border-style: solid; }
 .w.bare { flex-basis: auto; }
-.w.bare .scroll { flex: none; }
+.w.bare .scroll { flex: none; min-height: 0; }
 
 /* Экскурсия (tour.js): кольцо вокруг подсвеченного, остальное в панели притушено, точки шагов и форма знакомства в облачке. */
 .stage.tour-dim .w *:not(.tour-path):not(.tour-on):not(.tour-on *) { filter: brightness(.42) saturate(.6); transition: filter .25s; }
