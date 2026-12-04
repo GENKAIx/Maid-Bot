@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { letterAllowed } from "./letters.ts";
 import type { Store, User } from "./db.ts";
 import type { Send } from "./scheduler.ts";
 import { durationHuman, isDayKey } from "./time.ts";
@@ -59,6 +60,7 @@ export async function recordActivity(store: Store, u: User, input: Omit<Activity
   const gameSec = (await store.activityOf(u.id, input.day)).reduce((s, a) => s + a.games.reduce((x, g) => x + g.sec, 0), 0);
   let newest = 0;
   for (const t of gameThresholds(u, Math.floor(gameSec / 60))) if (await store.once(`game:${u.id}:${input.day}:${t}`)) newest = t;
-  if (newest) await send(u, (GAME_LINES[u.persona] ?? GAME_LINES.strict)(durationHuman(newest * 60)), "stern", undefined, "game");
+  // «Игры раз в неделю» (letters.ts, И-01): порог отмечен, но письмо — только если за 7 дней такого не было.
+  if (newest && (await letterAllowed(store, u, "game"))) await send(u, (GAME_LINES[u.persona] ?? GAME_LINES.strict)(durationHuman(newest * 60)), "stern", undefined, "game");
   return { alerted: newest };
 }

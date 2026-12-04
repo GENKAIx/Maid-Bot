@@ -24,6 +24,8 @@ const { loginOnServer } = new Function(
   "inTurn", "testTurn", "dropKey", "siteUse", "usage", "crashes",
   // Запись на диск не удалась (Н-19) — test/stress/settings.test.cjs; здесь записи удаются (saveSettings → true).
   "LOGIN_SAVE_FAIL", "Notification", "guard", "SERVER_HOMES",
+  // Настройки виджета из учётной записи после входа (deskprefs.js) — test/stress/deskprefs.test.cjs; здесь заглушка.
+  "deskPrefsSoon",
   code + "; return { loginOnServer };",
 )(
   (...a) => log.push(a.join(" ")), { handle: (name, fn) => (handlers[name] = fn) }, (wc) => wc === settingsPage, { webContents: widgetWc }, st.settings,
@@ -31,6 +33,7 @@ const { loginOnServer } = new Function(
   () => false, null, () => (st.saved++, true), () => {}, () => {}, () => ({ ok: true }), null, { getVersion: () => "0.1.89" },
   (fn) => Promise.resolve().then(fn), async () => false, async (b, k) => { dropped.push([b, k]); }, () => {}, null, null,
   "не записалось", class { show() {} }, require("../src/guard.js"), ["https://maid.example"],
+  () => {},
 );
 
 const bodies = [];

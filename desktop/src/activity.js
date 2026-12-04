@@ -42,6 +42,15 @@ function siteOf(name, title) {
   return SITES.find(([, re]) => re.test(title))?.[0] ?? null;
 }
 
+/** Имя программы для сравнения: без регистра, пробелов по краям и «.exe» («Code.exe» = «code»). */
+const appKey = (n) => String(n ?? "").toLowerCase().trim().replace(/\.exe$/, "");
+/** Есть ли программа в списке «Не считать» (пачка 9 ревью, И-03): по имени программы или сайта из SITES. */
+function isSkipped(names, list) {
+  if (!list?.length) return false;
+  const keys = new Set(list.map(appKey));
+  return names.some((n) => n && keys.has(appKey(n)));
+}
+
 function isGame(app, games) {
   const a = app.toLowerCase();
   return games.some((g) => g && a === g.toLowerCase().trim());
@@ -98,8 +107,11 @@ function foreground() {
  * Учёт дня. idle() → { sec, locked } (powerMonitor), fg() → программа на переднем плане (foreground), now() → мс.
  * tick() — замер (раз в STEP_MS), save() — записать день в файл, summary(day, games) — день для POST /api/activity,
  * paths(day) — пути к exe программ дня (для значков).
+ * skip() → список «Не считать» (имена программ или сайтов, И-03): такая программа с этой минуты не считается — ни её время, ни путь
+ * к значку не пишутся; прежние минуты дня остаются, какими были. paused() → true — пауза «Не считать ближайший час»: замеры идут
+ * вхолостую, время никому не пишется (и «отошёл» тоже).
  */
-function createTracker({ dir, idle, fg = foreground, now = Date.now, log = (..._args) => {} }) {
+function createTracker({ dir, idle, fg = foreground, now = Date.now, log = (..._args) => {}, skip = () => [], paused = () => false }) {
   let cur = null; // { day, apps: { имя: сек }, hours: { имя: [24 × сек] }, afk: сек, paths: { имя: путь } }
   let last = 0; // время прошлого замера
   let held = null; // простой, ещё не решено чей: { app, sec }
@@ -124,7 +136,8 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = (..._
   // Простой закончился (back — вернулся до AFK_SEC) или стал «отошёл»: решить, куда его время.
   const settle = (back) => {
     if (!held) return;
-    if (back) add(held.app, held.sec, held.hour);
+    if (back && isSkipped([held.app], skip())) held = null; // пока копился простой, программу исключили — её время не пишется
+    else if (back) add(held.app, held.sec, held.hour);
     else cur.afk += held.sec;
     held = null;
   };
@@ -169,6 +182,10 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = (..._
     }
     const dt = last && t - last <= GAP_MS ? (t - last) / 1000 : 0;
     last = t;
+    if (paused()) {
+      held = null; // простой до паузы ничей: не решить, чей он, — не пишется
+      return;
+    }
     const { sec: idleSec, locked } = idle();
     if (locked || idleSec >= AFK_SEC) {
       settle(false); // что копилось в простое — тоже afk
@@ -186,6 +203,12 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = (..._
       app = null;
     }
     const name = app?.site ?? app?.name ?? "?";
+    if (isSkipped([name, app?.name], skip())) {
+      // «Не считать»: ни время, ни путь к значку; простой другой программы до неё — той программе, как обычно.
+      if (held && held.app !== name) settle(true);
+      held = null;
+      return;
+    }
     if (app?.path && !app.site && !cur.paths[name]) cur.paths[name] = app.path; // у сайта значка нет — буква
     const hour = new Date(t - dt * 1000).getHours(); // час начала промежутка
     if (idleSec >= HOLD_SEC) {
@@ -227,4 +250,4 @@ function createTracker({ dir, idle, fg = foreground, now = Date.now, log = (..._
   return { tick, save, summary, paths };
 }
 
-module.exports = { addMissingGames, createTracker, foreground, localDay, MORE_GAMES, siteOf, STEP_MS };
+module.exports = { addMissingGames, appKey, createTracker, foreground, isSkipped, localDay, MORE_GAMES, siteOf, STEP_MS };

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import * as webpush from "web-push";
 import type { Store, User } from "./db.ts";
 import type { Emotion } from "./personas.ts";
+import { lessChoices, type LetterKind } from "./letters.ts";
 import { snoozeOptions, type Button } from "./scheduler.ts";
 import { copyKey } from "./settled.ts";
 import { switchOn } from "./switches.ts";
@@ -70,10 +71,12 @@ export class Push {
    *    (или вопрос не за сегодня) — кнопки отложить нет. Общая «snooze» сюда не дописывается;
    *  - остальные письма с кнопками: общая «⏰ Через 30 мин» (snooze) последней;
    *  - оценка дня (десять чисел, в уведомление помещаются три) — без кнопок вовсе: оценить — в приложении.
-   *  Кнопки-ссылки (url, только Telegram) в push не идут. */
-  buttons(u: Pick<User, "tz">, buttons: Button[] = [], now = new Date()): Button[] {
+   *  Кнопки-ссылки (url, только Telegram) в push не идут.
+   *  less — письмо Рины этого вида (letters.ts, И-01): у письма без своих кнопок (и у итога дня с оценкой) — сразу выбор
+   *  «🔕 Не присылать» / «Раз в неделю» (второго шага в push нет), без «Через 30 мин». */
+  buttons(u: Pick<User, "tz">, buttons: Button[] = [], now = new Date(), less: LetterKind | null = null): Button[] {
     const own = buttons.filter((b) => !b.url);
-    if (!own.length || own.some((b) => b.data.startsWith("rate:"))) return [];
+    if (!own.length || own.some((b) => b.data.startsWith("rate:"))) return less ? lessChoices(less) : [];
     if (!own.some((b) => b.data.startsWith("habit:"))) return [...own, { text: `⏰ Через ${SNOOZE_MIN} мин`, data: "snooze" }];
     return own.flatMap((b) => {
       const later = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):later$/.exec(b.data);
@@ -84,12 +87,12 @@ export class Push {
   }
 
   /** Что показать: заголовок — первая строка, остальное — тело; кнопки — buttons() выше. */
-  payload(u: User, text: string, buttons: Button[] = [], now = new Date()): PushPayload {
+  payload(u: User, text: string, buttons: Button[] = [], now = new Date(), less: LetterKind | null = null): PushPayload {
     const plain = stripHtml(text).trim();
     const nl = plain.indexOf("\n");
     const title = (nl > 0 ? plain.slice(0, nl) : plain).slice(0, 80) || "Горничная";
     const body = (nl > 0 ? plain.slice(nl + 1).trim() : "").slice(0, 600);
-    const all = this.buttons(u, buttons, now);
+    const all = this.buttons(u, buttons, now, less);
     return {
       // Метка — о чём письмо (settled.ts): повтор о том же («Через 1 ч» → «Пора», отложенный вопрос) заменяет прежнее уведомление,
       // а сайт закрывает уже решённые. Письмо ни о чём — своя метка.
@@ -100,11 +103,11 @@ export class Push {
   }
 
   /** Разослать на все подписки пользователя; мёртвые (404/410) удалить. Выключено в админке (switches.ts push) — никому, 0. */
-  async send(u: User, text: string, _emotion: Emotion, buttons?: Button[]): Promise<number> {
+  async send(u: User, text: string, _emotion: Emotion, buttons?: Button[], less: LetterKind | null = null): Promise<number> {
     if (!this.ready || !switchOn("push")) return 0;
     const subs = await this.store.pushSubsOf(u.id);
     if (!subs.length) return 0;
-    const payload = JSON.stringify(this.payload(u, text, buttons));
+    const payload = JSON.stringify(this.payload(u, text, buttons, new Date(), less));
     let sent = 0;
     for (const s of subs) {
       try {

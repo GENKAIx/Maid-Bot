@@ -39,6 +39,7 @@ import { noteActive } from "./server-metrics.ts";
 import { bumpSync } from "./sync.ts";
 import { copyKey, copySettled } from "./settled.ts";
 import { tgRetry } from "./tg-net.ts";
+import { LESS, lessButton, runLess, type LetterKind } from "./letters.ts";
 
 // Telegram: обычный текст — запись (без режимов), команды — просмотр и настройки.
 
@@ -680,6 +681,35 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     else await show(habitLaterRows(id, day, opt));
   });
 
+  // «🔕 Реже такое» под письмом Рины (letters.ts, ревью И-01, решение 64). less:<вид> — последний ряд меняется на выбор
+  // («🔕 Не присылать», «Раз в неделю» там, где имеет смысл, «✖ Не надо» — back); выбор ставит именно его (не переключает)
+  // и даёт «↩ Отменить». «Отменить» со старого сообщения, когда вид уже поменяли на сайте, ничего не перезаписывает (runLess).
+  bot.callbackQuery(LESS, async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u) return ctx.answerCallbackQuery();
+    const k = ctx.match[1] as LetterKind, act = ctx.match[2];
+    // Остальные ряды письма (оценка дня, «Добавить?») остаются как были.
+    const rows = (ctx.callbackQuery.message?.reply_markup?.inline_keyboard ?? [])
+      .filter((r) => !r.some((b) => "callback_data" in b && String(b.callback_data).startsWith("less:")));
+    const last = (bs: Button[]) => ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [...rows, bs.map((b) => ({ text: b.text, callback_data: b.data }))] } }).catch(() => {});
+    if (act === "back") {
+      await ctx.answerCallbackQuery();
+      return void (await last([lessButton(k)]));
+    }
+    let r;
+    try {
+      r = await runLess(store, u, ctx.callbackQuery.data);
+    } catch {
+      return void (await ctx.answerCallbackQuery({ text: "Не поняла кнопку." }));
+    }
+    if (!act) {
+      await ctx.answerCallbackQuery();
+      return void (await last([...(r.buttons ?? []), { text: "✖ Не надо", data: `less:${k}:back` }]));
+    }
+    await ctx.answerCallbackQuery({ text: r.text.slice(0, 190) });
+    await last(r.buttons?.length ? r.buttons : [lessButton(k)]);
+  });
+
   // Закономерность: добавить в дебафы профиля или нет.
   bot.callbackQuery(/^trait:(\d+):(yes|no)$/, async (ctx) => {
     const u = await userOf(ctx);
@@ -854,11 +884,17 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     if (buttons?.length) {
       markup = new InlineKeyboard();
       // Много кнопок (оценка дня — десять) — рядами по пять: в один ряд Telegram столько не берёт.
-      buttons.forEach((b, i) => {
-        if (i && i % 5 === 0 && buttons.length > 5) markup!.row();
+      // «🔕 Реже такое» (less:…, letters.ts) — всегда своим последним рядом: его меняет на выбор обработчик ниже.
+      const main = buttons.filter((b) => !b.data?.startsWith("less:")), less = buttons.filter((b) => b.data?.startsWith("less:"));
+      main.forEach((b, i) => {
+        if (i && i % 5 === 0 && main.length > 5) markup!.row();
         if (b.url) markup!.url(b.text, b.url);
         else markup!.text(b.text, b.data);
       });
+      if (less.length) {
+        if (main.length) markup.row();
+        for (const b of less) markup.text(b.text, b.data);
+      }
     }
     const img = emotionImage(u.persona, emotion);
     const chat = u.chat_id;

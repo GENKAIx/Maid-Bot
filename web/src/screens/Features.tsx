@@ -226,14 +226,15 @@ function FeatureCard({ f }: { f: Feature }) {
   );
 }
 
-export function Features() {
+export function Features({ admin = false }: { admin?: boolean }) {
   return (
     <div className="screen fx">
       <h2 className="screen-title">Возможности</h2>
       <p className="muted fx-lead">Что умеет горничная — с живыми примерами. «Показать» проигрывает пример ещё раз.</p>
       {FEATURES.map((f) => <FeatureCard key={f.id} f={f} />)}
-      {/* Каталог для разработки — не в меню (19.11.2026), только отсюда и по адресу /catalog. */}
-      <p className="muted small fx-catalog">Как всё устроено внутри — <a href="/catalog" onClick={(e) => { e.preventDefault(); navigate("/catalog"); }}>каталог для разработки</a>.</p>
+      {/* Справочник для разработки — не в меню (19.11.2026), только отсюда и по адресу /catalog; ссылка — только админу
+          (ревью И-06, как пункт «Админка»), главы сервер отдаёт только админу с кодом. */}
+      {admin && <p className="muted small fx-catalog">Как всё устроено внутри — <a href="/catalog" onClick={(e) => { e.preventDefault(); navigate("/catalog"); }}>каталог для разработки</a>.</p>}
     </div>
   );
 }

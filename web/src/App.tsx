@@ -28,7 +28,7 @@ import { NewsBar } from "./NewsBar";
 import { dropUsage, logoutUsage, screenFeature, startUsage, track } from "./usage";
 import { ownFrame, syncWinBar } from "./winframe";
 
-// Каталог для разработки — отдельным куском: обычным экранам его тексты не нужны.
+// Справочник для разработки — отдельным куском; главы он берёт с сервера только админу (ревью И-06, server/src/catalog.ts).
 const Catalog = lazy(() => import("./screens/Catalog").then((m) => ({ default: m.Catalog })));
 // Админка — тоже отдельным куском и на весь экран, без меню сайта (screens/Admin.tsx; доступ решает сервер).
 const Admin = lazy(() => import("./screens/Admin").then((m) => ({ default: m.Admin })));
@@ -141,7 +141,7 @@ export function App() {
     : tab === "settings" ? <SettingsTabs tab={arg} version={version} onLogout={logout} />
     : tab === "history" ? <History filter={arg} version={version} />
     : tab === "album" ? <Album version={version} />
-    : tab === "features" ? <Features />
+    : tab === "features" ? <Features admin={admin} />
     : tab === "catalog" ? <Suspense fallback={null}><Catalog chapter={arg} /></Suspense>
     : <Today version={version} onChanged={onChanged} />;
 

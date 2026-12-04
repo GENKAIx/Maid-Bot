@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { get, post } from "../api";
 import { Card, Empty, NoteBar, Spinner, useNote } from "../components";
 import { RinaDay } from "./RinaDay";
+import { RinaLetters, type LettersMe } from "./RinaLetters";
 
 // Часть «Рина» экрана «Персонализация» (Persona.tsx; 19–20.11.2026 — вкладка «Настроек», до того — «Горничная»): как и когда горничная с вами общается — характер, внешность (цвет волос и глаз), время сообщений, напоминания о планах, игры.
 // Техническое (тема, push, расход модели, вход) — в «Настройках». Кто она — карточка RINA в server/src/personas.ts.
@@ -13,6 +14,7 @@ interface Me {
   game_alerts: number; game_first_min: number; game_every_min: number;
   quiet_hours?: number; // тихие часы (решение 29); нет у старого сервера — считаем включёнными
   maid_hair?: string; maid_eyes?: string; // нет у сервера без «Перекрасить Рину» — тогда свои цвета
+  letters?: LettersMe["letters"]; weather_morning?: number; city?: string; // «Что Рина присылает» (RinaLetters.tsx)
 }
 interface PersonaInfo { id: string; name: string; samples: string[] }
 type LookPatch = Partial<Pick<Me, "maid_hair" | "maid_eyes">>;
@@ -241,13 +243,17 @@ export function MaidSettings({ version }: { version?: number } = {}) {
         {/* «Когда писать» с 30.11.2026 — шкала «День Рины» (RinaDay.tsx): шесть времён, второй вопрос о привычках и тихие часы. */}
         <RinaDay me={me} onMe={(fresh) => setMe((m) => m && { ...m, ...fresh })} />
 
+        {/* Какие письма приходят (ревью И-01, И-05): у каждого вида выбор, здесь же дождь и погода утром. */}
+        <RinaLetters me={me} onMe={(fresh) => setMe((m) => m && { ...m, ...(fresh as Partial<Me>) })} />
+
         <Card title="Когда напоминать о событиях" className="reveal">
           <EventReminders me={me} busy={saving} onSave={(event_reminders) => save({ event_reminders })} />
         </Card>
 
         <Card title="Игры" className="reveal">
           <div className="form">
-            <label className="row"><input type="checkbox" checked={me.game_alerts === 1} onChange={(e) => save({ game_alerts: e.target.checked ? 1 : 0 })} /> Предупреждать об играх</label>
+            {/* Присылать ли вовсе (и «раз в неделю») — в «Что Рина присылает» выше; здесь — через сколько. */}
+            <p className="muted small">{me.game_alerts === 1 ? "Когда предупреждать об играх." : "Предупреждения об играх выключены в «Что Рина присылает»."}</p>
             <label>Первое предупреждение через, мин {field("game_first_min", "number", { min: 15, max: 1440, step: 15 })}</label>
             <label>Дальше каждые, мин {field("game_every_min", "number", { min: 15, max: 1440, step: 15 })}</label>
           </div>

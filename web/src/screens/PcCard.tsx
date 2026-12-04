@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get, post } from "../api";
 import { iconKey, prettyName } from "../appnames";
 import { Segment } from "../charts";
@@ -6,6 +6,7 @@ import { Card, Empty, NoteBar, useNote } from "../components";
 import { dur } from "../format";
 import { failNote } from "../notice";
 import { barLabels, DAY_SEC, statDays, type StatBucket } from "../pcday";
+import { editDeskList, hasList, inList, loadDeskPrefs, withName, withoutName, type DeskPrefsView } from "../pcskip";
 import {
   hourSpan, hourStats, KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindStats, looksLikeGame, parseKinds, setKind, type Kind, type KindApp,
   type KindMap, type KindSums,
@@ -19,6 +20,9 @@ import type { ActivityRow } from "../types";
 // С 01.12.2026 (шаги 2 и 3 ревью, программа на ПК 0.1.117): «Часы · Кольцо» — роза суток (24 сектора, длина — время за ПК в этом
 // часе, части по видам) и карточки «Чаще всего за ПК», «Игры обычно»; дни прежних версий программы — без часов, там кольцо.
 // YouTube, Twitch и др. программа на ПК узнаёт по заголовку окна браузера и пишет отдельной строкой — вид «развлечения».
+// С 04.12.2026 (пачка 9 ревью, И-03): в том же выборе у строки — «не считать». Программа на ПК с этой минуты её не считает и новое
+// время не отправляет; уже посчитанные минуты остаются в обзоре с пометкой «не считается». Список — в учётной записи (pcskip.ts),
+// вернуть — тем же выбором или в «Настройки → Программа». Пока программа на ПК в учётную запись не входила — пункта нет.
 
 const pct = (v: number, of: number) => (of > 0 ? Math.round((v / of) * 100) : 0);
 const WEEKDAY = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
@@ -47,9 +51,25 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
     try { localStorage.setItem(MODE_KEY, m); } catch { /* приватный режим — выбор не запомнится */ }
   };
   const [note, say] = useNote();
+  const [desk, setDesk] = useState<DeskPrefsView | null>(null);
+  const undo = useRef<(() => void) | null>(null);
   useEffect(() => {
     get<{ app_kinds?: string }>("/api/me").then((m) => setMap(parseKinds(m.app_kinds))).catch(() => { /* виды по умолчанию */ });
+    loadDeskPrefs().then(setDesk).catch(() => { /* без списка «не считать» — пункта нет */ });
   }, []);
+  const skipOn = hasList(desk, "skip");
+  const skipList = desk?.prefs.skip ?? [];
+  /** «Не считать» (on) или «считать снова»; again — по «Отменить». */
+  const setSkip = async (a: KindApp, on: boolean, again = true) => {
+    const name = prettyName(a.name);
+    try {
+      setDesk(await editDeskList("skip", (l) => (on ? withName(l, a.name) : withoutName(l, a.name))));
+      undo.current = again ? () => void setSkip(a, !on, false) : null;
+      say({ text: on ? `${name} больше не считается. Уже посчитанное остаётся.` : `${name} снова считается.`, ...(again ? { undo: 0 } : {}) });
+    } catch (e) {
+      say(failNote("Не получилось сохранить", e));
+    }
+  };
   // Другой период — выбор снимается.
   const bkeys = bs.map((b) => b.key).join(",");
   useEffect(() => setSel(null), [bkeys]);
@@ -148,10 +168,11 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
         </>
       )}
       <div className="pc-lists">
-        {KINDS.map((q) => <KindList key={q} kind={q} apps={view.apps.filter((a) => a.kind === q)} k={k} icons={icons} onKind={choose} />)}
+        {KINDS.map((q) => <KindList key={q} kind={q} apps={view.apps.filter((a) => a.kind === q)} k={k} icons={icons} onKind={choose}
+          skip={skipOn ? skipList : null} onSkip={(a, on) => void setSkip(a, on)} />)}
       </div>
       <p className="muted small pc-foot">{picked ? "Списки — за выбранный столбик." : perDay ? "Списки — в среднем за день." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.{hoursAll.n ? "" : " Часы суток программа на ПК пишет с версии 0.1.117."}</p>
-      {note && <NoteBar note={note} className="note-stick" onClose={() => say(null)} />}
+      {note && <NoteBar note={note} className="note-stick" onUndo={() => { const f = undo.current; undo.current = null; say(null); f?.(); }} onClose={() => say(null)} />}
     </Card>
   );
 }
@@ -253,8 +274,10 @@ function AppIcon({ name, icons }: { name: string; icons: Record<string, string> 
   return <span className="app-icon letter" style={{ background: hue }}>{(prettyName(name)[0] ?? "?").toUpperCase()}</span>;
 }
 
-function KindList({ kind, apps, k, icons, onKind }: {
+function KindList({ kind, apps, k, icons, onKind, skip, onSkip }: {
   kind: Kind; apps: KindApp[]; k: number; icons: Record<string, string>; onKind: (a: KindApp, kind: Kind) => void;
+  /** Список «Не считать»; null — его нет (программа на ПК в учётную запись не входила), пункта «не считать» тоже нет. */
+  skip: string[] | null; onSkip: (a: KindApp, on: boolean) => void;
 }) {
   const [more, setMore] = useState(false);
   const max = apps[0]?.sec || 1;
@@ -264,22 +287,31 @@ function KindList({ kind, apps, k, icons, onKind }: {
       <h4 className="sub pc-kind-h"><i className="pc-dot" style={{ background: KIND_COLOR[kind] }} />{KIND_TITLE[kind]}{KIND_SUB[kind] && <span className="muted">{KIND_SUB[kind]}</span>}</h4>
       {list.length ? (
         <ul className="pc-apps">
-          {list.map((a) => (
-            <li key={a.name}>
+          {list.map((a) => {
+            const off = Boolean(skip && inList(skip, a.name));
+            return (
+            <li key={a.name} className={off ? "pc-off" : undefined}>
               <AppIcon name={a.name} icons={icons} />
               <span className="pc-app">
-                <span className="app-name">{prettyName(a.name)}</span>
+                <span className="app-name">{prettyName(a.name)}{off && <span className="muted small"> · не считается</span>}</span>
                 <span className="app-bar"><i style={{ width: `${(a.sec / max) * 100}%`, background: KIND_COLOR[kind] }} /></span>
                 {!a.chosen && kind !== "game" && looksLikeGame(a.name) && (
                   <button type="button" className="pc-hint" onClick={() => onKind(a, "game")}>похоже на игру → в игры</button>
                 )}
               </span>
               <span className="app-time">{dur(a.sec / k)}</span>
-              <select value={kind} onChange={(e) => onKind(a, e.target.value as Kind)} aria-label={`Что это: ${prettyName(a.name)}`}>
+              <select value={off ? "skip" : kind} aria-label={`Что это: ${prettyName(a.name)}`} onChange={(e) => {
+                const v = e.target.value;
+                if (v === "skip") return onSkip(a, true);
+                if (off) onSkip(a, false); // выбрали вид у исключённой — снова считается
+                if (v !== kind) onKind(a, v as Kind);
+              }}>
                 {KINDS.map((o) => <option key={o} value={o}>{KIND_OPTION[o]}</option>)}
+                {skip && <option value="skip">не считать</option>}
               </select>
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : <p className="muted small">{kind === "game" ? "Игр не было" : "Пусто"}</p>}
       {apps.length > 8 && <button type="button" className="link small" onClick={() => setMore(!more)}>{more ? "Свернуть" : `Ещё ${apps.length - 8}`}</button>}

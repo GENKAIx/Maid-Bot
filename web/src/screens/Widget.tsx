@@ -1,8 +1,6 @@
 import type { BarLook } from "../winframe";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { get, post } from "../api";
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
-import { navigate } from "../router";
 import { refusedPrefs, shownChip } from "../widgetprefs";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
@@ -21,13 +19,14 @@ export interface WidgetPrefs {
   accent?: Accent; textSize?: "s" | "m" | "l"; taskCount?: number; doneHabits?: "dim" | "hide";
   napAfter?: 0 | 5 | 15 | 30 | 60; napNight?: boolean; napRecap?: boolean; napFold?: boolean; popSound?: Pop;
   xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
-  weatherMorning?: boolean; weatherChip?: "noon" | "day" | "off";
+  weatherChip?: "noon" | "day" | "off"; // «погода утром» — с 04.12.2026 в «Персонализации» (users.weather_morning, И-05)
   /** Громкость звуков виджета, % (0…150, по умолчанию 50; 100 — как было до настройки; desktop/renderer/course.js sfxLevel). */
   volume?: number;
 }
 type Pop = "bubble" | "chime" | "off";
 /** Общее программы на ПК (раньше — только в меню значка у часов). */
-export interface General { autostart: boolean; canAutostart: boolean; keys: { quick: string; grab: string }; error?: string }
+// keysNote — сочетание, пришедшее из учётной записи (правили на другом ПК), здесь занято другой программой: осталось прежнее.
+export interface General { autostart: boolean; canAutostart: boolean; keys: { quick: string; grab: string }; error?: string; keysNote?: string }
 type Accent = "violet" | "blue" | "green" | "pink" | "amber";
 interface Bridge {
   widget(): Promise<WidgetPrefs | null>;
@@ -41,6 +40,8 @@ interface Bridge {
   checkUpdate?(): Promise<Upd | null>;
   installUpdate?(): Promise<Upd | null>;
   onUpdate?(cb: (s: Upd) => void): () => void;
+  // Настройки виджета пришли из учётной записи (правили на другом ПК) — перечитать; в прежних версиях нет. Возвращает отписку.
+  onWidgetPrefs?(cb: () => void): () => void;
   // Войти в тестовый аккаунт ключом из админки («Тестовые аккаунты», screens/AdminTests.tsx; desktop/src/preload-app.js →
   // main.js settings:enter-test): программа откладывает свой ключ и ставит тестовый. В старых версиях нет — там «Показать ключ».
   enterTest?(token: string): Promise<{ ok: boolean; error?: string } | null>;
@@ -54,7 +55,14 @@ interface Bridge {
   soundTest?(): Promise<{ ok: boolean; reason?: "mute" | "hidden" } | null>;
   // «Пройти экскурсию» (02.12.2026): виджет на экран и экскурсия по нему (main.js app:widget-tour). В прежних версиях нет — нет и строки.
   tour?(): Promise<{ ok: boolean } | null>;
+  // Учёт времени за ПК на этом компьютере (И-03, screens/PcTracking.tsx; main.js app:tracker-*): выключатель — ответ на вопрос о
+  // согласии (решение 62), пауза на час. В прежних версиях нет — тогда выключатель только в программе.
+  tracker?(): Promise<TrackerState | null>;
+  saveTracker?(patch: { enabled?: boolean; pause?: boolean }): Promise<(TrackerState & { error?: string; saveError?: string }) | null>;
+  onTracker?(cb: (s: TrackerState) => void): () => void;
 }
+/** Учёт времени на этом ПК: включён ли, ответ на вопрос («ask», «yes», «no»; null — программа стояла до вопроса), конец паузы. */
+export interface TrackerState { enabled: boolean; consent: "ask" | "yes" | "no" | null; pauseUntil: string | null }
 interface Upd { version: string; status: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error" | "dev"; next?: string; percent?: number; error?: string }
 /** Подсказка под «Версия программы» по состоянию обновления. */
 function updHint(u: Upd): string {
@@ -107,7 +115,7 @@ const DEFAULTS: Required<WidgetPrefs> = {
   plans: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal",
   accent: "violet", textSize: "m", taskCount: 100, doneHabits: "dim",
   napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", xpBar: "always", fx: "normal",
-  weatherMorning: true, weatherChip: "off", volume: 50,
+  weatherChip: "off", volume: 50,
 };
 const ACCENTS: [Accent, string][] = [["violet", "Сиреневый"], ["blue", "Голубой"], ["green", "Мятный"], ["pink", "Розовый"], ["amber", "Янтарный"]];
 const SECTIONS: [keyof NonNullable<WidgetPrefs["sections"]>, string][] = [["next", "Ближайший план"], ["habits", "Привычки"], ["tasks", "Задачи"]];
@@ -624,8 +632,6 @@ export function Widget() {
   const [pvMin, setPvMin] = useState(false); // на узком экране: виджет свёрнут в строку
   const [pvBig, setPvBig] = useState(false); // на узком экране: виджет крупнее
   const [gen, setGen] = useState<General | null>(null);
-  // «Предупредить о дожде за час» — настройка сервера (users.weather_rain), одна на все устройства; город — из «О вас».
-  const [wx, setWx] = useState<{ rain: boolean; city: boolean } | null>(null);
   const [volume, setVolume] = useState(DEFAULTS.volume); // ползунок «Громкость» до отпускания (сохраняется, как «Непрозрачность», по отпусканию)
   const [heard, setHeard] = useState(""); // что сказал [Тест] громкости — строкой под ползунком
 
@@ -635,6 +641,8 @@ export function Widget() {
     addEventListener("maid:widget-shown", on);
     return () => removeEventListener("maid:widget-shown", on);
   }, []);
+  // Настройки виджета хранятся в учётной записи (И-02): правку с другого ПК программа взяла — экран показывает её сразу.
+  useEffect(() => bridge?.onWidgetPrefs?.(() => setAgain((n) => n + 1)), [bridge]);
   useEffect(() => {
     if (!bridge) return;
     // Программа не ответила — причина и «Повторить» вместо вечной крутилки.
@@ -646,7 +654,6 @@ export function Widget() {
       setError("");
     }).catch((e) => setError((e as Error)?.message || "программа «Горничная» не ответила"));
     void bridge.general?.().then(setGen).catch(() => null);
-    void get<{ weather_rain?: number; city?: string }>("/api/me").then((m) => setWx({ rain: Boolean(m.weather_rain), city: Boolean(m.city) })).catch(() => null);
   }, [bridge, again]);
 
   if (!bridge) return <Empty>Виджет — это программа «Горничная» на компьютере. Его настройки — в ней: раздел «Виджет» слева.</Empty>;
@@ -690,11 +697,6 @@ export function Widget() {
     if (p!.mute) return setHeard(soundTestNote({ ok: false, reason: "mute" }, volume));
     if (volume !== p!.volume) await save({ volume });
     setHeard(soundTestNote(await bridge!.soundTest!().catch(() => null), volume));
-  }
-  async function saveRain(rain: boolean) {
-    setWx((x) => x && { ...x, rain });
-    const r = await post<{ weather_rain?: number }>("/api/settings", { weather_rain: rain ? 1 : 0 }).catch(() => null);
-    if (!r) { setWx((x) => x && { ...x, rain: !rain }); fail("Не сохранилось: нет связи с сервером."); }
   }
   async function saveGen(patch: { autostart?: boolean; keys?: Partial<General["keys"]> }) {
     const r = await bridge!.saveGeneral?.(patch).catch(() => null);
@@ -831,9 +833,6 @@ export function Widget() {
           {p.napAfter !== 0 && <>
             <Setting title="Ночью засыпает быстрее" hint="После отбоя — уже через 3 минуты"
               side={<Toggle label="Ночью засыпает быстрее" on={p.napNight} set={(napNight) => save({ napNight })} />} />
-            {/* Подъём и отбой с 20.11.2026 — в «Персонализации → О вас», одни на все компьютеры (виджет берёт их с сервера). */}
-            <Setting title="Подъём и отбой" hint="Теперь в «Персонализации → О вас» — одни на все компьютеры"
-              side={<button type="button" className="link" onClick={() => navigate("/persona")}>Открыть</button>} />
             <Setting title="Сворачивать панель во сне" hint="Засыпая, сворачивает панель в карточку, проснувшись — разворачивает"
               side={<Toggle label="Сворачивать панель во сне" on={p.napFold} set={(napFold) => { void save({ napFold }); play("sleep"); }} />} />
             <Setting title="Рассказывать, что было" hint="Проснувшись, пересказывает, что пришло, пока вас не было"
@@ -842,23 +841,19 @@ export function Widget() {
         </section>
 
         <section className="card wp-sec reveal">
+          {/* Дождь за час и погода утром — про человека, а не про этот ПК: с 04.12.2026 в «Рина → Персонализация» (ревью И-05). */}
           <h3>Погода</h3>
-          {wx && !wx.city && <Setting title="Город не указан" hint="Погода — по городу из «Персонализации → О вас»"
-            side={<button type="button" className="link" onClick={() => navigate("/persona")}>Указать</button>} />}
-          <Setting title="Говорить о погоде утром" hint="Первая фраза после подъёма — погода и дело, которое она задевает"
-            side={<Toggle label="Говорить о погоде утром" on={p.weatherMorning} set={(weatherMorning) => save({ weatherMorning })} />} />
           <Setting title="Погода в шапке" hint={p.weatherChip === "off"
             ? "Плашки нет, дата в шапке целиком: «29 ноября, Вс»"
             : "Значок и температура рядом с датой; дата при этом короче: «29 нояб., Вс»"}
             side={<Segment label="Погода в шапке" value={p.weatherChip} onPick={(weatherChip) => save({ weatherChip })} options={[["off", "Нет"], ["noon", "До полудня"], ["day", "Весь день"]]} />} />
-          {wx && <Setting title="Предупредить о дожде за час" hint="Если план на улице попадает под дождь — сообщение за час. На всех устройствах"
-            side={<Toggle label="Предупредить о дожде за час" on={wx.rain} set={(rain) => void saveRain(rain)} />} />}
         </section>
 
         {gen && <section className="card wp-sec reveal">
           <h3>Программа</h3>
           <Setting title="Запускать с Windows" hint={gen.canAutostart ? "Горничная появляется сама, когда вы включаете компьютер" : "Работает в установленной программе"}
             side={<Toggle label="Запускать с Windows" on={gen.autostart} set={(autostart) => void saveGen({ autostart })} />} />
+          {gen.keysNote && <p className="muted small wp-foot" role="status">{gen.keysNote}</p>}
           <Setting title="Быстрая запись" hint="Окошко, чтобы написать горничной из любой программы"
             side={<KeyPicker label="Быстрая запись" value={gen.keys.quick} onPick={(quick) => void saveGen({ keys: { quick } })} />} />
           <Setting title="Взять или отпустить виджет" hint="Виджет ловит мышь — его можно двигать и нажимать"

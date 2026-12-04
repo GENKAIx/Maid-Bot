@@ -763,15 +763,17 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
     : buttons.map((x, i) => (x.auto ? `<button class="auto" data-i="${i}" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">${esc(x.text)}</span></button>`
       // Оценка дня (rate:день:N) — не кнопки с числами, а ряд из десяти звёзд: наведение зажигает звёзды до курсора.
       : /^rate:/.test(x.data ?? "") ? `<button class="rate-star" data-i="${i}" title="${esc(x.text)} из 10" aria-label="Оценить день на ${esc(x.text)} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`
-      : `<button data-i="${i}">${esc(x.text)}</button>`)).join("")
+      : `<button data-i="${i}"${x.less ? ' class="ghost less"' : ""}>${esc(x.text)}</button>`)).join("")
       + (undo ? `<button data-i="undo">↩ Отменить</button>` : "")
       + (!weighty ? "" : `<button class="ghost life" data-i="close" title="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>`);
   // Напоминание из ящика (inbox.js): любая кнопка или ✕ — прочитано; без кнопок — если курсор задержался на облачке.
   b.dataset.notice = notice ?? "";
-  b.dataset.choices = buttons.length ? "1" : ""; // вопрос с кнопками: щелчок по горничной закрывает, но не читает (maidClick)
+  // «Реже такое» (less) вопросом не считается: письмо с ней ведёт себя, как письмо без кнопок.
+  const asks = buttons.filter((x) => !x.less);
+  b.dataset.choices = asks.length ? "1" : ""; // вопрос с кнопками: щелчок по горничной закрывает, но не читает (maidClick)
   b.dataset.ask = bubbleAsk(buttons); // о чём вопрос: ответили галочкой в списке — облачко закроется (answeredInList)
   $("#inbox").classList.add("away"); // пока говорит — значок не мешает облачку
-  b.onmouseenter = notice && !buttons.length
+  b.onmouseenter = notice && !asks.length
     ? () => setTimeout(() => { if (b.dataset.notice === String(notice) && !b.classList.contains("hidden")) inboxRead(notice); }, 1200)
     : null;
   if (proposal) startProposal(proposal);
@@ -3161,6 +3163,7 @@ async function load(failed = null) {
     syncMarks(); // день сервера и часы идут — «через 2 часа», «завтра» в метке не устаревают (перерисовка — только если поменялись)
     lookSync(data.maid_hair, data.maid_eyes); // цвета волос и глаз с сайта (maidlook.js)
     daySleepSync(data); // подъём и отбой из «Персонализации»
+    wxMorningMove(data); // «погода утром», выключенная на этом ПК, — один раз в учётную запись (weather.js, И-05)
     wxLoad(); // погода на сегодня (weather.js): раз в полчаса или при смене дня
     setLineCall(data.call); // обращение из «Персонализации» (lines.js): «хозяйка» или имя вместо «хозяин»
     applyTaskPos(data.tasks); // свой порядок, ещё не подтверждённый сервером, — поверх снимка
@@ -3243,19 +3246,48 @@ async function failFlush() {
   if (b.dataset.failq === "1" && !b.classList.contains("hidden") && !failQueue.length) say("Связь вернулась — сделала ✓", { ms: 4000 });
 }
 
+// «Реже такое» под письмом Рины (ревью И-01, решение 64). Вид — как на сервере (server/src/letters.ts letterOf): дождь — «other»
+// с ☂ в начале; напоминание о плане, вопрос о привычке (у него свои кнопки) и прочее — без неё. Кнопка серая, вопросом письмо
+// не делает. Выбор — POST /api/letters/less: те же less:…, что в Telegram и push; ответ сервера — с «↩ Отменить».
+const LESS_KINDS = ["morning", "tomorrow", "evening", "date", "game", "note"];
+function lessKind(n) {
+  // Вопрос «Записать в профиль?» (кнопки you:) — ответ на своё сообщение, списком не выключается: без «Реже такое».
+  if ((n?.buttons ?? []).some((x) => /^you:/.test(x.data ?? ""))) return "";
+  if (LESS_KINDS.includes(n?.kind)) return n.kind;
+  return (!n?.kind || n.kind === "other") && /^\s*☂/.test(n?.text ?? "") ? "rain" : "";
+}
+function lessButton(n) {
+  const k = lessKind(n);
+  return k ? { text: "Реже такое", less: true, run: () => lessRun(`less:${k}`) } : null;
+}
+// Шаг «Реже такое»: сервер отвечает выбором («Не присылать», «Раз в неделю») — к нему «Не надо»; выбор — итогом и «↩ Отменить».
+async function lessRun(data) {
+  try {
+    const r = await maid.api("POST", "/api/letters/less", { data });
+    const step = /^less:[a-z]+$/.test(data);
+    const buttons = (r?.buttons ?? []).map((b) => ({ text: b.text, run: () => lessRun(b.data) }));
+    if (step) buttons.push({ text: "Не надо", run: () => {} });
+    say(r?.text || "Готово", { buttons, ms: step ? 0 : 8000 });
+    if (r?.changed) maid.changed();
+  } catch (e) {
+    say(errText(e), { kind: "error", ms: 6000 });
+  }
+}
+
 /** Письмо с сервера — облачком: метка вида, «Пора» — крупным временем, вопрос о привычке — с серией квадратиками. */
 function sayNotice(n, emotion = n.emotion) {
   // Утро (макет 2): коротко — фраза, до трёх строк планов, задача и градусы пилюлями; письмо целиком — кнопкой и в ящике.
   const am = n.kind === "morning" ? morningParse(n.text) : null;
   if (am) {
     const buttons = [{ text: "Открыть день ←", run: plansTodayShow }, { text: "Всё письмо", run: () => say(ibShown(n), { label: noticeLabel(n), notice: n.id, ms: 20000 }) }];
-    return say(am.phrase, { label: noticeLabel(n), block: am.block, buttons, emotion, ms: 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+    return say(am.phrase, { label: noticeLabel(n), block: am.block, buttons: [...buttons, lessButton(n)].filter(Boolean), emotion, ms: 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
   }
   const buttons = startButtons(n);
+  const less = lessButton(n);
   const block = habitAskBlock(n);
   // Серия квадратиками — «(серия 5 🔥)» в тексте уже не нужна.
   const text = block ? ibShown(n).replace(/\s*\(серия \d+ 🔥\)/, "") : ibShown(n);
-  say(text, { label: noticeLabel(n), hero: poraHero(n), block, buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+  say(text, { label: noticeLabel(n), hero: poraHero(n), block, buttons: less ? [...buttons, less] : buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
 }
 /** Утреннее письмо (server/src/morning.ts morningText) → { phrase, block }: «Доброе утро! Сегодня 3 плана и 1 задача.», строки
  *  «10:00 Созвон» (до трёх, дальше «ещё N»), пилюли — первая задача на сегодня и погода «☁ +4°». Не похоже на утро — null. */

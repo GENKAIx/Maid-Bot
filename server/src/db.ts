@@ -922,6 +922,14 @@ CREATE INDEX IF NOT EXISTS memory_user ON memory (user_id, status);
   `
 ALTER TABLE drawings ADD COLUMN file TEXT NOT NULL DEFAULT '';
 `,
+  // Шаг 56: какие письма Рина присылает (04.12.2026, ревью И-01, решение 64). letters — «вид:режим» через запятую (letters.ts):
+  // off — не присылать, week — не чаще раза в 7 дней; вида нет в строке — как раньше (присылать). Игры и дождь — в своих полях
+  // (game_alerts, weather_rain), здесь только «игры раз в неделю». weather_morning — «Говорить о погоде утром» (первая фраза виджета
+  // после подъёма, desktop/renderer/weather.js): была настройкой ПК, теперь одна на все устройства в «Персонализации» (И-05).
+  `
+ALTER TABLE users ADD COLUMN letters TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN weather_morning INTEGER NOT NULL DEFAULT 1;
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1077,6 +1085,10 @@ export interface User {
   app_kinds: string;
   /** Экскурсия виджета пройдена (шаг 49): 1 — виджет больше не начинает её сам; повторить — трей или сайт «Виджет». */
   tour_seen: number;
+  /** Какие письма Рина присылает (шаг 56, letters.ts): «вид:off|week» через запятую; пусто — все как раньше. */
+  letters: string;
+  /** «Говорить о погоде утром» (шаг 56, виджет ПК weather.js): 1 — да (по умолчанию), 0 — нет. */
+  weather_morning: number;
   /** Платный доступ (шаг 27, access.ts): '' | friend | trial | paid | free. */
   plan: string;
   /** Конец пробы или оплаченного месяца (ISO); null — нет срока. */
@@ -1391,8 +1403,8 @@ export const ACCOUNT_ACTOR_TABLES = ["admin_log", "tariff_history"] as const;
  *  series:<план>:laid — по номеру плана (ниже, по строкам events): у первых хвост — день, «laid» не трогается. */
 // tgcopies — вопросы с кнопками в Telegram, ещё не решённые (bot.ts tidyCopies). pwask — вопрос /password «Выдать новый пароль?»
 // (password.ts), admincodes — счёт кодов и неверных попыток входа в админку (admin.ts, ревью Б-36), pwchanged — когда сменили пароль
-// (auth.ts setPassword: кнопки push до этого не действуют).
-export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", "persona-first", "tgcopies", "pwask", "admincodes", "pwchanged"] as const;
+// (auth.ts setPassword: кнопки push до этого не действуют). deskprefs — настройки виджета в учётной записи (deskprefs.ts, И-02).
+export const USER_KV_EXACT = ["album", "paylink", "widget", "cheer", "profile", "persona-first", "tgcopies", "pwask", "admincodes", "pwchanged", "deskprefs", "wxmorning"] as const;
 export const USER_KV_PREFIX = [
   "game", "subend", "backup", "rain", "late", "morning", "tomorrow", "evening", "escapes", "habitMinus", "patterns", "series", "youoffer", "wx:snow",
   // selfdel:<id>:… — кнопка «Удалить» в боте использована, письмо «скоро удалю» ушло (self-delete.ts).
@@ -1413,7 +1425,7 @@ export const USER_RESET = {
   name: "", persona: "strict", morning_time: "09:00", tomorrow_time: "20:00", evening_time: "22:00", event_lead_min: 60, game_alerts: 1,
   game_first_min: 120, game_every_min: 120, event_reminders: "", habit_first: "12:00", habit_last: "23:00", maid_hair: "red", maid_eyes: "violet",
   address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1, steps_goal: 10000, weight_goal: null, app_kinds: "",
-  tour_seen: 0, backup_every: "never", delete_at: null,
+  tour_seen: 0, backup_every: "never", delete_at: null, letters: "", weather_morning: 1,
 } as const satisfies Partial<Record<keyof User, string | number | null>>;
 export const USER_KEEP = [
   "id", "login", "password_hash", "chat_id", "tz", "created_at", "plan", "access_until", "tg_user_id", "sub_charge_id", "sub_canceled",
@@ -2552,6 +2564,10 @@ export class Store {
   }
   noticesAfter(userId: number, afterId: number, limit = 20): Promise<NoticeRow[]> {
     return this.all<NoticeRow>("SELECT * FROM notices WHERE user_id = ? AND id > ? ORDER BY id DESC LIMIT ?", userId, afterId, limit);
+  }
+  /** Когда ушло последнее письмо этого вида (ISO); не было — undefined. Для «раз в неделю» (letters.ts letterAllowed). */
+  async lastNoticeAt(userId: number, kind: string): Promise<string | undefined> {
+    return (await this.get<{ at: string | null }>("SELECT MAX(at) AS at FROM notices WHERE user_id = ? AND kind = ?", userId, kind))?.at ?? undefined;
   }
   async pruneNotices(userId: number, keep: number) {
     await this.run(

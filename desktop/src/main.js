@@ -5,12 +5,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, nativeImage, Notification, shell, safeStorage, powerMonitor, nativeTheme, session } = require("electron");
-const { addMissingGames, createTracker, foreground, localDay, MORE_GAMES, STEP_MS } = require("./activity.js");
+const { addMissingGames, createTracker, foreground, isSkipped, localDay, MORE_GAMES, STEP_MS } = require("./activity.js");
 const { iconKey, newIcons } = require("./icons.js");
 const { createUpdates } = require("./updates.js");
 const { createUsage, USAGE_EVERY_MS } = require("./usage.js");
 const { createCrashes, CRASH_EVERY_MS } = require("./crashes.js");
 const { QUICK_OPTS, hwndOf, nativeWin32, createQuickFocus } = require("./quickwin.js");
+const { createDeskPrefs, CHECK_MS: PREFS_CHECK_MS } = require("./deskprefs.js");
 
 // Сервер по умолчанию (23.11.2026): установленная программа сразу смотрит на настоящий сервер, в разработке — на свой.
 // Раньше у новой установки был localhost:3000, и вход из виджета (без поля адреса) всегда писал «Нет связи с сервером».
@@ -21,6 +22,8 @@ const SERVER_DEFAULT = "https://187-126-11-122.sslip.io";
 const SERVER_HOMES = [SERVER_DEFAULT];
 const guard = require("./guard.js");
 const DEV_SERVER = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i;
+/** «Не считать ближайший час» (меню значка, И-03): пауза учёта времени. */
+const PAUSE_MS = 60 * 60_000;
 const DEFAULTS = {
   server: app.isPackaged ? SERVER_DEFAULT : "http://localhost:3000",
   token: "",
@@ -163,6 +166,11 @@ function tidySettings() {
   // Пустая строка — сочетание выключено (очистили поле в окне настроек): так и остаётся, не к умолчанию.
   for (const k of Object.keys(DEFAULTS.keys)) if (typeof settings.keys[k] !== "string") settings.keys[k] = DEFAULTS.keys[k];
   if (!Array.isArray(settings.tracker.games) || settings.tracker.games.some((g) => typeof g !== "string")) settings.tracker.games = [...DEFAULTS.tracker.games];
+  // «Не считать» (список программ) и конец паузы учёта (И-03): не того типа — убрать; пауза дальше часа (правили руками) — час.
+  if (settings.tracker.skip !== undefined && !(Array.isArray(settings.tracker.skip) && settings.tracker.skip.every((g) => typeof g === "string"))) delete settings.tracker.skip;
+  const pu = settings.tracker.pauseUntil;
+  if (pu !== undefined && !Number.isFinite(pu)) delete settings.tracker.pauseUntil;
+  else if (pu > Date.now() + PAUSE_MS) settings.tracker.pauseUntil = Date.now() + PAUSE_MS;
   if (typeof settings.server !== "string") settings.server = DEFAULTS.server;
 }
 /** Учёт времени за ПК (решение 62, ревью Б-05): ответ на вопрос (tracker.consent) из файла. Нет ответа в файле — программа стояла до
@@ -322,6 +330,7 @@ function afterReread() {
   if (tray) refreshTray();
   registerKeys();
   startTracker(); // учёт — по прочитанному: файл был занят, и до него программа не считала и не спрашивала
+  armPause();
   if (widget && !widget.isDestroyed() && !drag) widget.setBounds(widgetBounds());
   broadcast("changed", null);
 }
@@ -1337,7 +1346,9 @@ function patrolWidget() {
   if (issue !== widgetIssue) {
     let fg = "";
     // Какая программа впереди — только если человек разрешил учёт времени (решение 62): без него программа окна не смотрит.
-    if (settings.tracker.enabled) try { fg = foreground()?.name ?? ""; } catch { /* не Windows или koffi не загрузился */ }
+    // На паузе учёта и у программы из «Не считать» (И-03) имени в журнале тоже нет.
+    if (settings.tracker.enabled && !trackerPaused()) try { fg = foreground()?.name ?? ""; } catch { /* не Windows или koffi не загрузился */ }
+    if (fg && isSkipped([fg], trackerSkip())) fg = "";
     maidLog(issue ? `виджет пропал: ${issue}` : `виджет снова виден (было: ${widgetIssue})`, fg && `· впереди ${fg}`);
     widgetIssue = issue;
   }
@@ -1421,6 +1432,7 @@ const hideQuick = () => quickFocus.close(quick);
 
 function refreshTray() {
   if (!tray) return;
+  tray.setToolTip(trackerPaused() ? `Горничная · время не считается до ${hhmm(Number(settings.tracker.pauseUntil))}` : "Горничная");
   tray.setContextMenu(Menu.buildFromTemplate(/** @type {Electron.MenuItemConstructorOptions[]} */ ([
     // Программа в тестовом аккаунте (settings:enter-test) — возврат в свой отсюда, даже если окно сайта не открывается.
     // Свой ключ не отложен (вошли в тестовый без своего входа) — честно «выйти из тестового», как в настройках и метке «ТЕСТ».
@@ -1431,6 +1443,10 @@ function refreshTray() {
     { label: widget ? "Скрыть виджет" : "Показать виджет", click: () => toggleWidget() },
     { label: `Взять/отпустить виджет (${settings.keys.grab.replace("Control", "Ctrl")})`, enabled: Boolean(widget), click: () => setGrab(!grabbed) },
     { label: "Экскурсия", enabled: Boolean(widget), click: () => widget?.webContents.send("tour") },
+    // Пауза учёта времени (И-03): идёт — видно до скольки, тот же пункт снимает раньше.
+    ...(settings.tracker.enabled ? [trackerPaused()
+      ? { label: `Время не считается до ${hhmm(Number(settings.tracker.pauseUntil))} — считать снова`, click: () => setPause(false) }
+      : { label: "Не считать ближайший час", click: () => setPause(true) }] : []),
     { type: "separator" },
     { label: "Запускать с Windows", type: "checkbox", checked: Boolean(settings.autostart), enabled: app.isPackaged,
       click: (it) => { settings.autostart = it.checked; saveSettings(); applyAutostart(); } },
@@ -1470,7 +1486,7 @@ async function trackOnce() {
     for (const d of days) {
       const day = counter.summary(d, settings.tracker.games);
       await api("POST", "/api/activity", day);
-      for (const x of [...day.apps, ...day.games]) names.push(x.name);
+      for (const x of [...day.apps, ...day.games]) if (!isSkipped([x.name], trackerSkip())) names.push(x.name);
     }
     trackerState = { last: new Date().toISOString(), error: null };
     sendIcons(names, days).catch((e) => console.warn("[icons]", e.message));
@@ -1490,6 +1506,61 @@ async function sendIcons(names, days) {
   settings.tracker.iconsSent = [...sent];
   saveSettings();
 }
+/** Как main заводит счётчик: папка дня, простой, «Не считать» и пауза — из настроек на каждом замере (правка встаёт сразу). */
+function trackerOptions() {
+  return {
+    dir: path.join(app.getPath("userData"), "activity"),
+    idle: () => ({ sec: powerMonitor.getSystemIdleTime(), locked: powerMonitor.getSystemIdleState(1) === "locked" }),
+    log: maidLog,
+    skip: trackerSkip,
+    paused: trackerPaused,
+  };
+}
+
+// --- «Не считать эту программу» и «Не считать ближайший час» (пачка 9 ревью, И-03, решение 64) ---
+// Список «Не считать» (tracker.skip) — в учётной записи (deskprefs.js, ключ skip): ставится на сайте в «Обзор → Компьютер», вернуть —
+// там же или в «Настройки → Программа». Исключённая программа с этой минуты не считается и её новое время не уходит на сервер;
+// прежние минуты остаются. Пауза — только этого ПК: конец паузы (tracker.pauseUntil, мс) в settings.json, переживает перезапуск;
+// кончилась — снимается сама (armPause), снять раньше — тот же пункт меню значка или кнопка на сайте.
+function trackerSkip() { return settings.tracker.skip ?? []; }
+function pauseLeft() { return Math.max(0, (Number(settings.tracker.pauseUntil) || 0) - Date.now()); }
+function trackerPaused() { return settings.tracker.enabled === true && pauseLeft() > 0; }
+let pauseTimer = null;
+/** Будильник на конец паузы; кончилась (и пока программа была закрыта) — убрать из файла, меню и сайту — как есть. */
+function armPause() {
+  clearTimeout(pauseTimer);
+  pauseTimer = null;
+  if (settings.tracker.pauseUntil === undefined) return;
+  const left = pauseLeft();
+  if (left > 0 && settings.tracker.enabled) { pauseTimer = setTimeout(armPause, left + 500); return; }
+  delete settings.tracker.pauseUntil;
+  saveSettings();
+  maidLog("учёт времени: пауза кончилась");
+  trackerChanged();
+}
+/** Поставить (on) или снять паузу на PAUSE_MS. Учёт выключен — паузы нет. Возвращает, записалось ли на диск. */
+function setPause(on) {
+  if (on && !settings.tracker.enabled) return true;
+  if (on) settings.tracker.pauseUntil = Date.now() + PAUSE_MS;
+  else delete settings.tracker.pauseUntil;
+  const saved = saveSettings();
+  maidLog(on ? "учёт времени: пауза на час" : "учёт времени: пауза снята");
+  armPause();
+  trackerChanged();
+  return saved;
+}
+const hhmm = (ms) => new Date(ms).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+/** Учёт для сайта («Настройки → Программа»): включён ли, ответ на вопрос, конец паузы. */
+function trackerView() {
+  return { enabled: Boolean(settings.tracker.enabled), consent: settings.tracker.consent ?? null, pauseUntil: trackerPaused() ? new Date(Number(settings.tracker.pauseUntil)).toISOString() : null };
+}
+/** Учёт или пауза поменялись: меню значка, окна перечитывают настройки, сайт в окне — своё. */
+function trackerChanged() {
+  refreshTray();
+  broadcast("changed", null);
+  if (mainWin && !mainWin.isDestroyed() && !mainWin.isLocal) mainWin.webContents.send("app:tracker", trackerView());
+}
+
 function startTracker() {
   clearInterval(trackerTimer);
   clearInterval(tickTimer);
@@ -1498,11 +1569,7 @@ function startTracker() {
   // Выключен «Отправлять время за ПК» или человек ещё не ответил на вопрос (consent "ask", решение 62) — и не считаем: ничего не
   // пишется даже на диск, окна не смотрятся.
   if (!settings.tracker.enabled) return;
-  counter ??= createTracker({
-    dir: path.join(app.getPath("userData"), "activity"),
-    idle: () => ({ sec: powerMonitor.getSystemIdleTime(), locked: powerMonitor.getSystemIdleState(1) === "locked" }),
-    log: maidLog,
-  });
+  counter ??= createTracker(trackerOptions());
   tickTimer = setInterval(() => counter.tick(), STEP_MS);
   saveTimer = setInterval(() => counter.save(), 60_000);
   trackerTimer = setInterval(trackOnce, 10 * 60_000);
@@ -1526,6 +1593,8 @@ ipcMain.handle("api", async (e, method, p, body, opts) => {
   if (opts !== undefined && opts !== null && typeof opts !== "object") throw new Error("неверный запрос");
   const out = await api(method, p, body, false, client, opts?.key ?? null);
   if (method !== "GET" && client !== "desktop" && !DATA_QUIET.test(String(p))) dataChanged(e.sender);
+  // Опрос виджета: номер правки настроек виджета в учётной записи (wp) — правили на другом ПК, взять (deskprefs.js).
+  if (method === "GET" && p === "/api/sync") deskPrefs.seen(out?.wp);
   return out;
 });
 /** Данные поменялись в окне from: остальные окна программы перечитывают (сайт — «app:data-changed», виджет — «data»). */
@@ -1713,6 +1782,7 @@ ipcMain.handle("settings:login", async (e, form) => {
     // Сайт в главном окне — с тем же входом сразу (иначе он остался бы на странице входа).
     siteUse(key);
     broadcast("changed", null);
+    deskPrefsSoon(); // настройки виджета этого аккаунта — с сервера (первый вход на новом ПК)
     // Прежний тестовый ключ — закрыть после того, как сайт получил новый (иначе его запросы с прежним ключом поймали бы 401).
     if (turned?.old) await dropKey(turned.oldBase, turned.old);
     else if (prev && !turned) await dropKey(prev.base, prev.key); // переход в тест — свой ключ отложен (testTurn), его не закрывать
@@ -1726,24 +1796,32 @@ ipcMain.handle("settings:set", (e, patch) => {
   delete patch.token;
   delete patch.homeTokenEnc;
   delete patch.testId;
+  delete patch.prefsSync; // сверка настроек с учётной записью — только deskprefs.js
   // Учёт времени (решение 62): галочка «Считать и отправлять время за ПК» — тоже ответ. Включили — «Да»; выключили после «Да» — «Нет».
   // Сохранили другое с невключённой галочкой — вопрос остаётся (это не ответ). Сам ответ окно не пишет — только так и tracker:consent.
   const tr = isObj(patch.tracker) ? { ...patch.tracker } : null;
   if (tr) {
     delete tr.consent;
+    delete tr.pauseUntil; // пауза — только меню значка и сайт (setPause)
     if (tr.enabled !== undefined) tr.enabled = tr.enabled === true;
     if (settings.tracker.consent !== undefined && tr.enabled === true) tr.consent = "yes";
     else if (settings.tracker.consent === "yes" && tr.enabled === false) tr.consent = "no";
     patch.tracker = tr;
   } else delete patch.tracker;
-  settings ={ ...settings, ...patch, widget: { ...settings.widget, ...patch.widget }, tracker: { ...settings.tracker, ...patch.tracker }, keys: { ...settings.keys, ...patch.keys } };
+  // Вид, клавиши, список игр поменялись — и в учётную запись (deskprefs.js).
+  deskPrefs.edit(() => { settings = { ...settings, ...patch, widget: { ...settings.widget, ...patch.widget }, tracker: { ...settings.tracker, ...patch.tracker }, keys: { ...settings.keys, ...patch.keys } }; });
   const saved = saveSettings(); // не вышло — настройки всё равно действуют, окну — saveError вместо «Сохранено»
   registerKeys();
   applyAutostart();
   refreshTray();
   widget?.webContents.send("opacity", settings.widget.opacity);
   if (patch.widget && "show" in patch.widget) toggleWidget(patch.widget.show);
-  if (patch.tracker) startTracker();
+  if (patch.tracker) {
+    if (!settings.tracker.enabled) delete settings.tracker.pauseUntil; // выключили учёт — паузы нет
+    startTracker();
+    armPause();
+    trackerChanged();
+  }
   broadcast("changed", null);
   return saved ? shown() : { ...shown(), saveError: SAVE_FAIL };
 });
@@ -1825,6 +1903,7 @@ function afterSwitch(key, to) {
   usage?.drop();
   crashes?.drop();
   saveSettings();
+  deskPrefsSoon(); // другой аккаунт — его настройки виджета
   refreshTray();
   if (key !== undefined) siteUse(key, to);
   broadcast("changed", null);
@@ -1981,6 +2060,7 @@ ipcMain.on("site-login:keep", (e, t) => {
     settings.token = t;
     loginStale = false;
     maidLog("вошли на сайте — это и вход программы");
+    deskPrefsSoon(); // настройки виджета этого аккаунта — с сервера
   } else {
     if (!settings.token && !tokenEnc) return;
     settings.token = "";
@@ -2030,6 +2110,54 @@ const WIDGET_PREFS = {
 // по пустому месту отличает их от этой (web/src/widgetprefs.ts shownChip).
 const widgetPrefs = () => ({ weatherChip: "off", ...Object.fromEntries(Object.keys(WIDGET_PREFS).filter((k) => k in settings.widget).map((k) => [k, settings.widget[k]])) });
 ipcMain.handle("app:widget-get", (e) => (fromApp(e) ? widgetPrefs() : null));
+// Настройки виджета в учётной записи (И-02, решение 64; deskprefs.js, каталог 05): вид, клавиши, список игр — с сервера и на сервер.
+/** Почему пришедшее с другого ПК сочетание здесь не взято (занято другой программой) — сайту в «Программе»; "" — всё взято. */
+let keysNote = "";
+/** Сочетания с сервера: занятое на этом ПК (или негодное) не ломает прежнее — остаётся прежнее, причина — в keysNote. */
+function takeKeys(next) {
+  const notes = [];
+  for (const k of ["quick", "grab"]) {
+    const key = next?.[k];
+    if (typeof key !== "string" || key === settings.keys[k]) continue;
+    const was = settings.keys[k];
+    const other = k === "quick" ? (next.grab ?? settings.keys.grab) : (next.quick ?? settings.keys.quick);
+    if (key && (!KEY_OK.test(key) || key === other)) { notes.push(key); continue; }
+    settings.keys = { ...settings.keys, [k]: key };
+    registerKeys();
+    if (key && !globalShortcut.isRegistered(key)) {
+      settings.keys = { ...settings.keys, [k]: was };
+      registerKeys();
+      notes.push(key);
+    }
+  }
+  keysNote = notes.length
+    ? `Сочетание ${notes.join(" и ")} пришло с другого компьютера, но здесь его занимает другая программа. Осталось прежнее.`
+    : "";
+  if (notes.length) maidLog("клавиши с сервера не взяты (заняты):", notes.join(", "));
+}
+const deskPrefs = createDeskPrefs({
+  settings: () => settings,
+  api: (method, p, body) => api(method, p, body),
+  save: saveSettings,
+  widgetOk: WIDGET_PREFS,
+  takeKeys,
+  // Пришло с другого ПК: виджет перерисовывается сразу, без перезапуска; меню значка — с новыми клавишами; сайт в окне перечитывает.
+  applied: (keys) => {
+    widget?.webContents.send("opacity", settings.widget.opacity);
+    widget?.webContents.send("prefs");
+    if (keys.includes("keys")) refreshTray();
+    if (mainWin && !mainWin.isDestroyed() && !mainWin.isLocal) mainWin.webContents.send("app:widget-prefs");
+    broadcast("changed", null);
+  },
+  log: maidLog,
+});
+/** Сверить настройки виджета с учётной записью через 3 с — после запуска или смены входа, когда вход и окна уже на месте (не
+ *  посреди перехода в тестовый аккаунт и обратно). Несколько просьб подряд — одна сверка. */
+let deskPrefsTimer = null;
+function deskPrefsSoon() {
+  clearTimeout(deskPrefsTimer);
+  deskPrefsTimer = setTimeout(() => { deskPrefsTimer = null; void deskPrefs.sync(); }, 3000);
+}
 let settingsUseAt = 0;
 ipcMain.handle("app:widget-set", (e, patch) => {
   if (!fromApp(e) || !patch || typeof patch !== "object") return null;
@@ -2039,7 +2167,7 @@ ipcMain.handle("app:widget-set", (e, patch) => {
   // В счёт — только настоящая правка и не чаще раза в минуту: ползунок шлёт значение на каждую клавишу (и то же — на Tab),
   // пять стрелок подряд — одна правка настроек.
   const changed = Object.entries(clean).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(settings.widget[k]));
-  settings.widget = { ...settings.widget, ...clean };
+  deskPrefs.edit(() => { settings.widget = { ...settings.widget, ...clean }; }); // вид и поведение — и в учётную запись
   saveSettings();
   if (changed && Date.now() - settingsUseAt > 60_000) {
     settingsUseAt = Date.now();
@@ -2100,7 +2228,7 @@ ipcMain.handle("app:titlebar", (e, look) => {
 // Общее (раньше — только в меню значка у часов): запуск с Windows и горячие клавиши.
 // Клавиша — строка Electron (Ctrl/Alt/Shift/Win + клавиша); занятая другой программой не сохраняется — возвращается ошибка.
 const KEY_OK = /^((Control|Alt|Shift|Super)\+){1,3}([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Tab|Enter)$|^F([1-9]|1[0-9]|2[0-4])$/;
-const general = () => ({ autostart: Boolean(settings.autostart), canAutostart: app.isPackaged, keys: { ...settings.keys } });
+const general = () => ({ autostart: Boolean(settings.autostart), canAutostart: app.isPackaged, keys: { ...settings.keys }, ...(keysNote ? { keysNote } : {}) });
 ipcMain.handle("app:general-get", (e) => (fromApp(e) ? general() : null));
 ipcMain.handle("app:general-set", (e, patch) => {
   if (!fromApp(e) || !patch || typeof patch !== "object") return null;
@@ -2122,6 +2250,8 @@ ipcMain.handle("app:general-set", (e, patch) => {
       registerKeys();
       return { ...general(), error: "Это сочетание уже занято другой программой — выберите другое." };
     }
+    keysNote = "";
+    deskPrefs.mark([`keys.${k}`]); // сочетание прижилось — и в учётную запись (только оно: не взятое с другого ПК — не затирает)
   }
   saveSettings();
   refreshTray();
@@ -2166,8 +2296,29 @@ ipcMain.handle("tracker:consent", (_e, answer) => {
   const saved = saveSettings();
   maidLog("учёт времени за ПК:", answer === "yes" ? "разрешили" : "отказались");
   startTracker();
-  broadcast("changed", null);
+  trackerChanged();
   return { consent: answer, enabled: answer === "yes", ...(saved ? {} : { saveError: SAVE_FAIL }) };
+});
+// Учёт времени на сайте, «Настройки → Программа» (пачка 9 ревью, И-03): только из главного окна со страницы сервера (fromApp).
+// Выключатель — тот же ответ на вопрос о согласии, что галочка в окне настроек (решение 62): включили — «Да», выключили — «Нет»;
+// ответ остаётся на этом ПК (settings.json), пишет его только main. Пока файл настроек не прочитан — не принимается (как tracker:consent).
+ipcMain.handle("app:tracker-get", (e) => (fromApp(e) ? trackerView() : null));
+ipcMain.handle("app:tracker-set", (e, patch) => {
+  if (!fromApp(e) || !isObj(patch)) return null;
+  if (settingsUnread) return { ...trackerView(), error: "Настройки программы ещё не прочитались. Попробуйте через минуту." };
+  let saved = true;
+  if (typeof patch.enabled === "boolean" && patch.enabled !== Boolean(settings.tracker.enabled)) {
+    settings.tracker = { ...settings.tracker, enabled: patch.enabled };
+    if (settings.tracker.consent !== undefined) settings.tracker.consent = patch.enabled ? "yes" : "no";
+    if (!patch.enabled) delete settings.tracker.pauseUntil;
+    saved = saveSettings();
+    maidLog("учёт времени за ПК (сайт):", patch.enabled ? "включили" : "выключили");
+    startTracker();
+    armPause();
+    trackerChanged();
+  }
+  if (typeof patch.pause === "boolean" && patch.pause !== trackerPaused()) saved = setPause(patch.pause) && saved;
+  return { ...trackerView(), ...(saved ? {} : { saveError: SAVE_FAIL }) };
 });
 // Сколько секунд человек не трогал мышь и клавиатуру (горничная засыпает, когда его нет; заблокированный экран — тоже нет).
 ipcMain.handle("idle", () => (powerMonitor.getSystemIdleState(1) === "locked" ? 86_400 : powerMonitor.getSystemIdleTime()));
@@ -2272,6 +2423,7 @@ app.whenReady().then(() => {
   if (!token() && !tokenEnc) showMain(true);
   else if (process.argv.includes("--show")) showMain();
   startTracker();
+  armPause(); // пауза «Не считать ближайший час» переживает перезапуск: кончилась, пока программа была закрыта, — снять
   // Тихая проверка обновления через минуту после запуска и раз в 6 часов: нашлось — пункт «Обновить до …» в меню значка.
   if (app.isPackaged) {
     setTimeout(() => void updates.check(), 60_000);
@@ -2279,6 +2431,10 @@ app.whenReady().then(() => {
   }
   watchWidget();
   setInterval(patrolWidget, 15_000);
+  // Настройки виджета из учётной записи (deskprefs.js): через 3 с после запуска, потом — по опросу виджета (/api/sync), а без
+  // виджета — раз в 5 минут.
+  deskPrefsSoon();
+  setInterval(() => deskPrefs.tick(), PREFS_CHECK_MS);
 });
 app.on("window-all-closed", (e) => e.preventDefault?.());
 // Выход: сначала последняя пачка счётчиков (не дольше USAGE_QUIT_MS, остаток — в файл), потом выход по-настоящему.

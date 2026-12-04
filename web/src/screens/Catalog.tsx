@@ -1,16 +1,18 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ApiError, get } from "../api";
 import { navigate } from "../router";
 
-// Каталог для разработки: главы — web/src/catalog/NN-имя.md, рисуются своим маленьким Markdown.
+// Справочник для разработки: главы — web/src/catalog/NN-имя.md, рисуются своим маленьким Markdown.
 // Кроме обычного: блоки ```flow (шаги «Название | описание») и ```maid (плитки анимаций), картинка ![…](maid:имя).
+// Только админу (ревью И-06, 04.12.2026): в сборку сайта главы не входят — экран берёт их с сервера, GET /api/admin/catalog
+// (админ и подтверждённый код, как остальная админка; server/src/catalog.ts). Не админу — 404, без кода — 403.
 
-const FILES = import.meta.glob("../catalog/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+export interface CatalogFile { name: string; text: string }
+export interface Chapter { slug: string; num: number; title: string; lead: string; body: string }
 
-interface Chapter { slug: string; num: number; title: string; lead: string; body: string }
-
-const CHAPTERS: Chapter[] = Object.entries(FILES)
-  .map(([path, raw]) => {
-    const name = path.split("/").pop()!.replace(/\.md$/, "");
+/** Файлы глав с сервера → главы по номеру: имя NN-slug, шапка --- title/lead ---. */
+export const toChapters = (files: CatalogFile[]): Chapter[] => files
+  .map(({ name, text: raw }) => {
     const [, num = "0", slug = name] = name.match(/^(\d+)-(.+)$/) ?? [];
     const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
     const meta: Record<string, string> = {};
@@ -166,9 +168,9 @@ function BlockView({ b, q }: { b: Block; q: string }) {
 
 interface Hit { chapter: Chapter; id: string; heading: string; snippet: string }
 
-function search(q: string): Hit[] {
+function search(q: string, chapters: Chapter[]): Hit[] {
   const hits: Hit[] = [];
-  for (const ch of CHAPTERS) {
+  for (const ch of chapters) {
     let id = "", heading = ch.title, text = ch.lead;
     const flush = () => {
       const at = text.toLowerCase().indexOf(q);
@@ -187,13 +189,41 @@ function search(q: string): Hit[] {
   return hits;
 }
 
+type Load = { chapters: Chapter[] } | { why: "loading" | "code" | "missing" | "error"; text?: string };
+
 export function Catalog({ chapter }: { chapter?: string }) {
+  const [load, setLoad] = useState<Load>({ why: "loading" });
+  useEffect(() => {
+    let alive = true;
+    get<{ chapters: CatalogFile[] }>("/api/admin/catalog")
+      .then((r) => alive && setLoad({ chapters: toChapters(r.chapters ?? []) }))
+      .catch((e) => alive && setLoad(
+        e instanceof ApiError && e.status === 404 ? { why: "missing" }
+          : e instanceof ApiError && e.status === 403 ? { why: "code" }
+            : { why: "error", text: e instanceof Error ? e.message : "" }));
+    return () => { alive = false; };
+  }, []);
+  if (!("chapters" in load)) {
+    return (
+      <div className="screen">
+        {load.why === "loading" ? <p className="muted">Загрузка…</p>
+          : load.why === "missing" ? <p className="muted">Такой страницы нет.</p>
+            : load.why === "code" ? <p className="muted">Справочник открывается после входа в админку по коду. <a href="/admin" onClick={(e) => { e.preventDefault(); navigate("/admin"); }}>Войти в админку</a></p>
+              : <p className="muted">Справочник не загрузился{load.text ? `: ${load.text}` : ""}.</p>}
+      </div>
+    );
+  }
+  if (!load.chapters.length) return <div className="screen"><p className="muted">Глав справочника на сервере нет.</p></div>;
+  return <Book chapters={load.chapters} chapter={chapter} />;
+}
+
+function Book({ chapters: CHAPTERS, chapter }: { chapters: Chapter[]; chapter?: string }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const ch = CHAPTERS.find((c) => c.slug === chapter) ?? CHAPTERS[0];
   const blocks = useMemo(() => parse(ch.body), [ch]);
   const toc = blocks.filter((b): b is Extract<Block, { t: "h" }> => b.t === "h" && b.level === 2);
-  const hits = useMemo(() => (q.length > 1 ? search(q) : []), [q]);
+  const hits = useMemo(() => (q.length > 1 ? search(q, CHAPTERS) : []), [q, CHAPTERS]);
 
   useEffect(() => {
     const id = decodeURIComponent(location.hash.slice(1));

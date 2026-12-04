@@ -1,6 +1,7 @@
 // Погода утром (21.11.2026): прогноз с сервера (GET /api/weather — Open-Meteo по городу из «Персонализации → О вас»,
 // фраза и задетый план выбирает server/src/weather.ts). Здесь — что видно в виджете:
-//   • первый ответ дня после подъёма (daySleep.wakeMin) — фраза о погоде вместо «С возвращением» (cfg.weatherMorning);
+//   • первый ответ дня после подъёма (daySleep.wakeMin) — фраза о погоде вместо «С возвращением» (wxMorningOn: с 04.12.2026
+//     настройка учётной записи weather_morning из «Рина → Персонализация», ревью И-05; у старого сервера — cfg.weatherMorning);
 //   • плашка «☂ +3°» в шапке под датой (рядом со значком праздников, решение 52) — нет (по умолчанию), до полудня или весь день
 //     (cfg.weatherChip); дата над ней — целиком;
 //   • сцена погоды (26.11.2026, по макету docs/review/погода-утром-2026-11-20.html, «Шесть утр», колонка «Новое») — только после
@@ -52,9 +53,27 @@ function wxDay(day) {
   return humanDay(day);
 }
 
+// «Погода утром» включена: данные дня несут weather_morning (одна на все устройства); старый сервер без поля — настройка этого ПК.
+function wxMorningOn() {
+  return typeof data?.weather_morning === "boolean" ? data.weather_morning : cfg.weatherMorning !== false;
+}
+// Перенос с прежней версии: на этом ПК «погоду утром» выключали, а в учётной записи она ещё включена — выключить там один раз
+// (флаг maid.wxMorningMoved). Включённую на ПК не переносим: на сервере и так включено по умолчанию. Шлём weather_morning_move:
+// сервер выключит, только если в учётной записи её ещё никто не трогал — выбор на сайте или перенос с другого ПК не перезаписывается.
+function wxMorningMove(d) {
+  if (typeof d?.weather_morning !== "boolean" || localStorage.getItem("maid.wxMorningMoved")) return;
+  const done = () => localStorage.setItem("maid.wxMorningMoved", "1");
+  if (cfg.weatherMorning !== false || !d.weather_morning) return done();
+  d.weather_morning = false; // уже сейчас молчит, не дожидаясь ответа
+  maid.api("POST", "/api/settings", { weather_morning_move: 0 }).then((r) => {
+    done();
+    if (typeof r?.weather_morning === "number") d.weather_morning = r.weather_morning !== 0; // сервер не взял — как в учётной записи
+  }, () => {});
+}
+
 // Пора сказать утреннюю фразу: включено, сегодня ещё не говорила, подъём уже был, а полдень с запасом — ещё нет.
 function wxGreetDue(now = new Date()) {
-  if (!cfg.weatherMorning || !wxNow || !data || wxNow.day !== data.day) return false;
+  if (!wxMorningOn() || !wxNow || !data || wxNow.day !== data.day) return false;
   if (!wxSaidDay) try { wxSaidDay = localStorage.getItem(WX_SAID_KEY) ?? "-"; } catch { wxSaidDay = "-"; }
   if (wxSaidDay === wxNow.day) return false;
   const m = now.getHours() * 60 + now.getMinutes();

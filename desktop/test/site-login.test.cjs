@@ -16,7 +16,8 @@ const closed = []; // ключи, закрытые на сервере (dropKey)
 const box = new Function(
   "ipcMain", "fromApp", "token", "settings", "maidLog", "saveSettings", "refreshTray", "broadcast", "usage", "crashes", "dropKey", "serverBase",
   // sitePending (main.js siteUse): программа сама сменила сайту ключ — здесь не меняла.
-  "let loginStale = false, tokenEnc = '', sitePending = false;" + code + "; return { get stale() { return loginStale; }, setEnc(v) { tokenEnc = v; } };",
+  // deskPrefsSoon — сверка настроек виджета с учётной записью после входа (deskprefs.js, test/stress/deskprefs.test.cjs): здесь пусто.
+  "let loginStale = false, tokenEnc = '', sitePending = false; const deskPrefsSoon = () => {};" + code + "; return { get stale() { return loginStale; }, setEnc(v) { tokenEnc = v; } };",
 )(
   { on: (name, fn) => (handlers[name] = fn) }, (e) => e.sender === app, () => settings.token, settings,
   (...a) => log.push(a.join(" ")), () => st.saved++, () => {}, (ch) => ch === "changed" && st.changed++,

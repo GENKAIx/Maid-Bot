@@ -2044,6 +2044,16 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .rina-day > p.muted { margin: 10px 0 0; }
 @media (max-width: 760px) { .rd-st { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .rd-intro .rd-h, .rd-intro .rd-night { transition: none; } }
+/* «Что Рина присылает» (RinaLetters.tsx, ревью И-01): строка — название и когда, справа выбор. Выключенное — приглушено. */
+.rl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rl-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: var(--panel-2); border-radius: 12px; padding: 8px 8px 8px 12px; }
+.rl-row .segment { background: var(--panel); }
+.rl-row .segment button { min-height: 36px; white-space: nowrap; }
+.rl-text { min-width: 0; flex: 1 1 200px; font-size: 13.5px; }
+.rl-text small { display: block; color: var(--muted); font-size: 11.5px; }
+.rl-row.off .rl-text b { color: var(--muted); }
+.rina-letters > p.muted { margin: 10px 0 0; }
+@media (max-width: 760px) { .rl-row .segment button { min-height: 44px; } }
 /* «Обзор → Шаги и спорт»: плитки «Вес» и «Шаги» (screens/BodyCards.tsx, макет v6 «d-body», 30.11.2026). */
 .bc-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 760px) { .bc-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -2112,3 +2122,20 @@ button.week-event:active, .plan-open:active { transform: none; }
   .net-off { padding: 6px 16px; }
   .screen-failed-actions button { min-height: 44px; }
 }
+/* Время за ПК в «Настройках» (И-03, screens/PcTracking.tsx): списки игр и «Не считаются» — под подписью, во всю ширину. */
+.pc-track-what { margin: -4px 0 4px; }
+.set-row.pc-track-list { flex-direction: column; align-items: stretch; }
+.pc-names { list-style: none; margin: 0; padding: 0; }
+.pc-names .chip { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; }
+.pc-names .chip button { padding: 2px; min-height: 0; border: 0; color: var(--muted); }
+.pc-add { display: flex; gap: 8px; }
+.pc-add input { flex: 1; min-width: 0; }
+.pc-skip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pc-skip-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pc-skip-list li span { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .pc-names .chip button { min-width: 44px; min-height: 44px; }
+  .pc-add button, .pc-skip-list button { min-height: 44px; }
+}
+/* «Обзор → Компьютер»: программа из «Не считать» — строка притушена, минуты — уже посчитанные (И-03). */
+.pc-apps li.pc-off .app-bar, .pc-apps li.pc-off .app-icon { opacity: .45; }

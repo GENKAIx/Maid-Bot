@@ -59,8 +59,11 @@ import { AnnounceError, announcementsView, createAnnouncement, deliverToWidget, 
 import { prognosisView } from "./prognosis.ts";
 import { healthRange, noteActive, noteHttp, serverLoad } from "./server-metrics.ts";
 import { bumpSync, SYNC_QUIET, syncOf } from "./sync.ts";
+import { DESK_PREFS_BODY_MAX, DeskPrefsBody, deskPrefsGet, deskPrefsRev, deskPrefsSet } from "./deskprefs.ts";
 import { copySettled } from "./settled.ts";
+import { LESS, LETTER_MODES, LETTERS, letterPatch, lettersOf, runLess, type LetterKind, type LetterMode } from "./letters.ts";
 import { OpenRouterBill, OpenRouterBillError } from "./openrouter-bill.ts";
+import { readCatalog } from "./catalog.ts";
 
 // HTTP: API для веб-приложения, десктопа и айфона (Bearer-ключ после входа логином и паролем или ключ из /token в боте)
 // и webhook Telegram.
@@ -210,6 +213,8 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     maid_eyes: u.maid_eyes,
     // Экскурсию виджета этот аккаунт уже видел (шаг 49): виджет сам её не начинает, даже на новом ПК.
     tour_seen: u.tour_seen === 1,
+    // «Говорить о погоде утром» (шаг 56, И-05): одна на все устройства, правится в «Персонализации»; виджет — weather.js.
+    weather_morning: u.weather_morning !== 0,
     // «О вас» (you.ts): как обращаться в готовых репликах виджета, подъём и отбой — для сна на ПК (одни на все компьютеры).
     call: addressWord(u),
     // wake — час (виджеты до 0.1.83 знают только его), wake_at — подъём с минутами «06:30» (с 20.11.2026).
@@ -439,8 +444,18 @@ export function createApi(deps: ApiDeps) {
     return r.text;
   }
 
-  /** Кнопка из уведомления (push): отметка привычки или «отложить» — то же, что callback в боте. */
-  async function runButton(u: User, data: string, all: string[]): Promise<string> {
+  /** Кнопка из уведомления (push): отметка привычки или «отложить» — то же, что callback в боте. Ответ — текст или текст
+   *  с кнопками (у «Реже такое» — «↩ Отменить»: push/act подписывает их и сервис-воркер показывает в ответном уведомлении). */
+  async function runButton(u: User, data: string, all: string[]): Promise<string | { text: string; buttons?: Button[] }> {
+    // «🔕 Не присылать» / «Раз в неделю» / «↩ Отменить» под письмом Рины (letters.ts, И-01) — то же, что в боте и в облачке виджета.
+    if (LESS.test(data)) {
+      try {
+        const r = await runLess(store, u, data);
+        return { text: r.text, buttons: r.buttons };
+      } catch (e) {
+        throw new HttpError(400, (e as Error).message);
+      }
+    }
     const HABIT = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):(done|skipped|later)$/;
     const habit = data.match(HABIT);
     // «⏰ Позже» из уведомления, показанного до 28.11.2026 (подпись живёт 36 ч): в push выбора времени нет — откладываем на те же
@@ -645,6 +660,8 @@ export function createApi(deps: ApiDeps) {
     }
     // Падения программы на ПК (этап 5, crashes.ts): по версиям, места, по дням (?days=, до 90). Только числа.
     if (m === "GET" && p === "/api/admin/crashes") return adminCrashes(store, days);
+    // Справочник для разработки (ревью И-06): главы web/src/catalog/NN-имя.md — только админу с кодом, в сборку сайта не входят.
+    if (m === "GET" && p === "/api/admin/catalog") return { chapters: await readCatalog() };
     // Поэтапный выпуск (этап 5, releases.ts): настройка, что в latest.yml, люди по версиям; POST — процент или пауза с причиной.
     // «Что нового» (26.11.2026): POST /api/admin/releases/notes { version, notes, reason } — пункты выпуска из истории.
     if (m === "GET" && p === "/api/admin/releases") return releasesView(store, await desktopYml(), new Date(), desktopNotes);
@@ -842,9 +859,12 @@ export function createApi(deps: ApiDeps) {
       if (a.issued < Number((await store.kvGet(pwChangedKey(a.userId))) ?? 0)) throw new HttpError(403, "кнопка устарела");
       const owner = await store.user(a.userId);
       if (!owner) throw new HttpError(404, "нет пользователя");
-      const text = await runButton(owner, a.data, a.all);
+      const r = await runButton(owner, a.data, a.all);
       countFeature(owner, "push", "push.act"); // кнопка сработала — тогда и в счёт
-      return { text };
+      if (typeof r === "string") return { text: r };
+      // Кнопки ответа («↩ Отменить» после «Реже такое»): тот же подписанный список, сервис-воркер покажет их в ответе (sw.js).
+      const buttons = r.buttons ?? [];
+      return { text: r.text, actions: buttons.slice(0, 2).map((b, i) => ({ action: String(i), title: b.text })), act: buttons.length ? deps.push.sign(owner.id, buttons) : "" };
     }
 
     const token = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
@@ -916,7 +936,11 @@ export function createApi(deps: ApiDeps) {
   /** Ручки /api после входа (route: вход проверен, номер запроса учтён). */
   async function routeAs(req: http.IncomingMessage, res: http.ServerResponse, { url, p, q, m, token, auth, u, client }: Ctx) {
     // Версия данных (sync.ts): сайт спрашивает её раз в несколько секунд и перечитывает экран, если правили где-то ещё.
-    if (m === "GET" && p === "/api/sync") return { v: syncOf(u.id) };
+    // wp — номер правки настроек виджета в учётной записи (deskprefs.ts): программа на ПК по нему подхватывает правку с другого ПК.
+    if (m === "GET" && p === "/api/sync") return { v: syncOf(u.id), wp: await deskPrefsRev(store, u.id) };
+    // Настройки виджета в учётной записи (И-02, решение 64): только известные ключи и типы, тело до DESK_PREFS_BODY_MAX.
+    if (m === "GET" && p === "/api/desktop/prefs") return deskPrefsGet(store, u.id);
+    if (m === "POST" && p === "/api/desktop/prefs") return deskPrefsSet(store, u.id, parseBody(DeskPrefsBody, await readJson(req, DESK_PREFS_BODY_MAX)));
     // Программа на ПК этой версии была у человека сегодня (crashes.ts desktop_days): база доли людей с падением по версии.
     if (client === "desktop") await noteDesktopDay(store, u, clientMeta(req.headers).version, new Date(), await knownDesktopVersion());
     if (p.startsWith("/api/admin/")) {
@@ -970,6 +994,8 @@ export function createApi(deps: ApiDeps) {
         ai_note: aiNote("site"),
         // Удалить аккаунт самому (self-delete.ts): владельцу и админам нельзя — сайт не показывает кнопку.
         can_delete: canSelfDelete(u),
+        // Что Рина присылает (letters.ts, И-01): режим каждого вида — on | week | off (в базе — строка users.letters и поля).
+        letters: lettersOf(u),
       };
     }
     // Подписка (billing.ts): ссылка на оплату в Telegram (сайт — window.open, программа — shell.openExternal) и отмена продления.
@@ -1087,17 +1113,35 @@ export function createApi(deps: ApiDeps) {
         tour_seen: z.coerce.number().int().min(0).max(1).optional(),
         // Копия записей в Telegram (шаг 53, backup.ts): никогда, раз в неделю (в ночь на понедельник), каждый день.
         backup_every: z.enum(BACKUP_EVERY, { message: "never, week или day" }).optional(),
+        // Что Рина присылает (letters.ts, И-01): только названные виды; «раз в неделю» — только там, где он есть (WEEKLY).
+        letters: z.partialRecord(z.enum(LETTERS), z.enum(LETTER_MODES as [LetterMode, ...LetterMode[]])).optional(),
+        // «Говорить о погоде утром» (шаг 56, И-05): первая фраза виджета после подъёма.
+        weather_morning: z.coerce.number().int().min(0).max(1).optional(),
+        // Перенос «погоды утром», выключенной на ПК прежней версии (weather.js wxMorningMove): выключает, только если в учётной
+        // записи её ещё никто не трогал (ни сайт, ни другой ПК) — иначе новый выбор на сайте не перезаписывается.
+        weather_morning_move: z.literal(0).optional(),
       }), await readJson(req));
       if (b.event_reminders !== undefined) b.event_reminders = remindText(b.event_reminders);
+      const { letters: lettersIn, weather_morning_move: wmMove, ...rest } = b;
+      const wmKey = `wxmorning:${u.id}`;
+      if (rest.weather_morning !== undefined) await store.kvSet(wmKey, "1");
+      else if (wmMove !== undefined && !(await store.kvGet(wmKey))) {
+        rest.weather_morning = 0;
+        await store.kvSet(wmKey, "1");
+      }
+      // Виды по одному поверх уже собранного: игры и дождь пишутся в свои поля (game_alerts, weather_rain).
+      let lu: User = { ...u, ...rest } as User;
+      for (const [k, mode] of Object.entries(lettersIn ?? {}) as [LetterKind, LetterMode][]) lu = { ...lu, ...letterPatch(lu, k, mode) };
+      const lp = lettersIn ? { letters: lu.letters, game_alerts: lu.game_alerts, weather_rain: lu.weather_rain } : {};
       if ((b.habit_last ?? u.habit_last) <= (b.habit_first ?? u.habit_first)) throw new HttpError(400, "второй вопрос про привычки — позже первого");
-      await store.updateUser(u.id, b);
+      await store.updateUser(u.id, { ...rest, ...lp });
       // Выбрали другой характер — счётчик первого запуска (onboarding.persona, feature-events.ts).
       if (b.persona !== undefined && b.persona !== u.persona) await countPersona(store, u, client);
       const fresh = (await store.user(u.id))!;
       // Сменили, когда напоминать, — напоминания о будущих планах перекладываются заново.
       if (["event_reminders", "event_lead_min", "morning_time"].some((k) => k in b && b[k as keyof typeof b] !== u[k as keyof User])) await replanEvents(fresh);
       const { password_hash: _, ...me } = fresh;
-      return me;
+      return { ...me, letters: lettersOf(fresh) };
     }
     // «Персонализация → О вас»: обращение, город, часовой пояс, подъём, отбой, день рождения, рост (you.ts).
     if (m === "GET" && p === "/api/you") return youView(store, u);
@@ -1127,6 +1171,15 @@ export function createApi(deps: ApiDeps) {
     if (m === "POST" && p === "/api/you/ask") {
       const b = parseBody(z.object({ field: z.string().max(20) }), await readJson(req));
       return { ok: await askShown(store, u, b.field) };
+    }
+    // «Реже такое» в облачке виджета (letters.ts, И-01): те же less:…, что кнопки в Telegram и push (runButton).
+    if (m === "POST" && p === "/api/letters/less") {
+      const b = parseBody(z.object({ data: z.string().max(64).regex(LESS, "неизвестная кнопка") }), await readJson(req));
+      try {
+        return await runLess(store, u, b.data);
+      } catch (e) {
+        throw new HttpError(400, (e as Error).message);
+      }
     }
     if (m === "POST" && p === "/api/you/button") {
       const b = parseBody(z.object({ data: z.string().max(64) }), await readJson(req));

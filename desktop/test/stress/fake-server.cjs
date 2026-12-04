@@ -159,12 +159,26 @@ function create() {
     notices: [],
     redirectTo: null,
     latency: () => 0,
+    prefs: {}, // настройки виджета в учётной записи: номер человека → { rev, at, prefs, revs }
     xp: 740, // опыт для полосы в шапке (как server/src/profile.ts): 5-й уровень, 190 из 200 — две задачи до 6-го
     counts: () => srv.log.reduce((m, r) => ((m[`${r.method} ${r.path}`] = (m[`${r.method} ${r.path}`] ?? 0) + 1), m), {}),
     reset(dataset = srv.dataset) { srv.dataset = dataset; srv.state = DATASETS[dataset](srv.now()); },
   };
   srv.reset();
 
+  /** Настройки виджета в учётной записи человека с ключом key (у тестового — свои). */
+  const prefsOf = (key) => {
+    const user = srv.sessions.find((x) => x.token === key)?.test ?? 1;
+    srv.prefs[user] ??= { rev: 0, at: null, prefs: {}, revs: {} };
+    return srv.prefs[user];
+  };
+  /** Правка настроек виджета «с другого ПК»: сразу на сервере, как POST с актуальным base. */
+  srv.prefsEdit = (prefs, user = 1) => {
+    const st = (srv.prefs[user] ??= { rev: 0, at: null, prefs: {}, revs: {} });
+    st.rev++;
+    st.at = new Date().toISOString();
+    for (const [k, v] of Object.entries(prefs)) { st.prefs[k] = v; st.revs[k] = st.rev; }
+  };
   const today = () => {
     const now = srv.now();
     return { day: dayKey(now), dates: [], done_today: [], diary: [], activity: [], far_fresh: [], gone_fresh: [], done_fresh: [], xp: xpLevel(srv.xp), ...srv.state };
@@ -337,7 +351,32 @@ ${req.method} ${p}${url.search} ${rk}`;
     // так что любая перемена srv.state (правка, /__ctl, сброс набора) — новая версия. srv.noSync — старый сервер без ручки (404).
     if (req.method === "GET" && p === "/api/sync") {
       if (srv.noSync) return finish(404, { error: "нет такого адреса" });
-      return finish(200, { v: `fake.${require("node:crypto").createHash("sha1").update(JSON.stringify(today())).digest("hex").slice(0, 12)}` });
+      return finish(200, { v: `fake.${require("node:crypto").createHash("sha1").update(JSON.stringify(today())).digest("hex").slice(0, 12)}`, ...(srv.noPrefs ? {} : { wp: prefsOf(key).rev }) });
+    }
+    // Настройки виджета в учётной записи (как server/src/deskprefs.ts): rev растёт с каждой принятой правкой; ключ, который меняли
+    // позже base, остаётся серверным (kept). srv.noPrefs — старый сервер без ручки (404).
+    if (p === "/api/desktop/prefs") {
+      if (srv.noPrefs) return finish(404, { error: "нет такого адреса" });
+      const st = prefsOf(key);
+      const user = srv.sessions.find((x) => x.token === key)?.test ?? 1;
+      if (req.method === "GET") return finish(200, { user, rev: st.rev, at: st.at, prefs: st.prefs });
+      if (!Number.isInteger(body?.base) || !body?.prefs || typeof body.prefs !== "object") return finish(400, { error: "неверный запрос" });
+      // srv.prefsReject(k, v) — значение, которого настоящий сервер не знает (zod): вся правка — 400, как там.
+      if (srv.prefsReject && Object.entries(body.prefs).some(([k, v]) => srv.prefsReject(k, v))) {
+        (srv.prefsRejected ??= []).push(body);
+        return finish(400, { error: "неверное значение" });
+      }
+      const applied = [], kept = [];
+      for (const [k, v] of Object.entries(body.prefs)) {
+        if ((st.revs[k] ?? 0) > (body.bases?.[k] ?? body.base)) { kept.push(k); continue; }
+        const val = k === "keys" || k === "sections" ? { ...st.prefs[k], ...v } : v;
+        if (JSON.stringify(val) === JSON.stringify(st.prefs[k])) continue;
+        st.prefs[k] = val;
+        applied.push(k);
+      }
+      if (applied.length) { st.rev++; st.at = new Date().toISOString(); for (const k of applied) st.revs[k] = st.rev; }
+      (srv.prefsPosts ??= []).push(body);
+      return finish(200, { user, rev: st.rev, at: st.at, prefs: st.prefs, kept });
     }
     if (req.method === "GET" && p === "/api/notices") {
       const after = Number(url.searchParams.get("after")) || 0;

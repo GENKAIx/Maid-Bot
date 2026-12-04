@@ -14,6 +14,7 @@ import { getTheme, setTheme, type Theme } from "../theme";
 import { track } from "../usage";
 import { UpdateCard } from "./Widget";
 import { PasswordSheet } from "./PasswordSheet";
+import { PcTracking } from "./PcTracking";
 import { passwordDoneText, sessionName } from "../password";
 
 // «Настройки → Программа» (27.11.2026, дизайн v2 — docs/design/дизайн-v2-2026-11-27.html, экран «Настройки»): слева оглавление,
@@ -41,7 +42,7 @@ interface Me {
 }
 interface PushInfo { key: string; subs: { endpoint: string; label: string; created_at: string; last_ok: string | null }[] }
 
-const GROUPS = [["tariff", "Тариф"], ["look", "Вид"], ["push", "Уведомления"], ["devices", "Вход и устройства"], ["data", "Ваши данные"], ["help", "Помощь"]] as const;
+const GROUPS = [["tariff", "Тариф"], ["look", "Вид"], ["push", "Уведомления"], ["devices", "Вход и устройства"], ["pc", "Время за ПК"], ["data", "Ваши данные"], ["help", "Помощь"]] as const;
 type GroupId = (typeof GROUPS)[number][0];
 
 /** Копия записей в Telegram (server/src/backup.ts BACKUP_EVERY): значение и подпись — как в боте (/backup). */
@@ -309,6 +310,11 @@ export function Settings({ version, onLogout }: { version?: number; onLogout: ()
               onDone={(closed) => { setPw(false); say({ text: passwordDoneText(closed) }); void load(); }} />
           )}
           <UpdateCard />
+        </Group>
+
+        {/* Учёт времени за ПК (И-03): выключатель этого ПК, пауза, список игр и «Не считаются» — screens/PcTracking.tsx. */}
+        <Group id="pc" title="Время за компьютером">
+          <PcTracking />
         </Group>
 
         <Group id="data" title="Ваши данные">

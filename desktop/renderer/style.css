@@ -608,6 +608,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions button { background: #f0eef5; color: var(--ink); border-color: #e4e1ec; padding: 4px 10px; font-size: 12px; }
 .bubble-actions button:hover { border-color: #c9c2da; }
 .bubble-actions button.ghost { margin-left: auto; background: transparent; border-color: transparent; }
+/* «Реже такое» под письмом Рины (widget.js lessButton, ревью И-01): тихая серая, на месте, не у правого края. */
+.bubble-actions button.ghost.less { margin-left: 0; color: #6f6888; text-decoration: underline; text-underline-offset: 2px; }
 /* Главная кнопка облачка — залитая тёмным вариантом акцента виджета (белый текст читается), остальные серые. */
 .bubble-actions button.main { background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; border-color: transparent; font-weight: 600; }
 .bubble-actions button.main:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); border-color: transparent; }

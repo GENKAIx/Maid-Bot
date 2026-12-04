@@ -34,6 +34,10 @@ const ctx = {
   maidLog: (...a) => log.push(a.filter(Boolean).join(" ")),
   reviveWidget: (why) => calls.push(`revive:${why}`),
   foreground: () => ({ name: "FortniteClient-Win64-Shipping" }),
+  // Пауза учёта и «Не считать» (И-03): как в main.js, по настройкам.
+  trackerPaused: () => ctx.settings.tracker.paused === true,
+  trackerSkip: () => ctx.settings.tracker.skip ?? [],
+  isSkipped: require("../src/activity.js").isSkipped,
   Date: { now: () => 1_000_000 },
   widgetAlive: 1_000_000 - 20_000,
   widgetDrawn: true,
@@ -101,6 +105,18 @@ try {
   state = { ...ok, visible: false };
   ctx.patrol();
   check(/окно спрятано/.test(log[0] ?? "") && !/Fortnite|впереди/.test(log[0] ?? "") && asked === 0, `без согласия на учёт в журнале имя программы: ${log}`);
+  // Пауза «Не считать ближайший час» и программа из «Не считать» (И-03) — имени в журнале тоже нет.
+  for (const [k, v] of [["paused", true], ["skip", ["fortniteclient-win64-shipping.exe"]]]) {
+    reset();
+    ctx.widgetIssue = "";
+    ctx.settings.tracker.enabled = true;
+    ctx.settings.tracker[k] = v;
+    asked = 0;
+    state = { ...ok, visible: false };
+    ctx.patrol();
+    check(/окно спрятано/.test(log[0] ?? "") && !/Fortnite|впереди/.test(log[0] ?? "") && (k === "skip" || asked === 0), `${k}: в журнале имя программы: ${log}`);
+    delete ctx.settings.tracker[k];
+  }
   ctx.foreground = fgWas;
   ctx.settings.tracker.enabled = true;
   // Виджет выключен в меню — сторож молчит.

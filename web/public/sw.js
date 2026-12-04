@@ -37,7 +37,14 @@ self.addEventListener("notificationclick", (e) => {
         body: JSON.stringify({ act: d.act, action: Number(e.action) }),
       })
         .then((r) => r.json().catch(() => ({})))
-        .then((r) => self.registration.showNotification("Горничная", { body: r.text || r.error || "Готово", tag: "maid-ack", icon: "/icon-180.png" }))
+        // Ответ может нести свои кнопки (после «Реже такое» — «↩ Отменить»): тот же подписанный список, тот же путь.
+        .then((r) => {
+          const acts = Array.isArray(r.actions) && r.act ? r.actions.map((a) => ({ action: a.action, title: a.title })) : [];
+          return self.registration.showNotification("Горничная", {
+            body: r.text || r.error || "Готово", tag: "maid-ack", icon: "/icon-180.png",
+            data: { url: "/", act: acts.length ? r.act : "", actions: acts }, actions: acts,
+          });
+        })
         .catch(() => self.registration.showNotification("Горничная", { body: "Нет связи с сервером", tag: "maid-ack", icon: "/icon-180.png" })),
     );
     return;

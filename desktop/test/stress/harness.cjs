@@ -20,9 +20,13 @@ function boot(opts = {}) {
 
   boot.lastError = null;
   const timers = new Set();
+  // После stop() main уже не заводит будильников: запрос, бывший в пути (повторы api, сверка настроек виджета — deskprefs.js),
+  // иначе заводил бы их заново и держал процесс проверки живым. Вместо будильника — пустой, который не срабатывает.
+  let stopped = false;
+  const dead = () => { const t = setTimeout(() => {}, 0); clearTimeout(t); return t; };
   const T = {
-    setTimeout: (f, ms, ...a) => { const t = setTimeout((...x) => { timers.delete(t); f(...x); }, ms, ...a); timers.add(t); return t; },
-    setInterval: (f, ms, ...a) => { const t = setInterval(f, ms, ...a); timers.add(t); return t; },
+    setTimeout: (f, ms, ...a) => { if (stopped) return dead(); const t = setTimeout((...x) => { timers.delete(t); f(...x); }, ms, ...a); timers.add(t); return t; },
+    setInterval: (f, ms, ...a) => { if (stopped) return dead(); const t = setInterval(f, ms, ...a); timers.add(t); return t; },
     clearTimeout: (t) => { timers.delete(t); clearTimeout(t); },
     clearInterval: (t) => { timers.delete(t); clearInterval(t); },
   };
@@ -224,6 +228,7 @@ function boot(opts = {}) {
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     /** Остановить всё, что main завёл (будильники), и стереть временную папку. */
     stop: () => {
+      stopped = true;
       for (const t of timers) { clearTimeout(t); clearInterval(t); }
       timers.clear();
       if (!opts.userData && !opts.keep) rmTemp(userData);

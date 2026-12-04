@@ -74,7 +74,7 @@ test("Н-17: прокси отвечает 502 все ~10 с — «нет свя
   srv.fault = { mode: "502" };
   const n = srv.log.length;
   assert.equal(await errOf(api("GET", "/api/today")), "нет связи с сервером");
-  assert.equal(srv.log.length - n, 5, "пять попыток");
+  assert.equal(srv.log.slice(n).filter((r) => r.path === "/api/today").length, 5, "пять попыток"); // свои запросы программы (настройки виджета) — не в счёт
   assert.match(h.log(), /нет связи с сервером: прокси 502/);
 });
 

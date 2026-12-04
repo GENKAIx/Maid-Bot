@@ -4,7 +4,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { addMissingGames, createTracker, foreground, localDay, siteOf } = require("../src/activity.js");
+const { addMissingGames, createTracker, foreground, isSkipped, localDay, siteOf } = require("../src/activity.js");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -135,6 +135,64 @@ try {
   const now = typeof addMissingGames === "function" ? addMissingGames(was) : was;
   check(now.some((g) => /^deadlock(\.exe)?$/i.test(g)) && now.filter((g) => /^hearthstone/i.test(g)).length === 1, `список игр не дополнен: ${now}`);
   check(was.length === 2 && now[0] === "dota2.exe", "сохранённый список испорчен");
+}
+// Пачка 9 ревью, И-03: «Не считать эту программу» и пауза «Не считать ближайший час». Исключённая программа с этой минуты не
+// считается (ни время, ни путь к значку — на диск не пишутся и в итог для сервера не идут), прежние минуты дня остаются; браузер в
+// списке — не считаются и его сайты. Пауза — время никому (и не «отошёл»); снялась — считает дальше.
+{
+  const d3 = fs.mkdtempSync(path.join(os.tmpdir(), "maid-act-s-"));
+  try {
+    const s3 = { t: new Date(2026, 11, 4, 14, 0, 0).getTime(), idle: 0, app: { name: "Secret", path: "C:\secret.exe" }, skip: [], paused: false };
+    const tr = createTracker({ dir: d3, now: () => s3.t, idle: () => ({ sec: s3.idle, locked: false }), fg: () => s3.app, skip: () => s3.skip, paused: () => s3.paused });
+    const go = (k) => { for (let i = 0; i < k; i++) { s3.t += 5000; tr.tick(); } };
+    const today = () => localDay(new Date(s3.t));
+    tr.tick();
+    go(24); // 2 мин — до исключения
+    s3.skip = ["secret.EXE"]; // имя как в списке программ, регистр и .exe не важны
+    go(120); // ещё 10 мин — не считаются
+    let sum = tr.summary(today());
+    check(sec(sum, "Secret") === 120, `исключённая: ${sec(sum, "Secret")} вместо прежних 120`);
+    check(sum.active_sec === 120, `время за ПК выросло за счёт исключённой: ${sum.active_sec}`);
+    // Новая программа, исключённая с самого начала: ни строки, ни пути к значку — ни в итоге, ни в файле дня.
+    s3.app = { name: "Hidden", path: "C:\hidden.exe" };
+    s3.skip = ["secret.exe", "Hidden"];
+    go(24);
+    tr.save();
+    const file = fs.readFileSync(path.join(d3, `${today()}.json`), "utf8");
+    check(!file.includes("Hidden") && !file.includes("hidden.exe"), `исключённая программа записана на диск: ${file}`);
+    sum = tr.summary(today());
+    check(![...sum.apps, ...sum.games].some((x) => x.name === "Hidden") && !sum.hours.some((x) => x.name === "Hidden"), "исключённая ушла бы на сервер");
+    // Простой копился у обычной программы, потом перешли в исключённую — простой своей программе, исключённой ничего.
+    s3.app = { name: "Code", path: "C:\code.exe" };
+    go(12); // 1 мин Code
+    s3.idle = 30;
+    go(6); // 30 с простоя в Code
+    s3.idle = 0;
+    s3.app = { name: "Hidden", path: "C:\hidden.exe" };
+    go(12);
+    check(sec(tr.summary(today()), "Code") === 90 && sec(tr.summary(today()), "Hidden") === 0, `простой перед исключённой: Code ${sec(tr.summary(today()), "Code")}`);
+    // Браузер в списке — и сайты в нём не считаются.
+    s3.skip = ["chrome"];
+    s3.app = { name: "chrome", path: "C:\chrome.exe", site: "YouTube" };
+    go(24);
+    check(sec(tr.summary(today()), "YouTube") === 0, "сайт в исключённом браузере посчитан");
+    // Вернули в счёт — считает снова.
+    s3.skip = [];
+    go(24);
+    check(sec(tr.summary(today()), "YouTube") === 120, "вернули в счёт — не считает");
+    // Пауза: время никому, «отошёл» тоже не растёт; снялась — считает дальше.
+    const afk = tr.summary(today()).afk_sec;
+    s3.app = { name: "Code", path: "C:\code.exe" };
+    s3.paused = true;
+    go(120);
+    check(sec(tr.summary(today()), "Code") === 90 && tr.summary(today()).afk_sec === afk, "пауза: время посчитано");
+    s3.paused = false;
+    go(12);
+    check(sec(tr.summary(today()), "Code") === 150, `после паузы: Code ${sec(tr.summary(today()), "Code")} вместо 150`);
+  } finally {
+    fs.rmSync(d3, { recursive: true, force: true });
+  }
+  check(isSkipped(["chrome", undefined], ["Chrome.exe"]) && !isSkipped(["Code"], []) && !isSkipped(["Code"], ["Codex"]), "isSkipped");
 }
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

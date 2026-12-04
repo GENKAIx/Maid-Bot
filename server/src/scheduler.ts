@@ -1,4 +1,5 @@
 import { BACKUP_AT, BACKUP_WINDOW_MIN } from "./backup.ts";
+import { letterAllowed, letterOf } from "./letters.ts";
 import type { EventRow, ReminderRow, Store, User } from "./db.ts";
 import { dueOn, habitLine, habitsDue, habitsOfDay, markClosed, markRefusal, timesOf } from "./habits.ts";
 import { asUser, errLine, type LlmCall } from "./llm.ts";
@@ -545,6 +546,7 @@ export class Scheduler {
     // Каждое письмо — своей отметкой (onceTry): не собралось — придёт следующим тактом, а уже ушедшее не повторится.
     if (this.due(u, u.morning_time, now)) {
       await guard("morning", this.onceTry(`morning:${u.id}:${today}`, async () => {
+        if (!(await letterAllowed(s, u, "morning", now))) return; // выключено — не собирать (модель не зовём)
         await this.say(u, now, await morningText(s, this.llmOf(u, now), u, today), "happy", undefined, "morning");
       }));
       // Даты (дни рождения) — после утра, раз в день; у каждой ещё своя отметка, так что повтор после сбоя не пришлёт их дважды.
@@ -569,6 +571,7 @@ export class Scheduler {
       await guard("evening", this.onceTry(`evening:${u.id}:${today}`, async () => {
         // Под итогом — вопрос голосом характера и оценка дня от 1 до 10. День уже оценён (звёздами в виджете или словами в чате) —
         // вместо вопроса его оценка и без кнопок.
+        if (!(await letterAllowed(s, u, "evening", now))) return; // выключено — не собирать
         const summary = await this.eveningText(u, today, now);
         const rated = await dayRating(s, u.id, today);
         if (rated === undefined) await this.say(u, now, `${summary}\n\n${persona(u.persona, u).rate}`, "proud", rateButtons(today), "evening");
@@ -591,7 +594,8 @@ export class Scheduler {
     }));
     // Закономерности в самочувствии: раз в день днём — предложить дебаф (добавится, только если человек согласится).
     const llm = this.llmOf(u, now);
-    if (llm && this.due(u, "13:00", now) && (await this.onceHere(`patterns:${u.id}:${today}`))) {
+    // Наблюдения выключены или «раз в неделю» уже было — модель не зовём и закономерностей не ищем (letters.ts).
+    if (llm && this.due(u, "13:00", now) && (await letterAllowed(s, u, "note", now)) && (await this.onceHere(`patterns:${u.id}:${today}`))) {
       try {
         for (const t of await findPatterns(s, llm, u, today)) await this.say(u, now, patternText(t, esc), "worried", traitButtons(t.id), "note");
       } catch (err) { console.error("[patterns]", u.id, errLine(err, { stack: true })); }
@@ -679,6 +683,9 @@ export class Scheduler {
   private async safeSend(u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) {
     // Замороженному аккаунту (admin-account.ts) горничная не пишет: ни напоминаний, ни утра, ни итога дня.
     if (u.frozen_at) return;
+    // Вид выключен или «раз в неделю», а такое уже было за 7 дней (letters.ts, И-01) — не шлём. Проверка здесь, в момент отправки:
+    // письмо, придержанное тихими часами или отложенное «Через 30 мин», тоже сверяется с тем, что выбрано сейчас.
+    if (!(await letterAllowed(this.store, u, letterOf(kind, text)).catch(() => true))) return;
     try {
       await this.send(u, text, emotion, buttons, kind);
     } catch (e) {

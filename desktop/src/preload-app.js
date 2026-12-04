@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Главное окно — сайт с сервера. Ему доступны только настройки виджета на этом ПК и общее — запуск с Windows, горячие клавиши (раздел «Виджет»): ни ключа, ни api, ни Node.
+// Главное окно — сайт с сервера. Ему доступны только настройки виджета на этом ПК и общее — запуск с Windows, горячие клавиши (раздел «Виджет»),
+// учёт времени этого ПК (выключатель и пауза, «Настройки → Программа»): ни ключа, ни api, ни Node.
 // main.js проверяет, что вызов пришёл из главного окна со страницы сервера из настроек.
 // Один вход на программу (main.js, site-login:*): сайт (localStorage «maid.token», web/src/api.ts) и виджет — с одним ключом.
 // Окно открылось — вход программы главнее: он кладётся сайту до того, как сайт его прочитает (preload выполняется раньше скриптов
@@ -55,6 +56,15 @@ contextBridge.exposeInMainWorld("maidDesktop", {
   soundTest: () => ipcRenderer.invoke("app:widget-sound-test"),
   // «Пройти экскурсию» (раздел «Виджет»): виджет показывается и начинает экскурсию → { ok } (main.js app:widget-tour).
   tour: () => ipcRenderer.invoke("app:widget-tour"),
+  // Учёт времени за ПК (И-03, сайт «Настройки → Программа»): { enabled, consent, pauseUntil }; включить — тот же ответ «Да», что
+  // в вопросе виджета (принимает main); pause — «Не считать ближайший час». onTracker — подписка, возвращает отписку.
+  tracker: () => ipcRenderer.invoke("app:tracker-get"),
+  saveTracker: (patch) => ipcRenderer.invoke("app:tracker-set", patch),
+  onTracker: (cb) => {
+    const fn = (_e, s) => cb(s);
+    ipcRenderer.on("app:tracker", fn);
+    return () => ipcRenderer.removeListener("app:tracker", fn);
+  },
   general: () => ipcRenderer.invoke("app:general-get"),
   saveGeneral: (patch) => ipcRenderer.invoke("app:general-set", patch),
   // Обновление программы с сервера (updates.js): состояние, проверить, обновить; onUpdate — подписка, возвращает отписку.
@@ -72,6 +82,12 @@ contextBridge.exposeInMainWorld("maidDesktop", {
     const fn = () => cb();
     ipcRenderer.on("app:data-changed", fn);
     return () => ipcRenderer.removeListener("app:data-changed", fn);
+  },
+  // Настройки виджета пришли из учётной записи (правили на другом ПК, main.js deskPrefs) — раздел «Виджет» перечитывает; отписка.
+  onWidgetPrefs: (cb) => {
+    const fn = () => cb();
+    ipcRenderer.on("app:widget-prefs", fn);
+    return () => ipcRenderer.removeListener("app:widget-prefs", fn);
   },
   onUpdate: (cb) => {
     const fn = (_e, s) => cb(s);

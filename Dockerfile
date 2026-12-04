@@ -48,6 +48,8 @@ COPY desktop/assets/fonts desktop/assets/fonts
 COPY desktop/assets/sounds desktop/assets/sounds
 COPY desktop/assets/star.png desktop/assets/star.png
 COPY --from=check /app/web/dist web/dist
+# Справочник для разработки (ревью И-06): главы не входят в сборку сайта — их отдаёт сервер только админу (server/src/catalog.ts).
+COPY web/src/catalog/*.md web/src/catalog/
 COPY deploy/entrypoint.sh /usr/local/bin/maid-entrypoint
 RUN chmod +x /usr/local/bin/maid-entrypoint
 ENV DB_FILE=/data/maid.sqlite WEB_DIR=/app/web/dist DESKTOP_DIR=/data/desktop PORT=3000
