@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Заглушка runuser для теста deploy/deploy.sh: в журнал, затем команда после «--» уже «не от root» (STUB_UID=1000).
+echo "runuser $*" >> "$STATE/calls.log"
+while [ "$1" != -- ]; do shift; done; shift
+STUB_UID=1000 exec "$@"

@@ -10,3 +10,6 @@ out/
 
 РЕЗЕРВ/
 .release-tree/
+
+# Адрес сервера и пользователь для скриптов владельца (образец — tools/server.local.example).
+tools/server.local

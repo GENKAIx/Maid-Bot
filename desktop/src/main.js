@@ -15,6 +15,11 @@ const { QUICK_OPTS, hwndOf, nativeWin32, createQuickFocus } = require("./quickwi
 // Сервер по умолчанию (23.11.2026): установленная программа сразу смотрит на настоящий сервер, в разработке — на свой.
 // Раньше у новой установки был localhost:3000, и вход из виджета (без поля адреса) всегда писал «Нет связи с сервером».
 const SERVER_DEFAULT = "https://187-126-11-122.sslip.io";
+// Свои адреса сервера (ревью 03.12.2026, Б-04): только на них (и с http://имя на https://имя того же хоста) программа переезжает сама,
+// когда сервер перенаправляет запрос, — guard.js moveOk. Свой домен (Б-02): дописать его сюда и выпустить программу до того, как
+// Caddy начнёт перенаправлять на него (docs/RENDER.md, «HTTPS»), иначе программы останутся на старом адресе.
+const SERVER_HOMES = [SERVER_DEFAULT];
+const guard = require("./guard.js");
 const DEV_SERVER = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i;
 const DEFAULTS = {
   server: app.isPackaged ? SERVER_DEFAULT : "http://localhost:3000",
@@ -367,14 +372,18 @@ const isSettingsPage = (wc) => {
 };
 
 /** Сервер перенаправил запрос на другой адрес https (http://IP → https://домен): новый адрес — иначе null.
- * При переходе на другой адрес fetch выбрасывает ключ из запроса, и сервер отвечал 401 — вход «устаревал» сразу после входа.
- * На http ключ не переносим: там он идёт открытым текстом. */
+ * Запросы с ключом и вход идут с redirect: "manual": переадресацию программа делает сама и только на свой адрес (guard.js moveOk:
+ * тот же хост, sslip.io того же IP или адрес из SERVER_HOMES; ревью Б-04). Раньше подходил любой https-адрес: один подменённый ответ
+ * уводил ключ и источник обновлений навсегда. На http ключ не переносим: там он идёт открытым текстом. */
 function movedTo(base, res) {
-  if (!res.redirected || !res.url) return null;
-  try {
-    const u = new URL(res.url);
-    return u.protocol === "https:" && u.origin !== base ? u.origin : null;
-  } catch { return null; }
+  const u = redirectOf(base, res);
+  return u && guard.moveOk(base, u.href, SERVER_HOMES) ? u.origin : null;
+}
+/** Куда сервер перенаправил запрос: ответ 3xx с Location — адрес (URL), иначе null. */
+function redirectOf(base, res) {
+  const loc = res.status >= 300 && res.status < 400 ? res.headers?.get?.("location") : null;
+  if (!loc) return null;
+  try { return new URL(loc, base); } catch { return null; }
 }
 
 /** Платный доступ (24.11.2026, server/src/access.ts): пробная неделя или подписка кончились — сервер отвечает 402 с текстом
@@ -437,7 +446,7 @@ async function api(method, p, body, moved = false, client = "desktop", key = nul
   for (let i = 0; ; i++) {
     let why;
     try {
-      res = await fetch(url, { ...opts, signal: AbortSignal.timeout(90_000) });
+      res = await fetch(url, { ...opts, redirect: "manual", signal: AbortSignal.timeout(90_000) });
       const text = await res.text();
       data = NOT_JSON;
       try { data = JSON.parse(text); } catch { /* не JSON */ }
@@ -455,13 +464,20 @@ async function api(method, p, body, moved = false, client = "desktop", key = nul
     }
     await new Promise((r) => setTimeout(r, API_RETRY_MS[i]));
   }
-  // Сервер переехал на https-адрес: запомнить его и повторить запрос уже с ключом (один раз, с тем же номером).
+  // Сервер переехал на свой https-адрес (movedTo): запомнить его и повторить запрос уже с ключом (один раз, с тем же номером).
   const to = movedTo(base, res);
   if (to && !moved) {
     maidLog("сервер переехал:", base, "→", to);
     settings.server = to;
     saveSettings();
     return api(method, p, body, true, client, rk);
+  }
+  // Перенаправил на чужой адрес (или второй раз подряд): туда не идём — ни ключа, ни тела запроса; адрес в настройках прежний.
+  // Для окна это «нет связи» (страница входа в Wi-Fi ведёт себя так же), подробности — в журнале.
+  const away = redirectOf(base, res);
+  if (away) {
+    maidLog("сервер перенаправил запрос на", away.origin, to ? "второй раз подряд" : "— чужой адрес: не перехожу, ключ туда не отправляю");
+    throw new Error("нет связи с сервером");
   }
   // Прокси не дождался ответа сервера (504): запрос мог дойти и выполниться — как истёкший срок.
   if (res.status === 504 && !ownError(data)) throw new Error("сервер не ответил");
@@ -599,11 +615,8 @@ function showMain(settingsOnly = false) {
     if (at.maximized) mainWin.maximize();
     for (const ev of ["move", "resize", "maximize", "unmaximize"]) mainWin.on(ev, rememberMainSoon);
     mainWin.removeMenu();
-    // Ссылки «в новом окне» (бот в Telegram и т. п.) — в браузере системы, а не новым окном программы.
-    mainWin.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//.test(url)) void shell.openExternal(url);
-      return { action: "deny" };
-    });
+    // Ссылки «в новом окне» (бот в Telegram и т. п.) — в браузере системы, а не новым окном программы; чужой адрес в самом окне не
+    // открывается — guardContents (у всех окон, web-contents-created).
     const win = mainWin;
     if (local) mainWin.loadFile(page("index.html"), { query: { tab: "settings" } });
     else {
@@ -611,16 +624,7 @@ function showMain(settingsOnly = false) {
       win.webContents.on("did-fail-load", (_e, code, desc, url) => {
         if (code === -3 || !url.startsWith(settings.server.replace(/\/$/, ""))) return; // -3: отменено (переход внутри)
         console.warn("главное окно:", code, desc);
-        // Окно спрятано (крестик), а сайт не открылся при повторе siteWait (сети нет, сервер недоступен целиком) — окно само не
-        // выскакивает: повторы стоят, сайт загрузится при следующем показе (refreshIfStale, siteFailed).
-        if (!win.isDestroyed() && !win.isVisible()) {
-          clearTimeout(win.retry?.timer);
-          win.retry = null;
-          win.siteFailed = url;
-          maidLog("главное окно спрятано, сайт не открылся:", desc || code, "— загружу при показе");
-          return;
-        }
-        showMain(true);
+        siteNotOpened(win, url, desc || code);
       });
       // Сервер ответил 5xx (502 от прокси, пока идёт выкладка) — did-fail-load нет, страница «загружена»: см. siteWait.
       win.webContents.on("did-navigate", (_e, url, code) => siteAnswered(win, url, code));
@@ -663,8 +667,83 @@ function showMain(settingsOnly = false) {
 // адрес снова (siteWait). Повторы кончились — «Сервер пока не отвечает» и кнопка «Повторить»; при следующем показе окна
 // refreshIfStale грузит сайт сам. Ответ сервера без ошибки сбрасывает счёт повторов.
 const SITE_RETRY_MS = [3000, 5000, 10000, 20000, 30000, 60000];
+// Сайт в главном окне не открылся (did-fail-load; переадресация сервера на чужой адрес — siteRedirectStopped): окно на виду — страница
+// настроек, как при недоступном сервере. Окно спрятано (крестик), а сайт не открылся при повторе siteWait (сети нет, сервер
+// недоступен целиком) — окно само не выскакивает: повторы стоят, сайт загрузится при следующем показе (refreshIfStale, siteFailed).
+function siteNotOpened(win, url, why) {
+  if (win.isDestroyed()) return;
+  if (!win.isVisible()) {
+    clearTimeout(win.retry?.timer);
+    win.retry = null;
+    win.siteFailed = url;
+    maidLog("главное окно спрятано, сайт не открылся:", why, "— загружу при показе");
+    return;
+  }
+  if (mainWin === win) showMain(true);
+}
+// Переадресацию сервера на чужой адрес guardContents отменил. Electron после такой отмены не шлёт ни did-fail-load, ни did-navigate
+// (только did-stop-loading; loadURL — ERR_FAILED, его глушит siteLoad): если сайт ещё не был открыт, окно оставалось пустым — без
+// меню, Ctrl+R и страницы настроек, и так же после перезапуска. Осталась прежняя страница сайта (переход внутри сайта, перезагрузка) —
+// всё как было; пусто или своя страница ожидания (siteWait) — сайт не открылся (siteNotOpened). Проверено на Electron 45.
+function siteRedirectStopped(win) {
+  if (win.isDestroyed() || mainWin !== win) return;
+  if (onServer(win.webContents.getURL())) return;
+  siteNotOpened(win, settings.server.replace(/\/$/, "") + "/", "сервер перенаправил на чужой адрес");
+}
 const siteLoad = (win, url) => { if (!win.isDestroyed()) win.loadURL(url).catch(() => {}); }; // сбой — did-fail-load
 const onServer = (url) => { try { return new URL(url).origin === serverBase(); } catch { return false; } };
+
+// --- окна держатся на своём (ревью 03.12.2026, Б-03; правила — guard.js) ---
+// Любое окно программы (главное, виджет, быстрая запись, вспышка, окно настроек) переходит только на свои страницы (renderer/), окно
+// сайта — ещё и на сайт своего сервера (и на его новый адрес, который принял бы movedTo). Чужой адрес в окне не открывается: у окна
+// сайта щелчок по ссылке (в том же или «в новом окне») и перетащенная в окно ссылка — в браузере системы (только http и https);
+// переадресация сервера, перетащенный файл и любые ссылки остальных окон (из виджета — не в браузер, widget-no-browser.test.cjs) —
+// никуда; строка в журнал. Адресной строки в окне нет: чужая страница выглядела бы как Горничная, и программа писала бы ей ключ
+// (siteUse). Разрешения (микрофон, уведомления…) — только своим страницам и сайту своего сервера: guardPermissions.
+const RENDERER_DIR = path.join(__dirname, "..", "renderer");
+const siteWin = (wc) => !!mainWin && !mainWin.isDestroyed() && !mainWin.isLocal && mainWin.webContents === wc;
+const navOk = (wc, url) => guard.navOk(url, { dir: RENDERER_DIR, base: serverBase(), site: siteWin(wc), homes: SERVER_HOMES });
+/** Адрес для журнала: только сервер (путь и параметры могут нести личное), у файла — просто «файл». */
+const whereOf = (url) => { try { const u = new URL(url); return u.protocol === "file:" ? "файл" : u.origin; } catch { return "?"; } };
+/** Ссылку окна сайта — в браузер системы: только http и https. Другие окна в браузер не открывают ничего. */
+function openOutside(wc, url) {
+  if (!siteWin(wc) || !guard.outsideOk(url)) return false;
+  shell.openExternal(url).catch((e) => maidLog("ссылка не открылась в браузере:", e?.message ?? e));
+  return true;
+}
+function guardContents(wc) {
+  const stop = (kind, open) => (e, url) => {
+    if (navOk(wc, url)) return false;
+    e.preventDefault();
+    const out = open && openOutside(wc, url);
+    maidLog(`окно: ${kind} на чужой адрес — не пускаю:`, whereOf(url), out ? "(открыт в браузере)" : "");
+    return true;
+  };
+  const go = stop("переход", true), back = stop("переадресация", false);
+  wc.on("will-navigate", go);
+  // Переадресация внутри рамки на странице (iframe) — дело страницы; держим только саму страницу окна. Окно сайта после отмены —
+  // siteRedirectStopped (иначе пустое окно, если сайт ещё не открывался).
+  wc.on("will-redirect", (e, url, _inPlace, isMainFrame) => {
+    if ((e?.isMainFrame ?? isMainFrame) === false || !back(e, url) || !siteWin(wc)) return;
+    const win = mainWin;
+    wc.once("did-stop-loading", () => siteRedirectStopped(win));
+  });
+  wc.on("will-attach-webview", (e) => e.preventDefault());
+  wc.setWindowOpenHandler(({ url }) => { openOutside(wc, url); return { action: "deny" }; });
+}
+app.on("web-contents-created", (_e, wc) => guardContents(wc));
+/** Адрес, который спрашивает разрешение: у запроса — полный адрес страницы или рамки; у своей страницы бывает только «file:///». */
+const permUrl = (wc, url) => (!url || url === "file:///" || url === "null" ? wc?.getURL?.() ?? "" : url);
+const permOk = (permission, url, media) => guard.permOk(permission, url, { dir: RENDERER_DIR, base: serverBase(), media });
+function guardPermissions(ses) {
+  ses.setPermissionRequestHandler((wc, permission, done, d) => {
+    const url = permUrl(wc, d?.requestingUrl);
+    const ok = permOk(permission, url, d?.mediaTypes ?? []);
+    if (!ok) maidLog("разрешение не дано:", permission, whereOf(url));
+    done(ok);
+  });
+  ses.setPermissionCheckHandler((wc, permission, origin, d) => permOk(permission, permUrl(wc, d?.requestingUrl || origin), d?.mediaType ? [d.mediaType] : []));
+}
 function siteAnswered(win, url, code) {
   if (!onServer(url)) return; // своя страница ожидания (file:)
   if (code >= 500) { win.siteBad = { url, code }; return; }
@@ -1470,16 +1549,25 @@ ipcMain.on("widget-ready", (e) => {
   }
 });
 /** Вход логином и паролем на сервере: ключ для программы (POST /api/login, как вход сайта). Ошибки — понятными словами. */
-async function loginOnServer(base, login, password, label) {
+async function loginOnServer(base, login, password, label, moved = false) {
   let res;
   try {
+    // redirect: "manual" — пароль уходит только на адрес, который программа приняла (movedTo), а не туда, куда перенаправили.
     res = await fetch(new URL("/api/login", base), {
-      method: "POST", headers: { "Content-Type": "application/json", ...maidHeaders() },
+      method: "POST", headers: { "Content-Type": "application/json", ...maidHeaders() }, redirect: "manual",
       body: JSON.stringify({ login, password, label }), signal: AbortSignal.timeout(30_000),
     });
   } catch (e) {
     maidLog("вход: нет связи с сервером:", e?.cause?.code ?? e?.cause?.message ?? e?.name ?? e?.message ?? e);
     throw new Error(e?.name === "TimeoutError" ? "Сервер не ответил. Проверьте адрес сервера и интернет." : "Нет связи с сервером. Проверьте адрес сервера и интернет.");
+  }
+  // Сервер на другом адресе: вписали http://IP — вход идёт на https-адрес, куда он перенаправил, и сохраняется он (origin).
+  const to = movedTo(base, res);
+  if (to && !moved) return loginOnServer(to, login, password, label, true);
+  const away = redirectOf(base, res);
+  if (away) {
+    maidLog("вход: сервер перенаправил на", away.origin, to ? "второй раз подряд" : "— чужой адрес: вход отменён");
+    throw new Error(`Сервер отправил вход на другой адрес: ${away.origin}. Программа входит только на свой сервер, поэтому вход отменён. Проверьте адрес сервера.`);
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) throw new Error("Неверный логин или пароль.");
@@ -1487,8 +1575,8 @@ async function loginOnServer(base, login, password, label) {
     maidLog("вход: сервер ответил", res.status);
     throw new Error(data.error ? `Сервер: ${data.error}` : `Сервер ответил ошибкой ${res.status}. Проверьте адрес сервера.`);
   }
-  // Адрес, на котором сервер в итоге ответил (вписали http://IP — сохраняется https-адрес, куда он перенаправил).
-  return { token: data.token, origin: movedTo(base, res) ?? base };
+  // Адрес, на котором сервер в итоге ответил (после переезда — новый).
+  return { token: data.token, origin: base };
 }
 // Вход в программу — из окна настроек (адрес, логин и пароль) или из виджета, когда вход устарел (адрес, логин и пароль;
 // пустой адрес в виджете — из настроек).
@@ -1567,6 +1655,12 @@ let sitePending = false;
 /** Сайт в главном окне — с этим ключом ("" — без входа): кладём ему localStorage «maid.token» и перезагружаем (или идём на to). */
 function siteUse(key, to) {
   if (!mainWin || mainWin.isDestroyed() || mainWin.isLocal) return;
+  // В окне не сайт своего сервера (страница ожидания, чужой адрес — Б-03): ключ туда не пишем, окно открывает свой сайт заново —
+  // новая страница возьмёт ключ сама (site-login:get).
+  if (!onServer(mainWin.webContents.getURL())) {
+    maidLog("сайт: в окне не страница своего сервера — ключ не пишу, открываю сайт заново");
+    return siteLoad(mainWin, settings.server.replace(/\/$/, "") + (to ?? "/"));
+  }
   const put = key ? `localStorage.setItem("maid.token", ${JSON.stringify(key)});` : `localStorage.removeItem("maid.token");`;
   sitePending = true;
   mainWin.webContents.executeJavaScript(`${put} ${to ? `location.assign(${JSON.stringify(to)})` : "location.reload()"};`).catch(() => { sitePending = false; });
@@ -2024,6 +2118,7 @@ if (!haveLock) { maidLog("уже запущена — эта копия закр
 app.on("second-instance", (_e, argv) => { maidLog("второй запуск:", argv.slice(1).filter((a) => a.startsWith("--")).join(" ")); showMain(); });
 app.whenReady().then(() => {
   if (!haveLock) return;
+  guardPermissions(session.defaultSession);
   app.setAppUserModelId("Горничная");
   loadSettings();
   tellSettingsNote();

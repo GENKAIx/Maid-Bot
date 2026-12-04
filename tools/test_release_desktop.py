@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -111,7 +112,7 @@ def make_asar(files: dict[str, bytes]) -> bytes:
     return struct.pack("<4I", 4, payload + 4, payload, len(js)) + js + b"\0" * pad + data
 
 
-def fake_build(desktop: Path, version: str, broken_js: str | None = None) -> None:
+def fake_build(desktop: Path, version: str, broken_js: str | None = None, fuses: dict | None = None, integrity: str | None = None) -> None:
     """Что кладёт electron-builder: установщик, latest.yml, win-unpacked с app.asar из src/ renderer/ assets/ и package.json."""
     pkg = json.loads((desktop / "package.json").read_text(encoding="utf-8"))
     dist = desktop / "dist"
@@ -123,7 +124,6 @@ def fake_build(desktop: Path, version: str, broken_js: str | None = None) -> Non
                                      f"path: {exe.name}\nsha512: {sha}\nreleaseDate: '2026-12-04T10:00:00.000Z'\n", encoding="utf-8")
     res = dist / "win-unpacked" / "resources"
     res.mkdir(parents=True, exist_ok=True)
-    (dist / "win-unpacked" / f"{pkg['build']['productName']}.exe").write_bytes(b"MZ")
     (res / "app-update.yml").write_text("provider: generic\n", encoding="utf-8")
     files = {"package.json": (desktop / "package.json").read_bytes()}
     for top in rd.PACKED:
@@ -135,6 +135,21 @@ def fake_build(desktop: Path, version: str, broken_js: str | None = None) -> Non
     if broken_js:
         files[broken_js] = b"function (\n"
     (res / "app.asar").write_bytes(make_asar(files))
+    # exe программы: предохранители (как ставит desktop/fuses.cjs) и отпечаток app.asar (как пишет electron-builder).
+    (dist / "win-unpacked" / f"{pkg['build']['productName']}.exe").write_bytes(
+        fake_exe(fuses, rd.asar_header_hash(res / "app.asar") if integrity is None else integrity))
+
+
+def fake_exe(fuses: dict | None = None, asar_hash: str | None = None) -> bytes:
+    """Похожее на Горничная.exe: метка предохранителей с 9 байтами (по умолчанию — как FUSES_WANT, остальные — как у Electron)
+    и ресурс INTEGRITY — JSON с отпечатком app.asar."""
+    want = dict(rd.FUSES_WANT if fuses is None else fuses)
+    on_by_default = ("RunAsNode", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments", "GrantFileProtocolExtraPrivileges", "WasmTrapHandlers")
+    wire = bytes([1, len(rd.FUSE_ORDER)]) + "".join("1" if want.get(n, n in on_by_default) else "0" for n in rd.FUSE_ORDER).encode()
+    out = b"MZ" + b"\0" * 64 + rd.FUSE_SENTINEL + wire + b"\0" * 64
+    if asar_hash:
+        out += json.dumps([{"file": "resources\\app.asar", "alg": "SHA256", "value": asar_hash}], separators=(",", ":")).encode() + b"PADDING"
+    return out
 
 
 PKG_TEXT = """{
@@ -196,6 +211,31 @@ class CheckBuild(unittest.TestCase):
         (self.desk / "dist" / "Gornichnaya-Setup-0.1.6.exe").write_bytes(b"MZ" + b"\1" * 98)
         bad = rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk)
         self.assertTrue(any("sha512 в latest.yml не от этого установщика" in x for x in bad), bad)
+        # Предохранители (Б-25): exe без них (electron-builder без afterPack), один не встал, отпечаток app.asar не от этого архива.
+        fake_build(self.desk, "0.1.6", fuses={})
+        bad = rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk)
+        self.assertTrue(any("предохранитель RunAsNode" in x and "нужен False" in x for x in bad), bad)
+        self.assertTrue(any("предохранитель OnlyLoadAppFromAsar" in x for x in bad), bad)
+        fake_build(self.desk, "0.1.6", fuses=dict(rd.FUSES_WANT, EnableCookieEncryption=False))
+        self.assertEqual([x for x in rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk) if "предохранител" in x],
+                         ["предохранитель EnableCookieEncryption в Горничная.exe: False, а нужен True (desktop/fuses.cjs не сработал?)"])
+        fake_build(self.desk, "0.1.6", integrity="0" * 64)
+        bad = rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk)
+        self.assertTrue(any("отпечаток app.asar в Горничная.exe не от этого app.asar" in x for x in bad), bad)
+        fake_build(self.desk, "0.1.6", integrity="")
+        bad = rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk)
+        self.assertTrue(any("нет отпечатка app.asar" in x for x in bad), bad)
+        (self.desk / "dist" / "win-unpacked" / "Горничная.exe").write_bytes(b"MZ")
+        self.assertTrue(any("не найдены предохранители" in x for x in rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk)))
+        # Выпуск-откат на код без desktop/fuses.cjs (старше Б-25): такой exe без предохранителей — не беда, остальное сверяется.
+        fake_build(self.desk, "0.1.6", fuses={})
+        self.assertFalse(rd.tag_has_fuses(self.desk))
+        self.assertEqual(rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk, fuses=False), [])
+        self.assertTrue(any("нет установщика" in x for x in rd.check_build(self.desk / "dist", "0.1.7", self.pkg, self.desk, fuses=False)))
+        (self.desk / "fuses.cjs").write_text("module.exports = async () => {};", encoding="utf-8")
+        self.assertTrue(rd.tag_has_fuses(self.desk))
+        (self.desk / "fuses.cjs").unlink()
+        fake_build(self.desk, "0.1.6")
         (self.desk / "dist" / "win-unpacked" / "resources" / "app.asar").write_bytes(b"garbage")
         self.assertTrue(any("app.asar не читается" in x for x in rd.check_build(self.desk / "dist", "0.1.6", self.pkg, self.desk)))
 
@@ -241,13 +281,70 @@ class KeepPrevious(unittest.TestCase):
         calls = []
         rd.sh = lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")
         try:
-            rd.upload(["a.exe", "latest.yml"])
+            rd.upload(["a.exe", "latest.yml"], (["-i", "k", "-o", "BatchMode=yes"], "maid@example.test"))
         finally:
             rd.sh = REAL_SH
+        self.assertEqual([c[0] for c in calls], ["ssh", "scp", "ssh"])
+        self.assertTrue(all("maid@example.test" in " ".join(c) for c in calls), calls)
+        self.assertIn("maid@example.test:/srv/desktop-release/", calls[1])
+        self.assertRegex(calls[0][-1], r"^rm -rf /srv/desktop-release && mkdir -p /srv/desktop-release && "
+                                       r"\{ chown --reference=/srv /srv/desktop-release 2>/dev/null \|\| true; \}$")
         last = calls[-1][-1]
         self.assertNotIn("rm -rf /data/desktop ", last, "прошлый установщик больше не стирается целиком")
         self.assertIn(f"docker compose cp {rd.REMOTE}/. maid:{rd.SERVED}/", last)
         self.assertIn(rd.keep_prev_script(), last)
+
+
+class ServerTarget(unittest.TestCase):
+    """Б-14, Б-15: адрес, пользователь и ключ — из tools/server.local или переменных окружения, не из git."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = rd.ROOT
+        rd.ROOT = Path(self.tmp.name)
+        (rd.ROOT / "tools").mkdir()
+
+    def tearDown(self):
+        rd.ROOT = self.saved
+        self.tmp.cleanup()
+
+    def conf(self, text: str) -> None:
+        (rd.ROOT / "tools" / "server.local").write_text(text, encoding="utf-8")
+
+    def test_file_defaults_and_env_wins(self):
+        self.conf("# пояснение\nMAID_SSH_HOST=example.test\n")
+        opts, host = rd.server_target({})
+        self.assertEqual(host, "root@example.test", "пользователь по умолчанию — root, как было")
+        self.assertEqual(opts[:2], ["-i", str(Path.home() / ".ssh" / "maid_vps")])
+        self.assertIn("BatchMode=yes", opts)
+        self.conf('\ufeffMAID_SSH_HOST="example.test"\nMAID_SSH_USER=maid\nMAID_SSH_KEY=~/keys/deploy\n')
+        opts, host = rd.server_target({})
+        self.assertEqual(host, "maid@example.test")
+        self.assertEqual(opts[1], str(Path.home() / "keys" / "deploy"))
+        _, host = rd.server_target({"MAID_SSH_HOST": "10.0.0.5", "MAID_SSH_USER": "deploy"})
+        self.assertEqual(host, "deploy@10.0.0.5", "переменные окружения важнее файла")
+
+    def test_no_address_clear_error(self):
+        for text in [None, "MAID_SSH_HOST=\nMAID_SSH_USER=root\n"]:
+            if text is not None:
+                self.conf(text)
+            with self.assertRaises(SystemExit) as e:
+                rd.server_target({})
+            self.assertIn("Впишите адрес сервера в tools/server.local", str(e.exception.code))
+
+    def test_bad_values(self):
+        for env, word in [({"MAID_SSH_HOST": "root@example.test"}, "не похож на IP"),
+                          ({"MAID_SSH_HOST": "example.test; rm -rf /"}, "не похож на IP"),
+                          ({"MAID_SSH_HOST": "example.test", "MAID_SSH_USER": "Root Admin"}, "не похож на имя")]:
+            with self.assertRaises(SystemExit) as e:
+                rd.server_target(env)
+            self.assertIn(word, str(e.exception.code))
+
+    def test_no_address_in_git_files(self):
+        """Сам скрипт адреса и root@ больше не содержит (Б-15)."""
+        src = (HERE / "release-desktop.py").read_text(encoding="utf-8")
+        self.assertNotRegex(src, r"root@\d")
+        self.assertNotRegex(src, r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 
 
 class FakeShell:
@@ -312,6 +409,9 @@ class ReleaseFlow(unittest.TestCase):
         make_desktop(self.root, "0.1.5")
         self.saved = {k: getattr(rd, k) for k in ("ROOT", "DESKTOP", "PKG", "MIN_EXE_BYTES", "sh")}
         rd.ROOT, rd.DESKTOP, rd.PKG, rd.MIN_EXE_BYTES = self.root, self.root / "desktop", self.root / "desktop" / "package.json", 10
+        (self.root / "tools").mkdir()
+        (self.root / "tools" / "server.local").write_text("MAID_SSH_HOST=example.test\nMAID_SSH_USER=maid\n", encoding="utf-8")
+        self.env = {k: os.environ.pop(k) for k in rd.SSH_KEYS if k in os.environ}  # настройка этого ПК не мешает тесту
         dep = self.root / "node_modules" / "electron-updater"  # установлено сейчас
         dep.mkdir(parents=True)
         (dep / "package.json").write_text('{"name": "electron-updater", "version": "6.8.11"}', encoding="utf-8")
@@ -319,6 +419,7 @@ class ReleaseFlow(unittest.TestCase):
     def tearDown(self):
         for k, v in self.saved.items():
             setattr(rd, k, v)
+        os.environ.update(self.env)
         self.tmp.cleanup()
 
     def run_main(self, argv, **kw) -> FakeShell:
@@ -337,6 +438,7 @@ class ReleaseFlow(unittest.TestCase):
         order = [f.find(x)[0] for x in ["status --porcelain", "rev-parse", "desktop/test/*.test.cjs", "desktop/test/stress/*.test.cjs",
                                          "npx electron-builder", "ssh", "scp", "docker compose", "git commit", "git tag"]]
         self.assertEqual(order, sorted(order), f.calls)
+        self.assertTrue(all("maid@example.test" in f.calls[i][0] for i in f.find("ssh") + f.find("scp")), "адрес — из tools/server.local")
         # До сборки — и тесты сайта и сервера, что читают файлы desktop/renderer (ревью пачки 3), у каждого теста предел.
         web, server = f.calls[f.find("test/*.test.ts")[0]], f.calls[f.find("test/look.test.ts")[0]]
         self.assertEqual((web[1], server[1]), (str(self.root / "web"), str(self.root / "server")))
@@ -403,6 +505,16 @@ class ReleaseFlow(unittest.TestCase):
             self.assertFalse(f.has(x), x)
         self.assertEqual(self.version(), "0.1.6", "номер сборки у себя остаётся")
         self.assertIn("незакоммиченного", self.out.getvalue())
+
+    def test_no_server_address_stops_before_tests(self):
+        (self.root / "tools" / "server.local").unlink()
+        with self.assertRaises(SystemExit) as e:
+            self.run_main(["--notes", "раз"])
+        self.assertIn("Впишите адрес сервера в tools/server.local", str(e.exception.code))
+        self.assertFalse(rd.sh.has("node --test"), "до тестов и сборки")
+        self.assertEqual(self.version(), "0.1.5")
+        f = self.run_main(["--no-upload", "--skip-tests"])  # сборка у себя адреса не требует
+        self.assertTrue(f.has("electron-builder"))
 
     def test_precheck_changes_nothing(self):
         f = self.run_main(["--precheck"])

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Поднять базу горничной из снимка (snapshots/maid-ГГГГ-ММ-ДД.sqlite или копии с ПК — deploy/pull-backup.ps1).
-# Запускать на сервере от root: bash /srv/maid/deploy/restore.sh /путь/к/снимку.sqlite
+# Запускать на сервере от root или пользователя выкладки (deploy/harden-ssh.sh): bash /srv/maid/deploy/restore.sh /путь/к/снимку.sqlite
 # Копия, что уже лежит в томе базы (копии «перед выкладкой» и «перед обновлением схемы», ночные), — путём внутри контейнера:
 #   bash /srv/maid/deploy/restore.sh /data/snapshots/pre-deploy-….sqlite   (так её поднимает откат в deploy/deploy.sh)
 # Текущая база не удаляется: остаётся рядом как maid.sqlite.before-restore-<время>.

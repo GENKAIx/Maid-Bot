@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Заглушка usermod для теста deploy/harden-ssh.sh (prepare): только в журнал.
+echo "usermod $*" >> "$STATE/calls.log"
+exit 0

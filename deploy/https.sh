@@ -2,9 +2,12 @@
 # Включить HTTPS без покупки домена: имя <ip-через-дефисы>.sslip.io само указывает на этот IP, Caddy выпускает сертификат
 # (Let's Encrypt, при отказе — ZeroSSL). Старый адрес http://<ip> больше не обслуживается: Caddy перенаправляет его на https
 # (ключ и дневник по нему открытым текстом не ходят; окно настроек программы на ПК предупреждает о таком адресе).
-# Запускать на сервере от root: bash /srv/maid/deploy/https.sh
+# Запускать на сервере от root или пользователя выкладки (deploy/harden-ssh.sh): bash /srv/maid/deploy/https.sh
 set -euo pipefail
 cd /srv
+# Б-14: /srv — пользователя выкладки (harden-ssh.sh prepare) — от root работаем его именем, чтобы не оставить в /srv файлы root.
+OWNER="$(stat -c %U maid 2>/dev/null || echo root)"
+if [ "$(id -u)" = 0 ] && [ "$OWNER" != root ] && id "$OWNER" >/dev/null 2>&1; then exec runuser -u "$OWNER" -- bash "$0" "$@"; fi
 IP="$(curl -fsS4 https://api.ipify.org)"
 HOST="${IP//./-}.sslip.io"
 touch .env

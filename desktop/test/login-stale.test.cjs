@@ -1,6 +1,7 @@
 // Проверка «вход устарел» (main.js: api) на маленьком http-сервере — без Electron: сервер не принял ключ (401) —
 // ошибка «вход устарел — войдите снова» (а не «нет связи»), признак loginStale и одна запись в журнале; ключ снова принят — признак снят;
-// сервер перенаправил на https-адрес — адрес в настройках меняется и запрос повторяется с ключом (один раз), на http — нет.
+// сервер перенаправил (308) на свой https-адрес (тот же хост или адрес из списка SERVER_HOMES — guard.js moveOk) — адрес в настройках
+// меняется и запрос повторяется с ключом (один раз); на чужой адрес и на http — нет: «нет связи с сервером», запрос туда не уходит (Б-04).
 const fs = require("fs");
 const http = require("http");
 const src = fs.readFileSync(process.argv[2] ?? require("path").join(__dirname, "../src/main.js"), "utf8");
@@ -23,9 +24,9 @@ server.listen(0, "127.0.0.1", async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   const settings = { token: "good", server: base };
   let saved = 0;
-  const A = new Function("settings", "token", "tokenEnc", "serverBase", "maidLog", "saveSettings", "app",
+  const A = new Function("settings", "token", "tokenEnc", "serverBase", "maidLog", "saveSettings", "app", "guard", "SERVER_HOMES",
     code + "; return { api, stale: () => loginStale };")(settings, () => settings.token, "", () => new URL(settings.server).origin, (...a) => log.push(a.join(" ")), () => saved++,
-    { getVersion: () => "0.1.89" });
+    { getVersion: () => "0.1.89" }, require("../src/guard.js"), ["https://maid.example"]);
   const errOf = (p) => p.then(() => "", (e) => e.message);
   try {
     check(!A.stale(), "сначала признака нет");
@@ -43,32 +44,46 @@ server.listen(0, "127.0.0.1", async () => {
     await A.api("GET", "/api/today", undefined, false, "widget");
     check(hdrs.at(-1).client === "widget", `окно виджета: X-Maid-Client ${hdrs.at(-1).client}`);
 
-    // Переадресация на https (http://IP → https://домен): fetch подменён — ответ «перенаправлен, 401 без ключа», потом 200 с ключом.
+    // Переадресация (как Caddy: 308 и Location; запросы идут с redirect: "manual"). fetch подменён: настоящий https в тесте не поднять.
     const realFetch = globalThis.fetch;
     const seen = [];
+    const moved = (to) => ({ status: 308, ok: false, redirected: false, headers: new Headers({ location: to }), text: async () => "" });
+    const ok = (day) => ({ status: 200, ok: true, redirected: false, headers: new Headers(), text: async () => JSON.stringify({ day }) });
     try {
+      // Тот же хост: http://10.0.0.1 → https://10.0.0.1 — переезд и повтор с ключом.
       settings.server = "http://10.0.0.1";
       globalThis.fetch = async (url, o) => {
-        seen.push(`${url} ${o.headers.Authorization}`);
-        if (String(url).startsWith("http://10.0.0.1")) return { redirected: true, url: "https://maid.example/api/today", status: 401, ok: false, text: async () => "{}" };
-        return { redirected: false, url: String(url), status: 200, ok: true, text: async () => JSON.stringify({ day: "moved" }) };
+        seen.push(`${url} ${o.headers.Authorization} ${o.redirect}`);
+        return String(url).startsWith("http://10.0.0.1") ? moved("https://10.0.0.1/api/today") : ok("moved");
       };
       const m = await A.api("GET", "/api/today");
       check(m.day === "moved", "https-переадресация: запрос не повторён");
-      check(settings.server === "https://maid.example" && saved === 1, `https-переадресация: адрес ${settings.server}, сохранений ${saved}`);
-      check(seen[1] === "https://maid.example/api/today Bearer good", `https-переадресация: повтор без ключа (${seen})`);
-      check(log.some((l) => l.includes("сервер переехал: http://10.0.0.1 → https://maid.example")), "https-переадресация: нет записи в журнале");
-      // На http ключ не переносится: адрес прежний, 401 — «вход устарел».
+      check(settings.server === "https://10.0.0.1" && saved === 1, `https-переадресация: адрес ${settings.server}, сохранений ${saved}`);
+      check(seen[0].endsWith(" manual"), `запрос не с redirect: manual (${seen[0]})`);
+      check(seen[1] === "https://10.0.0.1/api/today Bearer good manual", `https-переадресация: повтор без ключа (${seen})`);
+      check(log.some((l) => l.includes("сервер переехал: http://10.0.0.1 → https://10.0.0.1")), "https-переадресация: нет записи в журнале");
+      // Свой адрес из списка (будущий свой домен, Б-02): с https тоже можно.
+      settings.server = "https://old.example";
+      seen.length = 0;
+      globalThis.fetch = async (url, o) => { seen.push(`${url} ${o.headers.Authorization}`); return String(url).startsWith("https://old.example") ? moved("https://maid.example/api/today") : ok("home"); };
+      check((await A.api("GET", "/api/today")).day === "home" && settings.server === "https://maid.example", `свой адрес из списка: ${settings.server}`);
+      // Чужой https-адрес, http, переадресация по кругу: туда не идём, адрес прежний, «нет связи с сервером», строка в журнал.
+      for (const [from, to, why] of [["http://10.0.0.1", "https://other.example/api/today", "чужой https"], ["https://maid.example", "https://evil.example/api/today", "с https на чужой"],
+        ["http://10.0.0.1", "http://other.example/api/today", "на http"]]) {
+        settings.server = from;
+        seen.length = 0;
+        globalThis.fetch = async (url, o) => { seen.push(`${url} ${o.headers.Authorization}`); return moved(to); };
+        const e2 = await errOf(A.api("GET", "/api/today"));
+        check(e2 === "нет связи с сервером" && settings.server === from && seen.length === 1, `${why}: «${e2}», ${settings.server}, запросов ${seen.length}`);
+        check(log.some((l) => l.includes(`сервер перенаправил запрос на ${new URL(to).origin} — чужой адрес`)), `${why}: нет записи в журнале`);
+      }
+      // Переадресация по кругу — переезд только один.
       settings.server = "http://10.0.0.1";
       seen.length = 0;
-      globalThis.fetch = async (url) => { seen.push(String(url)); return { redirected: true, url: "http://other.example/api/today", status: 401, ok: false, text: async () => "{}" }; };
-      const e2 = await errOf(A.api("GET", "/api/today"));
-      check(e2 === "вход устарел — войдите снова" && settings.server === "http://10.0.0.1" && seen.length === 1, `переадресация на http: ${e2}, ${settings.server}, запросов ${seen.length}`);
-      // Переадресация по кругу — повтор только один.
-      seen.length = 0;
-      globalThis.fetch = async (url) => { seen.push(String(url)); return { redirected: true, url: `https://hop${seen.length}.example/api/today`, status: 401, ok: false, text: async () => "{}" }; };
-      await errOf(A.api("GET", "/api/today"));
-      check(seen.length === 2, `переадресация по кругу: запросов ${seen.length}`);
+      globalThis.fetch = async (url) => { seen.push(String(url)); return moved(seen.length === 1 ? "https://10.0.0.1/api/today" : "https://maid.example/api/today"); };
+      check(await errOf(A.api("GET", "/api/today")) === "нет связи с сервером", "переадресация по кругу: не та ошибка");
+      check(seen.length === 2 && settings.server === "https://10.0.0.1", `переадресация по кругу: запросов ${seen.length}, адрес ${settings.server}`);
+      check(log.some((l) => l.includes("второй раз подряд")), "переадресация по кругу: нет записи в журнале");
     } finally { globalThis.fetch = realFetch; }
   } catch (e) {
     check(false, `тест оборвался: ${e?.stack ?? e}`);

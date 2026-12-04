@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Заглушка systemd-run для теста deploy/harden-ssh.sh (таймер страховки lock): ключи — в журнал, команда (последний аргумент
+# bash -c …) — в $STATE/timer.cmd: тест сам «доживает» до таймера и запускает её.
+o=(); while [ "${1#--}" != "$1" ]; do o+=("$1"); shift; done
+echo "systemd-run ${o[*]} $1 $2" >> "$STATE/calls.log"
+printf '%s' "${!#}" > "$STATE/timer.cmd"
+exit 0

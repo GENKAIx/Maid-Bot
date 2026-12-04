@@ -1,5 +1,8 @@
 # Горничная: сервер + собранное веб-приложение в одном образе.
 # Сборка: docker compose build (см. deploy/); данные (SQLite) — в томе /data.
+# Основа — node:22-alpine (оба FROM): закреплена ветка Node 22 (не плавающий latest — новая большая версия Node сама не приедет),
+# а исправления безопасности внутри ветки приходят с каждой выкладкой: deploy.sh собирает с --pull (ревью 03.12.2026, Б-52).
+# Переход на Node 24 — сменить тег в обоих FROM и в .github/workflows/check.yml (node-version) одним коммитом.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

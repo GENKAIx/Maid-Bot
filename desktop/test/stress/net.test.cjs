@@ -187,7 +187,7 @@ test("Н-08: номер запроса — у каждого меняющего 
   assert.equal(srv.posts.filter((x) => x.p === "/api/tasks").length, 1, "с испорченным номером на сервер ничего не ушло");
 });
 
-test("Б-3: сервер перенаправил на ЧУЖОЙ https-адрес — адрес в настройках не меняется и ключ туда не уходит", { todo: "Б-3: movedTo() доверяет любому https-адресу" }, async (t) => {
+test("Б-3: сервер перенаправил на ЧУЖОЙ https-адрес — адрес в настройках не меняется и ключ туда не уходит", async (t) => {
   const { h, api } = await rig(t);
   const real = globalThis.fetch;
   const seen = [];
@@ -201,6 +201,52 @@ test("Б-3: сервер перенаправил на ЧУЖОЙ https-адре
   await errOf(api("GET", "/api/today"));
   assert.equal(h.peek("settings.server"), mine, "адрес сервера в настройках");
   assert.ok(!seen.some((s) => s.startsWith("https://portal.example") && s.includes("good-key")), `ключ ушёл на чужой адрес: ${seen}`);
+});
+
+test("Б-04: сервер отвечает 308 на чужой https-адрес — туда не идём ни с ключом, ни с телом; адрес прежний, строка в журнале", async (t) => {
+  const { srv, h, api } = await rig(t);
+  const mine = h.peek("settings.server");
+  const real = globalThis.fetch;
+  const seen = [];
+  t.after(() => (globalThis.fetch = real));
+  globalThis.fetch = (url, o) => { seen.push(new URL(url).origin); return real(url, o); };
+  srv.fault = { mode: "redirect", to: "https://evil.example" };
+  assert.equal(await errOf(api("POST", "/api/input", { text: "секрет", id: "m-r1" })), "нет связи с сервером");
+  assert.equal(h.peek("settings.server"), mine);
+  assert.equal(h.disk().server, mine, "на диске тоже прежний");
+  assert.ok(seen.every((o) => o === mine), `запрос ушёл на ${seen}`);
+  assert.match(h.log(), /сервер перенаправил запрос на https:\/\/evil\.example — чужой адрес: не перехожу/);
+  // Вход тоже: пароль на чужой адрес не уходит, человеку — понятный отказ.
+  seen.length = 0;
+  const e = await errOf(h.invoke("settings:login", [{ login: "user", password: "pass" }]));
+  assert.match(e, /Сервер отправил вход на другой адрес: https:\/\/evil\.example\. Программа входит только на свой сервер/);
+  assert.ok(seen.every((o) => o === mine), `вход ушёл на ${seen}`);
+  assert.equal(h.peek("settings.server"), mine);
+});
+
+test("Б-04: http://IP → https://<IP через дефисы>.sslip.io (свой адрес) — переезд, повтор уже с ключом и тем же номером", async (t) => {
+  const { srv, h, api } = await rig(t);
+  const base = h.peek("settings.server"); // http://127.0.0.1:порт
+  const to = "https://127-0-0-1.sslip.io";
+  const real = globalThis.fetch;
+  const seen = [];
+  t.after(() => (globalThis.fetch = real));
+  globalThis.fetch = async (url, o) => {
+    const u = new URL(url);
+    seen.push({ at: u.origin, auth: o?.headers?.Authorization ?? "", key: o?.headers?.["Idempotency-Key"] ?? "", redirect: o?.redirect });
+    if (u.origin === base) return { status: 308, ok: false, redirected: false, url: String(url), headers: new Headers({ location: to + u.pathname }), text: async () => "" };
+    return { status: 200, ok: true, redirected: false, url: String(url), headers: new Headers(), text: async () => JSON.stringify({ ok: true }) };
+  };
+  assert.deepEqual(await api("POST", "/api/tasks", { title: "x" }), { ok: true });
+  assert.equal(h.peek("settings.server"), to);
+  assert.equal(h.disk().server, to);
+  assert.equal(seen.length, 2);
+  assert.ok(seen.every((r) => r.redirect === "manual"), "fetch должен идти с redirect: manual");
+  assert.equal(seen[1].at, to);
+  assert.equal(seen[1].auth, "Bearer good-key");
+  assert.equal(seen[1].key, seen[0].key, "повтор — с тем же номером запроса");
+  assert.match(h.log(), new RegExp(`сервер переехал: ${base.replace(/[.]/g, "\.")} → ${to.replace(/[.]/g, "\.")}`));
+  void srv;
 });
 
 test("запрос не может уйти мимо /api и на чужой адрес", async (t) => {
@@ -269,13 +315,19 @@ test("С-3: вход под другим логином — прежний вх�
   assert.ok(srv.log.some((r) => r.path === "/api/logout"), "программа не попросила сервер закрыть старый вход");
 });
 
-test("Б-7: сайт в главном окне ушёл на чужой адрес — после входа из виджета новый ключ туда не пишется", { todo: "Б-7: executeJavaScript пишет ключ в любую страницу главного окна" }, async (t) => {
-  const { h } = await rig(t);
+test("Б-7: сайт в главном окне ушёл на чужой адрес — после входа из виджета новый ключ туда не пишется", async (t) => {
+  const { srv, h } = await rig(t);
   h.send("open-main", []);
   const win = h.mainWin();
-  win.webContents.url = "https://evil.example/landing"; // переход по ссылке внутри окна (will-navigate не перехватывается)
+  win.webContents.url = "https://evil.example/landing"; // как если бы окно всё же ушло (переход в обход will-navigate)
   await login(h, { login: "user", password: "pass" });
   assert.ok(!win.js.some((c) => c.includes("maid.token")), "ключ записан в localStorage чужой страницы");
+  // Вместо записи — свой сайт заново: он возьмёт ключ сам (site-login:get).
+  assert.equal(win.webContents.url, srv.url + "/");
+  assert.match(h.log(), /в окне не страница своего сервера — ключ не пишу/);
+  // Своя страница — ключ пишется, как раньше.
+  await login(h, { login: "user", password: "pass" });
+  assert.ok(win.js.some((c) => c.includes("maid.token")), "своему сайту ключ не записан");
 });
 
 test("сайт вышел (или получил 401 и стёр вход) — программа тоже выходит, ключ с диска стирается", async (t) => {

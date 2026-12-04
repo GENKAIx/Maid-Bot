@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Заглушка chmod для server/test/deploy-script.test.ts: вызов — в журнал; STUB_CHMOD_FAIL=1 — «файл не ваш» (как chmod не владельцем);
+# иначе — настоящий chmod.
+echo "chmod $*" >> "$STATE/calls.log"
+[ "${STUB_CHMOD_FAIL:-0}" = 1 ] && { echo "chmod: changing permissions of '$2': Operation not permitted" >&2; exit 1; }
+for c in /usr/bin/chmod /bin/chmod; do [ -x "$c" ] && exec "$c" "$@"; done
+exit 1

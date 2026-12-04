@@ -1,15 +1,29 @@
 # Выкладка: VPS Hostinger (сейчас) и Render (запасной вариант)
 
-## Сейчас: VPS Hostinger, по IP, без домена (08.11.2026)
-- Сервер: KVM 1, Германия, Ubuntu 24.04 + Docker, IP `187.126.11.122`. Вход — SSH-ключ `~/.ssh/maid_vps` с ПК пользователя
-  (`ssh -i ~/.ssh/maid_vps root@187.126.11.122`); пароль root — у пользователя.
-- На сервере: `/srv/docker-compose.yml` (Caddy на 80/443 + контейнер `maid`), `/srv/Caddyfile`, `/srv/.env` (`MAID_DOMAIN=:80` —
-  без домена, обычный http), код — `/srv/maid` (клон GitHub), ключи приложения — `/srv/maid/.env`, база — том `srv_maid_data`
-  (`/data/maid.sqlite` в контейнере).
-- Обновить: `ssh … root@187.126.11.122 /srv/deploy.sh` (git pull, пересборка образа, перезапуск). Проверки (типы, тесты) прошли в
+## Сейчас: VPS Hostinger, без своего домена (с 08.11.2026)
+- Сервер: KVM 1, Германия, Ubuntu 24.04 + Docker. Адрес (IP) и пользователь для входа в git не пишутся (ревью 03.12.2026, Б-15):
+  они — в `tools/server.local` на ПК владельца (в git не идёт; образец — `tools/server.local.example`: `MAID_SSH_HOST`,
+  `MAID_SSH_USER` — по умолчанию root, `MAID_SSH_KEY` — по умолчанию `~/.ssh/maid_vps`) и в заметках владельца. Оттуда их берут
+  `tools/release-desktop.py` и `deploy/pull-backup.ps1`; переменные окружения с теми же именами важнее файла. Нет адреса — оба
+  скрипта останавливаются сразу с подсказкой «впишите адрес в tools/server.local». Ниже `<пользователь>@<адрес>` — оттуда же.
+  Вход — SSH-ключ `~/.ssh/maid_vps` с ПК (`ssh -i ~/.ssh/maid_vps <пользователь>@<адрес>`). Закрыть вход root и по паролю —
+  раздел «Вход на сервер» ниже.
+- На сервере: `/srv/docker-compose.yml` (Caddy на 80/443 + контейнер `maid`), `/srv/Caddyfile`, `/srv/.env` (только `MAID_DOMAIN`
+  и адреса для Caddy), код — `/srv/maid` (клон GitHub), ключи приложения — `/srv/maid/.env` (права 600: читает только владелец
+  файла; его читает сам `docker compose` на сервере, а не контейнер), база — том `srv_maid_data` (`/data/maid.sqlite` в контейнере).
+- Обновить: `ssh … <пользователь>@<адрес> /srv/deploy.sh` (git pull, пересборка образа, перезапуск). Проверки (типы, тесты) прошли в
   GitHub — на сервере не гоняются; не узнать — гоняются в сборке (`MAID_SERVER_CHECKS=1` — всегда на сервере). Перед запуском —
   копия базы `snapshots/pre-deploy-…` в старом контейнере (не работает, `restarting` — останавливается, копия отдельным `run`), работающий образ — `srv-maid:prev`. Новая версия не ответила на `/healthz`
   за ~2 минуты — сам возвращает prev (и копию базы, если схема успела поменяться) и выходит с ошибкой. Подробно — каталог, глава 01.
+- Обновления образов (Б-52): каждая выкладка скачивает свежий Caddy (`docker compose pull caddy`, ветка `caddy:2-alpine`) и собирает
+  горничную на свежей основе (`docker pull` образов из строк `FROM` в `Dockerfile`, ветка `node:22-alpine` — тег закреплён на Node 22,
+  не `latest`; сама сборка — без `--pull`). Новый Caddy — `up -d` пересоздаёт его (HTTPS пропадает на секунду-две). Реестр
+  недоступен (Docker Hub лежит, предел скачиваний) — Caddy и основа остаются прежними из кэша, с предупреждением, выкладка идёт.
+  Автообновления Ubuntu программы в контейнерах не трогают — поэтому так. Без выкладки освежить Caddy:
+  `cd /srv && docker compose pull caddy && docker compose up -d caddy`.
+- Права ключей (Б-52): `deploy.sh` и `setup.sh` создают `/srv/maid/.env` сразу с правами 600, а у лежащего файла с правами шире
+  ставят 600 при каждой выкладке (владельца не меняют). Файл чужой — предупреждение в выводе, выкладка идёт; поправить от root:
+  `chmod 600 /srv/maid/.env`.
 - Откатить руками на прошлую версию: `docker tag srv-maid:prev srv-maid && docker compose up -d maid`. Сервер пишет «база от более
   новой версии программы» — схема уже новая: `bash /srv/maid/deploy/restore.sh /data/snapshots/pre-deploy-….sqlite` (или `pre-upgrade-…`).
 - Логи: `docker compose -f /srv/docker-compose.yml logs maid --tail 50`. Команды внутри: `docker compose -f /srv/docker-compose.yml
@@ -18,12 +32,46 @@
 - Файрвол: SSH, 80, 443. Автообновления безопасности включены.
 - Ключи заполнены (08.11.2026): OpenRouter `anthropic/claude-sonnet-5.5`, бот @gren_kain_bot (тот же, что был у старого бота; старый
   сервис на Render остановлен — Suspend, можно вернуть). Шаблон ключей — `secrets/vps.env` на ПК (в git не идёт), на сервер —
-  `scp` и перезапуск `docker compose up -d --force-recreate maid`.
-- Приложение на ПК: настроено на `http://187.126.11.122` (`%APPDATA%\maid-desktop\settings.json`), ключ выпущен `user.ts token genkai --label desktop`.
-- **HTTPS (09.11.2026)**: `https://187-126-11-122.sslip.io` — бесплатное имя sslip.io само указывает на IP, сертификат Let's Encrypt
-  Caddy выпускает и продлевает сам. Включено `deploy/https.sh` (в `/srv/.env`: `MAID_DOMAIN="187-126-11-122.sslip.io, http://187.126.11.122"`).
-  Старый `http://187.126.11.122` пока работает для старых клиентов; ПК и виджет iPhone переведены на https. Свой домен позже —
-  поменять `MAID_DOMAIN` и `docker compose up -d --force-recreate caddy`.
+  `scp` и перезапуск `docker compose up -d --force-recreate maid`. После `scp` — `chmod 600 /srv/maid/.env` (или просто `/srv/deploy.sh`).
+- Приложение на ПК: адрес сервера — в `%APPDATA%\maid-desktop\settings.json`, ключ выпущен `user.ts token genkai --label desktop`.
+- **HTTPS (09.11.2026)**: `https://<ip-через-дефисы>.sslip.io` — бесплатное имя sslip.io само указывает на IP, сертификат Let's Encrypt
+  Caddy выпускает и продлевает сам. Включено `deploy/https.sh` (пишет в `/srv/.env` `MAID_DOMAIN`, `MAID_HOST` и `MAID_OLD`).
+  Старый `http://<ip>` Caddy перенаправляет на https; ПК и виджет iPhone переведены на https. Свой домен позже —
+  поменять `MAID_DOMAIN` и `docker compose up -d --force-recreate caddy`. Порядок для программ на ПК (с 04.12.2026, ревью Б-04):
+  программа идёт за переадресацией сервера только на свой адрес, поэтому сначала дописать новый адрес `https://домен` в
+  `SERVER_HOMES` (`desktop/src/main.js`) и выпустить программу, дождаться, пока люди обновятся, и только потом включать
+  перенаправление со старого имени sslip.io на домен. Иначе программы останутся на старом адресе (с «нет связи», если он закроется).
+  `MAID_OLD` перенаправляет только `http://<ip>`; для старого имени sslip.io нужен свой блок `redir` в `deploy/Caddyfile`.
+
+### Вход на сервер: без root и без пароля (ревью 03.12.2026, Б-14)
+Скрипты владельца (выпуск, забор копии, выкладка) root не требуют: пользователь — из `tools/server.local` (`MAID_SSH_USER`). Пока
+там root — всё работает как раньше. Перевести вход на отдельного пользователя выкладки и закрыть root — `deploy/harden-ssh.sh`,
+один раз, руками (скрипт сам не запускается):
+1. С ПК: `ssh -i ~/.ssh/maid_vps root@<адрес>`, затем `cd /srv/maid && git pull --ff-only` (чтобы скрипт был на сервере).
+2. В этой сессии: `bash /srv/maid/deploy/harden-ssh.sh`. Он создаёт пользователя `maid` (без пароля, вход только по ключу) с теми же
+   ключами, что у root (`/root/.ssh/authorized_keys`), даёт ему группу `docker` и `/srv` (ключи приложения остаются 600 — теперь
+   его), разрешает git в `/srv/maid` и root (`safe.directory`). Вход root пока не трогает. **Эту сессию не закрывать до конца.**
+3. Скрипт ждёт 15 минут проверки с ПК — во втором окне: `ssh -i ~/.ssh/maid_vps maid@<адрес> bash /srv/maid/deploy/harden-ssh.sh check`.
+   Проверка входит по ключу как `maid` и смотрит, что docker, `/srv`, ключи приложения и git ему доступны.
+4. Только после неё скрипт кладёт `/etc/ssh/sshd_config.d/10-maid.conf` (`PermitRootLogin no`, `PasswordAuthentication no`,
+   `KbdInteractiveAuthentication no`), проверяет `sshd -t` и итог `sshd -T` (другой файл перебивает — ничего не меняет) и
+   перечитывает настройку (`reload`, открытые сессии не рвутся).
+5. И просит ещё раз ту же проверку с ПК за 10 минут. Не дождался — сам возвращает вход как был (прежний `10-maid.conf`, если вход
+   уже закрывали, иначе без него). Та же страховка — таймер systemd (`systemd-run`, на минуту позже): оборвётся сессия root —
+   таймер вернёт вход сам, если проверки с ПК не было. Без `systemd-run` страховка — только сессия (лучше запускать в tmux).
+6. На ПК в `tools/server.local`: `MAID_SSH_USER=maid`. Дальше выкладка — `ssh … maid@<адрес> /srv/deploy.sh`, выпуск и ночная
+   копия — как раньше (их пользователь — из файла).
+
+После `prepare` `/srv` и код — пользователя `maid`. `/srv/deploy.sh` и `deploy/https.sh`, запущенные от root (консоль Hostinger,
+старая команда), сами идут его именем (`runuser`), выпуск от root оставляет папку выпуска владельцу `/srv` — иначе файлы root в
+`.git` и `/srv` сломали бы следующую выкладку пользователем. Если всё же остались — `check` скажет, какой файл, а от root ещё раз
+`bash /srv/maid/deploy/harden-ssh.sh prepare` снова отдаст `/srv` пользователю.
+
+По шагам вручную: `prepare`, `check`, `lock`, `undo` (`bash harden-ssh.sh undo` — из открытой сессии root или из консоли Hostinger
+в браузере, если доступ потерян). Root после этого — только через консоль Hostinger. Пользователь в группе `docker` по сути может
+всё, что root (Docker это позволяет), — главное, что пароль больше не подобрать, а root не входит снаружи. Ещё можно (не сделано):
+fail2ban; ключ ночной копии ограничить одной командой (`command="…"` в `authorized_keys`), а для выкладки и выпуска завести второй
+ключ с паролем через ssh-agent.
 
 ---
 

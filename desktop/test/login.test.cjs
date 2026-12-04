@@ -1,7 +1,8 @@
 // Проверка входа программы логином и паролем (main.js: loginOnServer) на настоящем маленьком http-сервере — без Electron:
 // верный пароль — ключ; неверный — «Неверный логин или пароль»; нет сервера — «Нет связи с сервером» и код в журнале;
 // settings:login — из окна настроек и из виджета (адрес — из настроек), из других окон — нет;
-// сервер перенаправил на https-адрес (http://IP → https://домен) — сохраняется он, на http — нет.
+// сервер перенаправил (308) на свой https-адрес (http://IP → https://IP через дефисы.sslip.io, тот же хост, список SERVER_HOMES) —
+// вход идёт туда и сохраняется он; на чужой адрес и на http — вход отменён, пароль туда не уходит (Б-04).
 const fs = require("fs");
 const http = require("http");
 const src = fs.readFileSync(process.argv[2] ?? require("path").join(__dirname, "../src/main.js"), "utf8");
@@ -22,14 +23,14 @@ const { loginOnServer } = new Function(
   // Тестовый аккаунт (переход и возврат — test-switch.test.cjs на стенде): здесь — обычный аккаунт, тест не меняется.
   "inTurn", "testTurn", "dropKey", "siteUse", "usage", "crashes",
   // Запись на диск не удалась (Н-19) — test/stress/settings.test.cjs; здесь записи удаются (saveSettings → true).
-  "LOGIN_SAVE_FAIL", "Notification",
+  "LOGIN_SAVE_FAIL", "Notification", "guard", "SERVER_HOMES",
   code + "; return { loginOnServer };",
 )(
   (...a) => log.push(a.join(" ")), { handle: (name, fn) => (handlers[name] = fn) }, (wc) => wc === settingsPage, { webContents: widgetWc }, st.settings,
   (s) => { try { const u = new URL(String(s)); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } },
   () => false, null, () => (st.saved++, true), () => {}, () => {}, () => ({ ok: true }), null, { getVersion: () => "0.1.89" },
   (fn) => Promise.resolve().then(fn), async () => false, async (b, k) => { dropped.push([b, k]); }, () => {}, null, null,
-  "не записалось", class { show() {} },
+  "не записалось", class { show() {} }, require("../src/guard.js"), ["https://maid.example"],
 );
 
 const bodies = [];
@@ -102,18 +103,35 @@ server.listen(0, "127.0.0.1", async () => {
     await login({ sender: settingsPage }, { server: base, login: "vasya", password: "secret" });
     check(dropped.length === 0, "тот же ключ: закрывать нечего");
 
-    // Переадресация (как Caddy: http://IP → 308 → https://домен). fetch подменён: настоящий https в тесте не поднять.
+    // Переадресация (как Caddy: http://IP → 308 → https://…; вход идёт с redirect: "manual"). fetch подменён: настоящий https не поднять.
     const realFetch = globalThis.fetch;
-    const answer = (url) => ({ redirected: true, url, status: 200, ok: true, json: async () => ({ token: "tok-moved" }) });
+    const posted = [];
+    const moved = (to) => ({ status: 308, ok: false, headers: new Headers({ location: to }), json: async () => ({}) });
+    const answer = () => ({ status: 200, ok: true, headers: new Headers(), json: async () => ({ token: "tok-moved" }) });
+    const route = (map) => async (url, o) => { posted.push(`${new URL(url).origin} ${o.redirect} ${JSON.parse(o.body).password}`); return map(new URL(url).origin); };
     try {
-      globalThis.fetch = async () => answer("https://maid.example/api/login");
-      bodies.length = 0;
-      await login({ sender: settingsPage }, { server: "http://10.0.0.1", login: "vasya", password: "secret" });
-      check(st.settings.server === "https://maid.example" && st.settings.token === "tok-moved", `https-переадресация: сохранён ${st.settings.server}`);
-      check(log.some((l) => l.includes("сервер на другом адресе: http://10.0.0.1 → https://maid.example")), "https-переадресация: нет записи в журнале");
-      globalThis.fetch = async () => answer("http://other.example/api/login");
-      await login({ sender: settingsPage }, { server: "http://10.0.0.1", login: "vasya", password: "secret" });
-      check(st.settings.server === "http://10.0.0.1", `переадресация на http: адрес сменился на ${st.settings.server}`);
+      for (const [to, why] of [["https://10-0-0-1.sslip.io", "sslip.io того же IP"], ["https://10.0.0.1", "тот же хост"], ["https://maid.example", "адрес из списка"]]) {
+        globalThis.fetch = route((o) => (o === "http://10.0.0.1" ? moved(to + "/api/login") : answer()));
+        posted.length = 0;
+        log.length = 0;
+        await login({ sender: settingsPage }, { server: "http://10.0.0.1", login: "vasya", password: "secret" });
+        check(st.settings.server === to && st.settings.token === "tok-moved", `${why}: сохранён ${st.settings.server}`);
+        check(posted.length === 2 && posted[1] === `${to} manual secret` && posted[0].includes(" manual "), `${why}: вход не повторён на новом адресе (${posted})`);
+        check(log.some((l) => l.includes(`сервер на другом адресе: http://10.0.0.1 → ${to}`)), `${why}: нет записи в журнале`);
+      }
+      // Чужой адрес и http: вход отменён, пароль туда не ушёл, адрес и ключ прежние.
+      for (const [from, to, why] of [["http://10.0.0.1", "https://other.example", "чужой https"], ["http://10.0.0.1", "http://other.example", "на http"],
+        ["https://10.0.0.1", "https://evil.example", "с https на чужой"]]) {
+        st.settings.server = "https://maid.example";
+        st.settings.token = "tok-before";
+        globalThis.fetch = route(() => moved(to + "/api/login"));
+        posted.length = 0;
+        const e = await errOf(login({ sender: settingsPage }, { server: from, login: "vasya", password: "secret" }));
+        check(e.includes(`Сервер отправил вход на другой адрес: ${to}. Программа входит только на свой сервер, поэтому вход отменён.`), `${why}: ошибка «${e}»`);
+        check(posted.length === 1 && posted[0].startsWith(from), `${why}: пароль ушёл не туда (${posted})`);
+        check(st.settings.server === "https://maid.example" && st.settings.token === "tok-before", `${why}: адрес или ключ сменились (${st.settings.server})`);
+        check(log.some((l) => l.includes(`вход: сервер перенаправил на ${to} — чужой адрес: вход отменён`)), `${why}: нет записи в журнале`);
+      }
     } finally { globalThis.fetch = realFetch; }
   } catch (e) {
     check(false, `тест оборвался: ${e?.stack ?? e}`);

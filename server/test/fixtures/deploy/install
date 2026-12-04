@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Заглушка install для теста deploy/harden-ssh.sh (prepare): в журнал; install -d … папка — создать папку (владельца не менять).
+echo "install $*" >> "$STATE/calls.log"
+if [ "$1" = -d ]; then mkdir -p "${!#}"; fi
+exit 0

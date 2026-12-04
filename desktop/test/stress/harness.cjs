@@ -52,7 +52,14 @@ function boot(opts = {}) {
     constructor(win) { super(); this.win = win; this.url = ""; }
     send(channel, ...args) { sent.push({ win: this.win.kind, channel, args }); bus.emit("send", this.win, channel, args); }
     getURL() { return this.url; }
-    setWindowOpenHandler() {}
+    setWindowOpenHandler(fn) { this.openHandler = fn; }
+    /** Окно само пытается перейти на url (щелчок по ссылке, перетащили ссылку): true — переход пропущен (will-navigate не отменил). */
+    tryNavigate(url, ev = "will-navigate") {
+      const e = { prevented: false, preventDefault() { this.prevented = true; } };
+      this.emit(ev, e, url);
+      if (!e.prevented) this.url = url;
+      return !e.prevented;
+    }
     executeJavaScript(code) { this.win.js.push(code); return Promise.resolve(""); }
     reloadIgnoringCache() { this.win.calls.push("reload"); }
     forcefullyCrashRenderer() { this.win.calls.push("crash"); }
@@ -72,6 +79,7 @@ function boot(opts = {}) {
       this.kind = "?";
       this.webContents = new WebContents(this);
       windows.push(this);
+      app.emit("web-contents-created", {}, this.webContents);
     }
     static getAllWindows() { return windows.filter((w) => !w.destroyed); }
     loadFile(f, o) { this.kind = path.basename(f, ".html"); this.webContents.url = "file:///" + f.replace(/\\/g, "/") + (o?.query ? "?" + new URLSearchParams(o.query) : ""); this.calls.push("loadFile:" + path.basename(f)); return Promise.resolve(); }
@@ -166,7 +174,8 @@ function boot(opts = {}) {
     Notification: class { show() {} },
     shell: { openExternal: (u) => { opened.push(u); return Promise.resolve(); } },
     nativeTheme: { shouldUseDarkColors: true },
-    session: { defaultSession: { flushStorageData() {}, cookies: { flushStore: async () => {} } } },
+    // Разрешения (main.js guardPermissions): обработчики запоминаются — проверка зовёт их сама (h.perm).
+    session: { defaultSession: { flushStorageData() {}, cookies: { flushStore: async () => {} }, setPermissionRequestHandler(fn) { this.onRequest = fn; }, setPermissionCheckHandler(fn) { this.onCheck = fn; } } },
   };
 
   const proc = new EventEmitter();

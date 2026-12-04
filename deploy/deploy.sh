@@ -5,17 +5,37 @@
 # (/healthz, HEALTHCHECK в Dockerfile) до ~2 минут → да: чистим старые образы; нет: возвращаем prev, схема успела поменяться —
 # поднимаем копию (deploy/restore.sh), выходим с ошибкой.
 # MAID_SERVER_CHECKS=1 /srv/deploy.sh — гонять типы и тесты в сборке на сервере, даже если GitHub их уже прогнал.
+# Ревью 03.12.2026, Б-52: файл ключей maid/.env — только для владельца файла (600); свежие Caddy и Node — при каждой выкладке
+# (docker compose pull caddy, docker pull основы из Dockerfile). Запускать от root или от пользователя выкладки (deploy/harden-ssh.sh, Б-14).
 set -euo pipefail
 ROOT="${MAID_ROOT:-/srv}"                # тесты (server/test/deploy-script.test.ts) подставляют свою папку
 WAIT_TRIES="${MAID_WAIT_TRIES:-40}"     # × 3 с ≈ 2 минуты ожидания «здорова»
 CI_TRIES="${MAID_CI_TRIES:-30}"         # × 20 с ≈ 10 минут ожидания проверок GitHub, если они ещё идут
 REPO="${MAID_REPO:-GENKAIx/Maid-Bot}"
+# Откуда клонировать в первый раз. Закрытый репозиторий — ключ выкладки GitHub и MAID_REPO_URL=git@github.com:…; уже склонированный
+# берёт свой origin (git -C /srv/maid remote set-url origin …).
+REPO_URL="${MAID_REPO_URL:-https://github.com/$REPO.git}"
 CI_JOB="check"                           # задача в .github/workflows/check.yml: типы и тесты сервера (как этап check в Dockerfile), а также сайта, ПК и скрипта выпуска
 cd "$ROOT"
-if [ -d maid/.git ]; then git -C maid pull --ff-only; else git clone "https://github.com/$REPO.git" maid; fi
+# Б-14: после deploy/harden-ssh.sh prepare код и /srv — пользователя выкладки. Запуск от root (консоль Hostinger, старая команда)
+# идёт его именем: иначе git pull от root оставил бы в maid/.git свои папки, и следующая выкладка пользователем упала бы на правах.
+OWNER="$(stat -c %U maid 2>/dev/null || echo root)"
+if [ "$(id -u)" = 0 ] && [ "$OWNER" != root ] && id "$OWNER" >/dev/null 2>&1; then
+  echo "Запущено от root, а $ROOT/maid — пользователя $OWNER (deploy/harden-ssh.sh): выкладываю от его имени."
+  exec runuser -u "$OWNER" -- bash "$0" "$@"
+fi
+if [ -d maid/.git ]; then git -C maid pull --ff-only; else git clone "$REPO_URL" maid; fi
 # Сам скрипт в /srv — копия из репозитория: новая версия — заменить себя и запуститься заново.
 if ! cmp -s maid/deploy/deploy.sh "$ROOT/deploy.sh"; then cp maid/deploy/deploy.sh "$ROOT/deploy.sh" && chmod +x "$ROOT/deploy.sh" && exec "$ROOT/deploy.sh"; fi
-[ -f maid/.env ] || { cp maid/.env.example maid/.env; echo "Создан $ROOT/maid/.env — впишите ключи и запустите снова"; exit 1; }
+# Ключи приложения: новый файл — сразу 600 (umask), уже лежащий с правами шире — 600. Владелец файла не меняется: его читает
+# docker compose того, кто запускает выкладку (env_file читается на сервере, не в контейнере), — root или пользователь выкладки.
+if [ ! -f maid/.env ]; then
+  (umask 077 && cp maid/.env.example maid/.env) && chmod 600 maid/.env
+  echo "Создан $ROOT/maid/.env (права 600) — впишите ключи и запустите снова"; exit 1
+fi
+if [ "$(stat -c %a maid/.env 2>/dev/null || echo ?)" != 600 ]; then
+  chmod 600 maid/.env || echo "ВНИМАНИЕ: не вышло поставить права 600 на $ROOT/maid/.env (файл не ваш?) — сделайте от root: chmod 600 $ROOT/maid/.env" >&2
+fi
 COMMIT="$(git -C maid rev-parse --short HEAD)"
 SHA="$(git -C maid rev-parse HEAD)"
 
@@ -60,8 +80,18 @@ if [ -n "$OLD_CID" ]; then
   docker tag "$(docker inspect -f '{{.Image}}' "$OLD_CID")" "$PREV"
 fi
 
+# Б-52: свежий Caddy (caddy:2-alpine — исправления безопасности второй версии). Сам up -d ниже уже скачанный образ не обновляет;
+# новый скачан — up -d пересоздаст Caddy (HTTPS пропадает на секунду-две). Реестр недоступен — работаем на прежнем, выкладка идёт.
+docker compose pull caddy || echo "ВНИМАНИЕ: свежий образ Caddy не скачался — остаётся прежний." >&2
+
 # Сначала собрать: в сборке идут проверки (типы, тесты — Dockerfile, этап check; SKIP_CHECKS=1 — уже прошли в GitHub).
 # Не прошли — выходим, работает прежняя версия. Коммит и время сборки — в образ (MAID_VERSION, BUILT_AT): их показывает админка.
+# Основа образа (node:22-alpine, строки FROM в Dockerfile) — свежая из реестра, а не та, что когда-то легла в кэш: скачиваем её
+# сами, до сборки. Не скачалась (Docker Hub лежит, предел скачиваний) — предупреждение, сборка идёт на прежней из кэша: срочная
+# правка не ждёт реестр. Не build --pull: с ним сборка без реестра падает, даже когда основа лежит в кэше.
+for base in $(awk 'toupper($1) == "FROM" && $2 ~ /:/ { print $2 }' maid/Dockerfile 2>/dev/null | sort -u); do
+  docker pull -q "$base" >/dev/null || echo "ВНИМАНИЕ: свежая основа образа $base не скачалась — собираю на прежней из кэша." >&2
+done
 if ! docker compose build --build-arg MAID_VERSION="$COMMIT" --build-arg BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --build-arg SKIP_CHECKS="$SKIP_CHECKS"; then
   echo "Проверки или сборка не прошли — сервер не обновлён, работает прежняя версия." >&2; exit 1

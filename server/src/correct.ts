@@ -179,7 +179,7 @@ const refOf = (v: unknown) => {
   const k = String(v).trim().toLowerCase();
   return /^\d+$/.test(k) ? `r${k}` : k;
 };
-const EditItem = z.object({ ref: z.union([z.string(), z.number()]), set: z.record(z.unknown()).optional() }).passthrough();
+const EditItem = z.object({ ref: z.union([z.string(), z.number()]), set: z.record(z.string(), z.unknown()).optional() }).loose();
 /** Ответ модели. Пункт без set — поля рядом с ref (так тоже бывает). */
 export const CorrectSchema = z.object({
   edits: z.preprocess((v) => (Array.isArray(v) ? v : []), z.array(z.unknown())).transform((list) =>
@@ -194,7 +194,7 @@ export const CorrectSchema = z.object({
     list.filter((x) => typeof x === "string" || typeof x === "number").map(refOf),
   ),
   /** Новые записи — сырые, в видах ADD_KINDS; проверяет их разбор сообщения (addOf). */
-  add: z.preprocess((v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}), z.record(z.unknown())),
+  add: z.preprocess((v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}), z.record(z.string(), z.unknown())),
   clarify: optText,
   unsupported: z.boolean().catch(false),
   reply: optText,

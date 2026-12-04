@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Заглушка sshd для теста deploy/harden-ssh.sh: -t — STUB_SSHD_T (0 — настройка принята); -T — итоговые значения: есть
+# 10-maid.conf и нет STUB_SSHD_OVERRIDE — «no», иначе — как на свежем сервере (вход root и по паролю открыт).
+echo "sshd $*" >> "$STATE/calls.log"
+case "$1" in
+  -t) exit "${STUB_SSHD_T:-0}" ;;
+  -T)
+    if [ -f "$MAID_SSHD_DIR/sshd_config.d/10-maid.conf" ] && [ -z "${STUB_SSHD_OVERRIDE:-}" ]; then
+      printf 'port 22\npermitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\n'
+    else
+      printf 'port 22\npermitrootlogin yes\npasswordauthentication yes\nkbdinteractiveauthentication no\n'
+    fi ;;
+esac
+exit 0

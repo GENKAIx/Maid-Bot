@@ -2,6 +2,7 @@
 # и получают свою строку в Caddyfile. Запуск: cd /srv && docker compose up -d --build
 services:
   caddy:
+    # Ветка Caddy 2 (не latest): свежая сборка ветки скачивается при каждой выкладке (deploy.sh: docker compose pull caddy, Б-52).
     image: caddy:2-alpine
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
@@ -18,6 +19,7 @@ services:
   maid:
     build: ./maid
     restart: unless-stopped
+    # Читает сам docker compose на сервере (от того, кто запускает выкладку), не контейнер: файлу хватает прав 600 (Б-52).
     env_file: ./maid/.env
     environment:
       # Адрес горничной — тот же домен, что у Caddy: ссылки в приглашениях (установщик), дни дневника в ответах, webhook бота.

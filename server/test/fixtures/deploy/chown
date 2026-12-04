@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Заглушка chown для теста deploy/harden-ssh.sh (prepare): только в журнал.
+echo "chown $*" >> "$STATE/calls.log"
+exit 0

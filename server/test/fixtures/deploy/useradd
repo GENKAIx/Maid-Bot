@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Заглушка useradd для теста deploy/harden-ssh.sh (prepare): только в журнал.
+echo "useradd $*" >> "$STATE/calls.log"
+exit 0

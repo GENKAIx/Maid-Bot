@@ -7,6 +7,7 @@ node_in() { local a=() x; for x in "$@"; do a+=("${x//\/data\//$DATA/}"); done; 
 case "$1 $2" in
   "compose ps") [ "$3" = -q ] && st cid; exit 0 ;;
   "compose build") exit "${STUB_BUILD_RC:-0}" ;;
+  "compose pull") exit "${STUB_PULL_RC:-0}" ;;
   "compose exec")
     [ "${STUB_COPY_FAIL:-0}" = 1 ] && { echo "сбой копии" >&2; exit 1; }
     shift 2; while [ "$1" != maid ]; do shift; done; shift 2; node_in "$@"; exit ;;
@@ -24,6 +25,7 @@ case "$1 $2" in
     else echo back > "$STATE/cid"; fi
     exit 0 ;;
 esac
+[ "$1" = pull ] && exit "${STUB_BASE_PULL_RC:-0}"   # основа образа (docker pull node:22-alpine)
 if [ "$1" = inspect ]; then
   case "$3" in
     "{{.Config.Image}}") echo srv-maid ;;

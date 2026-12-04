@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Заглушка systemctl для теста deploy/harden-ssh.sh: служба ssh работает; reload — в журнал. STUB_CONFIRM=1 — владелец сразу
+# проверил вход с ПК (check): отметка в домашней папке пользователя выкладки, время — на 5 с вперёд (новее отметки lock).
+echo "systemctl $*" >> "$STATE/calls.log"
+if [ "$1" = reload ] && [ "${STUB_CONFIRM:-0}" = 1 ]; then
+  touch -d "@$(( $(date +%s) + 5 ))" "$STUB_HOME/.maid-ssh-ok"
+fi
+exit 0

@@ -18,10 +18,17 @@
  2. Номер в desktop/package.json, сборка electron-builder (через диск M:).
  3. Проверка собранного (check_build): установщик и latest.yml той же версии (путь, размер, sha512), dist/win-unpacked с exe и
     app-update.yml, app.asar читается, версия в нём та же, main и зависимости на месте, все файлы src/ renderer/ assets/ в сборке,
-    каждый .js из src/ и renderer/ проходит node --check. Окно не запускается (без экрана это ненадёжно) — запуск проверяет владелец у себя.
+    каждый .js из src/ и renderer/ проходит node --check; предохранители Electron в exe стоят как в desktop/fuses.cjs (FUSES_WANT), а
+    отпечаток app.asar в exe совпадает с самим app.asar (иначе программа с проверкой целостности не запустится; ревью Б-25).
+    Исключение — выпуск-откат на код старше предохранителей (в метке нет desktop/fuses.cjs, до 0.1.134): такой код их не ставит,
+    exe собирается как раньше, без них; скрипт предупреждает и предохранители не сверяет (tag_has_fuses). Откат на старый код
+    снимает и защиту Б-25 до следующего обычного выпуска; пропуск «Витрины» в админке (куки) придётся ввести заново.
+    Окно не запускается (без экрана это ненадёжно) — запуск проверяет владелец у себя.
     Не прошло что-то из 1–3 — номер в package.json возвращается, на сервер ничего не идёт. sha512 в latest.yml сверяется с самим
     установщиком (иначе electron-updater у людей скачает файл и откажет: sha512 mismatch).
  4. Выгрузка: на сервере остаются новый и прошлый установщик (прошлый — для ручной установки, если новый сломан), остальное убирается.
+    Куда — tools/server.local (адрес, пользователь, ключ; в git не идёт, образец — tools/server.local.example) или переменные
+    MAID_SSH_HOST / MAID_SSH_USER / MAID_SSH_KEY. Адреса нет — остановка ещё до тестов (с подсказкой, куда вписать).
  5. git: коммит «Выпуск X» только с desktop/package.json и метка vX (локально; отправить — git push origin vX, скрипт сам не шлёт).
     --no-upload git не трогает.
 
@@ -64,8 +71,11 @@ ROOT = Path(__file__).resolve().parent.parent
 DESKTOP = ROOT / "desktop"
 PKG = DESKTOP / "package.json"
 TREE = ".release-tree"  # временная папка для --from-tag (в .gitignore)
-SSH = ["ssh", "-i", str(Path.home() / ".ssh" / "maid_vps"), "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
-HOST = "root@187.126.11.122"
+# Сервер (ревью 03.12.2026, Б-14, Б-15): адрес, пользователь и ключ — не в git, а в tools/server.local (образец — server.local.example)
+# или в переменных окружения MAID_SSH_HOST / MAID_SSH_USER / MAID_SSH_KEY (важнее файла). Пользователь по умолчанию — root.
+SERVER_LOCAL = "tools/server.local"
+SSH_KEYS = ("MAID_SSH_HOST", "MAID_SSH_USER", "MAID_SSH_KEY")
+SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
 REMOTE = "/srv/desktop-release"
 SERVED = "/data/desktop"  # папка обновлений в контейнере maid (DESKTOP_DIR)
 START_PERCENT = 100  # server/src/releases.ts RELEASE_START_PERCENT
@@ -87,6 +97,20 @@ TESTS = (
 )
 MIN_EXE_BYTES = 20_000_000  # установщик меньше — точно не собрался целиком (обычно ~200 МБ)
 PACKED = ("src/", "renderer/", "assets/")  # что из desktop/ идёт в app.asar (package.json build.files)
+# Предохранители Electron (ревью Б-25): метка в exe, за ней байт версии, число предохранителей и по байту на каждый ("0", "1", "r").
+# Ставит их desktop/fuses.cjs (build.afterPack); здесь — те же значения: собранный exe сверяется с ними.
+FUSE_SENTINEL = b"dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"
+FUSE_ORDER = ("RunAsNode", "EnableCookieEncryption", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments",
+              "EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar", "LoadBrowserProcessSpecificV8Snapshot",
+              "GrantFileProtocolExtraPrivileges", "WasmTrapHandlers")
+FUSES_WANT = {
+    "RunAsNode": False,
+    "EnableCookieEncryption": True,
+    "EnableNodeOptionsEnvironmentVariable": False,
+    "EnableNodeCliInspectArguments": False,
+    "EnableEmbeddedAsarIntegrityValidation": True,
+    "OnlyLoadAppFromAsar": True,
+}
 VERSION_RE = re.compile(r'"version":\s*"[^"]*"')
 
 
@@ -403,8 +427,71 @@ def sha512_b64(path: Path) -> str:
     return base64.b64encode(h.digest()).decode("ascii")
 
 
-def check_build(dist: Path, version: str, pkg: dict, src: Path) -> list[str]:
-    """Быстрая проверка собранного без запуска окна. Пусто — всё на месте; иначе список бед."""
+def exe_fuses(data: bytes) -> dict[str, object] | None:
+    """Предохранители exe: имя → True / False / "r" (убран). Метки нет — None."""
+    i = data.find(FUSE_SENTINEL)
+    if i < 0:
+        return None
+    at = i + len(FUSE_SENTINEL)
+    if data[at] != 1:
+        return {"?": f"версия формата {data[at]}"}
+    out: dict[str, object] = {}
+    for k in range(data[at + 1]):
+        c = chr(data[at + 2 + k])
+        out[FUSE_ORDER[k] if k < len(FUSE_ORDER) else f"fuse{k}"] = True if c == "1" else False if c == "0" else c
+    return out
+
+
+def exe_asar_hash(data: bytes) -> str | None:
+    """Отпечаток resources/app.asar, зашитый в exe (ресурс INTEGRITY/ELECTRONASAR — JSON, его пишет electron-builder); нет — None."""
+    i = data.find(b'[{"file":"resources\\\\app.asar"')
+    if i < 0:
+        return None
+    j = data.find(b"]", i)
+    try:
+        items = json.loads(data[i:j + 1].decode("utf-8"))
+        return next(x["value"].lower() for x in items if x.get("file") == "resources\\app.asar" and x.get("alg") == "SHA256")
+    except (ValueError, KeyError, StopIteration):
+        return None
+
+
+def asar_header_hash(path: Path) -> str:
+    """sha256 оглавления app.asar (JSON заголовка) — так Electron сверяет архив с отпечатком в exe."""
+    with path.open("rb") as f:
+        _, _, _, jl = struct.unpack("<4I", f.read(16))
+        return hashlib.sha256(f.read(jl)).hexdigest()
+
+
+def check_fuses(exe: Path, asar: Path) -> list[str]:
+    """Предохранители exe как FUSES_WANT и отпечаток app.asar в exe тот же, что у app.asar. Пусто — так."""
+    data = exe.read_bytes()
+    got = exe_fuses(data)
+    if got is None:
+        return [f"в {exe.name} не найдены предохранители Electron"]
+    bad = [f"предохранитель {name} в {exe.name}: {got.get(name)}, а нужен {want} (desktop/fuses.cjs не сработал?)"
+           for name, want in FUSES_WANT.items() if got.get(name) is not want]
+    if FUSES_WANT.get("EnableEmbeddedAsarIntegrityValidation"):
+        h = exe_asar_hash(data)
+        if h is None:
+            bad.append(f"в {exe.name} нет отпечатка app.asar — с проверкой целостности программа не запустится")
+        else:
+            try:
+                mine = asar_header_hash(asar)
+            except (OSError, struct.error):
+                mine = None  # app.asar не читается — об этом скажет check_build
+            if mine is not None and h != mine:
+                bad.append(f"отпечаток app.asar в {exe.name} не от этого app.asar — с проверкой целостности программа не запустится")
+    return bad
+
+
+def tag_has_fuses(desk: Path) -> bool:
+    """Код программы ставит предохранители сам (desktop/fuses.cjs, build.afterPack — ревью Б-25)? У кода старше 0.1.134 их нет."""
+    return (desk / "fuses.cjs").is_file()
+
+
+def check_build(dist: Path, version: str, pkg: dict, src: Path, fuses: bool = True) -> list[str]:
+    """Быстрая проверка собранного без запуска окна. Пусто — всё на месте; иначе список бед.
+    fuses=False — только для выпуска-отката на код без desktop/fuses.cjs: предохранители не сверяются."""
     bad: list[str] = []
     exe = dist / f"Gornichnaya-Setup-{version}.exe"
     if not exe.is_file():
@@ -430,9 +517,11 @@ def check_build(dist: Path, version: str, pkg: dict, src: Path) -> list[str]:
             bad.append("размер установщика не совпадает с latest.yml")
     unpacked = dist / "win-unpacked"
     product = (pkg.get("build") or {}).get("productName") or pkg.get("productName") or pkg["name"]
+    res = unpacked / "resources"
     if not (unpacked / f"{product}.exe").is_file():
         bad.append(f"нет win-unpacked/{product}.exe")
-    res = unpacked / "resources"
+    elif fuses:
+        bad += check_fuses(unpacked / f"{product}.exe", res / "app.asar")
     if not (res / "app-update.yml").is_file():
         bad.append("нет resources/app-update.yml — программа не сможет обновляться")
     asar = res / "app.asar"
@@ -480,12 +569,54 @@ def keep_prev_script(folder: str = SERVED) -> str:
             'for f in *; do case "$f" in latest.yml|"$keep") ;; *) rm -rf -- "$f" ;; esac; done')
 
 
-def upload(files: list[str]) -> None:
-    sh(SSH + [HOST, f"rm -rf {REMOTE} && mkdir -p {REMOTE}"])
-    sh(["scp", *SSH[1:], *files, f"{HOST}:{REMOTE}/"])
+def read_server_local(path: Path) -> dict[str, str]:
+    """Строки «ИМЯ=значение» из tools/server.local; # — пояснение. Нет файла — пусто."""
+    out: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return out
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+SSH_HOST_RE = re.compile(r"[A-Za-z0-9.-]+")  # IPv4 или имя
+SSH_USER_RE = re.compile(r"[a-z_][a-z0-9_-]*")
+
+
+def server_target(env: dict[str, str] | None = None) -> tuple[list[str], str]:
+    """(ssh-параметры с ключом, «пользователь@адрес»). Адреса нет — SystemExit с подсказкой, куда его вписать (до сборки)."""
+    env = os.environ if env is None else env
+    conf = read_server_local(ROOT / SERVER_LOCAL)
+    get = lambda k: (env.get(k) or conf.get(k) or "").strip()  # noqa: E731
+    host, user, key = (get(k) for k in SSH_KEYS)
+    where = (f"Впишите адрес сервера в {SERVER_LOCAL} (строка MAID_SSH_HOST=…; образец — tools/server.local.example) "
+             "или в переменную окружения MAID_SSH_HOST.")
+    if not host:
+        sys.exit("Не знаю, куда выкладывать: адрес сервера не задан. " + where)
+    if "@" in host or not SSH_HOST_RE.fullmatch(host):
+        sys.exit(f"Адрес сервера «{host}» не похож на IP или имя (пользователь — отдельно, MAID_SSH_USER). " + where)
+    user = user or "root"
+    if not SSH_USER_RE.fullmatch(user):
+        sys.exit(f"Пользователь «{user}» для входа на сервер не похож на имя пользователя Linux — поправьте MAID_SSH_USER в {SERVER_LOCAL}.")
+    key_path = Path(os.path.expanduser(key)) if key else Path.home() / ".ssh" / "maid_vps"
+    return ["-i", str(key_path), *SSH_OPTS], f"{user}@{host}"
+
+
+def upload(files: list[str], target: tuple[list[str], str]) -> None:
+    opts, host = target
+    # Папка выпуска — владельца /srv (после deploy/harden-ssh.sh prepare — пользователь выкладки): выпуск от root не оставит её
+    # себе, и следующий выпуск пользователем выкладки её удалит. Не вышло (не root, /srv чужая) — не беда, дальше как было.
+    sh(["ssh", *opts, host, f"rm -rf {REMOTE} && mkdir -p {REMOTE} && {{ chown --reference=/srv {REMOTE} 2>/dev/null || true; }}"])
+    sh(["scp", *opts, *files, f"{host}:{REMOTE}/"])
     # На сервере — новый и прошлый установщик: прошлый можно поставить руками, если новый сломан (serveDesktop отдаёт любой *.exe).
-    sh(SSH + [HOST, f"chmod 644 {REMOTE}/* && cd /srv && docker compose exec -T maid sh -c '{keep_prev_script()}' "
-                    f"&& docker compose cp {REMOTE}/. maid:{SERVED}/"])
+    sh(["ssh", *opts, host, f"chmod 644 {REMOTE}/* && cd /srv && docker compose exec -T maid sh -c '{keep_prev_script()}' "
+                            f"&& docker compose cp {REMOTE}/. maid:{SERVED}/"])
 
 
 # ——— 5. git: коммит номера и метка.
@@ -543,18 +674,18 @@ def say_done(new: str, percent: int, notes: list[str], exe: Path) -> None:
     print(f"Собрано: {exe} ({exe.stat().st_size // 1_000_000} МБ)")
 
 
-def build_checked(rel: str, new: str, pkg_path: Path) -> Path:
+def build_checked(rel: str, new: str, pkg_path: Path, fuses: bool = True) -> Path:
     """Сборка и проверка собранного; беда — SystemExit (номер вернёт вызывающий). Возвращает папку dist."""
     build(rel)
     dist = ROOT / rel / "dist"
-    bad = check_build(dist, new, json.loads(pkg_path.read_text(encoding="utf-8")), ROOT / rel)
+    bad = check_build(dist, new, json.loads(pkg_path.read_text(encoding="utf-8")), ROOT / rel, fuses)
     if bad:
         sys.exit("Сборка не прошла проверку — на сервер не выкладываю:\n  — " + "\n  — ".join(bad))
     print("Проверка сборки: файлы на месте, версия совпадает, app.asar читается, .js разбираются.")
     return dist
 
 
-def release_from_tag(a: argparse.Namespace, old: str, new: str) -> None:
+def release_from_tag(a: argparse.Namespace, old: str, new: str, target: tuple[list[str], str]) -> None:
     """Выпуск-откат: код метки a.from_tag под номером new (см. описание вверху)."""
     tree = ROOT / TREE
     drop_tree(tree)
@@ -577,10 +708,15 @@ def release_from_tag(a: argparse.Namespace, old: str, new: str) -> None:
             sys.exit(f"Код {a.from_tag} не проходит тесты — выпуск остановлен:\n{err}")
         set_version(tpkg, was, new)
         print(f"Откат: код {a.from_tag} (версия {was}) → выпуск {new}")
-        dist = build_checked(f"{TREE}/desktop", new, tpkg)
+        fuses = tag_has_fuses(tree / "desktop")
+        if not fuses:
+            print(f"ВНИМАНИЕ: код {a.from_tag} старше предохранителей Electron (в нём нет desktop/fuses.cjs) — собираю без них, как "
+                  "тогда, и не сверяю их. Защита запуска (ревью Б-25) вернётся со следующим обычным выпуском; пропуск «Витрины» "
+                  "в админке после отката, возможно, придётся ввести заново.")
+        dist = build_checked(f"{TREE}/desktop", new, tpkg, fuses)
         files = files_for(dist, new, a.percent, a.notes_list)
         say_done(new, a.percent, a.notes_list, dist / f"Gornichnaya-Setup-{new}.exe")
-        upload(files)
+        upload(files, target)
         print(f"Выложено: версия {new} (код {a.from_tag}).")
         title = f"Выпуск {new}: прежний код {a.from_tag}"
         if not commit_and_tag(new, title, a.notes_list, tree):
@@ -621,6 +757,8 @@ def main(argv: list[str] | None = None) -> None:
         print("ВНИМАНИЕ: сборка у себя из незакоммиченного состояния:\n  " + "\n  ".join(dirty))
     if not a.no_upload and tag_exists(tag_name(new)):
         sys.exit(f"Метка {tag_name(new)} уже есть — номер {new} занят. Возьмите следующий.")
+    # Куда выкладывать — до тестов и сборки: нет адреса — остановка сразу, а не после 5 минут сборки.
+    target = None if a.no_upload else server_target()
     warn = notes_warning(notes) if not a.precheck else None
     if warn:
         print(warn)
@@ -628,7 +766,7 @@ def main(argv: list[str] | None = None) -> None:
         if a.precheck:
             print(f"Метка {a.from_tag} есть, номер {new} свободен; тесты кода метки идут при самом выпуске.")
             return
-        return release_from_tag(a, old, new)
+        return release_from_tag(a, old, new, target)
     if not a.skip_tests:
         err = run_tests(ROOT)
         if err:
@@ -650,7 +788,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Собрано только у себя (git не тронут). Номер {new} остаётся в desktop/package.json.")
             return
         # 4. Выгрузка.
-        upload(files)
+        upload(files, target)
         ok = True
     finally:
         if not ok:

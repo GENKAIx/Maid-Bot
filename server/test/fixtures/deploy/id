@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Заглушка id для тестов deploy/harden-ssh.sh и deploy/deploy.sh: id -u — STUB_UID (0 — root); id -nG — STUB_GROUPS («users»);
+# id <имя> при STUB_NO_USER=1 — «нет такого пользователя» (prepare создаёт его); остальное — настоящий id.
+if [ "${1:-}" = -u ]; then echo "${STUB_UID:-0}"; exit 0; fi
+if [ "${1:-}" = -nG ]; then echo "${STUB_GROUPS:-users}"; exit 0; fi
+if [ "${STUB_NO_USER:-0}" = 1 ] && [ "$#" = 1 ] && [ "${1#-}" = "$1" ]; then echo "id: '$1': no such user" >&2; exit 1; fi
+for c in /usr/bin/id /bin/id; do [ -x "$c" ] && exec "$c" "$@"; done
+exit 1

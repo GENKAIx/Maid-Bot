@@ -11,7 +11,7 @@
     "stress": "node --test --test-timeout=120000 \"test/stress/*.test.cjs\""
   },
   "devDependencies": {
-    "electron": "^45.2.3",
+    "electron": "^45.6.1",
     "electron-builder": "^25.1.8"
   },
   "productName": "Горничная",
@@ -46,7 +46,8 @@
       "shortcutName": "Горничная",
       "artifactName": "Gornichnaya-Setup-${version}.exe"
     },
-    "electronVersion": "45.2.3",
+    "electronVersion": "45.6.1",
+    "afterPack": "./fuses.cjs",
     "publish": [
       {
         "provider": "generic",

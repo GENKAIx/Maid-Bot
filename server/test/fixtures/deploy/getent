@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Заглушка getent для теста deploy/harden-ssh.sh: домашняя папка пользователя выкладки — STUB_HOME; группа docker есть.
+case "$1" in
+  passwd) echo "$2:x:1000:1000::$STUB_HOME:/bin/bash" ;;
+  group) echo "$2:x:999:" ;;
+esac
