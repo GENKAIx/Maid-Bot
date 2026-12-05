@@ -4,11 +4,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
-const src = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
+const src = widgetSrc();
 const css = fs.readFileSync(path.join(dir, "style.css"), "utf8");
 const fake = fs.readFileSync(path.join(__dirname, "stress", "fake-server.cjs"), "utf8");
 const fn = (name) => src.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0];

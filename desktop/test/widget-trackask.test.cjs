@@ -4,13 +4,14 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`);
 const dir = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
-const src = read("renderer/trackask.js"), widget = read("renderer/widget.js"), html = read("renderer/widget.html");
+const src = read("renderer/trackask.js"), widget = widgetSrc(), html = read("renderer/widget.html");
 const tour = read("renderer/tour.js"), preload = read("src/preload.js"), main = read("src/main.js");
 const MARK = "// --- облачко ---";
 check(src.includes(MARK), "в trackask.js нет черты «// --- облачко ---»");

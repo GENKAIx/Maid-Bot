@@ -4,12 +4,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
-const rate = read("rate.js"), widget = read("widget.js"), html = read("widget.html"), css = read("style.css");
+const rate = read("rate.js"), widget = widgetSrc(), html = read("widget.html"), css = read("style.css");
 
 check(html.indexOf('src="rate.js"') > 0 && html.indexOf('src="rate.js"') < html.indexOf('src="widget.js"'), "rate.js не подключён до widget.js");
 // Ответ сервера показывается после анимации, а не поверх неё.

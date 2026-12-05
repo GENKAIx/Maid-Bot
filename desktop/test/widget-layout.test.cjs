@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -16,7 +17,7 @@ for (const [page, user] of [["widget.html", "widget.js"], ["quick.html", "quick.
   check(order.includes("layout.js") && order.indexOf("layout.js") < order.indexOf(user), `${page}: layout.js перед ${user}`);
 }
 check(/id="chatLayout"/.test(read("widget.html")) && /id="layout"/.test(read("quick.html")), "место плашки есть в обоих окнах");
-check(/layoutShow\(\$\("#chatLayout"\), chatInput/.test(read("widget.js")), "виджет: syncMarks спрашивает раскладку");
+check(/layoutShow\(\$\("#chatLayout"\), chatInput/.test(widgetSrc()), "виджет: syncMarks спрашивает раскладку");
 check(/layoutShow\(\$\("#layout"\), t,/.test(read("quick.js")), "быстрая запись: syncMarks спрашивает раскладку");
 
 // --- маленький мир ---

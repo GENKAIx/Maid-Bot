@@ -3,13 +3,14 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`);
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
-const src = read("sleepask.js"), widget = read("widget.js"), html = read("widget.html"), css = read("style.css");
+const src = read("sleepask.js"), widget = widgetSrc(), html = read("widget.html"), css = read("style.css");
 const MARK = "// --- облачко ---";
 check(src.includes(MARK), "в sleepask.js нет черты «// --- облачко ---»");
 

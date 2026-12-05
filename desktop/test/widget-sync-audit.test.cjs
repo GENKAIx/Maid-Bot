@@ -3,11 +3,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const read = (f) => fs.readFileSync(path.join(__dirname, "..", "renderer", f), "utf8").replace(/\r\n/g, "\n");
-const tails = read("tails.js"), widget = read("widget.js"), inboxSrc = read("inbox.js");
+const tails = read("tails.js"), widget = widgetSrc(), inboxSrc = read("inbox.js");
 const fn = (src, name) => src.match(new RegExp(String.raw`\nfunction ${name}\([^]*?\n\}`))?.[0] ?? "";
 
 // 1. Список хвостов: задачу закрыли на сайте или в Telegram — строка уходит (перерисовка), а щелчок по ней ничего не шлёт.

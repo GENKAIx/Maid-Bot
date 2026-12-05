@@ -282,9 +282,11 @@ test("конвейер: обращение — один запрос, рисун
 });
 
 test("API: упор в лимит — 429 с текстом, messageId и saved (как дневной потолок); голос — 429 до распознавания, saved false; /api/me — остаток", async () => {
-  const keep = { allowed: [...config.allowedChatIds], admin: [...config.adminChatIds] };
+  const keep = { allowed: [...config.allowedChatIds], admin: [...config.adminChatIds], on: config.drawing.on, key: config.drawing.apiKey };
   config.allowedChatIds.splice(0, Infinity);
   config.adminChatIds.splice(0, Infinity);
+  config.drawing.on = true; // рисование включено (DRAWING=on и ключ, решение 65) — у картинок свой остаток
+  config.drawing.apiKey = "test-key";
   const store = await fresh({ trialCalls: 2, trialVoiceMin: 0, aiBurst: 1000 });
   const pipe = new Pipeline(store, async () => JSON.stringify({ reply: "Записала.", diary: [{ section: "notes", text: "x" }] }));
   pipe.gate = new AiGate(store, { owners: () => [] });
@@ -315,12 +317,18 @@ test("API: упор в лимит — 429 с текстом, messageId и saved 
     assert.deepEqual(today, {
       calls: { used: 2, limit: 2 }, draws: { used: 0, limit: 3 }, voice_sec: { used: 0, limit: 0 }, resets_at: quotaResetAt(u, new Date()),
     });
+    // Рисование выключено (нет DRAWING=on) — картинок на сайте не обещаем: limit 0, полоски «Картинки» нет (billing.ts todayBars).
+    config.drawing.on = false;
+    const off = ((await call("/api/me")).body.access as { today: { draws: unknown } }).today;
+    assert.deepEqual(off.draws, { used: 0, limit: 0 });
     assert.equal(((await call("/api/me", undefined, await login("fri", "fri-pass-1"))).body.access as { today: unknown }).today, null, "друг — без лимита");
   } finally {
     server.close();
     await store.close();
     config.allowedChatIds.splice(0, Infinity, ...keep.allowed);
     config.adminChatIds.splice(0, Infinity, ...keep.admin);
+    config.drawing.on = keep.on;
+    config.drawing.apiKey = keep.key;
   }
 });
 

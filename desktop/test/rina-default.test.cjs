@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
@@ -20,7 +21,7 @@ function parse(text) {
   return JSON.parse(text.slice(from, to));
 }
 const D = parse(src);
-const MOODS = eval(read("widget.js").match(/const MOODS = (\[[^\]]+\])/)[1]);
+const MOODS = eval(widgetSrc().match(/const MOODS = (\[[^\]]+\])/)[1]);
 const KINDS = ["react", "bubble", "base"];
 const SOUNDS = ["auto", "none", "file:ding", "file:hey", "file:oops", "file:pop", "file:send"];
 
@@ -100,7 +101,7 @@ test("события: описание, вид, позы из 43, шаги и п
 // Значения — как было в коде до перевода на события (30.11.2026): числа зафиксированы здесь, потому что вызовы
 // react("поза", мс) и константы ниже переводятся на события (rinaset.js) и из кода уходят. Константа ещё есть — сверяем и с ней.
 test("значения по умолчанию совпадают с кодом", () => {
-  const widget = read("widget.js"), hp = read("habitparty.js"), tour = read("tour.js");
+  const widget = widgetSrc(), hp = read("habitparty.js"), tour = read("tour.js");
   // Объект-константа из кода, если она там ещё есть; иначе — как было (30.11.2026).
   const fromCode = (text, name, was) => {
     const m = text.match(new RegExp(`const ${name} = (\\{[\\s\\S]*?\\});`));

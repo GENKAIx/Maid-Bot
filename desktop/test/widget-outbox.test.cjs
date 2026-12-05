@@ -9,11 +9,16 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const widget = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8").replace(/\r\n/g, "\n");
-const chat = widget.slice(widget.indexOf("// --- чат с горничной ---"), widget.indexOf("// Последние ответы горничной"));
+const widget = widgetSrc().replace(/\r\n/g, "\n");
+// Подъём очереди после запуска (obHydrate().then…) остался в widget.js, а сам чат — в chat.js (К-03): в блок — и его, в конец,
+// как было в одном файле.
+const obBoot = widget.match(/^obHydrate\(\)\.catch\(.*$/m)?.[0] ?? "";
+check(obBoot, "нет подъёма очереди obHydrate().then…");
+const chat = widget.slice(widget.indexOf("// --- чат с горничной ---"), widget.indexOf("// Последние ответы горничной")) + obBoot + "\n";
 check(chat.length > 1000, "в widget.js нет блока «чат с горничной»");
 const sleep = (ms = 25) => new Promise((r) => setTimeout(r, ms));
 const ipcErr = (m) => new Error(`Error invoking remote method 'api': Error: ${m}`);

@@ -5,10 +5,11 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const src = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8");
+const src = widgetSrc();
 const fn = (name) => src.match(new RegExp(String.raw`\nfunction ${name}\([^]*?\n\}\r?\n`))?.[0] ?? (check(false, `в widget.js нет ${name}`), "");
 const m = [`${src.match(/\nconst BUBBLE_UP_GAP = .*/)?.[0] ?? ""}\n${src.match(/\nlet bubbleSideY = .*/)?.[0] ?? ""}\n${fn("placeBubble")}\n${fn("bubbleCramped")}\n${fn("fitBubble")}`];
 

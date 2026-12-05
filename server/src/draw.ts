@@ -9,8 +9,8 @@ import { prompt as promptText } from "./prompts.ts";
 
 export type DrawCall = (prompt: string) => Promise<Picture>;
 
-/** Задан ключ RunPod или OpenRouter — можно рисовать. */
-export const drawReady = () => Boolean(config.drawing.apiKey || config.drawing.openrouterKey);
+/** Рисование включено (DRAWING=on, решение 65) и задан ключ RunPod или OpenRouter — можно рисовать. */
+export const drawReady = () => Boolean(config.drawing.on && (config.drawing.apiKey || config.drawing.openrouterKey));
 /** Сколько ждать картинку целиком (очередь RunPod + рисование + скачивание). */
 export const DRAW_TIMEOUT_MS = 120_000;
 

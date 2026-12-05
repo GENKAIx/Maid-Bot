@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -204,7 +205,7 @@ check(/\.ib-list \.ib-x \{ display: inline-block; visibility: hidden;/.test(css)
   && !/\.ib-time[^{]*\{[^}]*display: none/.test(css), "✕ проявляется при наведении, срок остаётся");
 check(/#bubbleActions \.ib-readall \{ margin-right: auto; \}/.test(css), "«Прочитать все» слева");
 
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 check(/function say\([^]*?if \(napping \|\| \(touring && !tour\)\) return;\r?\n  ibToastOff\(\);/.test(widget), "новая реплика убирает «Прочитано · ↩ Вернуть» чужого списка");
 check(/\.ib-tabs button\.on \{ background: #4b3f72;/.test(css) && /\.ib-toast \{ position: absolute;[^}]*bottom: calc\(100% \+ 6px\)/.test(css), "стили: тёмная вкладка, облачко над списком");
 

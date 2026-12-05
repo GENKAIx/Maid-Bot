@@ -8,13 +8,14 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const same = (got, want, m) => check(JSON.stringify(got) === JSON.stringify(want), `${m} → ${JSON.stringify(got)}, а надо ${JSON.stringify(want)}`);
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, "renderer", f), "utf8");
-const src = read("wordfx.js"), css = read("wordfx.css"), html = read("widget.html"), lines = read("lines.js"), widget = read("widget.js");
+const src = read("wordfx.js"), css = read("wordfx.css"), html = read("widget.html"), lines = read("lines.js"), widget = widgetSrc();
 
 // --- маленький DOM: ровно то, чем пользуется wordfx.js (классы, data-, style, поиск по «.a .b», перенос узлов) ---
 class Text {

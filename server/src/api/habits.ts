@@ -1,0 +1,191 @@
+import { z } from "zod";
+import type { HabitRow } from "../db.ts";
+import { dayCount, everyOf, finishedHabits, finishPatch, habitBefore, habitMonth, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, reopenPatch } from "../habits.ts";
+import { snoozeDayRefusal, snoozeOptions } from "../scheduler.ts";
+import { isDayKey, isTime } from "../time.ts";
+import { HttpError, readJson, parseBody, Day } from "./http.ts";
+import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
+
+// Привычки: сетка месяца, статистика, отметка, «Позже», снять отметку, новая, правка.
+
+/** Привычки: сетка, статистика, отметка, «Позже», снять отметку, новая, правка. */
+export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
+  const { req, p, q, m, u, today } = r;
+  const { store, pipeline } = c;
+  // Привычки: сетка месяца и отметка.
+  if (m === "GET" && p === "/api/habits") {
+    const month = q("month") ?? today.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpError(400, "month: YYYY-MM");
+    // ask — общее время вопросов из настроек: у привычки без своего времени — оно, и «ещё раз» в last, если не отмечена.
+    // finished — «Завершённые» (habits.ts habitFinished): их нет в сетке месяца, карточкой с итогом за весь срок.
+    return {
+      month, today: await habitsOfDay(store, u, today), habits: await habitMonth(store, u, month, today), finished: await finishedHabits(store, u, today),
+      ask: { first: u.habit_first, last: u.habit_last },
+    };
+  }
+  // Статистика одной привычки: год клетками, серии, процент за 30/90 дней и всё время, по дням недели и месяцам.
+  const stats = p.match(/^\/api\/habits\/(\d+)\/stats$/);
+  if (m === "GET" && stats) {
+    const h = await store.habit(Number(stats[1]));
+    if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
+    return habitStats(store, u, h, today);
+  }
+  const mark = p.match(/^\/api\/habits\/(\d+)\/mark$/);
+  if (m === "POST" && mark) {
+    // later — прежнее «Ещё нет» (виджеты до второго шага «Позже»): отметки нет, вопрос придёт снова (pipeline.habitLater).
+    // step (шаг 42): 1 — ещё одна отметка, -1 — снять последнюю (или пропуск); вместо status. У ×N и status done — одна отметка.
+    const b = parseBody(z.object({
+      status: z.enum(["done", "skipped", "later"]).default("done"), day: Day.optional(), step: z.union([z.literal(1), z.literal(-1)]).optional(),
+    }), await readJson(req));
+    // Удалённую, завершённую (день после конца) и день до начала не отметить — сайту ошибка 409 с текстом (markRefusal), и «Ещё нет» тоже.
+    const h = await store.habit(Number(mark[1]));
+    const refused = h && h.user_id === u.id ? markRefusal(h, b.day ?? today) : null;
+    if (refused) throw new HttpError(409, refused);
+    if (b.step === undefined && b.status === "later") return { text: await pipeline.habitLater(u, Number(mark[1]), b.day ?? today) };
+    const text = await pipeline.markHabit(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"), "web");
+    // Что теперь у дня: count из need, status — закрыт ли день (null — не отмечен или отмечено не всё).
+    const now = h && h.user_id === u.id ? (await store.marksOf(u.id, b.day ?? today, b.day ?? today)).find((x) => x.habit_id === h.id) : undefined;
+    const need = h ? perDayOf(h) : 1;
+    return { text, count: dayCount(now, need), need, status: markClosed(now) ? now!.status : null };
+  }
+  // «⏰ Позже» в виджете: GET — что можно выбрать сейчас (в поясе человека: у виджета его нет), POST — отложить вопрос.
+  // Чужая, удалённая, завершённая, уже отмеченная или не сегодняшний день — 409 с текстом; POST: не позже, чем сейчас, за 00:00,
+  // сегодня не по расписанию или тихая — тоже 409.
+  const snoozeAt = p.match(/^\/api\/habits\/(\d+)\/snooze$/);
+  if (snoozeAt && (m === "GET" || m === "POST")) {
+    const id = Number(snoozeAt[1]);
+    const h = await store.habit(id);
+    if (m === "GET") {
+      const day = q("day") ?? today;
+      if (!isDayKey(day)) throw new HttpError(400, "day: YYYY-MM-DD");
+      const refused = !h || h.user_id !== u.id ? "Нет такой привычки." : markRefusal(h, day);
+      if (refused) throw new HttpError(409, refused);
+      if ((await store.marksOf(u.id, day, day)).some((x) => x.habit_id === id && markClosed(x))) throw new HttpError(409, `${h!.title} — уже отмечено.`);
+      // Вчерашний вопрос (виджет хранит его до утра) или будущий день — 409 с текстом, как у POST: виджет скажет его, а не уйдёт в /mark later.
+      const gone = snoozeDayRefusal(day, today);
+      if (gone) throw new HttpError(409, gone);
+      return snoozeOptions(u, day, new Date());
+    }
+    const Time = z.string().refine(isTime, "время ЧЧ:ММ");
+    const b = parseBody(
+      z.object({ day: Day.optional(), in: z.number().int().min(1).max(1440).optional(), at: Time.optional() })
+        .refine((x) => (x.in === undefined) !== (x.at === undefined), "нужно in (минут) или at (ЧЧ:ММ)"),
+      await readJson(req),
+    );
+    const r = await pipeline.habitSnooze(u, id, b.day ?? today, b.in !== undefined ? { in: b.in } : { at: b.at! });
+    if (!r.ok) throw new HttpError(409, r.text);
+    return { text: r.text, at: r.at };
+  }
+
+  // Снять отметку дня («Сегодня» на сайте: галочку поставили по ошибке). Отменяется («↩ Отменить» вернёт отметку).
+  const unmark = p.match(/^\/api\/habits\/(\d+)\/unmark$/);
+  if (m === "POST" && unmark) {
+    const b = parseBody(z.object({ day: Day.optional() }), await readJson(req));
+    const h = await store.habit(Number(unmark[1]));
+    if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
+    const day = b.day ?? today;
+    const was = (await store.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id);
+    if (!was) return { undo: null };
+    const undo = await pipeline.manual(u, `↩ ${h.title}: отметка снята`, async (log) => {
+      await store.deleteMark(was.id);
+      await log("habit_marks", was.id, was);
+    });
+    return { undo };
+  }
+
+  // Правка привычки мышью (ПКМ в виджете, сайт): title — переименовать, quiet — без напоминаний и вечерних вопросов,
+  // finish — завершить (habits.ts finishPatch: конец — сегодня, если сегодня уже отмечена, иначе вчера; уходит в «Завершённые»
+  // со всеми отметками; уже завершённую — не трогает, undo null), reopen — «↺ Вернуть» из «Завершённых» (reopenPatch),
+  // status stopped — удалить (пропадает отовсюду, отметки в базе остаются); times — время напоминаний (пусто — общее из настроек:
+  // habit_first и habit_last). Всё через журнал отмены.
+  // Новая привычка из окна «+ Привычка» (03.12.2026): всё задано руками, без разбора моделью. Отменяется («↩ Отменить»).
+  if (m === "POST" && p === "/api/habits") {
+    const b = parseBody(z.object({
+      title: z.string().trim().min(1).max(200),
+      times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "время ЧЧ:ММ")).max(4).optional(), quiet: z.boolean().optional(),
+      per_day: z.number().int().min(1).max(12).optional(),
+      ...HabitPlan,
+    }), await readJson(req));
+    const start = b.start_date ?? today;
+    if (b.end_date && b.end_date < start) throw new HttpError(400, "срок раньше начала");
+    const every = b.every ?? 1;
+    const days = every > 1 ? "1234567" : b.days ?? "1234567";
+    const row = {
+      title: b.title, days, every, every_from: null, start_date: start, end_date: b.end_date ?? null,
+      times: JSON.stringify([...new Set(b.times ?? [])].sort()), quiet: b.quiet ? 1 : 0, per_day: b.per_day ?? 1,
+    };
+    let id = 0;
+    const undo = await pipeline.manual(u, `＋ ${b.title}`, async (log) => {
+      id = await store.addHabit({ user_id: u.id, ...row, message_id: null });
+      await log("habits", id, { status: "deleted" });
+    });
+    return { ...(await store.habit(id)), undo };
+  }
+
+  const habitEdit = p.match(/^\/api\/habits\/(\d+)$/);
+  if (m === "POST" && habitEdit) {
+    const b = parseBody(z.object({
+      title: z.string().trim().min(1).max(200).optional(), quiet: z.boolean().optional(),
+      times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "время ЧЧ:ММ")).max(4).optional(), finish: z.literal(true).optional(),
+      reopen: z.literal(true).optional(), status: z.enum(["active", "stopped"]).optional(),
+      // Сколько раз в день (шаг 42): сегодняшняя отметка пересчитывается, прошлые дни — как были.
+      per_day: z.number().int().min(1).max(12).optional(),
+      // Окно «Изменить привычку» (03.12.2026): расписание (дни недели или цикл every), начало и срок.
+      ...HabitPlan,
+    }), await readJson(req));
+    const h = await store.habit(Number(habitEdit[1]));
+    if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
+    const plan = habitPlanPatch(h, b, today);
+    if (!b.title && b.quiet === undefined && !b.times && !b.finish && !b.reopen && !b.status && b.per_day === undefined && !Object.keys(plan).length && !planAsked(b)) throw new HttpError(400, "нужно title, quiet, times, finish, reopen, status, per_day, days, every, start_date или end_date");
+    const finish = b.finish ? await finishPatch(store, h, today) : null;
+    const patch = {
+      ...(b.title ? { title: b.title } : {}),
+      ...(b.quiet !== undefined ? { quiet: b.quiet ? 1 : 0 } : {}),
+      ...(b.times ? { times: JSON.stringify([...new Set(b.times)].sort()) } : {}),
+      ...(finish ?? {}),
+      ...(b.reopen ? reopenPatch(h, today) : {}),
+      ...(b.status ? { status: b.status } : {}),
+      ...(b.per_day !== undefined && b.per_day !== perDayOf(h) ? { per_day: b.per_day } : {}),
+      ...plan,
+    };
+    // Завершить уже завершённую — ничего не делать (и не писать в журнал): повтор не продлевает срок.
+    if (!Object.keys(patch).length) return { ...h, undo: null };
+    const what = b.status === "stopped" ? "🗑" : finish ? "🏁" : b.reopen ? "↺" : b.times && !b.title ? "🔔" : "✎";
+    const undo = await pipeline.manual(u, `${what} ${h.title}`, async (log) => {
+      await log("habits", h.id, habitBefore(h));
+      // Пересчитанные сменой per_day отметки — в журнал после привычки: отмена вернёт их как были (в любой день).
+      for (const r of await store.updateHabit(h.id, patch, today)) await log("habit_marks", r.id, r);
+    });
+    return { ...(await store.habit(h.id)), undo };
+  }
+  return NEXT;
+}
+
+/** Расписание привычки в теле запроса (окно «Изменить привычку», «+ Привычка»): дни недели «135», цикл every (2 — через день),
+ *  начало и срок (null — без срока). */
+const HabitPlan = {
+  days: z.string().regex(/^[1-7]{1,7}$/, "дни недели цифрами 1–7").optional(),
+  every: z.number().int().min(1).max(30).optional(),
+  start_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").optional(),
+  end_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").nullable().optional(),
+};
+const planAsked = (b: { days?: string; every?: number; start_date?: string; end_date?: string | null }) =>
+  b.days !== undefined || b.every !== undefined || b.start_date !== undefined || b.end_date !== undefined;
+/** Что поменять в расписании привычки: только то, что отличается. Цикл, поставленный идущей привычке, считается с сегодня
+ *  (every_from, как правка из чата); до начала — от дня начала. Срок раньше начала — 400. */
+function habitPlanPatch(h: HabitRow, b: { days?: string; every?: number; start_date?: string; end_date?: string | null }, today: string): Partial<HabitRow> {
+  const out: Partial<HabitRow> = {};
+  const start = b.start_date ?? h.start_date;
+  const end = b.end_date !== undefined ? b.end_date : h.end_date;
+  if (end && end < start) throw new HttpError(400, "срок раньше начала");
+  if (b.start_date !== undefined && b.start_date !== h.start_date) out.start_date = b.start_date;
+  if (b.end_date !== undefined && b.end_date !== h.end_date) out.end_date = b.end_date;
+  const every = b.every ?? everyOf(h);
+  const days = every > 1 ? "1234567" : [...new Set((b.days ?? h.days).split(""))].sort().join("");
+  if (every !== everyOf(h)) {
+    out.every = every;
+    out.every_from = every > 1 && start < today ? today : null;
+  }
+  if (days !== h.days) out.days = days;
+  return out;
+}

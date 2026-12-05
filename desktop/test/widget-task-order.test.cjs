@@ -5,10 +5,11 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const src = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8");
+const src = widgetSrc();
 const order = src.match(/\nfunction taskOrder\(a, b\) \{[^]*?\n\}\r?\n/);
 const step = src.match(/\nconst TASKS_STEP = (\d+);/);
 check(Boolean(order), "в widget.js нет taskOrder");

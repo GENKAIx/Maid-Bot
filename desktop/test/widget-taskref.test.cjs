@@ -8,12 +8,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
-const widget = read("widget.js"), css = read("style.css"), html = read("widget.html"), src = read("taskref.js");
+const widget = widgetSrc(), css = read("style.css"), html = read("widget.html"), src = read("taskref.js");
 
 // --- подключение: перед widget.js (widget.js зовёт taskRefsOf уже при отрисовке переписки) ---
 const order = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);

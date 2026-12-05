@@ -4,12 +4,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
-const widget = read("widget.js"), album = read("album.js"), html = read("widget.html");
+const widget = widgetSrc(), album = read("album.js"), html = read("widget.html");
 // Позы пасхалок и реплики — из набора Рины (rina-default.js, rinaset.js; 30.11.2026).
 const { rinaSrc } = require("./rina-env.cjs");
 const rina = vm.runInNewContext(rinaSrc + "\n;RINA");

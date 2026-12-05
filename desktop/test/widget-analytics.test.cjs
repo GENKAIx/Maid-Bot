@@ -14,13 +14,14 @@ const path = require("path");
 const vm = require("vm");
 const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
 const { WIDGET_FEATURES, TOUR_STEP_IDS, REACT_MOODS } = require("../src/usage.js");
+const { widgetSrc: widgetAll } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
 const tourSrc = read("renderer/tour.js");
-const widgetSrc = read("renderer/widget.js");
+const widgetSrc = widgetAll();
 const partySrc = read("renderer/habitparty.js");
 
 // --- экскурсия: настоящий tour.js ---

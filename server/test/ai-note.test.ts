@@ -17,13 +17,14 @@ import { Pipeline } from "../src/pipeline.ts";
 // Telegram перехвачен, API — на 127.0.0.1.
 
 /** Поставить настройки сервисов на время fn и вернуть прежние (config общий на весь файл тестов). */
-async function withServices<T>(p: { llm?: string; model?: string; stt?: string; runpod?: string; openrouter?: string; lite?: boolean }, fn: () => T | Promise<T>): Promise<T> {
-  const keep = { llm: config.llm.baseUrl, model: config.llm.model, stt: config.stt.baseUrl, runpod: config.drawing.apiKey, openrouter: config.drawing.openrouterKey };
+async function withServices<T>(p: { llm?: string; model?: string; stt?: string; runpod?: string; openrouter?: string; drawing?: boolean; lite?: boolean }, fn: () => T | Promise<T>): Promise<T> {
+  const keep = { llm: config.llm.baseUrl, model: config.llm.model, stt: config.stt.baseUrl, runpod: config.drawing.apiKey, openrouter: config.drawing.openrouterKey, on: config.drawing.on };
   config.llm.baseUrl = p.llm ?? "https://api.openai.com/v1";
   config.llm.model = p.model ?? "gpt-4o-mini";
   config.stt.baseUrl = p.stt ?? config.llm.baseUrl;
   config.drawing.apiKey = p.runpod ?? "";
   config.drawing.openrouterKey = p.openrouter ?? "";
+  config.drawing.on = p.drawing ?? true; // DRAWING=on (решение 65); без него рисования нет при любых ключах
   setLiteModel(Boolean(p.lite));
   try {
     return await fn();
@@ -33,6 +34,7 @@ async function withServices<T>(p: { llm?: string; model?: string; stt?: string; 
     config.stt.baseUrl = keep.stt;
     config.drawing.apiKey = keep.runpod;
     config.drawing.openrouterKey = keep.openrouter;
+    config.drawing.on = keep.on;
     setLiteModel(false);
   }
 }
@@ -81,6 +83,10 @@ test("OpenRouter с дешёвой моделью, голос у Groq, рису�
   await withServices({ runpod: "k", openrouter: "k2" }, () => {
     assert.equal(aiServices().draw?.name, "RunPod", "ключ RunPod главнее OpenRouter — как в draw.ts");
     assert.match(aiNote("site"), /картинки по просьбе рисует RunPod/);
+  });
+  await withServices({ runpod: "k", openrouter: "k2", drawing: false }, () => {
+    assert.equal(aiServices().draw, null, "рисование выключено (нет DRAWING=on) — ключи не в счёт");
+    for (const kind of ["terms", "welcome", "site"] as const) assert.ok(!/рисует/.test(aiNote(kind)), `${kind}: про рисование ни слова`);
   });
 });
 

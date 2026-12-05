@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { boot } = require("./stress/harness.cjs");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -12,7 +13,7 @@ const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m}: ${
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 const look = read("renderer/look.js"), maidlook = read("renderer/maidlook.js");
-const widget = read("renderer/widget.js"), html = read("renderer/widget.html"), preload = read("src/preload.js");
+const widget = widgetSrc(), html = read("renderer/widget.html"), preload = read("src/preload.js");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 async function until(f, m, ms = 3000) {
   const t0 = Date.now();

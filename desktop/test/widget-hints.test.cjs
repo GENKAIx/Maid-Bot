@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -11,7 +12,7 @@ const dir = path.join(__dirname, "..", "renderer");
 const src = fs.readFileSync(path.join(dir, "hints.js"), "utf8");
 const html = fs.readFileSync(path.join(dir, "widget.html"), "utf8");
 const css = fs.readFileSync(path.join(dir, "style.css"), "utf8");
-const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
+const widget = widgetSrc();
 
 // Выбор фраз — до раздела «показ» (дальше — DOM).
 const ctx = {};

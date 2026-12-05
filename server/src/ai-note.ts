@@ -60,7 +60,8 @@ export function aiServices(): AiServices {
   const models = model === config.llm.model ? [model] : [model, config.llm.model];
   const voice = serviceOf(config.stt.baseUrl);
   const d = config.drawing;
-  const draw = d.apiKey ? { ...serviceOf("https://api.runpod.ai"), model: d.model }
+  // Рисование выключено (DRAWING=on не задано, решение 65) — про него ни слова, как без ключей.
+  const draw = !d.on ? null : d.apiKey ? { ...serviceOf("https://api.runpod.ai"), model: d.model }
     : d.openrouterKey ? { ...serviceOf("https://openrouter.ai"), model: d.openrouterModel }
     : null;
   return {

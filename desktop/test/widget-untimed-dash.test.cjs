@@ -2,10 +2,11 @@
 // а «17:43» занимает её почти всю — прочерк выглядел сдвинутым. Теперь он по центру колонки.
 const fs = require("fs");
 const path = require("path");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const js = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8");
+const js = widgetSrc();
 const css = fs.readFileSync(path.join(__dirname, "..", "renderer", "style.css"), "utf8");
 
 check(/class="nx-t\$\{e\.time \? "" : " none"\}"/.test(js), "у прочерка нет своего класса nx-t none");

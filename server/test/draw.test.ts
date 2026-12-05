@@ -66,7 +66,8 @@ test("RunPod: runsync не дождался — спросить статус, �
 });
 
 test("OpenRouter: без ключа RunPod рисует через chat/completions, картинка из data:-ссылки; без картинки — ошибка", async () => {
-  const was = { fetch: globalThis.fetch, key: config.drawing.apiKey, or: config.drawing.openrouterKey };
+  const was = { fetch: globalThis.fetch, key: config.drawing.apiKey, or: config.drawing.openrouterKey, on: config.drawing.on };
+  config.drawing.on = true; // рисование включено (DRAWING=on, решение 65) — иначе drawReady() ложь при любых ключах
   let answer: unknown = { choices: [{ message: { content: "", images: [{ type: "image_url", image_url: { url: `data:image/png;base64,${PNG}` } }] } }] };
   const calls: string[] = [];
   config.drawing.apiKey = "";
@@ -92,6 +93,101 @@ test("OpenRouter: без ключа RunPod рисует через chat/completi
     globalThis.fetch = was.fetch;
     config.drawing.apiKey = was.key;
     config.drawing.openrouterKey = was.or;
+    config.drawing.on = was.on;
+  }
+});
+
+test("рисование выключено (решение 65): без DRAWING=on даже с ключами — «Рисовать я пока не умею.», провайдер не вызывается; с DRAWING=on — рисует", async () => {
+  const was = { fetch: globalThis.fetch, key: config.drawing.apiKey, or: config.drawing.openrouterKey, on: config.drawing.on };
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ choices: [{ message: { content: "", images: [{ type: "image_url", image_url: { url: `data:image/png;base64,${PNG}` } }] } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  const store = await Store.open(":memory:");
+  try {
+    config.drawing.apiKey = "";
+    config.drawing.openrouterKey = "or-key";
+    const u = await store.ensureUser("100", "Тест", TZ);
+    const llm: LlmCall = async () => JSON.stringify({ draw: { prompt: "a cat", title: "Кот" }, reply: "Сейчас нарисую!", emotion: "happy" });
+    // Как index.ts: рисовалка ставится, только если drawReady().
+    const wire = () => {
+      const pipe = new Pipeline(store, llm);
+      if (drawReady()) pipe.draw = callDraw;
+      return pipe;
+    };
+    // Без переменной — выключено, хотя ключ есть.
+    config.drawing.on = false;
+    assert.equal(drawReady(), false, "ключ есть, а DRAWING=on нет — не рисует");
+    const off = wire();
+    assert.equal(off.draw, null);
+    const r = await off.handle({ user: u, ...msg("нарисуй кота", "1") });
+    assert.equal(r.text, "Рисовать я пока не умею.");
+    assert.equal(r.emotion, "awkward");
+    assert.equal(r.drawing, undefined);
+    assert.equal(r.undoable, false);
+    assert.deepEqual(calls, [], "провайдер картинок не вызывался");
+    assert.doesNotMatch(r.text, /RUNPOD|OPENROUTER|ключ|DRAWING/);
+    assert.equal((await store.message(r.messageId))?.reply, "Рисовать я пока не умею.");
+    // С DRAWING=on — как раньше: рисует.
+    config.drawing.on = true;
+    assert.equal(drawReady(), true);
+    const on = wire();
+    const ok = await on.handle({ user: u, ...msg("нарисуй кота", "2") });
+    assert.equal(ok.text, "Сейчас нарисую!");
+    assert.equal(ok.drawing?.data, PNG);
+    assert.deepEqual(calls, ["https://openrouter.ai/api/v1/chat/completions"]);
+  } finally {
+    globalThis.fetch = was.fetch;
+    config.drawing.apiKey = was.key;
+    config.drawing.openrouterKey = was.or;
+    config.drawing.on = was.on;
+    await store.close();
+  }
+});
+
+test("сбой провайдера (500): тело ответа — только в console.warn один раз, без ключа; в ошибке, журнале и ответе человеку его нет", async () => {
+  const was = { fetch: globalThis.fetch, key: config.drawing.apiKey, or: config.drawing.openrouterKey, warn: console.warn, error: console.error };
+  const warned: string[] = [];
+  const logged: string[] = [];
+  console.warn = (...a: unknown[]) => void warned.push(a.join(" "));
+  console.error = (...a: unknown[]) => void logged.push(a.join(" "));
+  globalThis.fetch = (async () => new Response("secret-body-xyz key=zzrunpod777777 or=zzopenrouter888888 Authorization: Bearer rp-key-123456", { status: 500 })) as typeof fetch;
+  const store = await Store.open(":memory:");
+  try {
+    // Голые ключи в теле — в виде, который регулярки (Bearer, sk-/rp-/rpa_) не ловят: проверяется вырезание заданного ключа.
+    for (const [runpod, openrouter, who] of [["zzrunpod777777", "", "RunPod"], ["", "zzopenrouter888888", "OpenRouter"]] as const) {
+      config.drawing.apiKey = runpod;
+      config.drawing.openrouterKey = openrouter;
+      warned.length = 0;
+      const err = await callDraw("a cat").then(() => null, (e: Error & { status?: number }) => e);
+      assert.ok(err);
+      assert.equal(err.message, `${who} 500`);
+      assert.equal(err.status, 500, "код сохраняется: по нему llmErrorCode и повторы");
+      assert.equal(warned.length, 1, who);
+      assert.match(warned[0], /secret-body-xyz/);
+      assert.ok(!warned[0].includes(runpod || openrouter), `${who}: заданный ключ вырезан`);
+      assert.doesNotMatch(warned[0], /rp-key-123456/, "ключ после Bearer вырезан");
+    }
+    // Через разбор: человеку и в базу — короткий ответ без тела, в журнал ошибок — без тела.
+    const u = await store.ensureUser("100", "Тест", TZ);
+    const pipe = new Pipeline(store, async () => JSON.stringify({ draw: { prompt: "a cat", title: "Кот" } }));
+    pipe.draw = callDraw;
+    const r = await pipe.handle({ user: u, ...msg("нарисуй кота", "1") });
+    assert.equal(r.emotion, "worried");
+    assert.match(r.text, /Не вышло нарисовать/);
+    assert.doesNotMatch(r.text, /secret-body-xyz/);
+    assert.doesNotMatch((await store.message(r.messageId))?.reply ?? "", /secret-body-xyz/);
+    assert.ok(logged.length > 0);
+    assert.doesNotMatch(logged.join(" "), /secret-body-xyz/);
+    assert.equal(warned.filter((w) => /secret-body-xyz/.test(w)).length, 2, "по разу на каждый сбой");
+  } finally {
+    globalThis.fetch = was.fetch;
+    config.drawing.apiKey = was.key;
+    config.drawing.openrouterKey = was.or;
+    console.warn = was.warn;
+    console.error = was.error;
+    await store.close();
   }
 });
 
@@ -131,11 +227,11 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.equal(bad.emotion, "worried");
     assert.match(bad.text, /Закат/);
 
-    // Ключа нет — так и сказать.
+    // Рисование выключено (нет DRAWING=on или ключа) — так и сказать, без имён переменных и ключей (решение 65).
     pipe.draw = null;
     const none = await pipe.handle({ user: u, ...msg("нарисуй собаку", "3") });
     assert.equal(none.drawing, undefined);
-    assert.match(none.text, /RUNPOD_API_KEY/);
+    assert.equal(none.text, "Рисовать я пока не умею.");
 
     await store.updateUser(u.id, { login: "owner", password_hash: await hashPassword("secret-pass-1") });
     await store.updateUser(other.id, { login: "other", password_hash: await hashPassword("secret-pass-2") });

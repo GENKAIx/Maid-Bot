@@ -5,12 +5,13 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const lines = fs.readFileSync(path.join(dir, "lines.js"), "utf8");
-const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
+const widget = widgetSrc();
 
 const ctx = { localStorage: { getItem: () => null, setItem() {} }, Math, Date, JSON, WORDFX_OWN: "\u2063" };
 vm.createContext(ctx);

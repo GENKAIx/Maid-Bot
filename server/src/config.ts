@@ -50,8 +50,10 @@ export const config = {
   },
   /** Картинки по просьбе («нарисуй кота»): RunPod, модель Z-Image Turbo ($0,005 за картинку); нет ключа RunPod — OpenRouter
    *  (по умолчанию Gemini 2.5 Flash Image, ~$0,04 за картинку; ключ — OPENROUTER_API_KEY или ключ LLM, если LLM идёт через OpenRouter).
-   *  Нет ни того, ни другого — горничная не рисует. */
+   *  Нет ни того, ни другого — горничная не рисует. Решение 65 (05.12.2026): рисование выключено, пока не задано DRAWING=on,
+   *  даже при ключах; код рисования, картинки и ручка /api/drawings остаются — вернуть одной переменной. */
   drawing: {
+    on: env("DRAWING").toLowerCase() === "on",
     apiKey: env("RUNPOD_API_KEY"),
     model: env("RUNPOD_DRAW_MODEL", "z-image-turbo"),
     openrouterKey: env("OPENROUTER_API_KEY"),

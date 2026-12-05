@@ -7,11 +7,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 const clock = fs.readFileSync(path.join(root, "renderer", "clock.js"), "utf8");
 const html = fs.readFileSync(path.join(root, "renderer", "widget.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8");

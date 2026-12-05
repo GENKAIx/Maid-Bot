@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -12,7 +13,7 @@ const dir = path.join(__dirname, "..");
 const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : "");
 const html = read("renderer/widget.html");
 const tour = read("renderer/tour.js");
-const widget = read("renderer/widget.js");
+const widget = widgetSrc();
 const tails = read("renderer/tails.js");
 const css = read("renderer/style.css");
 const main = read("src/main.js");

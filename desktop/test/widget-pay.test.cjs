@@ -8,8 +8,9 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
-const src = read("src/main.js"), widget = read("renderer/widget.js"), preload = read("src/preload.js"), quick = read("renderer/quick.js");
+const src = read("src/main.js"), widget = widgetSrc(), preload = read("src/preload.js"), quick = read("renderer/quick.js");
 const cut = (from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)) + to.length);
 const code = cut("/** Сервер перенаправил запрос на другой адрес https", 'const LOGIN_STALE = "вход устарел — войдите снова";');
 

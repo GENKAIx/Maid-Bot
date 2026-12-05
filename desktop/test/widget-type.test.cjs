@@ -5,10 +5,11 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const src = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8");
+const src = widgetSrc();
 const from = src.indexOf("function runType(");
 const to = src.indexOf("function typeBlip(");
 check(from > 0 && to > from, "в widget.js нет runType / typeBlip");

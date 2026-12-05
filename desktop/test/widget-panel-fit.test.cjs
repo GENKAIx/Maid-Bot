@@ -7,13 +7,14 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const css = fs.readFileSync(path.join(dir, "style.css"), "utf8");
 const html = fs.readFileSync(path.join(dir, "widget.html"), "utf8");
-const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
+const widget = widgetSrc();
 /** Объявления правила с этим селектором (первое совпадение целиком). */
 const rule = (sel) => {
   const i = css.search(new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`));

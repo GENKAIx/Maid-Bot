@@ -121,6 +121,9 @@
     </div>
   </div>
   <script src="common.js"></script>
+  <!-- Общее состояние виджета (data, cfg, collapsed…) — сразу за common.js (он ловит ошибки окна и стоит первым):
+       его читают и меняют все файлы ниже. -->
+  <script src="state.js"></script>
   <script src="voice.js"></script>
   <script src="course.js"></script>
   <script src="moodsound.js"></script>
@@ -152,6 +155,25 @@
   <script src="movepick.js"></script>
   <script src="weather.js"></script>
   <script src="taskref.js"></script>
+  <!-- Разделы, вынесенные из widget.js (К-03), — сразу перед ним и в его порядке: звуки, сон, голос, настройки. -->
+  <script src="sound.js"></script>
+  <script src="nap.js"></script>
+  <script src="habitmark.js"></script>
+  <script src="propose.js"></script>
+  <script src="chat.js"></script>
+  <script src="mic.js"></script>
+  <script src="rowleave.js"></script>
+  <script src="load.js"></script>
+  <script src="notices.js"></script>
+  <script src="failq.js"></script>
+  <script src="bubbleview.js"></script>
+  <script src="rowfx.js"></script>
+  <script src="mini.js"></script>
+  <script src="fold.js"></script>
+  <script src="beside.js"></script>
+  <script src="settings.js"></script>
+  <script src="drag.js"></script>
+  <script src="taskdrag.js"></script>
   <script src="widget.js"></script>
   <script src="trackask.js"></script>
   <script src="hints.js"></script>

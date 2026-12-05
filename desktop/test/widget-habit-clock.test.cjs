@@ -5,12 +5,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, "renderer", f), "utf8").replace(/\r\n/g, "\n");
-const widget = read("widget.js"), clock = read("clock.js"), css = read("style.css");
+const widget = widgetSrc(), clock = read("clock.js"), css = read("style.css");
 
 const pick = (re, src = widget) => src.match(re)?.[0] ?? "";
 try {

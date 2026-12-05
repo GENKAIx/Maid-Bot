@@ -4,11 +4,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
-const main = read("src/main.js"), app = read("src/preload-app.js"), pre = read("src/preload.js"), widget = read("renderer/widget.js");
+const main = read("src/main.js"), app = read("src/preload-app.js"), pre = read("src/preload.js"), widget = widgetSrc();
 
 check(/dataChanged: \(\) => ipcRenderer\.send\("app:data-changed"\)/.test(app), "сайт не может сказать программе о своей правке");
 check(/onDataChanged: \(cb\) =>[^]*?ipcRenderer\.on\("app:data-changed"/.test(app), "сайт не слышит правки виджета");

@@ -3,11 +3,12 @@
 // Теперь день открывается в главном окне (openSection("/diary/<день>")), а open-day удалён целиком.
 const fs = require("fs");
 const path = require("path");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const read = (...p) => fs.readFileSync(path.join(__dirname, "..", ...p), "utf8").replace(/\r\n/g, "\n");
-const widget = read("renderer", "widget.js");
+const widget = widgetSrc();
 const preload = read("src", "preload.js");
 const main = read("src", "main.js");
 

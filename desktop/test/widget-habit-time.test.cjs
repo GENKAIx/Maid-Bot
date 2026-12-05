@@ -4,11 +4,12 @@
 // в «Завершённых».
 const fs = require("fs");
 const path = require("path");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8").replace(/\/\*[^]*?\*\//g, "");
 
 // 27.11.2026 (решение пользователя): в виджете времени отметки нет — оно только в полной версии (сайт, «Сегодня», Today.tsx).

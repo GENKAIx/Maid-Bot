@@ -383,7 +383,8 @@ export class Pipeline {
     }
   }
 
-  /** Рисовалка картинок (draw.ts); null — ключа RunPod нет, горничная честно говорит, что не рисует. */
+  /** Рисовалка картинок (draw.ts); null — рисование выключено (нет DRAWING=on или ключа, index.ts), горничная честно говорит,
+   *  что не рисует. */
   draw: DrawCall | null = null;
   /** Платный доступ (access.ts): перед каждым вызовом модели по сообщению — доступ, частота, дневной потолок. null — без проверки
    *  (тесты конвейера); index.ts ставит его всегда. */
@@ -696,7 +697,8 @@ export class Pipeline {
     return out;
   }
 
-  /** «Нарисуй …»: картинка от RunPod сохраняется (drawings) и уходит в ответ. Без ключа или при сбое — сказать словами. */
+  /** «Нарисуй …»: картинка от RunPod сохраняется (drawings) и уходит в ответ. Рисование выключено или сбой — сказать словами
+   *  (выключено — «Рисовать я пока не умею.» без имён переменных и ключей, решение 65). */
   private async drawFor(u: User, message: Message, parsed: Parsed, client?: string): Promise<Reply> {
     const s = this.store;
     const d = parsed.draw!;
@@ -704,7 +706,7 @@ export class Pipeline {
       await s.setMessage(message.id, { state: "done", reply: text });
       return { text, emotion, messageId: message.id, undoable: false, drawing };
     };
-    if (!this.draw) return done("Рисовать я пока не умею: на сервере не задан ключ RunPod (RUNPOD_API_KEY) или OpenRouter (OPENROUTER_API_KEY).", "awkward");
+    if (!this.draw) return done("Рисовать я пока не умею.", "awkward");
     let pic: Picture;
     // Рисунок — тоже вызов модели у сообщения (самый дорогой): в «Дорогих сообщениях» и «По веткам» он виден.
     // Рисунок дороже разбора: ещё раз сверить денежные потолки (частоту не считать — это то же сообщение).

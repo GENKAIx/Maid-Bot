@@ -5,13 +5,14 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..", "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 const R = "desktop/renderer";
-const course = read(`${R}/course.js`), mood = read(`${R}/moodsound.js`), widget = read(`${R}/widget.js`);
+const course = read(`${R}/course.js`), mood = read(`${R}/moodsound.js`), widget = widgetSrc();
 const main = read("desktop/src/main.js"), preload = read("desktop/src/preload.js"), app = read("desktop/src/preload-app.js");
 
 // --- 1. ни один звук не идёт мимо громкости ---
@@ -80,7 +81,7 @@ check(/soundTest: \(\) => ipcRenderer\.invoke\("app:widget-sound-test"\)/.test(a
 check(/maid\.on\("sound-test", async \(\) => \{ await loadCfg\(\); soundTest\(\); \}\);/.test(widget), "перед кругом — свежие настройки");
 
 // --- 4. [Тест]: круг разных звуков по очереди ---
-const block = widget.slice(widget.indexOf("const SOUND_TEST_GAP"), widget.indexOf("const KIND = {"));
+const block = widget.slice(widget.indexOf("const SOUND_TEST_GAP"), widget.indexOf("\n}\n", widget.indexOf("function soundTest(")) + 3);
 const played = [];
 const tctx = vm.createContext({ cfg: { mute: false, popSound: "chime" }, actx: null, AudioContext: FakeCtx, setTimeout: (f, ms = 0) => timers.push({ f, ms }),
   play: (x) => played.push(`file:${x}`), popTone: (s) => played.push(`pop:${s}`), typeBlip: () => played.push("blip"), xpChime: () => played.push("xp"),

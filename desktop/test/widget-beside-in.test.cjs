@@ -6,8 +6,9 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
-const main = read("src/main.js"), widget = read("renderer/widget.js"), css = read("renderer/style.css");
+const main = read("src/main.js"), widget = widgetSrc(), css = read("renderer/style.css");
 const preload = read("src/preload.js"), stub = read("test/stress/stub.js");
 let bad = 0, n = 0;
 const ok = (cond, what) => { n++; if (!cond) { bad++; console.log("FAIL", what); } };

@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -12,7 +13,7 @@ const same = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), `${m}: 
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 const src = read("renderer/bubblefx.js"), css = read("renderer/bubblefx.css"), style = read("renderer/style.css");
-const widget = read("renderer/widget.js"), html = read("renderer/widget.html"), main = read("src/main.js");
+const widget = widgetSrc(), html = read("renderer/widget.html"), main = read("src/main.js");
 const tsx = read("../web/src/screens/Widget.tsx"), personas = read("../server/src/personas.ts");
 
 // --- (1) bubblefx.js в vm: правила вкуса и выбор превращения ---

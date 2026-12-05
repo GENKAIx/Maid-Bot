@@ -4,12 +4,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..", "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
-const widget = read("desktop/renderer/widget.js"), main = read("desktop/src/main.js"), site = read("web/src/screens/Widget.tsx");
+const widget = widgetSrc(), main = read("desktop/src/main.js"), site = read("web/src/screens/Widget.tsx");
 const fn = (name) => { const s = widget.match(new RegExp(String.raw`\nfunction ${name}\([^]*?\n\}`))?.[0]; check(s, `нет ${name} в widget.js`); return s ?? ""; };
 const decl = (re, what) => { const s = widget.match(re)?.[0]; check(s, `нет ${what}`); return s ?? ""; };
 

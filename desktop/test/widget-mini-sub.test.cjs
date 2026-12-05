@@ -6,11 +6,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 const common = fs.readFileSync(path.join(root, "renderer", "common.js"), "utf8");
 
 const pick = (src, re, what) => { const s = src.match(re)?.[0]; check(s, `нет ${what}`); return s ?? ""; };
@@ -86,7 +87,7 @@ if (ctx.fit) {
 // Подгонка ещё раз — когда карточку показали (свернули панель) и когда догрузился шрифт.
 const fold = widget.match(/\nfunction setCollapsed\([^]*?\n\}/)?.[0] ?? "";
 check(/fitMiniSub\(\)/.test(fold), "setCollapsed не подгоняет строку карточки при сворачивании");
-check(/fonts\??\.ready[^\n]*fitMiniSub/.test(widget), "после загрузки шрифта строка карточки не подгоняется");
+check(/^document\.fonts\?\.ready\.then\(fitMiniSub\);$/m.test(widget), "после загрузки шрифта строка карточки не подгоняется");
 const mini = widget.match(/\nfunction renderMini\([^]*?\n\}/)?.[0] ?? "";
 // С 19.11.2026 строки по времени суток собирает miniView (widget-mini-day.test.cjs); днём — по-прежнему miniSubLines.
 const view = widget.match(/\nfunction miniView\([^]*?\n\}/)?.[0] ?? "";

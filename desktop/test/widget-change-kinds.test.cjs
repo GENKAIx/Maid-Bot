@@ -4,11 +4,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 const pipeline = fs.readFileSync(path.join(root, "..", "server", "src", "pipeline.ts"), "utf8");
 
 const union = pipeline.match(/kind:\s*((?:"[a-z]+"\s*\|\s*)+"[a-z]+")\s*;/)?.[1];

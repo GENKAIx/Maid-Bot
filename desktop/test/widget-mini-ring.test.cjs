@@ -5,12 +5,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, "renderer", f), "utf8");
-const widget = read("widget.js"), css = read("style.css"), html = read("widget.html");
+const widget = widgetSrc(), css = read("style.css"), html = read("widget.html");
 
 const ring = widget.match(/\nfunction miniRing\([^]*?\n\}/)?.[0];
 check(ring, "нет miniRing в widget.js");

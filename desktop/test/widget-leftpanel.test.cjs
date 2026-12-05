@@ -4,12 +4,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, "renderer", f), "utf8").replace(/\r\n/g, "\n");
-const charts = read("charts.js"), panel = read("leftpanel.js"), widget = read("widget.js"), clock = read("clock.js"), css = read("style.css"), html = read("widget.html"), common = read("common.js");
+const charts = read("charts.js"), panel = read("leftpanel.js"), widget = widgetSrc(), clock = read("clock.js"), css = read("style.css"), html = read("widget.html"), common = read("common.js");
 
 // Чистые части: формат, период, сроки, отбор шагов, SVG графиков.
 const pick = (src, re, what) => { const s = src.match(re)?.[0]; check(s, `нет ${what}`); return s ?? ""; };

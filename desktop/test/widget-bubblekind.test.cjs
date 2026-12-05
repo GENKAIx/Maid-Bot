@@ -2,8 +2,9 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 const dir = path.join(__dirname, "..", "renderer");
-const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8").replace(/\r\n/g, "\n");
+const widget = widgetSrc().replace(/\r\n/g, "\n");
 const css = fs.readFileSync(path.join(dir, "style.css"), "utf8").replace(/\r\n/g, "\n");
 const html = fs.readFileSync(path.join(dir, "widget.html"), "utf8").replace(/\r\n/g, "\n");
 let fails = 0, all = 0;
@@ -80,7 +81,8 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
 
 // Ошибка с повтором: «Повторить» — главной, «нет связи» — в очередь и повтор, когда pollNotices прошёл (решение владельца 44).
 {
-  const src = widget.match(/\n\/\/ --- ошибка с повтором[^]*?\n(?=\/\*\* Письмо с сервера)/)?.[0];
+  // До конца failFlush (К-03: раздел теперь в failq.js, «Реже такое» и письма — в notices.js).
+  const src = widget.match(/\n\/\/ --- ошибка с повтором[^]*?\nasync function failFlush\(\) \{\n[^]*?\n\}\n/)?.[0];
   check(Boolean(src), "в widget.js нет блока «ошибка с повтором»");
   const said = [];
   const bub = { classList: { contains: () => !c2.shown }, dataset: {} };

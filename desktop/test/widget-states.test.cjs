@@ -9,12 +9,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8").replace(/\r\n/g, "\n");
-const widget = read("widget.js"), css = read("style.css"), html = read("widget.html"), common = read("common.js");
+const widget = widgetSrc(), css = read("style.css"), html = read("widget.html"), common = read("common.js");
 const fn = (name) => widget.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}\\n`))?.[0] ?? "";
 const line = (start) => widget.match(new RegExp(`\\n(${start}[^\\n]*)`))?.[1] ?? "";
 const esc = common.match(/\n(const esc = [^\n]*|function esc\([^]*?\n\})/)?.[1] ?? "";

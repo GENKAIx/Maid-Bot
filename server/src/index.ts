@@ -99,6 +99,7 @@ rinaDefaults();
 await loadRina(store);
 watchRina(store);
 const pipeline = new Pipeline(store, callLlm, config.publicUrl);
+// Рисование — только при DRAWING=on и ключе (draw.ts drawReady, решение 65); иначе «Рисовать я пока не умею.».
 if (drawReady()) pipeline.draw = callDraw;
 // Платный доступ (access.ts): одна проверка перед ИИ — в конвейере (сообщения, поправки, повтор), планировщике, боте и API.
 const gate = new AiGate(store);

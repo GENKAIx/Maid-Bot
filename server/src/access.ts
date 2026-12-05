@@ -1,5 +1,6 @@
 import { config } from "./config.ts";
 import type { Store, User } from "./db.ts";
+import { drawReady } from "./draw.ts";
 import { countFeature } from "./feature-events.ts";
 import { tariffs, unpricedOf, type TariffValues } from "./tariffs.ts";
 import { switchOffText, switchOn, type SwitchId } from "./switches.ts";
@@ -139,7 +140,9 @@ export interface Take { calls?: number; draws?: number; voiceSec?: number }
 /** Что взяли (для возврата при сбое распознавания): день и штуки. */
 export interface Taken { day: string; items: [Quota, number][] }
 
-/** Остаток на сегодня для /api/me (сайт): по каждой штуке used и limit, когда сброс. Друзья, владелец и без доступа — null. */
+/** Остаток на сегодня для /api/me (сайт): по каждой штуке used и limit, когда сброс. Друзья, владелец и без доступа — null.
+ *  Рисование выключено (draw.ts drawReady: нет DRAWING=on или ключа; решение 65) — у картинок limit 0, и сайт полоску «Картинки»
+ *  не показывает (web/src/billing.ts todayBars): не обещать того, что горничная не делает. Сам счёт в AiGate не меняется. */
 export interface TodayView { calls: { used: number; limit: number }; draws: { used: number; limit: number }; voice_sec: { used: number; limit: number }; resets_at: string }
 export async function todayView(store: Store, u: User, a: Access, now = new Date()): Promise<TodayView | null> {
   const kind = tariffKindOf(u, a);
@@ -147,7 +150,7 @@ export async function todayView(store: Store, u: User, a: Access, now = new Date
   const lim = await todayLimits(store, u, kind, quotaDay(u, now));
   const used = await store.quotaOf(u.id, quotaDay(u, now));
   const one = (q: Quota) => ({ used: Math.min(used[q], lim[q]), limit: lim[q] });
-  return { calls: one("calls"), draws: one("draws"), voice_sec: one("voice_sec"), resets_at: quotaResetAt(u, now) };
+  return { calls: one("calls"), draws: drawReady() ? one("draws") : { used: 0, limit: 0 }, voice_sec: one("voice_sec"), resets_at: quotaResetAt(u, now) };
 }
 
 /** Лимиты на день day: тариф плюс прибавка админа на этот день (BONUS_PREFIX). */

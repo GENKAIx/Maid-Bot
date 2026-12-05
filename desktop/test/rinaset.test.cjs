@@ -7,6 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { rinaSrc } = require("./rina-env.cjs");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
@@ -55,7 +56,7 @@ function sandbox({ store = {}, rnd = [], api = null } = {}) {
   return { ctx, run, log, store, tick, timers };
 }
 const D = sandbox().run("RINA_DEFAULT");
-const MOODS = eval(read("widget.js").match(/const MOODS = (\[[^\]]+\])/)[1]);
+const MOODS = eval(widgetSrc().match(/const MOODS = (\[[^\]]+\])/)[1]);
 
 test("без набора с сервера RINA — ровно умолчание (события и фразы)", () => {
   const s = sandbox();
@@ -211,14 +212,14 @@ test("rinaSync: другой тег — GET /api/rina и rinaApply; тот же,
 });
 
 test("load() в widget.js сверяет тег /api/today.rina на каждом опросе", () => {
-  const widget = read("widget.js");
+  const widget = widgetSrc();
   const load = widget.match(/\nasync function load\([^)]*\) \{[^]*?\n\}/)?.[0] ?? "";
   assert.match(load, /const fresh = await maid\.api\("GET", "\/api\/today"\);[^]*?loadFail = "";\s*rinaSync\(fresh\?\.rina\);/);
   // Порядок подключения: умолчание, слияние — до lines.js и до всего, что зовёт react / say.
   const scripts = [...read("widget.html").matchAll(/<script\s+src="([^"]+)"/g)].map((m) => m[1]);
   const at = (f) => scripts.indexOf(f);
   assert.ok(at("rina-default.js") >= 0 && at("rina-default.js") < at("rinaset.js") && at("rinaset.js") < at("lines.js"), scripts.join(", "));
-  for (const f of ["fun.js", "album.js", "rate.js", "clock.js", "inbox.js", "amend.js", "habitparty.js", "weather.js", "widget.js", "tour.js", "tails.js"]) {
+  for (const f of ["fun.js", "album.js", "rate.js", "clock.js", "inbox.js", "amend.js", "habitparty.js", "weather.js", "sound.js", "nap.js", "mic.js", "settings.js", "widget.js", "tour.js", "tails.js"]) {
     assert.ok(at(f) > at("rinaset.js"), `${f} подключён раньше rinaset.js`);
   }
 });
@@ -366,7 +367,7 @@ test("каждое событие из кода программы есть в �
   }
   for (const id of [...used].filter((x) => !x.endsWith("_"))) assert.ok(ids.has(id), `${id} нет в rina-default.js`);
   // Вычисляемые: reply_<эмоция> (EMOTION_MOOD), notice_* (NOTICE_EV), rate_* (rateEv), party_flame* (рубежи), tour_<id> (TOUR_STEPS).
-  const widget = read("widget.js");
+  const widget = widgetSrc();
   const emo = Object.keys(eval(`(${widget.match(/const EMOTION_MOOD = (\{[^}]+\})/)[1]})`));
   for (const e of emo) assert.ok(ids.has(`reply_${e}`), `reply_${e}`);
   for (const [, id] of widget.match(/const NOTICE_EV = \{[^}]+\}/)[0].matchAll(/"(notice_\w+)"/g)) assert.ok(ids.has(id), id);
@@ -383,7 +384,7 @@ test("каждое событие из кода программы есть в �
 });
 
 test("say(): поза ответа из набора, mood: false — без позы, quiet — без звука позы; приоритеты прежние", () => {
-  const widget = read("widget.js");
+  const widget = widgetSrc();
   const say = widget.match(/\nfunction say\([^]*?\n\}/)?.[0] ?? "";
   assert.match(say, /mood: as = null, quiet = false,/);
   // Записала — reply_marked / reply_plans / reply_write; список — reply_list; иначе reply_<эмоция> (незнакомая — neutral).

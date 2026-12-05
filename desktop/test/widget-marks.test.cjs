@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -909,7 +910,7 @@ if (showCtx.showMarks) {
 }
 
 // Подключение: в виджете (строка чата панели) и в окне быстрой записи; на свёрнутой карточке меток нет (решение пользователя).
-const html = read("widget.html"), quickHtml = read("quick.html"), widget = read("widget.js"), quick = read("quick.js"), css = read("style.css");
+const html = read("widget.html"), quickHtml = read("quick.html"), widget = widgetSrc(), quick = read("quick.js"), css = read("style.css");
 const scripts = (h) => [...h.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
 check(scripts(html).includes("marks.js") && scripts(html).indexOf("marks.js") < scripts(html).indexOf("widget.js"), "marks.js не подключён в widget.html до widget.js");
 check(scripts(quickHtml).includes("marks.js") && scripts(quickHtml).indexOf("marks.js") < scripts(quickHtml).indexOf("quick.js"), "marks.js не подключён в quick.html до quick.js");

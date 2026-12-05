@@ -6,15 +6,16 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8").replace(/\r\n/g, "\n");
+const widget = widgetSrc().replace(/\r\n/g, "\n");
 const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[^]*?\*\//g, "");
 
-// --- помощники отметки: кусок widget.js от HABIT_TICK до UNDO_WINDOW исполняется как есть ---
-const helpers = widget.match(/\nconst HABIT_TICK = [^]*?\n(?=const UNDO_WINDOW)/)?.[0] ?? "";
+// --- помощники отметки: кусок от HABIT_TICK до конца habitDoneBody исполняется как есть (К-03: теперь habitmark.js) ---
+const helpers = widget.match(/\nconst HABIT_TICK = [^]*?\nfunction habitDoneBody\(id\) \{\n[^]*?\n\}\n/)?.[0] ?? "";
 check(helpers, "в widget.js нет помощников отметки (HABIT_TICK … habitDoneBody)");
 const ctx = { data: { day: "2026-11-28", habits: [] }, Math, Number, Infinity };
 vm.createContext(ctx);

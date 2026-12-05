@@ -4,13 +4,14 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..", "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const src = read("desktop/renderer/habitparty.js");
-const widget = read("desktop/renderer/widget.js");
+const widget = widgetSrc();
 const html = read("desktop/renderer/widget.html");
 const { rinaSrc } = require("./rina-env.cjs"); // набор Рины: позы праздников и реплики (rina-default.js, rinaset.js)
 const css = read("desktop/renderer/style.css");

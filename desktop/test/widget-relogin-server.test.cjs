@@ -5,11 +5,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
-const main = read("src/main.js"), widget = read("renderer/widget.js"), css = read("renderer/style.css");
+const main = read("src/main.js"), widget = widgetSrc(), css = read("renderer/style.css");
 
 // Адрес по умолчанию: установленная — настоящий сервер, разработка — localhost.
 const dev = new RegExp(main.match(/const DEV_SERVER = \/(.+)\/i;/)[1], "i");

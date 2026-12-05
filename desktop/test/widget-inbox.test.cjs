@@ -5,12 +5,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
-const inboxSrc = read("renderer/inbox.js"), tails = read("renderer/tails.js"), widget = read("renderer/widget.js"), css = read("renderer/style.css");
+const inboxSrc = read("renderer/inbox.js"), tails = read("renderer/tails.js"), widget = widgetSrc(), css = read("renderer/style.css");
 
 // Картинки разделов есть, старых (россыпь, «+N») нет.
 for (const f of ["alarm", "warn", "date", "mail", "update"]) check(fs.existsSync(path.join(root, "assets", "inbox", `${f}.png`)), `нет значка ${f}.png`);

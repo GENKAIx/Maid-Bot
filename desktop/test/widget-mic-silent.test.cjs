@@ -5,11 +5,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
-const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
+const widget = widgetSrc();
 const voice = fs.readFileSync(path.join(dir, "voice.js"), "utf8");
 const fn = (name) => widget.match(new RegExp(`\\n(async )?function ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0] ?? "";
 const line = (start) => widget.match(new RegExp(`\\n(${start}[^\\n]*)`))?.[1] ?? "";

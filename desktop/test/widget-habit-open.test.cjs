@@ -2,10 +2,11 @@
 // («/habits?h=<id>»): отметка-кружок по-прежнему отмечает, уезжающая строка и «↶ Вернуть» не открывают ничего.
 const fs = require("fs");
 const path = require("path");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const widget = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 const css = fs.readFileSync(path.join(__dirname, "..", "renderer", "style.css"), "utf8");
 const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
 

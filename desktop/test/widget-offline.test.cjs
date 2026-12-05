@@ -6,10 +6,11 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const widget = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 const fn = (name) => widget.match(new RegExp(`\\nfunction ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0] ?? "";
 const line = (start) => widget.match(new RegExp(`\\n(${start}[^\\n]*)`))?.[1] ?? "";
 

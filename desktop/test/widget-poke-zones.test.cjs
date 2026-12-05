@@ -4,12 +4,13 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const dir = path.join(__dirname, "..", "renderer");
 const fun = fs.readFileSync(path.join(dir, "fun.js"), "utf8");
-const widget = fs.readFileSync(path.join(dir, "widget.js"), "utf8");
+const widget = widgetSrc();
 const { rinaSrc } = require("./rina-env.cjs"); // позы и секунды тычков, реплики — набор Рины (rina-default.js, rinaset.js)
 
 // Весь раздел «тап по голове» — до следующего раздела fun.js.

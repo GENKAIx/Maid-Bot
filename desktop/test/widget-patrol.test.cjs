@@ -10,13 +10,14 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
 const main = fs.readFileSync(path.join(root, "src", "main.js"), "utf8");
 const preload = fs.readFileSync(path.join(root, "src", "preload.js"), "utf8");
-const widgetJs = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
+const widgetJs = widgetSrc();
 const fn = (name) => main.match(new RegExp(`\\nfunction ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0] ?? "";
 for (const f of ["widgetTrouble", "patrolWidget"]) check(fn(f), `в main.js нет ${f}`);
 

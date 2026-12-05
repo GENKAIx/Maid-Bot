@@ -3,10 +3,11 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const widget = fs.readFileSync(path.join(__dirname, "..", "renderer", "widget.js"), "utf8").replace(/\r\n/g, "\n");
+const widget = widgetSrc().replace(/\r\n/g, "\n");
 const src = widget.match(/\nfunction foldAnimated\(on\) \{[^]*?\n\}/)?.[0];
 check(src, "нет foldAnimated");
 

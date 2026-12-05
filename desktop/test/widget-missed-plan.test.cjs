@@ -7,11 +7,12 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..");
-const widget = fs.readFileSync(path.join(root, "renderer", "widget.js"), "utf8");
+const widget = widgetSrc();
 const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8");
 
 const pick = (re, what) => { const s = widget.match(re)?.[0]; check(s, `в widget.js нет ${what}`); return s ?? ""; };
