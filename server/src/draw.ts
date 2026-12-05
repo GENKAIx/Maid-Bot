@@ -14,6 +14,21 @@ export const drawReady = () => Boolean(config.drawing.apiKey || config.drawing.o
 /** Сколько ждать картинку целиком (очередь RunPod + рисование + скачивание). */
 export const DRAW_TIMEOUT_MS = 120_000;
 
+/** Тело ответа для журнала: без ключей (заданные ключи, «Bearer …», sk-/rpa_-подобные строки) и переводов строк, до 300 знаков. */
+export function scrubBody(body: string): string {
+  let s = body;
+  for (const k of [config.drawing.apiKey, config.drawing.openrouterKey]) if (k && k.length >= 6) s = s.split(k).join("…");
+  return s.replace(/Bearer\s+\S+/gi, "Bearer …").replace(/\b(?:sk|rpa|rp)[-_][\w-]{8,}/gi, "…").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+/** Провайдер ответил ошибкой: тело (scrubBody) — один раз в журнал сервера; в тексте ошибки — только кто и HTTP-код, status — для
+ *  llmErrorCode (журнал llm_calls, повторы). Текст ошибки дальше идёт в errLine и человеку не показывается. */
+async function httpFail(who: string, r: Response): Promise<Error> {
+  const body = await r.text().catch(() => "");
+  console.warn(`[draw] ${who} ${r.status}: ${scrubBody(body)}`);
+  return Object.assign(new Error(`${who} ${r.status}`), { status: r.status });
+}
+
 interface RunpodJob {
   id?: string;
   status?: string;
@@ -43,7 +58,7 @@ export async function callRunpod(prompt: string): Promise<Picture> {
   const signal = () => AbortSignal.timeout(Math.max(1000, until - Date.now()));
   const ask = async (url: string, body?: unknown): Promise<RunpodJob> => {
     const r = await fetch(url, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, signal: signal() });
-    if (!r.ok) throw Object.assign(new Error(`RunPod ${r.status}: ${(await r.text()).slice(0, 300)}`), { status: r.status });
+    if (!r.ok) throw await httpFail("RunPod", r);
     return (await r.json()) as RunpodJob;
   };
   let job = await ask(`${base}/runsync`, {
@@ -83,7 +98,7 @@ export async function callOpenRouterDraw(prompt: string): Promise<Picture> {
     }),
     signal: AbortSignal.timeout(DRAW_TIMEOUT_MS),
   });
-  if (!r.ok) throw Object.assign(new Error(`OpenRouter ${r.status}: ${(await r.text()).slice(0, 300)}`), { status: r.status });
+  if (!r.ok) throw await httpFail("OpenRouter", r);
   const ans = (await r.json()) as OpenRouterImageAnswer;
   if (ans.usage) {
     reportUsage({ kind: "draw", model: config.drawing.openrouterModel, input: ans.usage.prompt_tokens ?? 0, output: ans.usage.completion_tokens ?? 0, cost: usageCost(ans.usage) });

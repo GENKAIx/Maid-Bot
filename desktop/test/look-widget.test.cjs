@@ -249,6 +249,45 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
       eq(await h.invoke("look:keep", ["../.."]), false, "look:keep: набор с путём — отказ");
       eq(await h.invoke("look:keep", [null]), true, "look:keep(null) — свои цвета");
       eq(fs.readdirSync(path.join(h.dir, "maid-look")), [], "свои цвета — кэш пуст");
+
+      // Только что записанный файл держит чужой процесс без права удаления (на Windows — антивирус, индексатор): раньше rmSync
+      // падал EBUSY/EPERM, ошибка глоталась, набор оставался («кэш пуст» изредка падал в полном npm test). Теперь — повторы.
+      if (process.platform === "win32") {
+        await h.invoke("look:put", [set, "idle", bytes]);
+        const f = path.join(h.dir, "maid-look", set, "idle.webp").replace(/'/g, "''");
+        const ps = require("child_process").spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+          `$s = [IO.File]::Open('${f}', 'Open', 'Read', 'Read'); 'locked'; Start-Sleep -Milliseconds 400; $s.Close()`]);
+        const gone = new Promise((r) => ps.on("exit", r));
+        const locked = await new Promise((r) => { ps.stdout.once("data", () => r(true)); ps.on("error", () => r(false)); ps.on("exit", () => r(false)); });
+        if (locked) {
+          eq(await h.invoke("look:keep", [null]), true, "look:keep(null), файл занят чужим процессом");
+          eq(fs.readdirSync(path.join(h.dir, "maid-look")), [], "файл был занят — набор всё равно стёрт (повторы)");
+        } else check(true, "powershell недоступен — проверка занятого файла пропущена");
+        await gone;
+
+        // Гонка: набор A занят, keep(B) начал его стирать с повторами; человек вернул A (сборка читает A, keep(A)) — A остаётся.
+        const A = "look5-gold-green", B = "look5-black-blue";
+        await h.invoke("look:put", [A, "idle", bytes]);
+        await h.invoke("look:put", [B, "idle", bytes]);
+        const fa = path.join(h.dir, "maid-look", A, "idle.webp").replace(/'/g, "''");
+        const ps2 = require("child_process").spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+          `$s = [IO.File]::Open('${fa}', 'Open', 'Read', 'Read'); 'locked'; Start-Sleep -Milliseconds 300; $s.Close()`]);
+        const gone2 = new Promise((r) => ps2.on("exit", r));
+        const locked2 = await new Promise((r) => { ps2.stdout.once("data", () => r(true)); ps2.on("error", () => r(false)); ps2.on("exit", () => r(false)); });
+        if (locked2) {
+          const first = h.invoke("look:keep", [B]);
+          await h.wait(80);
+          const back = await h.invoke("look:get", [A, "idle"]);
+          check(back && Buffer.from(back).equals(Buffer.from(bytes)), "занятый набор A ещё на месте — сборка берёт его с диска");
+          const second = h.invoke("look:keep", [A]);
+          eq([await first, await second], [true, true], "оба look:keep отработали");
+          await gone2;
+          await h.wait(50);
+          eq(fs.readdirSync(path.join(h.dir, "maid-look")), [A], "вернули A посреди стирания — A цел, B стёрт, корзины нет");
+          const q = await h.invoke("look:get", [A, "idle"]);
+          check(q && Buffer.from(q).equals(Buffer.from(bytes)), "файл набора A не стёрт прежним look:keep");
+        } else { check(true, "powershell недоступен — гонка look:keep пропущена"); await gone2; }
+      }
     } finally {
       h.stop();
     }

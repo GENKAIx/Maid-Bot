@@ -317,7 +317,7 @@ const noComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace
  *  счётчиков и ключей хранилища («maid.react.…», "maid.tour") — строки, а не вызовы. */
 function maidUses(src: string): Set<string> {
   const used = new Set<string>();
-  const code = noComments(src).replace(/window\.maid/g, " maid");
+  const code = noComments(src).replace(/\bwindow\.maid\b/g, " maid");
   for (const m of code.matchAll(/(?<![\w$."'`/-])maid\.(\w+)(?:\?\.)?(?:\.?(\w+))?/g)) used.add(m[1] === "look" && m[2] ? `look.${m[2]}` : m[1]);
   // Ссылка на maid.look под своим именем (maidlook.js: const store = maid.look) — её методы тоже.
   for (const [, alias] of code.matchAll(/(?:const|let)\s+(\w+)\s*=\s*maid\.look\s*;/g)) {

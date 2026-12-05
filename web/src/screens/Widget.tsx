@@ -608,6 +608,8 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
               </div>
               <span className="wv-mic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></span>
             </div>
+            {/* Ручка высоты панели, как #grip виджета (ревью Д-02): полоска 36×4 внизу по центру; в копии не тянется. */}
+            <span className="wv-grip" aria-hidden="true" />
           </div>
           <div className="wv-mini"><span className="mc">10:40</span><span className="mt">{open.length} задач<small>11:30 Врач · через 50 мин</small></span><span className="ring">{open.length}</span></div>
         </div>

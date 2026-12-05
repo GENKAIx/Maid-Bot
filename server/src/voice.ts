@@ -22,8 +22,8 @@ export function voiceSeconds(bytes: number, sec?: number | null, opus = false): 
   if (sec == null || !Number.isFinite(sec)) return Math.max(1, Math.ceil(b / VOICE_BYTES_PER_SEC));
   return Math.max(1, Math.ceil(Math.max(0, sec)), Math.ceil(b / (opus ? VOICE_BYTES_PER_SEC : VOICE_MAX_BYTES_PER_SEC)));
 }
-/** Запись в Opus (webm, ogg) — так пишут сайт и виджет. */
-export const isOpusMime = (mime: string) => /^audio\/(webm|ogg)/i.test(mime.trim());
+/** Запись в Opus (webm, ogg, в т.ч. с ;codecs=opus) — так пишут сайт и виджет. */
+export const isOpusMime = (mime: string) => /^audio\/(webm|ogg)\s*(;|$)/i.test(mime.trim());
 
 const EXT: Record<string, string> = {
   "audio/webm": "webm",

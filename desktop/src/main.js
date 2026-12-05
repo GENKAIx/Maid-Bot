@@ -1654,18 +1654,21 @@ ipcMain.handle("look:asset", (e, name, keep) => {
 // Горничная в окошке быстрой записи (quick.js) — в тех же цветах, что в виджете: перекрашенная из кэша нынешнего набора;
 // своих цветов или нет файла — null, страница берёт исходник из assets.
 let lookCurrent = "";
+let lookBusy = ""; // набор, который сейчас собирает виджет (последний look:get / look:put) — см. look:keep
 ipcMain.handle("quick:maid", (e, name) => {
   if (!quick || quick.isDestroyed() || e.sender !== quick.webContents || !lookCurrent || !LOOK_NAME.test(String(name))) return null;
   try { const b = fs.readFileSync(path.join(lookDir(), lookCurrent, `${name}.webp`)); return isWebp(b) ? b : null; } catch { return null; }
 });
 ipcMain.handle("look:get", (e, set, name) => {
   if (!fromWidget(e) || !LOOK_SET.test(String(set)) || !LOOK_NAME.test(String(name))) return null;
+  lookBusy = set; // идёт сборка этого набора — стирание по прежнему look:keep его не тронет
   try { const b = fs.readFileSync(path.join(lookDir(), set, `${name}.webp`)); return isWebp(b) ? b : null; } catch { return null; }
 });
 ipcMain.handle("look:put", (e, set, name, bytes) => {
   if (!fromWidget(e) || !LOOK_SET.test(String(set)) || !LOOK_NAME.test(String(name)) || !(bytes instanceof Uint8Array)) return false;
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (b.length > 40_000_000 || !isWebp(b)) return false;
+  lookBusy = set;
   try {
     const dir = path.join(lookDir(), set);
     fs.mkdirSync(dir, { recursive: true });
@@ -1678,13 +1681,41 @@ ipcMain.handle("look:put", (e, set, name, bytes) => {
     return false;
   }
 });
+// Стирание — асинхронно и с повторами: только что записанный файл Windows может ещё держать чужой процесс (антивирус,
+// индексатор) — rmSync без повторов падал с EBUSY/EPERM, ошибка глоталась, и старый набор оставался на диске. Набор сперва
+// целиком переименовывается в «.trash-…» (выходит разом — не остаётся наполовину стёртым), корзина стирается потом. Перед каждой
+// попыткой переименования — сверка: набор, ставший нынешним (lookCurrent) или нужный идущей сборке (lookBusy — последний
+// набор из look:get/look:put), не трогается. Вызовы look:keep идут по очереди (lookQueue). Неудача — строка в maid.log.
+const LOOK_RM = { recursive: true, force: true, maxRetries: 8, retryDelay: 50 }; // до ~1,8 с, окно не замирает
+const LOOK_TRIES = 9;
+let lookQueue = Promise.resolve(), lookTrash = 0;
+const lookWait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function lookDrop(d) {
+  let trash = d;
+  if (!d.startsWith(".trash-")) {
+    for (let i = 0; ; i++) {
+      if (d === lookCurrent || d === lookBusy) return; // пока стирали — набор снова нужен
+      trash = `.trash-${process.pid}-${Date.now()}-${++lookTrash}`;
+      try { await fs.promises.rename(path.join(lookDir(), d), path.join(lookDir(), trash)); break; } catch (err) {
+        if (err?.code === "ENOENT") return;
+        if (i + 1 >= LOOK_TRIES) return maidLog("перекраска: не стёрся набор", d, err?.code ?? err?.message ?? err);
+        await lookWait(50 * (i + 1));
+      }
+    }
+  }
+  await fs.promises.rm(path.join(lookDir(), trash), LOOK_RM).catch((err) => maidLog("перекраска: не стёрся набор", d, err?.code ?? err?.message ?? err));
+}
 ipcMain.handle("look:keep", (e, set) => {
   if (!fromWidget(e) || (set !== null && !LOOK_SET.test(String(set)))) return false;
   lookCurrent = set ?? ""; // готовый набор цветов — его же берёт горничная в окошке быстрой записи (quick:maid)
-  try {
-    for (const d of fs.readdirSync(lookDir())) if (d !== set) fs.rmSync(path.join(lookDir(), d), { recursive: true, force: true });
-  } catch {}
-  return true;
+  lookBusy = "";
+  const run = lookQueue.then(async () => {
+    let dirs = [];
+    try { dirs = fs.readdirSync(lookDir()); } catch { return; } // папки ещё нет — стирать нечего
+    await Promise.all(dirs.filter((d) => d !== lookCurrent).map(lookDrop));
+  });
+  lookQueue = run.catch(() => {});
+  return run.then(() => true, () => true);
 });
 // Раздел приложения (щелчок по карточке в облачке горничной): главное окно открывается сразу на нём.
 // «/habits?h=12» — щелчок по названию привычки в виджете: страница привычек со статистикой этой привычки.

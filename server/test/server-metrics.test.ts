@@ -36,6 +36,18 @@ function row(ago: number, x: Partial<ServerMetricRow> = {}): ServerMetricRow {
   };
 }
 
+/** Потратить не меньше ms процессора (по process.cpuUsage, а не по часам); вернуть, сколько потрачено, мс. */
+function burnCpu(ms: number): number {
+  const c0 = process.cpuUsage(), stop = Date.now() + 20_000;
+  let spent = 0;
+  while (spent < ms && Date.now() < stop) {
+    for (let i = 0; i < 1e5; i++) Math.sqrt(i);
+    const c = process.cpuUsage(c0);
+    spent = (c.user + c.system) / 1000;
+  }
+  return spent;
+}
+
 const BASES: [string, () => Promise<Store>][] = [
   ["SQLite", () => Store.open(":memory:")],
   ["Postgres (PGlite)", async () => {
@@ -55,8 +67,9 @@ test("снимок: счётчики минуты, задержка цикла, 
     noteLlmCall(false); noteLlmCall(true);
     noteActive(7); noteActive(7); noteActive(8);
     noteQueue(5);
-    const busyUntil = Date.now() + 30;
-    while (Date.now() < busyUntil) { /* немного процессора */ }
+    // Работа — по процессору, а не по часам: под нагрузкой (полный npm test) 30 мс по часам — это ~0 мс процессора, а Windows
+    // считает процессор квантами ~15,6 мс; снимок обязан увидеть не меньше потраченного.
+    const spent = burnCpu(50);
     const r = meter.sample(NOW);
     assert.equal(r.at, "2026-11-25T12:00:00.000Z", "минута, без секунд");
     assert.equal(r.http, 100);
@@ -67,7 +80,7 @@ test("снимок: счётчики минуты, задержка цикла, 
     assert.deepEqual([r.queue, r.queue_peak], [2, 5]);
     assert.equal(r.db_mb, 5);
     assert.ok(r.disk_total_mb! > 0 && r.disk_free_mb! >= 0, "statfs");
-    assert.ok(r.cpu_ms > 0 && r.cpu_proc > 0, "процессор процесса");
+    assert.ok(r.cpu_ms >= spent - 0.1 && r.cpu_proc > 0, `процессор процесса: ${r.cpu_ms} мс (потрачено ${spent} мс), ${r.cpu_proc}%`);
     assert.ok(r.rss_mb > 0 && r.mem_total_mb > 0 && r.mem_limit_mb > 0 && r.mem_limit_mb <= r.mem_total_mb);
     assert.ok(r.cores >= 1);
     const n = meter.sample(new Date(NOW.getTime() + MIN));
@@ -419,17 +432,23 @@ test("«Сколько выдержит»: квота процессора ко�
   assert.doesNotMatch(serverCapacity([...idle, ...peak]).limits.find((l) => l.id === "cpu")!.note, /квота/);
 });
 
-test("снимок: процессор процесса — от квоты контейнера, если она меньше ядра", async () => {
+test("снимок: процессор процесса — от квоты контейнера, если она меньше ядра", async (t) => {
+  // Часы и счётчик процессора подменены: два настоящих снимка подряд под нагрузкой (полный npm test) разделяет пауза, сравнимая
+  // со всем временем работы, и сравнение процентов ловит планировщик, а не формулу. Что снимок видит настоящий процессор, —
+  // в первом тесте файла.
+  let wall = 1000, cpuUs = 5_000_000;
+  t.mock.method(performance, "now", () => wall);
+  t.mock.method(process, "cpuUsage", (prev?: NodeJS.CpuUsage) => ({ user: cpuUs - (prev?.user ?? 0), system: 0 - (prev?.system ?? 0) }));
   const store = await Store.open(":memory:");
-  const whole = new ServerMeter(store, { cpuQuota: null }), half = new ServerMeter(store, { cpuQuota: 0.5 });
+  const whole = new ServerMeter(store, { cpuQuota: null }), half = new ServerMeter(store, { cpuQuota: 0.5 }), two = new ServerMeter(store, { cpuQuota: 2 });
   try {
-    const until = Date.now() + 60;
-    while (Date.now() < until) { /* процессор */ }
-    const a = whole.sample(NOW), b = half.sample(NOW);
-    // Оба считали почти одно и то же время с создания; у «полядра» процент вдвое выше на ту же работу.
-    assert.ok(a.cpu_proc > 0 && b.cpu_proc > a.cpu_proc * 1.5, `${a.cpu_proc} → ${b.cpu_proc}`);
+    wall += 10_000; cpuUs += 3_000_000; // 3 с процессора за 10 с
+    const a = whole.sample(NOW), b = half.sample(NOW), c = two.sample(NOW);
+    assert.deepEqual([a.cpu_ms, a.cpu_proc], [3000, 30], "целое ядро — 30%");
+    assert.deepEqual([b.cpu_ms, b.cpu_proc], [3000, 60], "полядра — та же работа вдвое больше");
+    assert.equal(c.cpu_proc, 30, "квота больше ядра — от одного ядра (Node — один поток)");
   } finally {
-    whole.stop(); half.stop();
+    whole.stop(); half.stop(); two.stop();
     await store.close();
   }
 });

@@ -61,6 +61,28 @@ test("копия виджета на сайте — те же цвета, раз
   assert.match(site, /\.wv-clock \{ font-size: 30px; line-height: 1; font-weight: 750;/);
 });
 
+// Ручка высоты панели (ревью Д-02, 04.12.2026): у виджета #grip внизу по центру — копия показывает её там же и такой же.
+test("копия виджета: ручка высоты панели внизу по центру, как #grip", () => {
+  const html = readFileSync(new URL("../../desktop/renderer/widget.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
+  const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.match(html, /<div class="grip" id="grip"/, "у виджета ручка есть");
+  const preview = src.slice(src.indexOf("function WidgetPreview"), src.indexOf("export function Widget()"));
+  // Ручка — в панели, после строки ввода (как в widget.html), и не тянется.
+  assert.match(preview, /<div className="wv-chat">[\s\S]*<span className="wv-grip" aria-hidden="true" \/>\s*<\/div>\s*<div className="wv-mini">/);
+  const zone = "position: absolute; left: 50%; bottom: 0; width: 72px; height: 24px; margin-left: -36px;";
+  const bar = 'content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .35;';
+  assert.ok(css.includes(`.w .grip { ${zone}`), "зона у виджета 72×24");
+  assert.ok(site.includes(`.wv-grip { ${zone}`), "зона в копии — та же");
+  assert.ok(css.includes(`.w .grip::before { ${bar}`) && site.includes(`.wv-grip::before { ${bar}`), "полоска 36×4 — та же");
+  assert.match(css, /\.w \.grip \{[^}]*padding-bottom: 6px;/);
+  assert.match(site, /\.wv-grip \{[^}]*padding-bottom: 6px;[^}]*\}/);
+  assert.match(site, /\.wv-grip \{[^}]*pointer-events: none;/, "в копии не тянется");
+  // Под строкой ввода 18 px: поле панели 12 + отступ 6 — как .w > .chat.
+  assert.match(css, /\.w > \.chat \{ margin-bottom: 6px; \}/);
+  assert.match(site, /\.wv-chat \{[^}]*margin-bottom: 6px;/);
+});
+
 // Громкость звуков виджета и [Тест] (01.12.2026): ползунок 0…150 %, шкала та же, что у виджета (course.js sfxLevel); [Тест] просит
 // программу (maidDesktop.soundTest → main.js app:widget-sound-test), и сайт честно говорит, играет ли виджет.
 test("громкость: шкала как у виджета, строка только у программы, которая умеет «Тест»", async () => {

@@ -34,7 +34,7 @@ const BROWSERS = new Set(["chrome", "msedge", "firefox", "opera", "opera_gx", "b
 /** @type {[string, RegExp][]} */
 const SITES = [
   ["YouTube", /youtube/i], ["Twitch", /twitch/i], ["Netflix", /netflix/i], ["Кинопоиск", /кинопоиск|kinopoisk/i],
-  ["Rutube", /rutube/i], ["VK Видео", /vk видео|vk video/i], ["Okko", /okko/i],
+  ["Rutube", /rutube/i], ["VK Видео", /vk видео|vk video/i], ["Okko", /\bokko\b/i],
 ];
 /** Сайт из списка по заголовку окна программы name; не браузер или не из списка — null. */
 function siteOf(name, title) {

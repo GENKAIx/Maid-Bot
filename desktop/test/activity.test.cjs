@@ -127,6 +127,9 @@ try {
   check(siteOf("msedge", "Стрим — Twitch") === "Twitch", "Twitch в Edge не узнан");
   check(siteOf("chrome", "Почта — Google Chrome") === null, "обычная страница стала сайтом");
   check(siteOf("Code", "youtube.ts — Visual Studio Code") === null, "не браузер стал сайтом");
+  // В регулярке Okko вместо \b стоял управляющий байт 0x08 — Okko не узнавался никогда.
+  check(siteOf("chrome", "Фильм — Okko - Google Chrome") === "Okko", "Okko в Chrome не узнан");
+  check(siteOf("chrome", "okkolo — Google Chrome") === null, "okko внутри слова стал сайтом");
 }
 // 15.11.2026: Hearthstone и Deadlock не были в списке игр — новый трекер писал их в программы. Сохранённый список дополняется
 // (без повторов, без учёта регистра и .exe), а потом не трогается.

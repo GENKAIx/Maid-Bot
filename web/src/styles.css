@@ -1958,7 +1958,13 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-more { align-self: flex-start; border: 1px solid #3d3553; color: var(--muted); border-radius: 8px; padding: 3px 12px; font-size: 12.5px; margin-top: 3px; }
 .wv-empty { color: var(--muted); font-size: 12.5px; margin: 4px 0; }
 .wv-spacer { flex: 1; }
-.wv-chat { display: flex; gap: 6px; align-items: flex-end; }
+.wv-chat { display: flex; gap: 6px; align-items: flex-end; margin-bottom: 6px; }
+/* Ручка высоты панели — как .w .grip виджета (desktop/renderer/style.css): зона 72×24 внизу по центру, полоска 36×4 в 6 px от низа,
+   под строкой ввода 18 px (поле 12 + отступ 6). В копии не тянется, только видна; в свёрнутом виде пропадает вместе с панелью. */
+.wv-grip { position: absolute; left: 50%; bottom: 0; width: 72px; height: 24px; margin-left: -36px; z-index: 3; pointer-events: none;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; box-sizing: border-box; }
+.wv-grip::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .35; transition: opacity .15s ease; }
+.wv-w:hover .wv-grip::before { opacity: .6; }
 .wv-field { flex: 1; display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 6px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); color: var(--muted); font-size: 13.5px; }
 .wv-field svg { width: 17px; height: 17px; flex: none; }
 .wv-field span { flex: 1; }
