@@ -218,15 +218,13 @@ function hpCourseSalute(el) {
   setTimeout(() => el.classList.remove("party"), 700);
   hpSaluteFrom(pick, () => say(line("courseDone"), { emotion: "proud", ms: 7000, mood: rinaMood("party_course_say") }));
 }
-// Привычку закончили кнопкой «Закончить» (habitmark.js editHabit, сервер вернул undo): тот же салют, что «Курс пройден», — кометы
-// от отметки строки к Рине и три залпа; облачко своё не ставит (там уже «Закончила…» с «↩ Вернуть»). Панель свёрнута, Рина спит
-// или эффекты «Тихо» (cfg.fx quiet) — без салюта; «уменьшить движение» — без комет и залпов (hpSaluteFrom). true — салют пошёл.
-function hpFinishSalute(li) {
-  if (collapsed || napping || cfg.fx === "quiet") return false;
-  const mark = li?.querySelector(".mark") ?? li;
-  if (!mark?.isConnected || !$("#face")) return false;
+// Привычку закончили кнопкой «Закончить» (habitmark.js editHabit, сервер вернул undo), в облачке «Закончила…» нажали «Хорошо»:
+// облачко закрыто, строка уже улетела — те же три залпа, что «Курс пройден», у Рины, без комет и без своего облачка. Панель
+// свёрнута, Рина спит или эффекты «Тихо» (cfg.fx quiet) — без салюта; «уменьшить движение» — без залпов (hpSaluteFrom). true — пошёл.
+function hpFinishSalute() {
+  if (collapsed || napping || cfg.fx === "quiet" || !$("#face")) return false;
   maid.track?.("maid.party.salute"); // в счётчик «Рины» (usage.js) — как салют дня
-  hpSaluteFrom([mark], () => {});
+  hpSaluteFrom([], () => {}, 150);
   return true;
 }
 // Куда летят кометы и где рвутся залпы: слева от Рины на высоте её головы (макет ревью: точка слева от фигурки, на 0,8 её ширины
@@ -241,8 +239,8 @@ function hpAim(f, vw, away = 0, dy = 0, minY = 0) {
 /** Выше этой высоты окна залпу нельзя: окно у верха экрана уходит за его край (main.js, widgetBounds), искры срезались бы. */
 const hpAimTop = () => (screen.availTop ?? 0) - screenY + HP_REACH;
 // Кометы от источников (отметки, дни курса) летят к точке сбоку от Рины (hpAim), потом подсветка панели и три залпа там же;
-// done — облачко после залпов.
-function hpSaluteFrom(from, done) {
+// done — облачко после залпов; lead — пауза до залпов после комет (без комет — короче, hpFinishSalute).
+function hpSaluteFrom(from, done, lead = 800) {
   const face = $("#face");
   const still = hpStill();
   animUntil = Math.max(animUntil, Date.now() + from.length * 80 + 900); // список не перерисовывать, пока летят кометы
@@ -266,7 +264,7 @@ function hpSaluteFrom(from, done) {
       shots.forEach(([at, away, dy], k) => setTimeout(() => { const p = hpAim(f, innerWidth, away, dy, minY); hpSalvo(p.x, p.y, k, still); }, at));
     }
     setTimeout(done, 1300);
-  }, from.length * 80 + 800);
+  }, from.length * 80 + lead);
 }
 function hpSalvo(x, y, k, still) {
   hpSound((s) => { s.voice(0, 190, 60, 0.22, 0.1); s.noise(0, 0.28, 0.05, { kind: "highpass", f0: 2200 }); });

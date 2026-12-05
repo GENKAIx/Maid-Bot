@@ -1,6 +1,7 @@
-// Закончить и удалить привычку из меню виджета (habitmark.js editHabit, 05.12.2026): «⏸ Закончить привычку» — салют, как «Курс
-// пройден» (habitparty.js hpFinishSalute → hpSaluteFrom), только по щелчку и только когда сервер закончил её сейчас (вернул undo);
-// повторное «Закончить» (undo нет) — без салюта. Свёрнута, спит, эффекты «Тихо» — без салюта. «× Удалить» — «она в корзине на сайте».
+// Закончить и удалить привычку из меню виджета (habitmark.js editHabit, 05.12.2026): «⏸ Закончить привычку» — облачко «Закончила…»
+// с «Хорошо» и «↩ Вернуть», висит до ответа; салют, как «Курс пройден» (habitparty.js hpFinishSalute → hpSaluteFrom), — только после
+// «Хорошо» (облачко его больше не прячет) и только когда сервер закончил её сейчас (вернул undo); повторное «Закончить» (undo нет),
+// «Вернуть» — без салюта. Свёрнута, спит, эффекты «Тихо» — без салюта. «× Удалить» — «она в корзине на сайте».
 // Запуск: node desktop/test/widget-habit-finish.test.cjs
 const fs = require("fs");
 const path = require("path");
@@ -29,9 +30,9 @@ function make({ reply, fail = null, cfg = {}, collapsed = false, napping = false
       track: (id) => log.tracks.push(id), changed() {},
       api: async (m, url, body) => { log.api.push({ url, body }); if (fail) throw new Error(fail); return reply; },
     },
-    hpSaluteFrom: (from) => log.salute.push(from),
-    say: (text, o) => log.said.push({ text, buttons: o?.buttons ?? [] }),
-    popTone() {}, load() {}, undoHabit() {}, errText: (e) => String(e),
+    hpSaluteFrom: (from, done, lead) => log.salute.push({ from, lead }),
+    say: (text, o) => log.said.push({ text, ms: o?.ms, buttons: o?.buttons ?? [] }),
+    popTone() {}, load() {}, undoHabit: () => log.undo = (log.undo ?? 0) + 1, errText: (e) => String(e),
     setTimeout: (f) => { f(); return 0; },
   });
   vm.runInContext(fin + edit, ctx);
@@ -41,24 +42,34 @@ const H = { id: 7, title: "Зарядка" };
 const run = async (o, act = "finish") => { const t = make(o); await t.ctx.editHabit(H, act, t.ctx.li); return t; };
 
 (async () => {
-  // Закончили сейчас — салют один раз, от отметки строки; строка улетает; облачко со словами и «↩ Вернуть».
+  // Закончили сейчас: строка улетает, облачко «Закончила…» с «Хорошо» и «↩ Вернуть» висит до ответа; салюта ещё нет.
+  // «Хорошо» — салют один раз, у Рины, без комет; «Вернуть» — без салюта.
   {
-    const { log, ctx } = await run({ reply: { id: 7, undo: 41 } });
+    const { log } = await run({ reply: { id: 7, undo: 41 } });
     check(log.api[0]?.url === "/api/habits/7" && log.api[0].body.finish === true, `закончить — POST {finish:true} (${JSON.stringify(log.api)})`);
-    check(log.salute.length === 1 && log.salute[0].length === 1 && log.salute[0][0] === ctx.mark, `закончили — один салют от отметки строки (${log.salute.length})`);
-    check(log.tracks.join() === "maid.party.salute", `салют — в счётчик maid.party.salute (${log.tracks})`);
     check(log.fly === 1, "строка улетает");
-    check(/«Истории привычек»/.test(log.said[0]?.text) && log.said[0].buttons[0]?.text === "↩ Вернуть", `облачко «Закончила…» с «↩ Вернуть» (${log.said[0]?.text})`);
+    const b = log.said[0];
+    check(/«Истории привычек»/.test(b?.text) && b.ms === 0 && b.buttons.map((x) => x.text).join() === "Хорошо,↩ Вернуть", `облачко «Закончила…»: «Хорошо», «↩ Вернуть», висит до ответа (${JSON.stringify(b)})`);
+    check(log.salute.length === 0 && log.tracks.length === 0, "до «Хорошо» салюта нет — облачко бы его закрыло");
+    b.buttons[0].run();
+    check(log.salute.length === 1 && log.salute[0].from.length === 0 && log.salute[0].lead < 800, `«Хорошо» — один салют, без комет, сразу (${JSON.stringify(log.salute)})`);
+    check(log.tracks.join() === "maid.party.salute", `салют — в счётчик maid.party.salute (${log.tracks})`);
+  }
+  {
+    const { log } = await run({ reply: { id: 7, undo: 41 } });
+    log.said[0].buttons[1].run();
+    check(log.undo === 1 && log.salute.length === 0, "«Вернуть» — отмена, без салюта");
   }
   // Повторное «Закончить» — уже закончена, undo нет: без салюта и без счётчика.
   {
     const { log } = await run({ reply: { id: 7, undo: null } });
-    check(log.salute.length === 0 && log.tracks.length === 0 && log.fly === 1, `undo нет — салюта нет (${log.salute.length})`);
+    check(log.salute.length === 0 && log.tracks.length === 0 && log.fly === 1 && log.said[0].buttons.length === 0 && log.said[0].ms === 5000, `undo нет — ни «Хорошо», ни салюта (${JSON.stringify(log.said[0])})`);
   }
   // Свёрнута, спит, эффекты «Тихо» — без салюта, строка всё равно улетает.
   for (const [what, o] of [["свёрнута", { collapsed: true }], ["спит", { napping: true }], ["эффекты «Тихо»", { cfg: { fx: "quiet" } }]]) {
     const { log } = await run({ reply: { id: 7, undo: 41 }, ...o });
-    check(log.salute.length === 0 && log.fly === 1, `${what} — без салюта (${log.salute.length})`);
+    log.said[0]?.buttons[0]?.run();
+    check(log.salute.length === 0 && log.fly === 1, `${what} — «Хорошо» без салюта (${log.salute.length})`);
   }
   // Ошибка сервера — ни салюта, ни улёта.
   {

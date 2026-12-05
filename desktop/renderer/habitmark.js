@@ -441,7 +441,7 @@ async function stepHabit(h, step, mark) {
 async function editHabit(h, act, li) {
   const body = act === "quiet" ? { quiet: true } : act === "loud" ? { quiet: false } : act === "finish" ? { finish: true } : { status: "stopped" };
   const fly = () => { li.style.height = `${li.offsetHeight}px`; li.classList.add("fly"); };
-  // Удалить — строка улетает сразу; закончить — после ответа: сначала от её отметки летит салют.
+  // Удалить — строка улетает сразу; закончить — после ответа сервера.
   if (act === "delete") fly();
   try {
     const r = await maid.api("POST", `/api/habits/${h.id}`, body);
@@ -450,13 +450,13 @@ async function editHabit(h, act, li) {
         : act === "finish" ? `Закончила привычку «${h.title}». Она на сайте в «Истории привычек», со всеми отметками.`
           : `Удалила привычку «${h.title}» — она в корзине на сайте.`;
     popTone(act === "delete" ? -1 : 2, { soft: act === "delete" });
-    say(text, { ms: 5000, buttons: r.undo ? [{ text: "↩ Вернуть", run: () => undoHabit(h, r.undo) }] : [] });
-    // Закончили кнопкой — салют, как «Курс пройден» (habitparty.js hpFinishSalute). Повторное «Закончить» (undo нет: уже закончена) —
-    // без салюта. Салют пошёл — строка улетает чуть позже, чтобы брызги у отметки были видны.
-    if (act === "finish") {
-      if (r.undo && hpFinishSalute(li)) setTimeout(fly, 220);
-      else fly();
-    }
+    // Закончили сейчас (undo есть): «Хорошо» и «↩ Вернуть»; облачко ждёт ответа. «Хорошо» закрывает его, и только тогда салют, как
+    // «Курс пройден» (habitparty.js hpFinishSalute) — облачко его больше не прячет (решение 74, дополнено 05.12.2026). Повторное
+    // «Закончить» (undo нет: уже закончена), ✕ и «Вернуть» — без салюта.
+    const done = act === "finish" && r.undo;
+    const back = r.undo ? [{ text: "↩ Вернуть", run: () => undoHabit(h, r.undo) }] : [];
+    say(text, { ms: done ? 0 : 5000, buttons: done ? [{ text: "Хорошо", run: () => hpFinishSalute() }, ...back] : back });
+    if (act === "finish") fly();
     maid.changed();
   } catch (err) {
     li.classList.remove("fly");
