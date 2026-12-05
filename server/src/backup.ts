@@ -21,7 +21,9 @@ export async function exportJson(store: Store, userId: number) {
   const { password_hash: _, ...user } = u;
   const all = ["0000-01-01", "9999-12-31"] as const;
   const habits = await store.allHabits(userId);
-  const liveHabits = new Set(habits.filter(live).map((h) => Number(h.id)));
+  // Привычка в корзине (stopped) — удалённая, тоже не идёт (ревью 05.12.2026: раньше утекала в копию с отметками).
+  const kept = habits.filter((h) => live(h) && h.status !== "stopped");
+  const liveHabits = new Set(kept.map((h) => Number(h.id)));
   return {
     format: "maid-backup-1",
     exported_at: new Date().toISOString(),
@@ -34,7 +36,7 @@ export async function exportJson(store: Store, userId: number) {
     dates: (await store.allDates(userId)).filter(live),
     memory: await store.allMemory(userId),
     metrics: await store.metricsRange(userId, ...all),
-    habits: habits.filter(live),
+    habits: kept,
     // Отметки удалённых привычек — тоже нет.
     habit_marks: (await store.marksOf(userId, ...all)).filter((m) => liveHabits.has(Number(m.habit_id))),
     money: await store.moneyRange(userId, ...all),

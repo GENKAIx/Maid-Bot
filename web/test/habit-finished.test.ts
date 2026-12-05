@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { cellTitle, finishedSummary, habitPlace, markTip } from "../src/habitview.ts";
+import { cellTitle, finishEffects, finishedSummary, habitPlace, markTip } from "../src/habitview.ts";
 
-// Страница «Привычки» (26.11.2026): время отметки в подсказке клетки и в «Сегодня», карточка «Завершённые», «?h=» на завершённую.
+// Страница «Привычки» (26.11.2026): время отметки в подсказке клетки и в «Сегодня», строка завершённой, «?h=» на завершённую
+// (с 05.12.2026 — «История привычек», /habits/history; на странице привычек — ссылка внизу, «Удалить» и салют при «Завершить»).
 // Время и день отметки уже в поясе человека — их считает сервер (at_time, at_day).
 
 test("время отметки: сделано, пропуск, задним числом, минус в полночь", () => {
@@ -37,29 +38,39 @@ test("?h= находит привычку в сетке, в «Завершённ
   assert.equal(habitPlace({ habits: [] } as unknown as Parameters<typeof habitPlace>[0], 7), null);
 });
 
-test("страница привычек: «Завершить», карточка «Завершённые», «Вернуть», ?h= на завершённую, время в «Сегодня»", () => {
+test("страница привычек: «Завершить» с салютом, «Удалить» в корзину, ссылка «История привычек», ?h= на завершённую", () => {
   const src = readFileSync(new URL("../src/screens/Habits.tsx", import.meta.url), "utf8");
-  assert.match(src, /edit\(h, \{ finish: true \}\)/);
+  assert.match(src, /edit\(h, \{ finish: true \}, e\.currentTarget\)/);
   // «🏁» — одна иконка, а 🔔 со временем не ужимается в «🔔…» (снимок стенда 26.11.2026).
   assert.match(src, /aria-label="Завершить привычку">\s*🏁\s*</);
-  assert.match(src, /edit\(f, \{ reopen: true \}\)/);
-  assert.match(src, /Завершённые \(\{data\.finished\.length\}\)/);
-  assert.match(src, /<details open=\{doneOpen\}/);
-  // ?h= на завершённую: раскрыть «Завершённые» и её статистику; строка тоже несёт data-habit-row для прокрутки.
-  assert.match(src, /place === "finished"\) \{\s*setDoneOpen\(true\);\s*setDoneStats\(id\);/);
-  // Прокрутка к завершённой — только когда «Завершённые» и её статистика уже раскрыты (иначе у строки нет места на экране).
-  assert.match(src, /scrollDone\.current = id;/);
-  assert.match(src, /if \(id == null \|\| !doneOpen \|\| doneStats !== id\) return;[\s\S]*scrollIntoView[\s\S]*\}, \[doneOpen, doneStats\]\);/);
-  assert.match(src, /data-habit-row=\{f\.id\}/);
-  assert.match(src, /<HabitStatsPanel [^>]*finished \/>/);
+  // Салют — только после завершения кнопкой, которое прошло (есть undo); от самой кнопки.
+  assert.match(src, /import \{ salute \} from "\.\.\/fireworks";/);
+  assert.match(src, /const fx = finishEffects\("finish" in body \? "finish" : "delete", h\.title, r\);\s*if \(fx\.salute\) salute\(from\);/);
+  assert.match(src, /say\(\{ text: fx\.text, \.\.\.\(fx\.undo \? \{ undo: fx\.undo \} : \{\}\) \}\)/);
+  // «Удалить» — в корзину без вопроса, с «↩ Отменить».
+  assert.match(src, /edit\(h, \{ status: "stopped" \}\)/);
+  // Плашка — NoteBar сверху экрана (прилипает), сбой — до крестика (failNote).
+  assert.match(src, /<NoteBar note=\{note\} className="hg-note note-stick-top" onUndo=\{\(id\) => void undoNote\(id, say, onChanged\)\} onClose=\{\(\) => say\(null\)\} \/>/);
+  assert.match(src, /const \[note, say\] = useNote\(\);/);
+  assert.match(src, /say\(failNote\("Не получилось", e\)\)/);
+  assert.doesNotMatch(src, /setTimeout\(\(\) => setNote\(null\), 8000\)/);
+  assert.doesNotMatch(src, /confirm\(/);
+  // Карточки «Завершённые» больше нет — ссылка внизу ведёт на свою страницу.
+  assert.doesNotMatch(src, /Завершённые \(/);
+  assert.doesNotMatch(src, /FinishedRow|doneOpen|maid\.habitsDone|scrollDone/);
+  assert.match(src, /navigate\("\/habits\/history"\)\}>История привычек\{data\.finished\?\.length \? ` \(\$\{data\.finished\.length\}\)` : ""\} →/);
+  // ?h= на завершённую — на её место в истории.
+  assert.match(src, /place === "finished"\) \{\s*navigate\(`\/habits\/history\?h=\$\{id\}`, true\);/);
   // «закончилась …» больше нет: такие привычки не в сетке.
   assert.doesNotMatch(src, /закончилась/);
-  // Открыто ли — в localStorage, обёрнуто в try.
-  assert.match(src, /try \{ return localStorage\.getItem\(DONE_OPEN_KEY\)/);
   const today = readFileSync(new URL("../src/screens/Today.tsx", import.meta.url), "utf8");
   assert.match(today, /h\.status === "done" && h\.at_time && <span className="habit-at"/);
-  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-  assert.match(css, /\.hg-done-text \{[^}]*overflow-wrap: anywhere/);
-  assert.match(css, /\.hg-done-head \{[^}]*flex-wrap: wrap/);
-  assert.match(css, /\.hg-done \.hp-gr \{[^}]*minmax\(min\(250px, 100%\), 1fr\)/, "блоки статистики не шире карточки на 320 px");
+});
+
+test("после «Завершить» / «Удалить» / «Вернуть»: салют только у прошедшего завершения, текст плашки, «Отменить»", () => {
+  assert.deepEqual(finishEffects("finish", "Зарядка", { undo: 12 }), { salute: true, text: "«Зарядка» — в истории привычек", undo: 12 });
+  // Завершение без undo (уже было завершено) — без салюта и без «Отменить».
+  assert.deepEqual(finishEffects("finish", "Зарядка", { undo: null }), { salute: false, text: "«Зарядка» — в истории привычек", undo: null });
+  assert.deepEqual(finishEffects("delete", "Зарядка", { undo: 5 }), { salute: false, text: "«Зарядка» — в корзине", undo: 5 });
+  assert.deepEqual(finishEffects("reopen", "Зарядка", { undo: 7 }), { salute: false, text: "«Зарядка» снова идёт", undo: 7 });
 });

@@ -380,8 +380,8 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.ok(!JSON.stringify(await exportJson(store, u.id)).includes("В корзине"));
 
     // Выбрана только задача (остальные списки пустые, как шлёт сайт) — на Postgres тоже работает.
-    assert.deepEqual(await store.purgeTrash(u.id, since, { tasks: [t], events: [], notes: [], dates: [] }), { tasks: 1, events: 0, notes: 0, dates: 0 });
-    assert.deepEqual(await store.purgeTrash(u.id, since, { tasks: [], events: [e], notes: [n], dates: [d] }), { tasks: 0, events: 1, notes: 1, dates: 1 });
+    assert.deepEqual(await store.purgeTrash(u.id, since, { tasks: [t], events: [], notes: [], dates: [] }), { tasks: 1, events: 0, notes: 0, dates: 0, habits: 0 });
+    assert.deepEqual(await store.purgeTrash(u.id, since, { tasks: [], events: [e], notes: [n], dates: [d] }), { tasks: 0, events: 1, notes: 1, dates: 1, habits: 0 });
     const copy = JSON.stringify(await exportJson(store, u.id));
     for (const secret of ["Секретная", "пометка", "Тайная", "адрес", "Имя"]) assert.ok(!copy.includes(secret), secret);
     const task = (await store.allTasks(u.id)).find((x) => x.id === t)!;

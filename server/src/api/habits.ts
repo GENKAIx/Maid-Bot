@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { HabitRow } from "../db.ts";
-import { dayCount, everyOf, finishedHabits, finishPatch, habitBefore, habitMonth, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, reopenPatch } from "../habits.ts";
+import { dayCount, everyOf, finishedHabits, finishPatch, habitBefore, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch } from "../habits.ts";
 import { snoozeDayRefusal, snoozeOptions } from "../scheduler.ts";
-import { isDayKey, isTime } from "../time.ts";
+import { daysBetween, isDayKey, isTime } from "../time.ts";
 import { HttpError, readJson, parseBody, Day } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 
@@ -13,13 +13,28 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
   const { store, pipeline } = c;
   // Привычки: сетка месяца и отметка.
+  // Сетка — месяц (month=YYYY-MM) или дни from..to (выбор «3 месяца · Год · Всё» на сайте): from=all — с начала самой ранней
+  // идущей привычки (habits.ts rangeStart). Промежуток не длиннее RANGE_MAX_DAYS; month тогда — месяц to.
   if (m === "GET" && p === "/api/habits") {
-    const month = q("month") ?? today.slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpError(400, "month: YYYY-MM");
+    const fromQ = q("from"), toQ = q("to");
+    let month: string, habits: Awaited<ReturnType<typeof habitMonth>>;
+    if (fromQ !== undefined || toQ !== undefined) {
+      if (!toQ || !isDayKey(toQ)) throw new HttpError(400, "to: дата ГГГГ-ММ-ДД");
+      if (!fromQ || (fromQ !== "all" && !isDayKey(fromQ))) throw new HttpError(400, "from: дата ГГГГ-ММ-ДД или all");
+      const from = fromQ === "all" ? await rangeStart(store, u, toQ, today) : fromQ;
+      if (from > toQ) throw new HttpError(400, "from позже to");
+      if (daysBetween(from, toQ) > RANGE_MAX_DAYS) throw new HttpError(400, `промежуток длиннее ${RANGE_MAX_DAYS} дней`);
+      month = toQ.slice(0, 7);
+      habits = await habitRange(store, u, from, toQ, today);
+    } else {
+      month = q("month") ?? today.slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpError(400, "month: YYYY-MM");
+      habits = await habitMonth(store, u, month, today);
+    }
     // ask — общее время вопросов из настроек: у привычки без своего времени — оно, и «ещё раз» в last, если не отмечена.
-    // finished — «Завершённые» (habits.ts habitFinished): их нет в сетке месяца, карточкой с итогом за весь срок.
+    // finished — «Завершённые» (habits.ts habitFinished): их нет в сетке, страница «История привычек» с итогом за весь срок.
     return {
-      month, today: await habitsOfDay(store, u, today), habits: await habitMonth(store, u, month, today), finished: await finishedHabits(store, u, today),
+      month, today: await habitsOfDay(store, u, today), habits, finished: await finishedHabits(store, u, today),
       ask: { first: u.habit_first, last: u.habit_last },
     };
   }
@@ -27,7 +42,7 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const stats = p.match(/^\/api\/habits\/(\d+)\/stats$/);
   if (m === "GET" && stats) {
     const h = await store.habit(Number(stats[1]));
-    if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
+    if (!h || h.user_id !== u.id || gone(h)) throw new HttpError(404, "нет привычки");
     return habitStats(store, u, h, today);
   }
   const mark = p.match(/^\/api\/habits\/(\d+)\/mark$/);
@@ -83,6 +98,8 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const b = parseBody(z.object({ day: Day.optional() }), await readJson(req));
     const h = await store.habit(Number(unmark[1]));
     if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
+    // Удалённую (и в корзине) не править: снятая отметка у неё — как отметка (markRefusal).
+    if (h.status !== "active") throw new HttpError(409, markRefusal(h, b.day ?? today)!);
     const day = b.day ?? today;
     const was = (await store.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id);
     if (!was) return { undo: null };
@@ -96,7 +113,7 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // Правка привычки мышью (ПКМ в виджете, сайт): title — переименовать, quiet — без напоминаний и вечерних вопросов,
   // finish — завершить (habits.ts finishPatch: конец — сегодня, если сегодня уже отмечена, иначе вчера; уходит в «Завершённые»
   // со всеми отметками; уже завершённую — не трогает, undo null), reopen — «↺ Вернуть» из «Завершённых» (reopenPatch),
-  // status stopped — удалить (пропадает отовсюду, отметки в базе остаются); times — время напоминаний (пусто — общее из настроек:
+  // status stopped — удалить (в корзину на TRASH_DAYS дней: deleted_at; status active — вернуть со всеми отметками); times — время напоминаний (пусто — общее из настроек:
   // habit_first и habit_last). Всё через журнал отмены.
   // Новая привычка из окна «+ Привычка» (03.12.2026): всё задано руками, без разбора моделью. Отменяется («↩ Отменить»).
   if (m === "POST" && p === "/api/habits") {
@@ -135,6 +152,10 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     }), await readJson(req));
     const h = await store.habit(Number(habitEdit[1]));
     if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
+    // Стёртую навсегда (корзина, ночная уборка) и отменённую при создании не вернуть и не править: старая кнопка не воскрешает.
+    if (gone(h)) throw new HttpError(409, GONE_TEXT);
+    // «↺ Вернуть» из истории, а привычку уже удалили где-то ещё — не вынимать из корзины мимо неё.
+    if (b.reopen && h.status !== "active") throw new HttpError(409, "Привычка в корзине — вернуть её можно из корзины.");
     const plan = habitPlanPatch(h, b, today);
     if (!b.title && b.quiet === undefined && !b.times && !b.finish && !b.reopen && !b.status && b.per_day === undefined && !Object.keys(plan).length && !planAsked(b)) throw new HttpError(400, "нужно title, quiet, times, finish, reopen, status, per_day, days, every, start_date или end_date");
     const finish = b.finish ? await finishPatch(store, h, today) : null;
@@ -152,7 +173,7 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (!Object.keys(patch).length) return { ...h, undo: null };
     const what = b.status === "stopped" ? "🗑" : finish ? "🏁" : b.reopen ? "↺" : b.times && !b.title ? "🔔" : "✎";
     const undo = await pipeline.manual(u, `${what} ${h.title}`, async (log) => {
-      await log("habits", h.id, habitBefore(h));
+      await log("habits", h.id, habitBefore(h, patch.status ?? h.status));
       // Пересчитанные сменой per_day отметки — в журнал после привычки: отмена вернёт их как были (в любой день).
       for (const r of await store.updateHabit(h.id, patch, today)) await log("habit_marks", r.id, r);
     });
@@ -160,6 +181,10 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   }
   return NEXT;
 }
+
+/** Привычки больше нет: стёрта навсегда (purged) или отменено создание (deleted). Удалённая (stopped) — в корзине, её можно вернуть. */
+const gone = (h: HabitRow) => h.status === "purged" || h.status === "deleted";
+const GONE_TEXT = "Этой привычки больше нет.";
 
 /** Расписание привычки в теле запроса (окно «Изменить привычку», «+ Привычка»): дни недели «135», цикл every (2 — через день),
  *  начало и срок (null — без срока). */

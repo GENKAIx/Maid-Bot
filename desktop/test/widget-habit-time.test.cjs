@@ -28,7 +28,7 @@ check(/habit-at/.test(site) && /h\.at_time/.test(site), "на сайте («Се
 // ПКМ «Закончить»: тот же запрос, новый текст.
 const edit = widget.match(/async function editHabit\(h, act, li\) \{[^]*?\n\}/)?.[0] ?? "";
 check(/act === "finish" \? \{ finish: true \}/.test(edit), "«Закончить» шлёт не {finish:true}");
-check(/«Завершённых»/.test(edit), "текст «Закончить» не говорит про «Завершённые» на сайте");
+check(/«Истории привычек»/.test(edit) && !/«Завершённых»/.test(edit), "текст «Закончить» не говорит про «Историю привычек» на сайте (карточки «Завершённые» больше нет)");
 check(!/В истории она осталась/.test(edit), "остался старый текст «В истории она осталась»");
 check(/⏸ Закончить привычку/.test(widget), "пропал пункт «⏸ Закончить привычку»");
 
@@ -39,5 +39,5 @@ check(/hb\.at_time = hb\.status \? hm\(srv\.now\(\)\) : null/.test(fake), "ст�
 const stub = fs.readFileSync(path.join(root, "..", "server", "preview", "stub.js"), "utf8");
 check(/"Пить воду", status: "done", streak: 12, at_time: "\d\d:\d\d"/.test(stub), "у витрины server/preview нет at_time");
 
-console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок: в виджете у привычки нет времени отметки (оно на сайте), «Закончить» → «Завершённые»`);
+console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок: в виджете у привычки нет времени отметки (оно на сайте), «Закончить» → «История привычек»`);
 process.exit(bad ? 1 : 0);

@@ -39,6 +39,14 @@ export function finishedSummary(f: Pick<HabitFinished, "start_date" | "end_date"
   return `${span} · ${f.done} из ${f.planned}${f.planned ? ` (${Math.round((f.done / f.planned) * 100)} %)` : ""}`;
 }
 
+export type HabitAct = "finish" | "delete" | "reopen";
+/** Что показать после «🏁 Завершить», «Удалить», «Вернуть» (ответ сервера {undo}): салют — только завершение кнопкой, которое
+ *  прошло (есть undo); текст плашки и номер для «Отменить» (нет — без кнопки). */
+export function finishEffects(kind: HabitAct, title: string, reply: { undo: number | null }): { salute: boolean; text: string; undo: number | null } {
+  const text = kind === "finish" ? `«${title}» — в истории привычек` : kind === "delete" ? `«${title}» — в корзине` : `«${title}» снова идёт`;
+  return { salute: kind === "finish" && reply.undo != null, text, undo: reply.undo ?? null };
+}
+
 /** Где на странице привычка из «?h=12»: в сетке месяца, в «Завершённых» или нигде (удалена, чужая). */
 export function habitPlace(data: Pick<HabitMonth, "habits" | "finished">, id: number): "grid" | "finished" | null {
   if (data.habits.some((h) => h.id === id)) return "grid";

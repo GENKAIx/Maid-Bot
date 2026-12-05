@@ -152,9 +152,11 @@ export function habitFinished(h: Pick<HabitRow, "status" | "end_date" | "finishe
   return h.status === "active" && (Boolean(h.finished_at) || (h.end_date != null && h.end_date < today));
 }
 
-/** Как было — для журнала отмены: «Отменить» возвращает всё (статус, название, срок, «закончена», время напоминаний). */
-export const habitBefore = (h: HabitRow) => ({
-  status: h.status, title: h.title, end_date: h.end_date, finished_at: h.finished_at ?? null, quiet: h.quiet ?? 0, times: h.times,
+/** Как было — для журнала отмены: «Отменить» возвращает всё (статус, название, срок, «закончена», время напоминаний).
+ *  if_status — статус, который оставила правка (left; по умолчанию прежний): удалили или вернули привычку где-то ещё — отмена
+ *  статус не трогает (Pipeline.undo), старая «Отменить» не воскрешает удалённую. */
+export const habitBefore = (h: HabitRow, left: string = h.status) => ({
+  if_status: left, status: h.status, title: h.title, end_date: h.end_date, finished_at: h.finished_at ?? null, quiet: h.quiet ?? 0, times: h.times,
   per_day: perDayOf(h),
   days: h.days, every: everyOf(h), every_from: h.every_from ?? null, start_date: h.start_date,
 });
@@ -248,20 +250,38 @@ export async function habitMonth(store: Store, u: User, month: string, today = d
   const from = `${month}-01`;
   let to = from;
   while (addDays(to, 1).slice(0, 7) === month) to = addDays(to, 1);
+  return habitRange(store, u, from, to, today);
+}
+
+/** Самый длинный промежуток сетки (GET /api/habits from/to): 1830 дней — пять лет, как у статистики. */
+export const RANGE_MAX_DAYS = 1830;
+
+/** Начало сетки «Всё» (from=all): самое раннее начало идущих привычек (без завершённых); их нет — первое число месяца to.
+ *  Не раньше to − RANGE_MAX_DAYS. */
+export async function rangeStart(store: Store, u: User, to: string, today: string): Promise<string> {
+  const live = (await store.activeHabits(u.id)).filter((h) => !habitFinished(h, today));
+  const first = live.reduce((m, h) => (h.start_date < m ? h.start_date : m), `${to.slice(0, 7)}-01`);
+  const cap = addDays(to, -RANGE_MAX_DAYS);
+  return first < cap ? cap : first > to ? to : first;
+}
+
+/** Сетка привычек за дни [from, to] (выбор «Месяц · 3 месяца · Год · Всё» на сайте) — как habitMonth, клетка на каждый день. */
+export async function habitRange(store: Store, u: User, from: string, to: string, today = dayKey(new Date(), u.tz)) {
   const habits = (await store.activeHabits(u.id)).filter((h) => !habitFinished(h, today));
-  const marks = await store.marksOf(u.id, from, to);
+  // Отметки по «привычка:день» — длинный промежуток не ищет каждую клетку по всему списку.
+  const marks = new Map((await store.marksOf(u.id, from, to)).map((x) => [`${x.habit_id}:${x.day_key}`, x] as const));
   return habits.map((h) => {
     const need = perDayOf(h);
     const days: { day: string; due: boolean; status: "done" | "skipped" | null; count: number; need: number; amount: number | null; unit: string; at_time: string | null; at_day: string | null }[] = [];
     for (let d = from; d <= to; d = addDays(d, 1)) {
-      const m = marks.find((x) => x.habit_id === h.id && x.day_key === d);
+      const m = marks.get(`${h.id}:${d}`);
       // status — закрыт ли день (markClosed); отмечено не всё — null и count < need (клетка заполнена частично).
       days.push({
         day: d, due: dueOn(h, d), status: markClosed(m) ? (m!.status as "done" | "skipped") : null, count: dayCount(m, need), need,
         amount: m?.amount == null ? null : Number(m.amount), unit: m?.unit ?? "", ...markTime(m, u.tz),
       });
     }
-    // week — строка расписания (дни недели): days здесь уже клетки месяца; нужна окну «Изменить привычку».
+    // week — строка расписания (дни недели): days здесь уже клетки промежутка; нужна окну «Изменить привычку».
     return { ...h, per_day: need, times: timesOf(h), days, week: h.days };
   });
 }
@@ -274,6 +294,8 @@ export interface FinishedHabit {
   start_date: string;
   end_date: string;
   finished_at: string | null;
+  /** Когда завели (UTC ISO; страница «История привычек» показывает днём человека). */
+  created_at: string;
   done: number;
   planned: number;
   best: number;
@@ -292,7 +314,7 @@ export async function finishedHabits(store: Store, u: User, today: string): Prom
     // Завершённая всегда со сроком: вручную он ставится (finishPatch), иначе она не завершена; запасной — сегодня.
     // Старые записи (виджет до 26.11.2026 не сверял с началом) бывают с концом раньше начала — конец не раньше начала.
     const end = h.end_date ?? today;
-    return { id: h.id, title: h.title, start_date: h.start_date, end_date: end < h.start_date ? h.start_date : end, finished_at: h.finished_at ?? null, done: st.total.done, planned: st.total.planned, best: st.best };
+    return { id: h.id, title: h.title, start_date: h.start_date, end_date: end < h.start_date ? h.start_date : end, finished_at: h.finished_at ?? null, created_at: h.created_at ?? "", done: st.total.done, planned: st.total.planned, best: st.best };
   }).sort((a, b) => b.end_date.localeCompare(a.end_date) || b.id - a.id);
 }
 

@@ -936,6 +936,14 @@ ALTER TABLE users ADD COLUMN weather_morning INTEGER NOT NULL DEFAULT 1;
   `
 ALTER TABLE events ADD COLUMN remind TEXT NOT NULL DEFAULT '';
 `,
+  // Шаг 58: удалённые привычки — в корзину (05.12.2026, как задачи и заметки). habits.deleted_at — когда удалили (status stopped,
+  // UTC ISO; Store.updateHabit), через TRASH_DAYS название стирается (Store.wipeOldTrash, статус purged). Удалённые раньше
+  // считаются удалёнными сейчас (а не по created_at): иначе первая ночная уборка стёрла бы их сразу, не дав вернуть.
+  // Отменённые при создании (deleted) — тоже с deleted_at: в корзине их нет, но название через TRASH_DAYS стирается так же.
+  `
+ALTER TABLE habits ADD COLUMN deleted_at TEXT;
+UPDATE habits SET deleted_at = '${new Date().toISOString()}' WHERE status IN ('stopped', 'deleted');
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1263,6 +1271,10 @@ export interface HabitRow {
   every?: number;
   /** От какого дня считается цикл; null — от start_date. */
   every_from?: string | null;
+  /** Когда завели (UTC ISO). */
+  created_at?: string;
+  /** Когда удалили (status stopped, шаг 58; UTC ISO) — в корзине TRASH_DAYS дней; null — не удалена. */
+  deleted_at?: string | null;
 }
 export interface ProposalRow {
   id: number;
@@ -2040,10 +2052,10 @@ export class Store {
       userId, since,
     );
   }
-  /** «Удалить навсегда» в корзине: задачи, планы, заметки и даты из корзины (удалённые/отменённые не раньше since) получают статус
+  /** «Удалить навсегда» в корзине: задачи, планы, заметки, даты и привычки из корзины (удалённые/отменённые не раньше since) получают статус
    *  purged и теряют текст (название, пометки, детали — Store.wipe): в корзине, поиске и копиях их больше нет (ревью 03.12.2026, Н-27).
    *  Строки остаются пустыми: на них ссылается журнал отмены, а отмена стёртое не возвращает (wiped). pick не задан — вся корзина. */
-  async purgeTrash(userId: number, since: string, pick?: { tasks?: number[]; events?: number[]; notes?: number[]; dates?: number[] }): Promise<{ tasks: number; events: number; notes: number; dates: number }> {
+  async purgeTrash(userId: number, since: string, pick?: { tasks?: number[]; events?: number[]; notes?: number[]; dates?: number[]; habits?: number[] }): Promise<{ tasks: number; events: number; notes: number; dates: number; habits: number }> {
     // Пустой список — ничего (` AND 1 = 0`: голый «AND 0» Postgres не принимает — не логическое значение).
     const ids = (list: number[] = []) => (!pick ? "" : list.length ? ` AND id IN (${list.map(() => "?").join(", ")})` : " AND 1 = 0");
     const found = async (tbl: string, where: string, list?: number[]) =>
@@ -2053,12 +2065,16 @@ export class Store {
       const e = await found("events", "status IN ('cancelled', 'deleted') AND updated_at", pick?.events);
       const n = await found("notes", "status = 'deleted' AND closed_at", pick?.notes);
       const d = await found("dates", "status = 'deleted' AND closed_at", pick?.dates);
-      return { tasks: await this.wipe("tasks", t), events: await this.wipe("events", e), notes: await this.wipe("notes", n), dates: await this.wipe("dates", d) };
+      const h = await found("habits", "status = 'stopped' AND deleted_at", pick?.habits);
+      return {
+        tasks: await this.wipe("tasks", t), events: await this.wipe("events", e), notes: await this.wipe("notes", n), dates: await this.wipe("dates", d),
+        habits: await this.wipe("habits", h),
+      };
     });
   }
   /** Ночная уборка (Scheduler, раз в сутки): что пролежало в корзине дольше срока (удалено раньше before, ISO) — стереть, как
    *  «Удалить навсегда»; и текст удалённых записей дневника (их в корзине нет, вернуть можно только «Отменить» в журнале). */
-  async wipeOldTrash(before: string): Promise<{ tasks: number; events: number; notes: number; dates: number; diary: number }> {
+  async wipeOldTrash(before: string): Promise<{ tasks: number; events: number; notes: number; dates: number; habits: number; diary: number }> {
     const old = async (tbl: string, where: string) =>
       (await this.all<{ id: number }>(`SELECT id FROM ${tbl} WHERE ${where} < ?`, before)).map((r) => Number(r.id));
     // И «удалённое навсегда» до 03.12.2026: статус purged, а текст остался.
@@ -2073,20 +2089,26 @@ export class Store {
       ]),
       notes: await this.wipe("notes", [...await old("notes", "status = 'deleted' AND closed_at"), ...await left("notes", ["title", "note"])]),
       dates: await this.wipe("dates", [...await old("dates", "status = 'deleted' AND closed_at"), ...await left("dates", ["title", "person", "notes"])]),
+      // Отменённые при создании (deleted) — тоже: в корзине их не видно, но название не должно жить вечно.
+      habits: await this.wipe("habits", [...await old("habits", "status IN ('stopped', 'deleted') AND deleted_at"), ...await left("habits", ["title"])]),
       diary: await this.wipe("diary", await old("diary", "deleted = 1 AND text <> '' AND deleted_at")),
     }));
   }
-  /** Стереть строки: текстовые поля — пусто (у задач, планов, заметок и дат ещё статус purged); подписи правок мышью
+  /** Стереть строки: текстовые поля — пусто (у задач, планов, заметок, дат и привычек ещё статус purged); подписи правок мышью
    *  («🗑 текст записи», «✕ название») — на «🗑 Стёрто»; неотменённые действия журнала над ними убираются (отменять нечего — «Отменить»
    *  не скажет, что вернула), у отменённых — прежние значения (before_json) пусто; текст ждущих напоминаний о стёртом плане — пусто.
-   *  Переписка с горничной и «История» писем остаются. */
-  private async wipe(tbl: "tasks" | "events" | "notes" | "dates" | "diary", list: number[]): Promise<number> {
+   *  У привычки — то же для правок её отметок и для отметок кнопкой («✅ Название», source_id mark:<id>:…, любой source), а ждущие
+   *  вопросы о ней («⏰ Позже») снимаются. Сами отметки (habit_marks) остаются:
+   *  текста в них нет, опыт за них уже начислен (xpCounts); не видны нигде — списки читают только живые привычки, копия — без
+   *  удалённых, сводка для горничной (report.ts) пропускает отметки без названия. Переписка с горничной и «История» писем остаются. */
+  private async wipe(tbl: "tasks" | "events" | "notes" | "dates" | "habits" | "diary", list: number[]): Promise<number> {
     // Стирается только то, что и сейчас в корзине (или уже purged): между выборкой и стиранием запись могли вернуть.
     const trash = {
       tasks: "status IN ('deleted', 'cancelled', 'purged', 'planned')",
       events: "status IN ('deleted', 'cancelled', 'purged', 'tasked')",
       notes: "status IN ('deleted', 'purged')",
       dates: "status IN ('deleted', 'purged')",
+      habits: "status IN ('stopped', 'deleted', 'purged')",
       diary: "deleted = 1",
     }[tbl];
     const gone = tbl === "diary" ? "deleted = 1 AND text = ''" : "status = 'purged'";
@@ -2095,6 +2117,7 @@ export class Store {
       events: "status = 'purged', title = '', details = ''",
       notes: "status = 'purged', title = '', note = ''",
       dates: "status = 'purged', title = '', person = '', notes = ''",
+      habits: "status = 'purged', title = ''",
       diary: "text = '', topic = ''",
     }[tbl];
     let n = 0;
@@ -2122,13 +2145,39 @@ export class Store {
       await this.run(`DELETE FROM actions WHERE tbl = ? AND undone = 0 AND row_id IN (${q})`, tbl, ...part);
       await this.run(`UPDATE actions SET before_json = NULL WHERE tbl = ? AND row_id IN (${q})`, tbl, ...part);
       if (tbl === "events") await this.run(`UPDATE reminders SET text = '' WHERE ref_kind = 'event' AND ref_id IN (${q})`, ...part);
+      if (tbl === "habits") {
+        await this.run(`UPDATE reminders SET status = 'cancelled' WHERE ref_kind = 'habit' AND status = 'pending' AND ref_id IN (${q})`, ...part);
+        await this.run(`UPDATE reminders SET text = '' WHERE ref_kind = 'habit' AND ref_id IN (${q})`, ...part);
+        // Правки отметок («↩ X: отметка снята»): по строке отметки, а снятая отметка (строки уже нет) — по habit_id в before_json
+        // (номер в JSON бывает и строкой — Postgres отдаёт bigint строкой).
+        const like = part.flatMap((id) => [`%"habit_id":${id},%`, `%"habit_id":"${id}",%`]);
+        // Отметки кнопкой (Pipeline.markHabit: «✅ Название» с сайта, виджета, Telegram, push) — сообщения с source_id
+        // mark:<id>:<день>:<мс> у любого source: и те, где отметку потом сняли (строки нет, before null), и где отметки не вышло.
+        const marks = part.map((id) => `mark:${id}:%`);
+        const markMsgs = `SELECT id FROM messages WHERE ${marks.map(() => "source_id LIKE ?").join(" OR ")}`;
+        await this.run(`UPDATE messages SET text = ?, reply = ? WHERE id IN (${markMsgs})`, WIPED_LABEL, WIPED_LABEL, ...marks);
+        const acts = (await this.all<{ id: number }>(
+          `SELECT id FROM actions WHERE tbl = 'habit_marks' AND (row_id IN (SELECT id FROM habit_marks WHERE habit_id IN (${q}))
+           OR ${like.map(() => "before_json LIKE ?").join(" OR ")} OR message_id IN (${markMsgs}))`,
+          ...part, ...like, ...marks,
+        )).map((r) => Number(r.id));
+        if (acts.length) {
+          const qa = acts.map(() => "?").join(", ");
+          await this.run(
+            `UPDATE messages SET text = ?, reply = ? WHERE source = 'panel' AND id IN (SELECT message_id FROM actions WHERE id IN (${qa}))`,
+            WIPED_LABEL, WIPED_LABEL, ...acts,
+          );
+          await this.run(`DELETE FROM actions WHERE undone = 0 AND id IN (${qa})`, ...acts);
+          await this.run(`UPDATE actions SET before_json = NULL WHERE id IN (${qa})`, ...acts);
+        }
+      }
     }
     return n;
   }
   /** Строка стёрта (purged или пустая удалённая запись дневника) — отмена её не возвращает (Pipeline.undo). */
   async wiped(tbl: string, id: number): Promise<boolean> {
     if (tbl === "diary") return Boolean(await this.get("SELECT 1 FROM diary WHERE id = ? AND deleted = 1 AND text = ''", id));
-    if (!["tasks", "events", "notes", "dates"].includes(tbl)) return false;
+    if (!["tasks", "events", "notes", "dates", "habits"].includes(tbl)) return false;
     return Boolean(await this.get(`SELECT 1 FROM ${tbl} WHERE id = ? AND status = 'purged'`, id));
   }
   /** Свой порядок задач (перетащили в виджете): ids сверху вниз получают pos 0, 1, 2…; чужие и закрытые не трогаются.
@@ -2316,6 +2365,10 @@ export class Store {
   async updateHabit(id: number, patch: Partial<Pick<HabitRow, "title" | "days" | "times" | "start_date" | "end_date" | "status" | "quiet" | "finished_at" | "per_day" | "every" | "every_from">>, today?: string): Promise<MarkRow[]> {
     const was = patch.per_day !== undefined && today ? await this.habit(id) : undefined;
     for (const [k, v] of Object.entries(patch)) await this.run(`UPDATE habits SET ${k} = ? WHERE id = ?`, v as never, id);
+    // Удалили (stopped) — в корзину с этого момента (повтор и отмена другой правки срок не сдвигают); вернули — из корзины.
+    // Отменили создание (deleted) — тоже с этого момента: в корзине её нет, но ночная уборка сотрёт название (wipeOldTrash).
+    if (patch.status === "stopped" || patch.status === "deleted") await this.run("UPDATE habits SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?", now(), id);
+    else if (patch.status) await this.run("UPDATE habits SET deleted_at = NULL WHERE id = ?", id);
     const need = patch.per_day;
     if (need === undefined || !today || !was || Math.max(1, Number(was.per_day ?? 1)) === need) return [];
     const changed: MarkRow[] = [];
@@ -2337,6 +2390,13 @@ export class Store {
   }
   activeHabits(userId: number): Promise<HabitRow[]> {
     return this.all<HabitRow>("SELECT * FROM habits WHERE user_id = ? AND status = 'active' ORDER BY id", userId);
+  }
+  /** Корзина: удалённые привычки (stopped) не раньше since (ISO), свежие первыми. Вернуть — status active (отметки на месте). */
+  trashHabits(userId: number, since: string): Promise<HabitRow[]> {
+    return this.all<HabitRow>(
+      "SELECT * FROM habits WHERE user_id = ? AND status = 'stopped' AND deleted_at >= ? ORDER BY deleted_at DESC, id DESC LIMIT 200",
+      userId, since,
+    );
   }
   /** Отметить день; вернуть номер отметки и что было до неё (для отмены). add — сколько сделано (из слов человека):
    *  прибавляется к числу дня в той же единице; без add число дня остаётся как было. need — per_day привычки: «сделано» целиком

@@ -9,6 +9,7 @@ import { navigate, parsePath, usePath } from "./router";
 import { Album } from "./screens/Album";
 import { Diary } from "./screens/Diary";
 import { Habits } from "./screens/Habits";
+import { HabitHistory } from "./screens/HabitHistory";
 import { Health } from "./screens/Health";
 import { History } from "./screens/History";
 import { Login } from "./screens/Login";
@@ -129,6 +130,7 @@ export function App() {
   // успела бы мелькнуть и послать свои запросы.
   const screen = oldPath(path) ? null
     : tab === "diary" ? <Diary day={arg} version={version} onChanged={onChanged} />
+    : tab === "habits" && arg === "history" ? <HabitHistory version={version} onChanged={onChanged} />
     : tab === "habits" ? <Habits month={arg} version={version} onChanged={onChanged} />
     : tab === "plans" ? <Plans tab={arg} version={version} onChanged={onChanged} />
     : tab === "notes" ? <Notes version={version} onChanged={onChanged} />

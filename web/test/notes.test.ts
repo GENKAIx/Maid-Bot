@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { noteAge, randomNote, shelfCounts, shownNotes } from "../src/notes.ts";
 import type { NoteRow } from "../src/types.ts";
+import { restoreCall } from "../src/trash.ts";
 
 // Экран «Заметки» (web/src/notes.ts, screens/Notes.tsx): полки, поиск, давность и «Случайное».
 // 18.11.2026: фильмы и игры «на потом» негде было найти — раздел заведён с полками.
@@ -47,6 +48,7 @@ test("экран в меню и в адресах; готовое у полок 
   assert.match(screen, /\?\.rated \? setRating\(/);
   assert.match(screen, /\{ status: "done", rating: r \}/);
   // Корзина и поиск знают про заметки.
-  assert.match(readFileSync(new URL("../src/screens/Trash.tsx", import.meta.url), "utf8"), /post\(`\/api\/notes\/\$\{id\}`, \{ status: "open" \}\)/);
+  assert.deepEqual(restoreCall("note", 5), { url: "/api/notes/5", body: { status: "open" } });
+  assert.match(readFileSync(new URL("../src/screens/Trash.tsx", import.meta.url), "utf8"), /const call = restoreCall\(kind, id\);\s*await post\(call\.url, call\.body\);/);
   assert.match(readFileSync(new URL("../src/screens/Search.tsx", import.meta.url), "utf8"), /found\.notes\.map/);
 });

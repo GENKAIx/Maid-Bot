@@ -52,6 +52,18 @@ export function soonest<T extends { title: string; at: string | null }>(items: T
   return best;
 }
 
+export type TrashKind = "task" | "event" | "note" | "date" | "habit";
+export type Purge = { all: true } | { tasks: number[] } | { events: number[] } | { notes: number[] } | { dates: number[] } | { habits: number[] };
+/** Тело POST /api/trash/purge — «удалить навсегда» одну запись. */
+export function purgeBody(kind: TrashKind, id: number): Purge {
+  return kind === "task" ? { tasks: [id] } : kind === "note" ? { notes: [id] } : kind === "date" ? { dates: [id] } : kind === "habit" ? { habits: [id] } : { events: [id] };
+}
+/** «Вернуть»: куда и что слать. Задача и заметка — снова open, план, дата и привычка — снова active (привычка — со всеми отметками). */
+export function restoreCall(kind: TrashKind, id: number): { url: string; body: { status: "open" | "active" } } {
+  const base = kind === "task" ? "tasks" : kind === "note" ? "notes" : kind === "date" ? "dates" : kind === "habit" ? "habits" : "events";
+  return { url: `/api/${base}/${id}`, body: { status: kind === "task" || kind === "note" ? "open" : "active" } };
+}
+
 /** Строка Рины про самую срочную запись. */
 export function soonestText(n: number) {
   return n <= 1 ? "сотрётся уже в течение суток" : n === 2 ? "сотрётся уже завтра" : `сотрётся через ${n} ${daysWord(n)}`;

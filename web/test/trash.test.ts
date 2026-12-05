@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { daysWord, deletedWhen, leftText, soonest, soonestText, trashLeft } from "../src/trash.ts";
+import { daysWord, deletedWhen, leftText, purgeBody, restoreCall, soonest, soonestText, trashLeft } from "../src/trash.ts";
 
 // Корзина (web/src/trash.ts, screens/Trash.tsx; 27.11.2026 — дизайн v2): срок, подписи, самая срочная запись.
 
@@ -38,4 +38,16 @@ test("Рина говорит только о записи, которой ос�
   assert.equal(s?.title, "Интернет");
   assert.equal(s?.n, 2);
   assert.equal(soonest([{ title: "Йога", at: ago(2) }], 14, NOW), null);
+});
+
+test("удалить навсегда и вернуть: тело и адрес по виду записи, привычки — тоже", () => {
+  assert.deepEqual(purgeBody("habit", 7), { habits: [7] });
+  assert.deepEqual(restoreCall("habit", 7), { url: "/api/habits/7", body: { status: "active" } });
+  assert.deepEqual(purgeBody("task", 1), { tasks: [1] });
+  assert.deepEqual(purgeBody("event", 2), { events: [2] });
+  assert.deepEqual(purgeBody("note", 3), { notes: [3] });
+  assert.deepEqual(purgeBody("date", 4), { dates: [4] });
+  assert.deepEqual(restoreCall("task", 1), { url: "/api/tasks/1", body: { status: "open" } });
+  assert.deepEqual(restoreCall("event", 2), { url: "/api/events/2", body: { status: "active" } });
+  assert.deepEqual(restoreCall("date", 4), { url: "/api/dates/4", body: { status: "active" } });
 });

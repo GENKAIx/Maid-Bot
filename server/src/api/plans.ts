@@ -15,10 +15,16 @@ export async function trashRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { store } = c;
   if (m === "GET" && p === "/api/tasks") return store.openTasks(u.id);
   // Корзина: удалённые и отменённые задачи и планы за TRASH_DAYS дней. Вернуть — POST /api/tasks/:id {status:"open"}
-  // или POST /api/events/:id {status:"active"} (как «↩ Вернуть» после удаления).
+  // или POST /api/events/:id {status:"active"} (как «↩ Вернуть» после удаления); привычку — POST /api/habits/:id {status:"active"}.
   if (m === "GET" && p === "/api/trash") {
     const since = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString();
-    return { days: TRASH_DAYS, tasks: await store.trashTasks(u.id, since), events: await store.trashEvents(u.id, since), notes: await store.trashNotes(u.id, since), dates: await store.trashDates(u.id, since) };
+    const habits = (await store.trashHabits(u.id, since)).map((h) => ({
+      id: Number(h.id), title: h.title, start_date: h.start_date, end_date: h.end_date, finished_at: h.finished_at ?? null, deleted_at: h.deleted_at!,
+    }));
+    return {
+      days: TRASH_DAYS, tasks: await store.trashTasks(u.id, since), events: await store.trashEvents(u.id, since), notes: await store.trashNotes(u.id, since),
+      dates: await store.trashDates(u.id, since), habits,
+    };
   }
   // Поиск по задачам и планам (экран «Поиск»): все слова запроса — в названии, заметках или подробностях, без учёта регистра и «ё».
   // Ищет и в корзине (удалённое/отменённое за TRASH_DAYS дней, inTrash); удалённое навсегда (purged) и давно удалённое — нет.
@@ -53,10 +59,12 @@ export async function trashRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // «Удалить навсегда» (× у строки) и «Очистить корзину» (all): из корзины пропадают, вернуть уже нельзя.
   if (m === "POST" && p === "/api/trash/purge") {
     const Ids = z.array(z.number().int().positive()).max(500);
-    const b = parseBody(z.object({ all: z.literal(true).optional(), tasks: Ids.optional(), events: Ids.optional(), notes: Ids.optional(), dates: Ids.optional() }), await readJson(req));
-    if (!b.all && !b.tasks && !b.events && !b.notes && !b.dates) throw new HttpError(400, "нужно all, tasks, events, notes или dates");
+    const b = parseBody(z.object({
+      all: z.literal(true).optional(), tasks: Ids.optional(), events: Ids.optional(), notes: Ids.optional(), dates: Ids.optional(), habits: Ids.optional(),
+    }), await readJson(req));
+    if (!b.all && !b.tasks && !b.events && !b.notes && !b.dates && !b.habits) throw new HttpError(400, "нужно all, tasks, events, notes, dates или habits");
     const since = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString();
-    return store.purgeTrash(u.id, since, b.all ? undefined : { tasks: b.tasks ?? [], events: b.events ?? [], notes: b.notes ?? [], dates: b.dates ?? [] });
+    return store.purgeTrash(u.id, since, b.all ? undefined : { tasks: b.tasks ?? [], events: b.events ?? [], notes: b.notes ?? [], dates: b.dates ?? [], habits: b.habits ?? [] });
   }
   return NEXT;
 }

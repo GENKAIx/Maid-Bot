@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { MarkRow, Message, ProposalRow, Store, Table, User } from "./db.ts";
+import type { HabitRow, MarkRow, Message, ProposalRow, Store, Table, User } from "./db.ts";
 import type { LlmCall, Picture } from "./llm.ts";
 import type { DrawCall } from "./draw.ts";
 import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
@@ -1134,21 +1134,24 @@ export class Pipeline {
         // «Бросаю/удали X» — cancel (удалить, stopped); «заверши/закончи X» — done (в «Завершённые», как «🏁 Завершить» на сайте:
         // finishPatch); «верни/возобнови X» — reopen (reopenPatch: снова идёт, прошедший срок снят). Журнал помнит всё (habitBefore).
         const h = await s.habit(e.id);
-        if (!h || h.user_id !== u.id) continue;
+        // Стёртую навсегда (корзина) не вернуть и не трогать.
+        if (!h || h.user_id !== u.id || h.status === "purged" || h.status === "deleted") continue;
         const today = dayKey(at, u.tz);
-        const patch = e.action === "cancel" ? { status: "stopped" } : e.action === "done" ? await finishPatch(s, h, today, at) : reopenPatch(h, today);
+        // «Верни X» у удалённой (в корзине) — из корзины, как «Вернуть» там: только статус, срок и «закончена» как были.
+        const patch: Partial<HabitRow> | null = e.action === "cancel" ? { status: "stopped" } : e.action === "done" ? await finishPatch(s, h, today, at)
+          : h.status === "stopped" ? { status: "active" } : reopenPatch(h, today);
         if (!patch) {
           editLines.push(`🏁 привычка уже завершена: ${esc(h.title)}`);
           continue;
         }
-        await log(e.action === "done" ? "update" : "status", "habits", h.id, habitBefore(h));
+        await log(e.action === "done" ? "update" : "status", "habits", h.id, habitBefore(h, patch.status ?? h.status));
         await s.updateHabit(h.id, patch);
         editLines.push(e.action === "cancel" ? `✖ привычка остановлена: ${esc(h.title)}` : e.action === "done" ? `🏁 привычка завершена: ${esc(h.title)}` : `↺ привычка снова идёт: ${esc(h.title)}`);
       } else if (e.kind === "habit" && (e.action === "rename" || e.action === "remind")) {
         // Как правка мышью (POST /api/habits/:id): журнал помнит название, время и «без напоминаний» — «Отменить» вернёт всё.
         const h = await s.habit(e.id);
         if (!h || h.user_id !== u.id) continue;
-        await log("update", "habits", h.id, { status: h.status, title: h.title, times: h.times, quiet: h.quiet ?? 0 });
+        await log("update", "habits", h.id, { if_status: h.status, status: h.status, title: h.title, times: h.times, quiet: h.quiet ?? 0 });
         if (e.action === "rename") {
           await s.updateHabit(h.id, { title: e.newTitle! });
           editLines.push(`✎ переименовано: ${esc(h.title)} → ${esc(e.newTitle!)}`);
@@ -1169,7 +1172,8 @@ export class Pipeline {
       } else if (e.kind === "habit" && e.action === "schedule" && e.newDays) {
         // «Пылесосить через день», «по пн и чт» (шаг 50): цикл считается от сегодня — с этого дня и пойдёт; прошлые отметки как были.
         const h = await s.habit(e.id);
-        if (!h || h.user_id !== u.id) continue;
+        // Стёртую навсегда (корзина) не вернуть и не трогать.
+        if (!h || h.user_id !== u.id || h.status === "purged" || h.status === "deleted") continue;
         const today = dayKey(at, u.tz);
         const every = e.newEvery ?? 1;
         await log("update", "habits", h.id, habitBefore(h));
@@ -1256,8 +1260,15 @@ export class Pipeline {
         else if (a.tbl === "notes") await s.updateNote(a.row_id, a.kind === "add" ? { status: "deleted" } : before ?? {});
         else if (a.tbl === "habits") {
           // Правка мышью (POST /api/habits/:id) помнит и название, конец, «без напоминаний», время напоминаний; старые записи — только статус.
+          // if_status — статус, который оставила правка (habitBefore): с тех пор привычку удалили или вернули где-то ещё — статус
+          // не трогать (как if_status у планов): старая отмена переименования не вынимает её из корзины; остальное возвращается.
+          // Отмена самого удаления (🗑) и возврата — статус тот же, что оставили, — работает.
           if (a.kind === "add") await s.updateHabit(a.row_id, { status: "deleted" });
-          else await s.updateHabit(a.row_id, before && Object.keys(before).length > 1 ? before : { status: before?.status ?? "active" }, dayKey(new Date(), u.tz));
+          else if (before && Object.keys(before).length > 1) {
+            const { if_status: ifStatus, ...back } = before;
+            if (ifStatus !== undefined && (await s.habit(a.row_id))?.status !== ifStatus) delete back.status;
+            if (Object.keys(back).length) await s.updateHabit(a.row_id, back, dayKey(new Date(), u.tz));
+          } else await s.updateHabit(a.row_id, { status: before?.status ?? "active" }, dayKey(new Date(), u.tz));
         }
         else if (a.tbl === "habit_marks") await s.restoreMark(a.row_id, before as MarkRow | null);
         await s.markUndone(a.id);

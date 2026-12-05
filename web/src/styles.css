@@ -2140,3 +2140,44 @@ button.week-event:active, .plan-open:active { transform: none; }
 }
 /* «Обзор → Компьютер»: программа из «Не считать» — строка притушена, минуты — уже посчитанные (И-03). */
 .pc-apps li.pc-off .app-bar, .pc-apps li.pc-off .app-icon { opacity: .45; }
+/* «Привычки»: период сетки, длинное окно, «Удалить», ссылка «История привычек» (05.12.2026, screens/Habits.tsx, habitperiod.ts).
+   Окно длиннее месяца — клетки по 22 px, таблица шире экрана и прокручивается вбок внутри .hg-wrap; начало месяца в шапке —
+   его имя вместо дня недели и черта слева. */
+.hg-range { display: flex; justify-content: center; margin: -6px 0 12px; }
+.hg-range .segment { flex-wrap: wrap; max-width: 100%; }
+.habit-grid:has(.hg-m1) { width: max-content; }
+.hg-day.hg-m1 { box-shadow: inset 2px 0 0 var(--line); }
+.hg-day .hg-mon { font-weight: 800; opacity: 1; color: var(--text); }
+.hg-del:hover { color: var(--bad-ink); background: var(--bad-bg); }
+.hg-history { margin: 14px 0 0; text-align: center; }
+.hg-history .link { font-size: 14px; }
+@media (max-width: 760px) {
+  .hg-range .segment button, .hg-history .link { min-height: 44px; }
+}
+/* Салют на сайте (fireworks.ts, 05.12.2026 — «Завершить» привычку): слой поверх всего, сквозь него щёлкается; частицы двигает
+   Element.animate, цвет и размер — из fireworks.ts. «Меньше движения» — салюта нет (fireworks.ts не создаёт слой). */
+.fw-layer { position: fixed; inset: 0; z-index: var(--z-overlay, 50); pointer-events: none; overflow: hidden; }
+.fw-layer > i { position: absolute; display: block; pointer-events: none; transform: translate(-50%, -50%); will-change: transform, opacity; }
+.fw-comet { width: 6px; height: 6px; border-radius: 50%; }
+.fw-spark { width: 5px; height: 5px; border-radius: 50%; }
+.fw-orb { width: 14px; height: 14px; border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { .fw-layer { display: none; } }
+/* «История привычек» (screens/HabitHistory.tsx, /habits/history): назад к «Привычкам», порядок, строки завершённых —
+   вид строк и раскрытой статистики общий с прежней карточкой «Завершённые» (.hg-done-*). */
+.hh-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.hh-back { color: var(--accent); font-size: 13.5px; font-weight: 500; text-decoration: none; }
+.hh-back:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.hh-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hh-dir { font-size: 13.5px; color: var(--muted); }
+.hh-dir:hover { color: var(--accent); }
+.hh-list { margin-top: 0; gap: 0; }
+.hh-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.hh-row:first-child { border-top: 0; padding-top: 0; }
+.hh-row:last-child { padding-bottom: 0; }
+.hh-text { display: flex; flex-direction: column; gap: 1px; }
+.hh-dates, .hh-tally { font-size: 13px; }
+.hh-tally { color: var(--text); font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .hh-back, .hh-dir { display: inline-flex; align-items: center; min-height: 44px; }
+  .hh-row .hg-done-tools button { min-height: 44px; }
+}

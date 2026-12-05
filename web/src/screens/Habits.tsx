@@ -1,11 +1,15 @@
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { get, post } from "../api";
-import { Card, Empty, Spinner } from "../components";
-import { WEEKDAYS, addMonths, monthTitle, plainReply, shortDay, todayKey } from "../format";
+import { Segment } from "../charts";
+import { Card, Empty, LoadError, NoteBar, Spinner, undoNote, useNote } from "../components";
+import { salute } from "../fireworks";
+import { WEEKDAYS, plainReply, shortDay, todayKey } from "../format";
+import { failNote } from "../notice";
 import { navigate } from "../router";
 import { cellFill, cellKind, clickMark, daysText, everyText, fireTier, monthTally, perDayText, scheduleFrom, timesText } from "../habitpanel";
-import { cellTitle, daysBetween, finishedSummary, habitPlace } from "../habitview";
-import type { HabitFinished, HabitMarkReply, HabitMonth } from "../types";
+import { RANGES, RANGE_KEY, type HabitRange, monthStarts, parseRange, rangeQuery, rangeTitle, rangeWord, stepEnd } from "../habitperiod";
+import { cellTitle, daysBetween, finishEffects, habitPlace } from "../habitview";
+import type { HabitMarkReply, HabitMonth } from "../types";
 import { HabitEditSheet } from "./HabitEdit";
 import { HabitStatsPanel } from "./HabitStats";
 
@@ -15,11 +19,13 @@ import { HabitStatsPanel } from "./HabitStats";
 // одна отметка.
 // Название раскрывает привычку строкой под ней (одна за раз, HabitStats.tsx): отметка за сегодня, 🔔 время и «раз в день»,
 // 🏁 Завершить, «Во сколько отмечали» и остальные блоки. Адрес «/habits?h=12» (из виджета на ПК) — привычка раскрыта сразу,
-// строка подсвечена волной. «🏁 Завершить» уносит привычку в «Завершённые» (карточка под сеткой, «↺ Вернуть»), с «↩ Отменить».
+// строка подсвечена волной. «🏁 Завершить» уносит привычку в «Историю привычек» (/habits/history, ссылка внизу) с салютом
+// (fireworks.ts) и «↩ Отменить»; «Удалить» — в корзину на 14 дней, тоже с «↩ Отменить». Период сетки (05.12.2026) — «Месяц ·
+// 3 месяца · Год · Всё» (habitperiod.ts): длинное окно прокручивается вбок внутри таблицы, итоги — за всё окно до сегодня.
 
 const WEEK_SHORT = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 /** Срок привычки с концом: «день 3 из 7 · до 18 ноя»; ещё не началась — «с …». Бессрочная — пусто. Закончившиеся в сетку
- *  не приходят — они в «Завершённых». */
+ *  не приходят — они в «Истории привычек». */
 function spanText(h: { start_date: string; end_date: string | null }, today: string): string {
   if (!h.end_date) return "";
   if (today < h.start_date) return `с ${shortDay(h.start_date)} до ${shortDay(h.end_date)}`;
@@ -34,11 +40,9 @@ function scheduleWords(days: string | null): string {
   return days.split("").map((c) => WEEK_SHORT[Number(c) - 1]).join(", ");
 }
 const HINT = "Наведите или коснитесь клетки, чтобы увидеть день. Щелчок отмечает (у ×N — ещё одна отметка), правый клик или долгое нажатие убирает последнюю.";
-/** Раскрыты ли «Завершённые» — запоминается в браузере. */
-const DONE_OPEN_KEY = "maid.habitsDone";
-const readDoneOpen = () => { try { return localStorage.getItem(DONE_OPEN_KEY) === "1"; } catch { return false; } };
-const saveDoneOpen = (v: boolean) => { try { localStorage.setItem(DONE_OPEN_KEY, v ? "1" : "0"); } catch { /* браузер не даёт хранить — не страшно */ } };
-type Note = { text: string; undo?: number; bad?: boolean };
+/** Период сетки — запоминается в браузере. */
+const readRange = () => { try { return parseRange(localStorage.getItem(RANGE_KEY)); } catch { return "month" as const; } };
+const saveRange = (v: HabitRange) => { try { localStorage.setItem(RANGE_KEY, v); } catch { /* браузер не даёт хранить — не страшно */ } };
 type Row = HabitMonth["habits"][number];
 type Day = Row["days"][number];
 /** Привычка из адреса «?h=12» — какую раскрыть и подсветить; нет или мусор — null. */
@@ -50,7 +54,7 @@ export function habitFromSearch(search: string): number | null {
 export const shortNum = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(".", ",")}к` : String(Math.round(v * 10) / 10).replace(".", ","));
 /** Полное число для итогов: 1 542, 2,5. */
 export const fullNum = (v: number) => (Math.round(v * 10) / 10).toLocaleString("ru-RU");
-/** Итог месяца по числам из слов человека («прочитал 35 страниц») — в единице последнего числа; чисел нет — null. */
+/** Итог окна по числам из слов человека («прочитал 35 страниц») — в единице последнего числа; чисел нет — null. */
 function monthAmount(days: Day[]): { sum: number; unit: string } | null {
   const withNum = days.filter((x) => x.amount != null);
   if (!withNum.length) return null;
@@ -75,9 +79,13 @@ const FIRE = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.8 3.6
 
 export function Habits({ month, version, onChanged }: { month?: string; version: number; onChanged: () => void }) {
   const today = todayKey();
-  const current = month ?? today.slice(0, 7);
+  const now = today.slice(0, 7);
+  // Последний месяц окна из адреса «/habits/2026-11»; чужое («history») — текущий.
+  const current = month && /^\d{4}-\d{2}$/.test(month) ? month : now;
+  const [range, setRange] = useState<HabitRange>(readRange);
   const [data, setData] = useState<HabitMonth | null>(null);
   const [error, setError] = useState("");
+  const [again, setAgain] = useState(0);
   // Окно «Изменить привычку» (решение 61): id привычки, -1 — новая («+ Привычка»), null — закрыто.
   const [editing, setEditing] = useState<number | null>(null);
   const [stats, setStats] = useState<number | null>(null);
@@ -87,33 +95,25 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
   const want = useRef(habitFromSearch(location.search));
   // «?edit=1» (виджет: правый щелчок → «Изменить…») — сразу открыть окно «Изменить привычку».
   const wantEdit = useRef(new URLSearchParams(location.search).get("edit") === "1");
-  // Завершённую по «?h=» прокрутить, когда «Завершённые» и её статистика уже раскрыты в DOM (эффект ниже по doneOpen/doneStats).
-  const scrollDone = useRef<number | null>(null);
-  const [doneOpen, setDoneOpen] = useState(readDoneOpen);
-  const [doneStats, setDoneStats] = useState<number | null>(null);
-  const [note, setNote] = useState<Note | null>(null);
+  // Плашка над сеткой (NoteBar, прилипает к верху): итог с «↩ Отменить» гаснет через 8 с, сбой висит до крестика.
+  const [note, say] = useNote();
   const [busy, setBusy] = useState<number | null>(null);
   const [bump, setBump] = useState<string | null>(null);
-  const timer = useRef(0);
   // Долгое нажатие пальцем — минус одна отметка; следующий за ним щелчок не считается.
   const press = useRef(0);
   const pressedAt = useRef(0);
   // Раскрыли другую привычку — строка, по которой щёлкнули, остаётся на месте экрана (прежняя панель над ней сворачивается).
   const keep = useRef<{ id: number; top: number } | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
-  const seenToday = useRef(false);
-  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(press.current); }, []);
-  function say(n: Note) {
-    setNote(n);
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setNote(null), 8000);
-  }
+  // Для какого окна («период:месяц») сетку уже прокрутили к сегодня — новое окно прокручивается снова.
+  const seenToday = useRef("");
+  useEffect(() => () => clearTimeout(press.current), []);
 
   useEffect(() => {
     let alive = true;
-    get<HabitMonth>(`/api/habits?month=${current}`).then((d) => alive && setData(d)).catch((e) => alive && setError((e as Error).message));
+    get<HabitMonth>(rangeQuery(range, current, now)).then((d) => { if (alive) { setData(d); setError(""); } }).catch((e) => alive && setError((e as Error).message));
     return () => { alive = false; };
-  }, [current, version]);
+  }, [range, current, now, version, again]);
 
   // Щелчок: обычная — пусто → сделал → пропуск → сделал …; ×N — всегда ещё одна отметка (clickMark).
   // minus — правый клик или долгое нажатие: снять последнюю отметку (или пропуск). Сервер не даёт отметить удалённую, завершённую
@@ -133,7 +133,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
       }
       onChanged();
     } catch (e) {
-      say({ text: `Не отметилось: ${(e as Error).message}`, bad: true });
+      say(failNote("Не отметилось", e));
     }
   }
   function longPress(e: ReactPointerEvent<HTMLButtonElement>, h: Row, x: Day) {
@@ -143,36 +143,30 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
   }
   const endPress = () => clearTimeout(press.current);
 
-  // «🏁 Завершить» и «↺ Вернуть» — без вопроса, но с «↩ Отменить» (сервер пишет правку в журнал отмены).
-  async function edit(h: { id: number; title: string }, body: { finish: true } | { reopen: true }) {
+  // «🏁 Завершить» и «Удалить» — без вопроса, но с «↩ Отменить» (сервер пишет правку в журнал отмены). Завершили кнопкой —
+  // салют от неё (fireworks.ts; без движения — без частиц); кончившиеся по сроку уходят в историю тихо.
+  async function edit(h: { id: number; title: string }, body: { finish: true } | { status: "stopped" }, from?: Element | null) {
     if (busy !== null) return;
     setBusy(h.id);
     try {
       const r = await post<{ undo: number | null }>(`/api/habits/${h.id}`, body);
-      if ("finish" in body) {
-        if (stats === h.id) setStats(null);
-        if (editing === h.id) setEditing(null);
-      } else if (doneStats === h.id) setDoneStats(null);
-      say({ text: "finish" in body ? `«${h.title}» — в «Завершённых»` : `«${h.title}» снова идёт`, ...(r.undo ? { undo: r.undo } : {}) });
+      const fx = finishEffects("finish" in body ? "finish" : "delete", h.title, r);
+      if (fx.salute) salute(from);
+      if (stats === h.id) setStats(null);
+      if (editing === h.id) setEditing(null);
+      say({ text: fx.text, ...(fx.undo ? { undo: fx.undo } : {}) });
       onChanged();
     } catch (e) {
-      say({ text: `Не получилось: ${(e as Error).message}`, bad: true });
+      say(failNote("Не получилось", e));
     } finally {
       setBusy(null);
     }
   }
-  async function undo(id: number) {
-    setNote(null);
-    try {
-      await post("/api/undo", { messageId: id });
-      onChanged();
-    } catch (e) {
-      say({ text: `Не получилось отменить: ${(e as Error).message}`, bad: true });
-    }
-  }
-  function toggleDone(open: boolean) {
-    setDoneOpen(open);
-    saveDoneOpen(open);
+  /** Сменили период — окно снова кончается текущим месяцем (иначе «Год» с /habits/2026-11 не покажет сегодня). */
+  function pickRange(v: HabitRange) {
+    setRange(v);
+    saveRange(v);
+    navigate("/habits");
   }
   /** Раскрыть привычку (одна за раз) или свернуть (null). */
   function expand(id: number | null, from?: HTMLElement) {
@@ -202,19 +196,20 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [stats]);
-  // На узком экране сетка прокручивается вбок — открыть её на сегодняшнем дне (один раз).
+  // Сетка шире экрана (телефон, длинный период) — открыть её на сегодняшнем дне (раз на окно).
   useLayoutEffect(() => {
     const el = wrap.current;
-    if (!el || seenToday.current || el.scrollWidth <= el.clientWidth) return;
+    const key = `${range}:${current}`;
+    if (!el || seenToday.current === key || el.scrollWidth <= el.clientWidth) return;
     const td = el.querySelector<HTMLElement>(".hg-day.today");
     const nm = el.querySelector<HTMLElement>(".hg-corner");
     if (!td) return;
-    seenToday.current = true;
+    seenToday.current = key;
     el.scrollLeft += td.getBoundingClientRect().left - el.getBoundingClientRect().left - (nm?.offsetWidth ?? 150) - 24 * 4;
   }, [data]);
 
   // Пришли из виджета по «?h=12»: раскрыть привычку, прокрутить к строке и подсветить её; адрес — снова чистый «/habits».
-  // Завершённая — раскрыть «Завершённые» и её статистику, прокрутить к ней.
+  // Завершённая — в «Историю привычек» на неё (/habits/history?h=12: там раскрывается её статистика).
   useEffect(() => {
     const id = want.current;
     if (!data || id == null) return;
@@ -222,9 +217,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
     history.replaceState(null, "", location.pathname);
     const place = habitPlace(data, id);
     if (place === "finished") {
-      setDoneOpen(true);
-      setDoneStats(id);
-      scrollDone.current = id;
+      navigate(`/habits/history?h=${id}`, true);
       return;
     }
     if (place !== "grid") return;
@@ -236,54 +229,58 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
     const t = setTimeout(() => setFlash(null), 2600);
     return () => clearTimeout(t);
   }, [data]);
-  useEffect(() => {
-    const id = scrollDone.current;
-    if (id == null || !doneOpen || doneStats !== id) return;
-    scrollDone.current = null;
-    requestAnimationFrame(() => document.querySelector(`[data-habit-row="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
-  }, [doneOpen, doneStats]);
 
-  if (error) return <Empty>Не загрузилось: {error}</Empty>;
+  const go = (m: string) => navigate(m === now ? "/habits" : `/habits/${m}`);
+  const retry = () => { setError(""); setAgain((n) => n + 1); };
+  // Шапка — ‹ ›, заголовок и период: видна и при сбое, чтобы с неудачного окна можно было уйти.
+  const head = (
+    <>
+      <div className="day-nav">
+        {range !== "all" && <button className="ghost" onClick={() => go(stepEnd(range, current, -1, now))} aria-label={range === "month" ? "Прошлый месяц" : "Раньше"}>‹</button>}
+        <h2 className="screen-title">{rangeTitle(range, current)}</h2>
+        {range !== "all" && <button className="ghost" onClick={() => go(stepEnd(range, current, 1, now))} aria-label={range === "month" ? "Следующий месяц" : "Позже"}>›</button>}
+      </div>
+      <div className="hg-range">
+        <Segment value={range} options={RANGES} onChange={pickRange} />
+      </div>
+    </>
+  );
+  if (error) return <div className="screen habits">{head}<LoadError error={error} onRetry={retry} /></div>;
   if (!data) return <Spinner />;
 
   const days = data.habits[0]?.days.map((d) => d.day) ?? [];
   const doneToday = data.today.filter((t) => t.status === "done").length;
   const all = data.habits.reduce((n, h) => { const t = monthTally(h.days, today); return { done: n.done + t.done, due: n.due + t.due }; }, { done: 0, due: 0 });
-  const go = (m: string) => navigate(m === today.slice(0, 7) ? "/habits" : `/habits/${m}`);
-  const isNow = current === today.slice(0, 7);
-  // Колонки: на ПК клетки тянутся, на телефоне (styles.css, до 720 px) — по 24 px, сегодня шире (40 px), чтобы попадать пальцем.
+  // В окне есть сегодня — «до сегодня выполнено», «Сегодня сделано», отметка за сегодня в панели.
+  const isNow = days.includes(today);
+  const word = rangeWord(range);
+  const starts = monthStarts(days);
+  const long = days.length > 31;
+  // Колонки: на ПК клетки месяца тянутся, длинного окна — по 22 px (таблица прокручивается вбок); на телефоне (styles.css,
+  // до 720 px) — по 24 px, сегодня шире (40 px), чтобы попадать пальцем.
   const cols = {
-    "--hg-wide": `minmax(170px, 240px) repeat(${days.length}, minmax(18px, 1fr)) 64px`,
+    "--hg-wide": `minmax(170px, 240px) repeat(${days.length}, ${long ? "22px" : "minmax(18px, 1fr)"}) 64px`,
     "--hg-narrow": `150px ${days.map((d) => (d === today ? "40px" : "24px")).join(" ")} 56px`,
   } as CSSProperties;
 
   return (
     <div className="screen habits">
-      <div className="day-nav">
-        <button className="ghost" onClick={() => go(addMonths(current, -1))} aria-label="Прошлый месяц">‹</button>
-        <h2 className="screen-title">{monthTitle(current)}</h2>
-        <button className="ghost" onClick={() => go(addMonths(current, 1))} aria-label="Следующий месяц">›</button>
-      </div>
+      {head}
 
       <div className="hg-sum">
         {isNow && data.today.length > 0 && <span>Сегодня сделано <b>{doneToday} из {data.today.length}</b></span>}
         <button className="ghost hg-add" onClick={() => setEditing(-1)} title="Новая привычка: название, дни или цикл «через день», срок, напоминания. Можно и словами горничной: «каждый день в 8:00 зарядка»">+ Привычка</button>
       </div>
 
-      {note && (
-        <div className={`task-note hg-note ${note.bad ? "bad" : ""}`} role="status">
-          <span className="grow">{note.text}</span>
-          {note.undo !== undefined && <button className="link" onClick={() => undo(note.undo!)}>↩ Отменить</button>}
-        </div>
-      )}
+      {note && <NoteBar note={note} className="hg-note note-stick-top" onUndo={(id) => void undoNote(id, say, onChanged)} onClose={() => say(null)} />}
 
       {data.habits.length === 0 ? (
-        <Card className="reveal"><Empty>{data.finished?.length ? "Идущих привычек нет — завершённые ниже." : "Привычек пока нет."} Напишите, например: «каждый будний день в 7:30 зарядка до конца года»</Empty></Card>
+        <Card className="reveal"><Empty>{data.finished?.length ? "Идущих привычек нет — завершённые в «Истории привычек» внизу." : "Привычек пока нет."} Напишите, например: «каждый будний день в 7:30 зарядка до конца года»</Empty></Card>
       ) : (
         <Card className="reveal wide hg-card">
           <div className="hg-head">
             <p className="hg-month">
-              <b>{monthTitle(current)}</b>
+              <b>{rangeTitle(range, current)}</b>
               {all.due > 0 && <span className="muted"> · {isNow ? "до сегодня выполнено" : "выполнено"} <b className="num">{Math.round((all.done / all.due) * 100)} %</b></span>}
             </p>
             <ul className="hg-leg" aria-label="Обозначения">
@@ -299,9 +296,11 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
               <span className="hg-corner">Привычка</span>
               {days.map((d) => {
                 const wd = WEEK_SHORT[(new Date(d).getDay() + 6) % 7];
+                // Окно длиннее месяца: с начала месяца вместо дня недели — его имя и черта слева.
+                const mon = starts.get(d);
                 return (
-                  <span key={d} className={`hg-day ${d === today ? "today" : ""} ${wd === "сб" || wd === "вс" ? "weekend" : ""}`} title={WEEKDAYS[(new Date(d).getDay() + 6) % 7]}>
-                    <i>{wd}</i>{Number(d.slice(-2))}
+                  <span key={d} className={`hg-day ${d === today ? "today" : ""} ${wd === "сб" || wd === "вс" ? "weekend" : ""} ${mon ? "hg-m1" : ""}`} title={`${WEEKDAYS[(new Date(d).getDay() + 6) % 7]}, ${shortDay(d)}`}>
+                    {mon ? <i className="hg-mon">{mon}</i> : <i>{wd}</i>}{Number(d.slice(-2))}
                   </span>
                 );
               })}
@@ -314,8 +313,8 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                 const shown = h.times.length ? h.times : [ask.first];
                 const span = spanText(h, today);
                 const much = monthAmount(h.days);
-                const sub = [perDayText(per), span, much ? `за месяц ${fullNum(much.sum)}${much.unit && ` ${much.unit}`}` : ""].filter(Boolean);
-                // Строки расписания в ответе нет (days — клетки месяца): берём по клеткам срока.
+                const sub = [perDayText(per), span, much ? `${word} ${fullNum(much.sum)}${much.unit && ` ${much.unit}`}` : ""].filter(Boolean);
+                // Строки расписания в ответе нет (days — клетки окна): берём по клеткам срока.
                 const schedule = scheduleFrom(h.days.filter((x) => x.day >= h.start_date && (!h.end_date || x.day <= h.end_date)));
                 // Цикл «через день» — словами цикла: по клеткам месяца он выглядит как случайные дни недели.
                 const words = (h.every ?? 1) > 1 ? everyText(h.every!) : scheduleWords(schedule);
@@ -325,7 +324,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                   <button
                     key={`t${h.id}`} type="button" className={`hg-title ${flash === h.id ? "hg-flash" : ""}`} data-habit-row={h.id} data-t={fireTier(fire)}
                     aria-expanded={opened} aria-controls={opened ? `hp-${h.id}` : undefined} onClick={(e) => expand(opened ? null : h.id, e.currentTarget)}
-                    aria-label={`${h.title}${per > 1 ? `, ${timesText(per)} в день` : ""}. Серия ${daysText(fire)}, за месяц ${tally.done} из ${tally.due}. ${opened ? "Свернуть" : "Показать подробности"}`}
+                    aria-label={`${h.title}${per > 1 ? `, ${timesText(per)} в день` : ""}. Серия ${daysText(fire)}, ${word} ${tally.done} из ${tally.due}. ${opened ? "Свернуть" : "Показать подробности"}`}
                   >
                     <svg className="hg-ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                     <span className="hg-nt">
@@ -343,7 +342,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                     return (
                       <button
                         key={`${h.id}-${x.day}`} type="button" data-s={kind}
-                        style={flash === h.id ? { animationDelay: `${k * 22}ms` } : undefined}
+                        style={flash === h.id ? { animationDelay: `${Math.min(k, 40) * 22}ms` } : undefined}
                         className={`hg-cell ${flash === h.id ? "hg-flash" : ""} ${x.day === today ? "today" : ""} ${kind === "part" ? "pt" : ""} ${bump === `${h.id}:${x.day}` ? "pt-full" : ""}`}
                         disabled={x.day > today || x.day < h.start_date}
                         onClick={() => { if (Date.now() - pressedAt.current > 800) mark(h, x); }}
@@ -392,9 +391,10 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                                 {h.quiet ? "🔕 без напоминаний" : `🔔 ${shown.join(", ")}`}
                               </button>
                               <button className="hg-bell" aria-haspopup="dialog" onClick={() => setEditing(h.id)} title="Изменить: название, дни или цикл, начало и срок, напоминания, сколько раз в день">✎ Изменить</button>
-                              <button className="hg-bell" disabled={busy === h.id} onClick={() => edit(h, { finish: true })} title="Завершить привычку: уйдёт из сетки в «Завершённые» со всеми отметками" aria-label="Завершить привычку">
+                              <button className="hg-bell" disabled={busy === h.id} onClick={(e) => edit(h, { finish: true }, e.currentTarget)} title="Завершить привычку: уйдёт из сетки в «Историю привычек» со всеми отметками" aria-label="Завершить привычку">
                                 🏁
                               </button>
+                              <button className="hg-bell hg-del" disabled={busy === h.id} onClick={() => edit(h, { status: "stopped" })} title="Удалить привычку: уйдёт в корзину на 14 дней со всеми отметками, оттуда можно вернуть">Удалить</button>
                               <button className="ghost hp-close" onClick={() => expand(null)} aria-label="Свернуть привычку" title="Свернуть (Esc)">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
                               </button>
@@ -412,19 +412,6 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
         </Card>
       )}
 
-      {!!data.finished?.length && (
-        <Card className="reveal hg-done">
-          <details open={doneOpen} onToggle={(e) => toggleDone((e.currentTarget as HTMLDetailsElement).open)}>
-            <summary><b>Завершённые ({data.finished.length})</b></summary>
-            <ul className="hg-done-list">
-              {data.finished.map((f) => (
-                <FinishedRow key={f.id} f={f} open={doneStats === f.id} busy={busy === f.id} version={version}
-                  onStats={() => setDoneStats(doneStats === f.id ? null : f.id)} onReopen={() => edit(f, { reopen: true })} />
-              ))}
-            </ul>
-          </details>
-        </Card>
-      )}
       {editing !== null && (() => {
         const h = editing > 0 ? data.habits.find((x) => x.id === editing) : undefined;
         if (editing > 0 && !h) return null;
@@ -437,25 +424,10 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
           />
         );
       })()}
+      {/* Завершённые — на своей странице; ссылка видна всегда, число — когда они есть. */}
+      <p className="hg-history">
+        <button className="link" onClick={() => navigate("/habits/history")}>История привычек{data.finished?.length ? ` (${data.finished.length})` : ""} →</button>
+      </p>
     </div>
   );
 }
-
-/** Строка «Завершённых»: «Название · 3 окт – 25 ноя · 42 из 50 (84 %)», «📊 Статистика» (панель под строкой) и «↺ Вернуть». */
-function FinishedRow({ f, open, busy, version, onStats, onReopen }: {
-  f: HabitFinished; open: boolean; busy: boolean; version: number; onStats: () => void; onReopen: () => void;
-}) {
-  return (
-    <li className="hg-done-row" data-habit-row={f.id}>
-      <div className="hg-done-head">
-        <span className="hg-done-text"><b>{f.title}</b><span className="muted"> · {finishedSummary(f)}</span></span>
-        <span className="hg-done-tools">
-          <button className={`hg-bell ${open ? "on" : ""}`} onClick={onStats} title="Статистика привычки за её срок">📊 {open ? "Скрыть" : "Статистика"}</button>
-          <button className="hg-bell" disabled={busy} onClick={onReopen} title="Вернуть в сетку: привычка снова идёт, без конца срока">↺ Вернуть</button>
-        </span>
-      </div>
-      {open && <HabitStatsPanel key={`d${f.id}`} id={f.id} version={version} finished />}
-    </li>
-  );
-}
-

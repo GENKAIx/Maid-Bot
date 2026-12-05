@@ -4,15 +4,16 @@ import { LoadError, NoteBar, Spinner, useNote } from "../components";
 import { MONTHS_GEN, shortDay } from "../format";
 import { Icon } from "../icons";
 import { failNote } from "../notice";
-import { deletedWhen, leftText, soon, soonest, soonestText, trashLeft } from "../trash";
-import type { EventRow, NoteRow, TaskRow } from "../types";
+import { type Purge, type TrashKind, deletedWhen, leftText, purgeBody, restoreCall, soon, soonest, soonestText, trashLeft } from "../trash";
+import type { EventRow, NoteRow, TaskRow, TrashHabit } from "../types";
 
 // Корзина (27.11.2026 — дизайн v2, docs/design/дизайн-v2-2026-11-27.html, «Настройки → Корзина»): сверху — сколько записей
 // и сколько дней хранится, «Очистить всё»; строка Рины — о записи, что сотрётся через 3 дня или раньше; ниже группы
-// Планы, Задачи, Заметки, Даты (пустые не показываются). В строке — что и когда удалено, «удалится через N дней» с полоской
+// Планы, Задачи, Привычки, Заметки, Даты (пустые не показываются). В строке — что и когда удалено, «удалится через N дней» с полоской
 // срока (красной, если осталось 3 дня или меньше), «Вернуть» и «✕» — удалить навсегда (после вопроса «точно?»).
 // Сбой «Вернуть» или «Удалить навсегда» (28.11.2026) — красная плашка над списком, список остаётся; сбой загрузки — с «Повторить».
 // «Вернуть» — задача снова открыта, план снова в планах; то же, что «верни … из корзины» словами. Сервер держит удалённое TRASH_DAYS дней.
+// Привычки (05.12.2026): удалённая (status 'stopped') — здесь же; «Вернуть» — снова идёт со всеми отметками (POST {status:"active"}).
 
 type Trash = {
   days: number;
@@ -20,11 +21,13 @@ type Trash = {
   events: (EventRow & { updated_at: string })[];
   notes: NoteRow[];
   dates?: { id: number; title: string; date_iso: string; closed_at: string | null }[];
+  habits?: TrashHabit[];
 };
-type Kind = "task" | "event" | "note" | "date";
+type Kind = TrashKind;
 type Item = { kind: Kind; id: number; title: string; sub: string; at: string | null };
 
-const GROUPS: [Kind, string, string][] = [["event", "Планы", "plans"], ["task", "Задачи", "habits"], ["note", "Заметки", "notes"], ["date", "Даты", "plans"]];
+// Значка задач в наборе нет (icons.tsx) — у «Задач», как и у «Привычек», квадрат с галочкой.
+const GROUPS: [Kind, string, string][] = [["event", "Планы", "plans"], ["task", "Задачи", "habits"], ["habit", "Привычки", "habits"], ["note", "Заметки", "notes"], ["date", "Даты", "plans"]];
 
 export function Trash({ version, onChanged }: { version: number; onChanged: () => void }) {
   const [trash, setTrash] = useState<Trash | null>(null);
@@ -44,10 +47,8 @@ export function Trash({ version, onChanged }: { version: number; onChanged: () =
     setBusy(`${kind}${id}`);
     say(null);
     try {
-      if (kind === "task") await post(`/api/tasks/${id}`, { status: "open" });
-      else if (kind === "note") await post(`/api/notes/${id}`, { status: "open" });
-      else if (kind === "date") await post(`/api/dates/${id}`, { status: "active" });
-      else await post(`/api/events/${id}`, { status: "active" });
+      const call = restoreCall(kind, id);
+      await post(call.url, call.body);
       say({ text: `«${title}» — возвращено` });
       onChanged();
     } catch (e) {
@@ -57,7 +58,7 @@ export function Trash({ version, onChanged }: { version: number; onChanged: () =
     }
   }
 
-  async function purge(body: { all: true } | { tasks: number[] } | { events: number[] } | { notes: number[] } | { dates: number[] }, ask: string, key: string) {
+  async function purge(body: Purge, ask: string, key: string) {
     if (!confirm(ask)) return;
     setBusy(key);
     say(null);
@@ -85,6 +86,8 @@ export function Trash({ version, onChanged }: { version: number; onChanged: () =
       sub: `заметка${n.note ? ` · ${n.note}` : ""} · удалена ${deletedWhen(n.closed_at)}` })),
     ...(trash.dates ?? []).map((d): Item => ({ kind: "date", id: d.id, at: d.closed_at, title: d.title,
       sub: `дата ${Number(d.date_iso.slice(8, 10))} ${MONTHS_GEN[Number(d.date_iso.slice(5, 7)) - 1]} · удалена ${deletedWhen(d.closed_at)}` })),
+    ...(trash.habits ?? []).map((h): Item => ({ kind: "habit", id: h.id, at: h.deleted_at, title: h.title,
+      sub: `привычка · удалена ${deletedWhen(h.deleted_at)}` })),
   ];
   const total = items.length;
   const urgent = soonest(items, trash.days);
@@ -92,7 +95,7 @@ export function Trash({ version, onChanged }: { version: number; onChanged: () =
   const row = (x: Item) => {
     const l = trashLeft(x.at, trash.days);
     const key = `${x.kind}${x.id}`;
-    const body = x.kind === "task" ? { tasks: [x.id] } : x.kind === "note" ? { notes: [x.id] } : x.kind === "date" ? { dates: [x.id] } : { events: [x.id] };
+    const body = purgeBody(x.kind, x.id);
     return (
       <div key={key} className="trash-row">
         <span className="trash-ico"><Icon name={GROUPS.find((g) => g[0] === x.kind)![2]} size={18} /></span>

@@ -42,6 +42,7 @@ test("где я: раздел и вкладка по адресу", () => {
   assert.deepEqual(at("/plans"), { hub: "plans", tab: "plans" });
   assert.deepEqual(at("/plans/dates"), { hub: "plans", tab: "plans/dates" });
   assert.deepEqual(at("/habits/2026-11"), { hub: "plans", tab: "habits" });
+  assert.deepEqual(at("/habits/history"), { hub: "plans", tab: "habits" }, "«История привычек» — не вкладка, подсвечены «Привычки»");
   assert.deepEqual(at("/diary/2026-11-08"), { hub: "diary", tab: "diary" });
   assert.deepEqual(at("/notes"), { hub: "diary", tab: "notes" });
   assert.deepEqual(at("/history/tasks"), { hub: "diary", tab: "history" });

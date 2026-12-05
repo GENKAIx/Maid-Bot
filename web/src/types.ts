@@ -85,9 +85,20 @@ export interface HabitFinished {
   end_date: string;
   /** Когда закончили вручную (UTC ISO); null — кончилась по сроку сама. */
   finished_at: string | null;
+  /** Когда создана (UTC ISO, habits.created_at) — «История привычек»; старый сервер — нет. */
+  created_at?: string;
   done: number;
   planned: number;
   best: number;
+}
+/** Удалённая привычка в корзине (GET /api/trash → habits, status 'stopped'): deleted_at — когда удалили (UTC ISO). */
+export interface TrashHabit {
+  id: number;
+  title: string;
+  start_date: string;
+  end_date: string | null;
+  finished_at: string | null;
+  deleted_at: string;
 }
 export interface MetricRow {
   id: number;
