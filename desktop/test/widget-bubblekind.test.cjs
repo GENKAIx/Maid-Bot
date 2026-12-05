@@ -17,8 +17,14 @@ vm.createContext(ctx);
 vm.runInContext(`${fs.readFileSync(path.join(dir, "common.js"), "utf8").replace(/\r\n/g, "\n").match(/const MONTHS = [^\n]*\n/)[0]}
 const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 function humanDay(key) { const [y, m, d] = key.split("-").map(Number); return \`\${d} \${MONTHS[m - 1]}, \${WD[new Date(y, m - 1, d).getDay()]}\`; }
-${part ?? ""}; this.t = { bubbleKind, noticeLabel, BUBBLE_LABEL };`, ctx);
+${fs.readFileSync(path.join(dir, "inbox.js"), "utf8").replace(/\r\n/g, "\n").match(/\nfunction ibDay\(n\) \{[^]*?\n\}/)?.[0] ?? ""}
+${part ?? ""}; this.t = { bubbleKind, noticeLabel, BUBBLE_LABEL, ibDay };`, ctx);
 const { bubbleKind, noticeLabel, BUBBLE_LABEL } = ctx.t;
+
+// Письмо, открытое после полуночи (сегодня уже 1 декабря), подписано своим днём — 30 ноября; день письма с кнопками оценки — из кнопки.
+const late = new Date(2026, 10, 30, 23, 30).getTime();
+check(noticeLabel({ kind: "evening", text: "x", at: late }) === "Итог дня · пн, 30 ноября", `вчерашний итог — вчерашним днём: ${noticeLabel({ kind: "evening", text: "x", at: late })}`);
+check(ctx.t.ibDay({ at: new Date(2026, 11, 1, 0, 5).getTime(), buttons: [{ data: "rate:2026-11-30:7" }] }) === "2026-11-30", "день итога — из кнопки оценки");
 
 check(noticeLabel({ kind: "evening", text: "<b>Итог дня</b>" }) === "Итог дня · вт, 1 декабря", `метка итога: ${noticeLabel({ kind: "evening", text: "" })}`);
 check(noticeLabel({ kind: "morning", text: "☀️ Доброе утро." }) === "Утро · вт, 1 декабря", "метка утра");

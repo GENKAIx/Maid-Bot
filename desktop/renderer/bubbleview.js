@@ -13,7 +13,9 @@ function bubbleKind(kind, buttons, text) {
 }
 /** Метка письма с сервера: «Итог дня · вт, 1 декабря», «Утро · …», «Пора», «Привычка» — по виду письма и кнопкам. */
 function noticeLabel(n) {
-  const day = data?.day ? miniLabelDay(data.day) : "";
+  // День письма (ibDay), а не «сегодня»: вчерашний итог после полуночи подписан вчерашним днём.
+  const key = n.at ? ibDay(n) : data?.day;
+  const day = key ? miniLabelDay(key) : "";
   if (n.kind === "evening") return day ? `Итог дня · ${day}` : "Итог дня";
   if (n.kind === "morning") return day ? `Утро · ${day}` : "Утро";
   if (n.kind === "tomorrow") return "Завтра";

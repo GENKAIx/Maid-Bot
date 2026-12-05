@@ -151,13 +151,15 @@ function lpSummaryButton(p) {
   b.onclick = (e) => { e.stopPropagation(); lpSummaryShow(p); };
   acts.prepend(b);
 }
-/** Кнопка у вечернего итога (widget.js, startButtons): строки итога с сервера — в панель. */
-async function lpSummaryFetch() {
+/** Кнопка у вечернего итога (notices.js, startButtons): строки итога с сервера — в панель. day — день письма: открыли его
+ *  после полуночи — итог того дня, а не начавшегося. */
+async function lpSummaryFetch(day) {
+  const ok = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day);
   try {
-    lpSummaryShow(await maid.api("GET", "/api/summary"));
+    lpSummaryShow(await maid.api("GET", ok ? `/api/summary?day=${day}` : "/api/summary"));
   } catch (e) {
     play("oops");
-    say(errText(e), { kind: "error", retry: () => lpSummaryFetch(), ms: 6000 });
+    say(errText(e), { kind: "error", retry: () => lpSummaryFetch(day), ms: 6000 });
   }
 }
 

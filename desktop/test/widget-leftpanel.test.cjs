@@ -155,8 +155,16 @@ check((S.lpSumBars?.([1, null, 3], 2).match(/<rect/g) ?? []).length === 2 && S.l
 check(a.LP_MODES.has("summary") && a.LP_MODES.has("answer:summary"), "итог — режим панели");
 check(/if \(steps\.length === 1 && steps\[0\]\.mode === "summary"\) \{\n    if \(collapsed\) return lpSummaryButton\(steps\[0\]\), false;\n    manual = true;/.test(panel), "итог — руками; свёрнут — кнопка в облачке, без ящика");
 check(/lpFoldBack = true;\n  \}\n  return lpOpen\(\{ panel: p \}, \{ manual: true \}\);/.test(panel), "кнопка итога разворачивает виджет, ✕ свернёт обратно");
-check(/n\.kind === "evening"\) return \[\.\.\.\(n\.buttons \?\? \[\]\), \{ text: [^\n]*run: lpSummaryFetch, keep: true \}\]/.test(widget) && /if \(kept\?\.keep && kept\.run\) return kept\.run\(\);/.test(widget), "вечерний итог: кнопка «Итог дня ←», облачко с оценкой остаётся");
+check(/n\.kind === "evening"\) return \[\.\.\.\(n\.buttons \?\? \[\]\), \{ text: [^\n]*run: \(\) => lpSummaryFetch\(ibDay\(n\)\), keep: true \}\]/.test(widget) &&/if \(kept\?\.keep && kept\.run\) return kept\.run\(\);/.test(widget), "вечерний итог: кнопка «Итог дня ←», облачко с оценкой остаётся");
 check(/n\.kind === "evening" && \/\^<b>Итог дня\//.test(read("inbox.js")), "вечерний итог: цифры не в облачке");
+// Письмо открыли после полуночи: кнопка просит итог дня письма, а не начавшегося (пустого); без дня — как раньше.
+{
+  const asked = [];
+  const fx = { maid: { api: async (m, url) => (asked.push(url), {}) }, lpSummaryShow: () => {}, play: () => {}, say: () => {}, errText: String };
+  vm.createContext(fx);
+  vm.runInContext(`${pick(panel, /\nasync function lpSummaryFetch\([^]*?\n\}/, "lpSummaryFetch")}; lpSummaryFetch("2026-11-30"); lpSummaryFetch(); lpSummaryFetch("завтра");`, fx);
+  check(asked.join() === "/api/summary?day=2026-11-30,/api/summary,/api/summary", `итог: день письма уходит на сервер: ${asked.join()}`);
+}
 check(/\.lp-srow \{ display: grid;/.test(css) && /prefers-reduced-motion: reduce\) \{ \.lp-srow \{ animation: none; \} \}/.test(css), "строки итога: сетка, без движения — сразу");
 // Траты в ящике (решение владельца 01.12.2026): «Траты сегодня», сумма за сегодня, справа «за 7 дней» словами — без столбиков.
 check(panel.includes('folded && p.mode === "money" ? "Траты сегодня"') && panel.includes('<div class="lp-cside"><small>за 7 дней</small>') && panel.includes('${side || (graph ?') && /\.lp-cside \{/.test(css), "ящик трат: сегодня крупно, за 7 дней справа");

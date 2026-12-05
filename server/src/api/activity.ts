@@ -15,7 +15,11 @@ export async function activityReadRoutes(r: ApiReq, c: ApiCtx): Promise<unknown>
   // Итог дня, недели и месяца для левой панели виджета (кнопка «Итог дня ←» у вечернего итога): строки из базы (panel.ts).
   if (m === "GET" && p === "/api/summary") {
     const tab = q("tab");
-    return summaryPanel(store, u, today, new Date(), tab === "day" || tab === "week" || tab === "month" ? tab : undefined);
+    // day — день письма «Итог дня»: открыли его после полуночи — итог всё равно того дня, а не начавшегося пустого.
+    // Будущий или кривой день — сегодня.
+    const asked = q("day") ?? "";
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(asked) && !Number.isNaN(Date.parse(`${asked}T00:00:00Z`)) && asked <= today ? asked : today;
+    return summaryPanel(store, u, day, new Date(), tab === "day" || tab === "week" || tab === "month" ? tab : undefined);
   }
   if (m === "GET" && p === "/api/activity") return store.activityRange(u.id, q("from") ?? addDays(today, -30), q("to") ?? today);
   return NEXT;

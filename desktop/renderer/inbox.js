@@ -49,7 +49,7 @@ function saveHidden() {
 
 /** День напоминания: у вопроса про привычку — из кнопки (habit:ID:день:…), у остального — когда пришло (по часам ПК). */
 function ibDay(n) {
-  const m = n.buttons?.map((b) => /^habit:\d+:(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
+  const m = n.buttons?.map((b) => /^(?:habit:\d+|rate):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
   if (m) return m[1];
   const d = new Date(n.at ?? Date.now());
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

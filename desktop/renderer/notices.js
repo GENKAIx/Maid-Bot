@@ -12,7 +12,8 @@ const noticeMood = (n, buttons) => (Object.hasOwn(NOTICE_EV, n.kind) ? rinaMood(
 // горничная звонит в колокольчик (настроение «remind»). Остальным — кнопки с сервера.
 function startButtons(n) {
   // Вечерний итог: цифры — в левой панели (кнопка «Итог дня ←», в воскресенье — «Итог недели ←»; облачко не закрывает).
-  if (n.kind === "evening") return [...(n.buttons ?? []), { text: `${data?.day && lpWeekday(data.day) === "вс" ? "Итог недели" : "Итог дня"} ←`, run: lpSummaryFetch, keep: true }];
+  // День — у письма (ibDay), не «сегодня»: письмо, открытое после полуночи, показывает свой день.
+  if (n.kind === "evening") return [...(n.buttons ?? []), { text: `${lpWeekday(ibDay(n)) === "вс" ? "Итог недели" : "Итог дня"} ←`, run: () => lpSummaryFetch(ibDay(n)), keep: true }];
   if (n.buttons?.length || !/^⏰ Пора:/.test(n.text)) return n.buttons ?? [];
   // «Иду» — ответ, как прежний «Окей»; «+10 мин» — напомнить ещё раз через 10 минут (сам план не двигается; решение владельца 44).
   return [{ text: "Иду", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];

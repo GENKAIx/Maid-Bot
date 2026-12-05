@@ -67,6 +67,16 @@ test("сон: добавить, исправить, удалить; чужой �
     assert.equal(sum.json.mode, "summary");
     assert.equal(sum.json.summary.tab, "month");
     assert.ok(Array.isArray(sum.json.summary.day.rows));
+    // ?day — день письма «Итог дня», открытого после полуночи: итог того дня, а не начавшегося. Будущий и кривой день — сегодня.
+    const past = await call("/api/summary?day=2026-11-10", undefined, token);
+    assert.deepEqual(past.json.period, { from: "2026-11-10", to: "2026-11-10" });
+    assert.equal(past.json.summary.day.from, "2026-11-10");
+    assert.deepEqual(past.json.summary.day.rows.map((r: { key: string }) => r.key), ["sleep"], "сон того дня, а не пустое сегодня");
+    assert.equal(past.json.summary.week.to, "2026-11-10", "неделя — до дня письма");
+    const now = sum.json.period.from;
+    for (const bad of ["2099-01-01", "2026-13-45", "вчера"]) {
+      assert.equal((await call(`/api/summary?day=${encodeURIComponent(bad)}`, undefined, token)).json.period.from, now, bad);
+    }
     assert.equal((await call("/api/summary")).status, 401);
   } finally {
     server.close();
