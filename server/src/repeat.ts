@@ -42,6 +42,38 @@ export function specOf(repeat: string | undefined, start: string): RepeatSpec | 
   }
 }
 
+/** Шаблон серии (05.12.2026, ревью листа плана): с чего раскладываются копии. Пока его нет, шаблон — сам первый план (его
+ *  название, время, напоминание и день — начало сетки дат). Первое занятие правят отдельно («Только это занятие», перенос мышью) —
+ *  прежние поля сначала замораживаются в repeat (ключ tpl рядом с настройкой; RepeatSpec его не видит), и копии, разложенные
+ *  позже, остаются как были. «Вся серия» правит шаблон, а прошедшее отмеченное первое занятие не трогает. */
+export interface SeriesTpl { from: string; title: string; time: string | null; end_time: string | null; remind: string }
+const Tpl = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), title: z.string(), time: z.string().nullable(), end_time: z.string().nullable(), remind: z.string(),
+});
+function tplOf(repeat: string | undefined): SeriesTpl | null {
+  if (!repeat || !repeat.startsWith("{")) return null;
+  try {
+    const t = Tpl.safeParse(JSON.parse(repeat).tpl);
+    return t.success ? t.data : null;
+  } catch {
+    return null;
+  }
+}
+/** Шаблон серии с первого плана: замороженный (tpl) или поля самого плана. */
+export function seriesTemplate(head: EventRow): SeriesTpl {
+  return tplOf(head.repeat) ?? { from: head.date_iso, title: head.title, time: head.time, end_time: head.end_time, remind: head.remind ?? "" };
+}
+/** Настройка повтора первого плана (сетка дат — от начала шаблона, а не от нынешнего дня первого занятия). */
+export const headSpec = (head: EventRow) => specOf(head.repeat, seriesTemplate(head).from);
+/** Шаблон заморожен — первое занятие правят отдельно от серии. */
+export const hasTemplate = (head: EventRow) => tplOf(head.repeat) !== null;
+/** repeat первого плана с шаблоном: прежний шаблон (или поля плана) с правкой patch. Не повторяется — null. */
+export function withTemplate(head: EventRow, patch: Partial<Omit<SeriesTpl, "from">> = {}): string | null {
+  const spec = headSpec(head);
+  if (!spec) return null;
+  return JSON.stringify({ ...spec, tpl: { ...seriesTemplate(head), ...patch } });
+}
+
 const weekday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 const lastOfMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -81,21 +113,22 @@ const laidKey = (id: number) => `series:${id}:laid`;
 
 /** Досоздать копии серии: без конца — до today + HORIZON, с концом — до конца. Возвращает созданные даты. */
 export async function extendSeries(store: Store, u: User, head: EventRow, today: string, now = new Date()): Promise<string[]> {
-  const spec = specOf(head.repeat, head.date_iso);
+  const t = seriesTemplate(head);
+  const spec = specOf(head.repeat, t.from);
   if (!spec || head.status === "deleted" || head.status === "purged") return [];
   const finite = Boolean(spec.count || spec.until);
-  const until = finite ? addDays(head.date_iso, FAR) : addDays(today, HORIZON);
-  const laid = (await store.kvGet(laidKey(head.id))) ?? head.date_iso;
+  const until = finite ? addDays(t.from, FAR) : addDays(today, HORIZON);
+  const laid = (await store.kvGet(laidKey(head.id))) ?? t.from;
   if (laid >= until) return [];
   const made: string[] = [];
-  for (const day of seriesDates(head.date_iso, spec, until)) {
+  for (const day of seriesDates(t.from, spec, until)) {
     if (day <= laid) continue;
     // Копия, её напоминания и отметка «разложено до» — одной транзакцией: сбой посреди раскладки — следующий раз продолжит с этого
     // дня, а не положит те же дни второй раз (Н-06).
     await store.transaction(async () => {
       const id = await store.addEvent({
-        user_id: u.id, title: head.title, date_iso: day, time: head.time, end_time: head.end_time, details: head.details,
-        domain: head.domain, message_id: null, series: head.id,
+        user_id: u.id, title: t.title, date_iso: day, time: t.time, end_time: t.time ? t.end_time : null, details: head.details,
+        domain: head.domain, message_id: null, series: head.id, remind: t.remind,
       });
       await planEventReminders(store, u, (await store.event(id))!, now);
       await store.kvSet(laidKey(head.id), day);
@@ -124,7 +157,10 @@ export async function setRepeat(store: Store, u: User, e: EventRow, spec: Repeat
     // Старое начало серии (если это не сам план) больше не продолжает серию.
     if (oldHead !== e.id) await store.updateEvent(oldHead, { repeat: "" });
   }
-  await store.updateEvent(e.id, { repeat: spec ? JSON.stringify(spec) : "", series: null });
+  // Повтор меняют с самого первого плана, а его поля правили отдельно от серии (шаблон заморожен): новая серия берёт тот же
+  // шаблон (название, время, напоминание), сетка дат — от этого плана.
+  const kept = spec && oldHead === e.id ? tplOf(e.repeat) : null;
+  await store.updateEvent(e.id, { repeat: spec ? JSON.stringify(kept ? { ...spec, tpl: { ...kept, from: e.date_iso } } : spec) : "", series: null });
   await store.kvSet(laidKey(e.id), e.date_iso);
   const head = (await store.event(e.id))!;
   const dates = spec ? await extendSeries(store, u, head, today, now) : [];

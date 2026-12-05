@@ -185,7 +185,8 @@ export async function replanEvents(store: Store, u: User) {
 export async function planEventReminders(store: Store, u: User, e: EventRow, now: Date) {
   if (!e.time || e.status !== "active") return;
   const start = zonedToUtc(e.date_iso, e.time, u.tz);
-  for (const r of remindPlan(u)) {
+  // Своё напоминание плана (events.remind, лист плана на сайте) главнее общей настройки; '' — по общей.
+  for (const r of remindPlan(e.remind ? { event_reminders: e.remind, event_lead_min: u.event_lead_min } : u)) {
     const due = r === "day" ? zonedToUtc(e.date_iso, u.morning_time, u.tz) : new Date(start.getTime() - r * 60_000);
     if (due <= now || due > start || (r === "day" && +due === +start)) continue;
     const text = r === "day" ? `📅 Сегодня: ${eventLine(e)}` : r === 0 ? `⏰ Пора: ${eventLine(e)}` : `⏰ Через ${leadText(r)}: ${eventLine(e)}`;

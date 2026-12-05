@@ -930,6 +930,12 @@ ALTER TABLE drawings ADD COLUMN file TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN letters TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN weather_morning INTEGER NOT NULL DEFAULT 1;
 `,
+  // Шаг 57: своё напоминание у плана (05.12.2026, лист плана на сайте, решение 66). events.remind — как users.event_reminders:
+  // «day», минуты через запятую или «off»; '' — по общей настройке человека (scheduler.ts planEventReminders). Копии серии
+  // берут его у первого плана (repeat.ts extendSeries).
+  `
+ALTER TABLE events ADD COLUMN remind TEXT NOT NULL DEFAULT '';
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1167,6 +1173,8 @@ export interface EventRow {
   repeat?: string;
   /** id первого плана серии — у копий, созданных повтором. */
   series?: number | null;
+  /** Своё напоминание (шаг 57): как users.event_reminders; '' — по общей настройке. */
+  remind?: string;
 }
 export interface TaskRow {
   id: number;
@@ -1935,15 +1943,15 @@ export class Store {
   addEvent(e: Omit<EventRow, "id" | "status"> & { status?: string }): Promise<number> {
     const t = now();
     return this.insert(
-      `INSERT INTO events (user_id, title, date_iso, time, end_time, details, domain, status, message_id, created_at, updated_at, repeat, series)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      e.user_id, e.title, e.date_iso, e.time, e.end_time, e.details, e.domain, e.status ?? "active", e.message_id, t, t, e.repeat ?? "", e.series ?? null,
+      `INSERT INTO events (user_id, title, date_iso, time, end_time, details, domain, status, message_id, created_at, updated_at, repeat, series, remind)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      e.user_id, e.title, e.date_iso, e.time, e.end_time, e.details, e.domain, e.status ?? "active", e.message_id, t, t, e.repeat ?? "", e.series ?? null, e.remind ?? "",
     );
   }
   event(id: number): Promise<EventRow | undefined> {
     return this.get<EventRow>("SELECT * FROM events WHERE id = ?", id);
   }
-  async updateEvent(id: number, patch: Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time" | "details" | "status" | "repeat" | "series">>) {
+  async updateEvent(id: number, patch: Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time" | "details" | "status" | "repeat" | "series" | "remind">>) {
     for (const [k, v] of Object.entries(patch)) {
       await this.run(`UPDATE events SET ${k} = ?, updated_at = ? WHERE id = ?`, v as never, now(), id);
     }

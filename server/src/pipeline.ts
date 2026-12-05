@@ -252,6 +252,10 @@ export { TALK_RULES } from "./prompts.ts";
 /** Признак неудачи разговора (/ask) в reply — такие не повторяются разбором (и ответ человеку это говорит: persona.chatFailed).
  *  После него — код сбоя (llmErrorCode), не текст ошибки. */
 export const CHAT_FAILED = "chat:";
+/** Признак в reply: разбор фонового повтора дошёл до ответа на вопрос по записям, а ответ не сложился (answer). Человеку при сбое
+ *  разбора обещано «попробую ещё раз» — фон пробует дальше (RETRY_AFTER_MIN), после последней попытки честно просит спросить
+ *  снова, без заметки: вопрос — не запись (retryFailed). После него — код сбоя (llmErrorCode). */
+export const ANSWER_FAILED = "answer:";
 
 /** Вопрос «добавить?» с пунктами-галочками. Кнопки: remind (если есть) — завести с напоминанием, add — просто в список, «Не надо». */
 export interface Proposal {
@@ -529,7 +533,9 @@ export class Pipeline {
     c.route = "parse";
 
     // Ответ на уточнение: разбираем исходное сообщение вместе с ответом. Картинка уточнением не считается.
-    const original = pending && !pics ? await s.message(pending.id) : undefined;
+    // Повтор старого сообщения (фон, «Повторить») — ответ только на тот вопрос, к которому оно было написано (reply_to): ждущий
+    // вопрос, заданный уже после него, к нему не относится.
+    const original = pending && !pics && (created || message.reply_to === pending.id) ? await s.message(pending.id) : undefined;
     const text = original
       ? `${original.text}\n(уточнение: ${inc.text})`
       : pics ? `${inc.text.trim()}\n${pictureNote(pics.length)}`.trim() : inc.text;
@@ -598,7 +604,14 @@ export class Pipeline {
     const mixed = Boolean(parsed.question) && hasWrites(parsed);
     if (parsed.question && !mixed) {
       c.route = "answer";
-      const { text: answer, days } = await this.answer(u, parsed, inc.text, today);
+      const { text: answer, days, error } = await this.answer(u, parsed, inc.text, today);
+      // Фоновый повтор (человеку при сбое разбора обещано «попробую ещё раз»): ответ не сложился — сообщение остаётся
+      // неразобранным, фон попробует снова; запрос к ИИ, если взят, возвращается (owe), как у упавшего разбора.
+      if (error && inc.background) {
+        await s.setMessage(message.id, { state: "failed", reply: `${ANSWER_FAILED}${error}` });
+        await giveBack();
+        return { text: answer, emotion: "worried", messageId: message.id, undoable: false, failed: true };
+      }
       await s.setMessage(message.id, { state: "done", reply: answer });
       if (original) await s.setMessage(original.id, { state: "done" });
       // График к ответу (шаги, игры, задачи, сон) — не вышло посчитать, ответ всё равно уходит.
@@ -876,7 +889,9 @@ export class Pipeline {
       .slice(-6)
       .flatMap((m) => [
         { role: "user" as const, content: m.text },
-        ...(m.reply ? [{ role: "assistant" as const, content: m.reply.replace(/<[^>]+>/g, "") }] : []),
+        // Служебные коды сбоя (answer:…, chat:…) — не реплики Рины: человек их не видел, модели их не показывать.
+        ...(m.reply && !m.reply.startsWith(ANSWER_FAILED) && !m.reply.startsWith(CHAT_FAILED)
+          ? [{ role: "assistant" as const, content: m.reply.replace(/<[^>]+>/g, "") }] : []),
       ]);
   }
 
@@ -1199,9 +1214,13 @@ export class Pipeline {
             // Правка мышью помнит, какой статус она поставила (if_status, api/plans.ts POST /api/events/:id). С тех пор план убрали,
             // отметили «состоялся» или сделали задачей где-то ещё — статус не трогать: старая «Отменить» не воскрешает убранное
             // и не снимает чужую отметку (CLAUDE.md, синхронизация); название, день и время возвращаются.
-            const { if_status: ifStatus, ...back } = before;
-            if (ifStatus !== undefined && (await s.event(a.row_id))?.status !== ifStatus) delete back.status;
-            await s.updateEvent(a.row_id, back);
+            // if_repeat — какой повтор поставила правка серии (api/plans.ts POST /api/events/:id/series): повтор с тех пор сменили
+            // или сняли где-то ещё — не возвращать, иначе старая «Отменить» снова запустит серию поверх новой.
+            const { if_status: ifStatus, if_repeat: ifRepeat, ...back } = before;
+            const cur = await s.event(a.row_id);
+            if (ifStatus !== undefined && cur?.status !== ifStatus) delete back.status;
+            if (ifRepeat !== undefined && (cur?.repeat ?? "") !== ifRepeat) delete back.repeat;
+            if (Object.keys(back).length) await s.updateEvent(a.row_id, back);
             const ev = await s.event(a.row_id);
             if (ev?.status === "active") await planEventReminders(s, u, ev, new Date());
           }
@@ -1645,7 +1664,7 @@ export class Pipeline {
   }
 
   /** saved — что из этого сообщения уже записано (вопрос вместе с делом); пусто — ответ ничего не пишет и «записала» не говорит. */
-  private async answer(u: User, r: Parsed, question: string, today: string, saved: string[] = []): Promise<{ text: string; days: string[] }> {
+  private async answer(u: User, r: Parsed, question: string, today: string, saved: string[] = []): Promise<{ text: string; days: string[]; error?: string }> {
     const range = r.lookup ?? (r.search.length ? { from: EVER, to: today } : { from: addDays(today, -7), to: today });
     // Вопрос про заметки «на потом» («что посмотреть?») — ответ по полкам, дневник тут не нужен. Обычный вопрос со словами
     // для поиска — к найденному в дневнике добавляются и заметки с этими словами.
@@ -1672,7 +1691,7 @@ export class Pipeline {
       console.error("[answer]", errLine(e, { stack: true }));
       missBranch();
       // Ответ на вопрос сама не повторяет (сообщение уже «разобрано») — не обещать «попробую ещё раз».
-      return { text: persona(u.persona, u).chatFailed, days: [] };
+      return { text: persona(u.persona, u).chatFailed, days: [], error: llmErrorCode(e) };
     }
   }
 
@@ -1717,39 +1736,78 @@ export class Pipeline {
     if (!msg || msg.user_id !== u.id) return { text: "Не нашла сообщение.", emotion: "neutral", messageId, undoable: false };
     if (msg.state !== "failed") return { text: "Это сообщение уже разобрано.", emotion: "neutral", messageId, undoable: false };
     if (msg.text.startsWith("📷")) return { text: "Картинку я не сохраняю — пришлите её ещё раз, пожалуйста.", emotion: "worried", messageId, undoable: false };
-    return this.handle({ user: u, source: msg.source, sourceId: msg.source_id, text: msg.text, at: new Date(msg.received_at), client, background });
+    const r = await this.handle({ user: u, source: msg.source, sourceId: msg.source_id, text: msg.text, at: new Date(msg.received_at), client, background });
+    // Кнопка нажата, пока этот разбор уже шёл (фон или первое нажатие): ответ отправит тот, кто начал, — фон уведомлением
+    // «Разобрала «…»». Здесь не повторять его целиком (иначе человек получит ответ дважды). Неудачу и потолок дня фон не
+    // присылает — их показать как есть.
+    if (r.duplicate && !background && !r.failed && !r.blocked)
+      return { text: "Уже разбираю это сообщение — ответ придёт отдельно.", emotion: "neutral", messageId, undoable: false };
+    return r;
   }
 
   /** Фоновый повтор (раз в такт планировщика): сообщения, разбор которых упал, — через 2, 10 и 30 минут;
-   *  не вышло и в третий раз — текст целиком в заметки. Итог присылается уведомлением (send). */
+   *  не вышло и в третий раз — текст целиком в заметки. Итог присылается уведомлением (send).
+   *  Разговор (/ask, вопрос к картинке — CHAT_FAILED) не повторяет: человеку сказано «спросите ещё раз» (persona.chatFailed).
+   *  Обещанное «попробую ещё раз» держит и тогда, когда разбор дошёл до ответа на вопрос, а ответ не сложился (ANSWER_FAILED):
+   *  после последней попытки — вопрос в кавычках и chatFailed характера, без заметки. Синхронизация (каталог 01): сообщение, которое уже
+   *  разобрали в другом месте («Повторить», «Оставить заметкой»), фон не трогает и молчит. */
   async retryFailed(send: (u: User, text: string, emotion: Emotion) => Promise<void>, now = new Date()) {
     const s = this.store;
-    for (const msg of await s.failedMessages(new Date(now.getTime() - 24 * 3600_000))) {
-      if (msg.reply?.startsWith(CHAT_FAILED)) continue;
-      const u = await s.user(msg.user_id);
+    for (const listed of await s.failedMessages(new Date(now.getTime() - 24 * 3600_000))) {
+      if (listed.reply?.startsWith(CHAT_FAILED)) continue;
+      const u = await s.user(listed.user_id);
       if (!u) continue;
       // Нет пробы или подписки (access.ts) — повтор тоже ИИ: не трогаем (сообщение остаётся неразобранным, его можно оставить заметкой).
       if (this.gate && !this.gate.allowed(u, now)) continue;
-      const key = `retry:${msg.id}`;
+      const key = `retry:${listed.id}`;
       const tries = Number((await s.kvGet(key)) ?? 0);
       const wait = RETRY_AFTER_MIN[Math.min(tries, RETRY_AFTER_MIN.length - 1)];
-      if (now.getTime() - new Date(msg.received_at).getTime() < wait * 60_000) continue;
+      if (now.getTime() - new Date(listed.received_at).getTime() < wait * 60_000) continue;
+      // Список взят в начале такта, а повтор каждого — запрос к модели: за это время сообщение могли разобрать в другом месте.
+      const msg = await s.message(listed.id);
+      if (!msg || msg.state !== "failed") continue;
+      // Тот же текст, написанный ещё раз, повтор не закрывает: одинаковые отметки подряд («выпила стакан воды») — обычное дело,
+      // а «сообщение я сохранила» обещано. Как быть с переспросом — решает владелец (ВЛАДЕЛЬЦУ.md); пока обе разбираются.
       await s.kvSet(key, String(tries + 1));
+      const last = tries + 1 >= RETRY_AFTER_MIN.length;
       const short = msg.text.length > 60 ? `${msg.text.slice(0, 57)}…` : msg.text;
-      if (msg.text.startsWith("📷")) {
-        if (tries + 1 < RETRY_AFTER_MIN.length) continue;
-        await s.setMessage(msg.id, { state: "done", reply: "картинка не разобрана" });
-        await send(u, "Картинку так и не разобрала — пришлите её ещё раз, пожалуйста.", "worried");
-        continue;
-      }
-      const r = await asUser(u.id, () => this.retry(u, msg.id, now, undefined, true)).catch(() => null);
-      if (r?.blocked) continue; // потолок дня — сообщение уже заметкой, писать не о чем
-      if (r && !r.failed) {
-        await send(u, `Разобрала «${esc(short)}»:
+      try {
+        if (msg.text.startsWith("📷")) {
+          if (!last) continue;
+          // В reply — то, что человек получил: history() отдаёт его модели как реплику Рины.
+          const lost = "Картинку так и не разобрала — пришлите её ещё раз, пожалуйста.";
+          await s.setMessage(msg.id, { state: "done", reply: lost });
+          await send(u, lost, "worried");
+          continue;
+        }
+        const r = await asUser(u.id, () => this.retry(u, msg.id, now, undefined, true)).catch(() => null);
+        if (r?.blocked) continue; // потолок дня — сообщение уже заметкой, писать не о чем
+        // Тот же разбор шёл и по кнопке «Повторить» (inFlight): его ответ человек уже получил там.
+        if (r?.duplicate) continue;
+        if (r && !r.failed) {
+          await send(u, `Разобрала «${esc(short)}»:
 ${r.text}`, r.emotion);
-      } else if (tries + 1 >= RETRY_AFTER_MIN.length) {
+          continue;
+        }
+        if (!last) continue;
+        const now2 = await s.message(msg.id);
+        if (!now2 || now2.state !== "failed") continue;
+        if (now2.reply?.startsWith(ANSWER_FAILED)) {
+          // Вопрос, а не запись: в заметки его класть незачем, а «записала» было бы неправдой. Под вопросом — chatFailed
+          // характера (свои «ты» и «вы»): следующий шаг за человеком.
+          // В reply — то, что человек получил (history() отдаёт его модели как реплику Рины), а не служебный код.
+          const gaveUp = persona(u.persona, u).chatFailed;
+          await s.setMessage(msg.id, { state: "done", reply: gaveUp });
+          await s.kvDel(`owe:${msg.id}`);
+          await send(u, `«${esc(short)}»
+${gaveUp}`, "worried");
+          continue;
+        }
         await this.asNote(u, msg.id, now);
         await send(u, `Так и не смогла разобрать «${esc(short)}» — записала целиком в заметки.`, "worried");
+      } catch (e) {
+        // Не вышло с одним сообщением (заметка не легла, база) — остальные повторяются; «записала» не сказано.
+        console.error(`[retry] сообщение #${msg.id}:`, errLine(e));
       }
     }
   }

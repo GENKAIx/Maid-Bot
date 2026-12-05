@@ -19,6 +19,11 @@ export interface TaskRow {
   status: string;
   /** Свой порядок (перетащили в виджете, POST /api/tasks/order): меньше — выше; null — не расставляли. */
   pos?: number | null;
+  /** Готовое с сервера (/api/today, К-05 шаг 2): место в списке (с 0), метка срока «вчера»/«пт»/«12 нояб», «через 7 дней».
+   *  Нет (старый сервер, /api/tasks) — сайт считает сам по тем же правилам (taskorder.ts). */
+  rank?: number;
+  due_text?: string | null;
+  wake_text?: string | null;
 }
 /** Заметка «на потом» (экран «Заметки»): полка shelf, оценка rating — у готовой. */
 export interface NoteRow {
@@ -127,6 +132,8 @@ export interface TodayData extends DayData {
   persona: string;
   upcoming: EventRow[];
   tasks: TaskRow[];
+  /** «Просыпается за N дней» с сервера; нет (старый сервер) — TASK_WAKE сайта. */
+  task_wake?: number;
   dates: DateItem[];
 }
 

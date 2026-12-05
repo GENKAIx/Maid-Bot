@@ -1,0 +1,548 @@
+// Облачко Рины (К-03, вынесено из widget.js как есть): строки плана сеткой (planRows), карточка записи (bubbleCard), сама
+// реплика say, печать текста по буквам с «бипом» (planType, runType, afterTyping, stopType, typeBlip), hideBubble и
+// разворот свёрнутой панели ради сообщения (openForMessage, refoldLater), вопрос, на который ответили в списке (bubbleAsk,
+// answeredInList, askSettled). Грузится перед widget.js.
+
+// --- облачко ---
+// Строки плана «• 19:00 — Продать…», «• весь день — …» (облачко «Завтра», утренний список, ответы про планы) — одной
+// сеткой: время колонкой слева, название справа. html — уже экранированный текст (tgHtml); другие строки — как были.
+function planRows(html) {
+  const out = [];
+  let list = null;
+  for (const line of html.split("\n")) {
+    const m = line.match(/^• (весь день|\d{1,2}:\d{2}(?:–\d{1,2}:\d{2})?) — (.+)$/);
+    if (!m) { if (list) out.push({ grid: list }); list = null; out.push(line); continue; }
+    (list ??= []).push(`<b class="plan-t${m[1] === "весь день" ? " allday" : ""}">${m[1]}</b><span class="plan-x">${m[2]}</span>`);
+  }
+  if (list) out.push({ grid: list });
+  // Сетка — блок: переводы строки вокруг неё не нужны (в pre-wrap они дали бы пустые строки).
+  return out.reduce((s, x, i) => typeof x === "string"
+    ? s + (i && typeof out[i - 1] === "string" ? "\n" : "") + x
+    : s + `<span class="plan-list">${x.grid.join("")}</span>`, "");
+}
+// Карточка записи в облачке (say и новые карточки после поправки — amend.js): щелчок — раздел приложения. data-ref — запись
+// за карточкой («таблица:id»), название и подробность — отдельными span: поправка находит карточку и прокручивает в них изменившееся.
+function bubbleCard(c) {
+  const [icon, name] = KIND[c.kind] ?? ["•", c.kind];
+  const el = document.createElement("div");
+  el.className = `card k-${c.kind} go`;
+  el.title = "Открыть в приложении";
+  const ref = amendKey(c.ref);
+  if (ref) el.dataset.ref = ref;
+  el.onclick = () => {
+    hideBubble();
+    maid.openSection(sectionOf(c));
+  };
+  el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${c.detail ? `<span class="card-detail">${esc(c.detail)}</span>` : ""}</span>`;
+  return el;
+}
+function say(text, { kind = "", label = "", hero = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
+  // Спит — молчит (её будит человек; ответы и уведомления сначала будят — см. wakeUp, pollNotices). Идёт экскурсия — говорит
+  // только она (tour); уведомления при этом всё равно ложатся в ящик.
+  if (napping || (touring && !tour)) return;
+  ibToastOff(); // «Прочитано · ↩ Вернуть» над списком (inbox.js) — только у своего списка
+  const b = $("#bubble");
+  delete b.dataset.quip;
+  delete b.dataset.trackask; // вопрос про учёт времени (trackask.js) сменило другое облачко — это не ответ
+  stopProposal();
+  bubblefxStop(); // прошлое превращение облачка (bubblefx.js) — сразу
+  if (proposal && proposal.status !== "open") proposal = null;
+  // stay — ответ на строку свёрнутого виджета: облачко над головой, панель остаётся свёрнутой.
+  if (text !== "…" && !stay) openForMessage();
+  // Ответ на вопрос со ссылками на дни: строку «📅 …» заменяют кнопки дней.
+  if (days.length) text = text.replace(/\n📅 .*$/, "");
+  // Вид облачка (ревью облачков 30.11.2026, «Шесть типов»): метка сверху с точкой цвета вида — письмо, вопрос, сводка,
+  // праздник, ошибка; у реплики метки нет. Цвет облачка от эмоции больше не зависит (всегда белое).
+  const k = bubbleKind(kind, buttons, text);
+  if (k === "error") { ms = ms && Math.max(ms, 8000); sound ??= "oops"; }
+  // Ошибка с повтором (решение владельца 44): «Повторить» — главной кнопкой, облачко висит до ответа; нет связи — повторю сама,
+  // как только связь вернётся (failFlush), и облачко сменится на «Связь вернулась — сделала ✓».
+  let queued = false;
+  if (k === "error" && retry && !/^Сервер ещё не умеет/.test(text)) { // старый сервер — повтор не поможет
+    queued = failOffline(text);
+    if (queued) { failQueue.push(retry); text = FAIL_LATER; }
+    buttons = [{ text: "Повторить", run: () => failRetryNow(retry) }, ...buttons];
+    ms = 0;
+  }
+  const lb = $("#bubbleLabel");
+  lb.textContent = label || BUBBLE_LABEL[k] || "";
+  lb.classList.toggle("hidden", !lb.textContent || text === "…");
+  // Слова с характером (wordfx.js): пометки «[крик]слово[/]» разбираются только в своих репликах — lineItem() ставит перед
+  // такой невидимый знак WORDFX_OWN. Дальше text — чистый, marked — с пометками. Чужой текст (ответ сервера, названия) не трогаем.
+  const own = text.startsWith(WORDFX_OWN);
+  if (own) text = text.slice(WORDFX_OWN.length);
+  const marked = text;
+  if (own) text = wordfxStrip(text);
+  // Ответ без карточек — текст целиком; с карточками — только первая строка (остальное показывают карточки).
+  // С вопросом «добавить?» или «Сдвинуть на …?» (план лёг на занятое время) — ещё и сам вопрос (последняя строка).
+  const ask = proposal || text.split("\n").at(-1).startsWith("⚠ ");
+  // Строка «⏳ В списке появится за 7 дней …» (решение 57: записанное дальше недели в списке пока не видно) — тоже остаётся.
+  const shownOf = (t) => {
+    if (!changes.length) return t;
+    const ls = t.split("\n");
+    const wait = ls.slice(1).find((l) => l.startsWith("⏳ "));
+    return ls[0] + (wait ? "\n" + wait : "") + (ask && ls.at(-1) !== wait ? "\n" + ls.at(-1) : "");
+  };
+  const plain = shownOf(text);
+  // Правила вкуса (bubblefx.js): эффект — слова или превращение облачка — не чаще одной реплики из трёх, не в серьёзном,
+  // не при настройке «Эффекты: тихо». Слова с характером (wordfx.js) оживают только в короткой реплике без вопроса; иначе пометки просто сняты.
+  const fxAllow = text !== "…" && bubblefxAllow(plain);
+  const fxOn = fxAllow && marked !== text && !proposal && plain.length <= WORDFX_LONG;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("#bubbleText").innerHTML = (heard ? `<div class="heard">🎙 ${esc(heard)}</div>` : "") + (fxOn ? wordfxHtml(planRows(tgHtml(shownOf(marked)))) : planRows(tgHtml(plain)));
+  // fxb (текст не обрезается: слову с эффектом нужно место вокруг) ставит fitBubble — только пока облачку хватает высоты.
+  $("#bubbleText").dataset.fx = fxOn && $("#bubbleText .fx") ? "1" : "";
+  $("#bubbleText").classList.remove("fxb");
+  $("#bubbleText").classList.toggle("still", still);
+  // Печать по буквам: не у «…», вопросов с полосой и кнопок-самонажатий (у них свои таймеры), не при «меньше движения».
+  stopType();
+  // «Пора» (ревью облачков, макет 10): крупное время и название рядом, строка о плане ниже — вместо текста, без печати.
+  if (hero) $("#bubbleText").innerHTML = `<div class="b-hero"><b class="b-time">${esc(hero.time)}</b><span class="b-what">${tgHtml(hero.title)}</span></div>${hero.sub ? `<div class="b-sub">${esc(hero.sub)}</div>` : ""}`;
+  const typed = cfg.typing !== "off" && text !== "…" && !proposal && !buttons.some((x) => x.auto) && !still && !hero;
+  // Походка букв по эмоции: радостные впрыгивают, строгие впечатываются, грустные оседают… (style.css, «походка букв»).
+  $("#bubbleText").dataset.gait = typed && cfg.fx !== "quiet" ? TYPE_GAIT[emotion] ?? "neutral" : "";
+  const tw = typed ? planType($("#bubbleText"), plain.length > 140 ? 2.5 : 1, !!$("#bubbleText").dataset.gait) : null;
+  if (!tw && fxOn) wordfxStatic($("#bubbleText")); // без печати помеченные слова сразу в конечном виде
+  const late = tw ? tw.total : 0; // карточки и кнопки — когда текст допечатан
+  const cards = $("#bubbleCards");
+  cards.innerHTML = "";
+  changes.forEach((c, i) => {
+    const el = bubbleCard(c);
+    el.style.animationDelay = `${late + 160 + i * 140}ms`;
+    cards.appendChild(el);
+    typeTimers.push(setTimeout(() => play("pop"), late + 160 + i * 140));
+  });
+  // Блок данных под фразой (ревью облачков: «фраза → данные → действия») — серия привычки, полоса «7 из 8».
+  if (block) {
+    const el = document.createElement("div");
+    el.className = "b-block";
+    el.innerHTML = block;
+    el.style.animationDelay = `${late + 120}ms`;
+    // Ширина полос — через CSSOM (style= в разметке запрещает CSP).
+    for (const i of el.querySelectorAll("[data-w]")) {
+      i.style.setProperty("--w", i.dataset.w);
+      i.style.setProperty("--from", i.dataset.from ?? i.dataset.w);
+      i.style.animationDelay = `${late + 260}ms`;
+    }
+    cards.appendChild(el);
+  }
+  // Задачи, которые уже есть и о которых ответ (taskref.js): «↗ название» — щелчок ведёт к строке в списке.
+  taskRefsOf(refs).forEach((r, i) => {
+    const el = taskRefCard(r);
+    el.style.animationDelay = `${late + 160 + (changes.length + i) * 140}ms`;
+    cards.appendChild(el);
+  });
+  for (const d of days) {
+    const el = document.createElement("button");
+    el.className = "card day";
+    el.textContent = "📅 " + humanDay(d).split(",")[0];
+    el.onclick = () => maid.openSection(`/diary/${d}`); // день дневника — в полной версии на ПК, не в браузере
+    cards.appendChild(el);
+  }
+  // Вопрос «добавить?»: пункты (у нескольких — галочки, по умолчанию отмечены все).
+  if (proposal) {
+    const list = document.createElement("div");
+    list.className = "prop-list";
+    const many = proposal.items.length > 1;
+    list.innerHTML = proposal.items.map((it, i) => `<label class="prop-item${many ? "" : " one"}">${many ? `<input type="checkbox" data-pi="${i}"${proposal.picked.includes(i) ? " checked" : ""}>` : ""}<span><b>${esc(it.title)}</b>${it.detail ? `<i>${esc(it.detail)}</i>` : ""}</span></label>`).join("");
+    list.style.animationDelay = `${160 + changes.length * 140}ms`;
+    cards.appendChild(list);
+  }
+  // ✕ с кольцом времени — только у важного: записи и карточки, «Отменить» (что-то записала), дни, напоминания, кнопки (кроме самонажатия), длинный текст.
+  // Короткие реплики (тык по горничной, «привет», «вернула ✓») уходят сами — без ✕ и кольца.
+  // Нарисованная по просьбе картинка (сервер: draw.ts) — под текстом; щелчок — крупнее.
+  if (drawing?.data) {
+    const src = `data:${drawing.mime};base64,${drawing.data}`;
+    drawingCache.set(drawing.id, Promise.resolve({ src, title: drawing.title || "" }));
+    const img = document.createElement("img");
+    img.className = "b-drawing";
+    img.src = src;
+    img.alt = drawing.title || "Картинка";
+    img.title = (drawing.title ? drawing.title + " — " : "") + "щёлкните, чтобы увеличить";
+    img.style.animationDelay = `${late + 160}ms`;
+    img.onclick = () => img.classList.toggle("big");
+    cards.appendChild(img);
+  }
+  // Строка «поправить этот ответ…» под карточками (amend.js) — только у ответа, который что-то записал; новое облачко её сбрасывает.
+  amendMount({ undo, changes, proposal, text });
+  sleepAskMount(null); // вопрос о времени сна (sleepask.js) — у прошлого облачка; этому его ставит afterTyping
+  const weighty = !!(drawing || changes.length || taskRefsOf(refs).length || days.length || undo || notice || buttons.some((x) => !x.auto) || plain.length > 140 || (ms === 0 && text !== "…"));
+  const acts = $("#bubbleActions");
+  acts.innerHTML = proposal
+    ? (proposal.remind ? `<button class="prop-yes" data-p="remind">✅ ${esc(proposal.remind.label)}</button>` : "")
+      + `<button class="prop-yes" data-p="add">✅ ${esc(proposal.add)}</button>`
+      + `<button class="prop-no" data-p="decline" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">Не надо</span></button>`
+      + (undo ? `<button data-i="undo">↩ Отменить</button>` : "")
+    : buttons.map((x, i) => (x.auto ? `<button class="auto" data-i="${i}" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">${esc(x.text)}</span></button>`
+      // Оценка дня (rate:день:N) — не кнопки с числами, а ряд из десяти звёзд: наведение зажигает звёзды до курсора.
+      : /^rate:/.test(x.data ?? "") ? `<button class="rate-star" data-i="${i}" title="${esc(x.text)} из 10" aria-label="Оценить день на ${esc(x.text)} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`
+      : `<button data-i="${i}"${x.less ? ' class="ghost less"' : ""}>${esc(x.text)}</button>`)).join("")
+      + (undo ? `<button data-i="undo">↩ Отменить</button>` : "")
+      + (!weighty ? "" : `<button class="ghost life" data-i="close" title="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>`);
+  // Напоминание из ящика (inbox.js): любая кнопка или ✕ — прочитано; без кнопок — если курсор задержался на облачке.
+  b.dataset.notice = notice ?? "";
+  // «Реже такое» (less) вопросом не считается: письмо с ней ведёт себя, как письмо без кнопок.
+  const asks = buttons.filter((x) => !x.less);
+  b.dataset.choices = asks.length ? "1" : ""; // вопрос с кнопками: щелчок по горничной закрывает, но не читает (maidClick)
+  b.dataset.ask = bubbleAsk(buttons); // о чём вопрос: ответили галочкой в списке — облачко закроется (answeredInList)
+  $("#inbox").classList.add("away"); // пока говорит — значок не мешает облачку
+  b.onmouseenter = notice && !asks.length
+    ? () => setTimeout(() => { if (b.dataset.notice === String(notice) && !b.classList.contains("hidden")) inboxRead(notice); }, 1200)
+    : null;
+  if (proposal) startProposal(proposal);
+  stopAuto();
+  acts.querySelectorAll("button").forEach((btn) => {
+    if (btn.dataset.p) return; // кнопки вопроса «добавить?» — startProposal
+    btn.onclick = async () => {
+      // Кнопка, после которой облачко остаётся (keep: «Итог дня ←» у вечернего итога, — оценка дня ещё ждёт).
+      const kept = /^\d+$/.test(btn.dataset.i ?? "") ? buttons[Number(btn.dataset.i)] : null;
+      if (kept?.keep && kept.run) return kept.run();
+      // «⏰ Позже» у вопроса о привычке — второй шаг в этом же облачке (habitSnoozeStep): ответа ещё нет, облачко ждёт.
+      const lm = /^\d+$/.test(btn.dataset.i ?? "") ? /^habit:(\d+):(\d{4}-\d{2}-\d{2}):later$/.exec(buttons[Number(btn.dataset.i)]?.data ?? "") : null;
+      if (lm) return habitSnoozeStep(acts, { id: Number(lm[1]), day: lm[2], notice });
+      b.dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
+      if (notice) inboxRead(notice);
+      if (btn.dataset.i === "close") return hideBubble();
+      if (btn.dataset.i === "undo") {
+        try {
+          const r = await maid.api("POST", "/api/undo", { messageId: undo });
+          lpClose({ quiet: true }); // отменили запись — её график уходит
+          play("send");
+          say(r.text, { ms: 6000, mood: rinaMood("reply_undo") });
+          maid.changed();
+        } catch (e) {
+          play("oops");
+          say(errText(e), { kind: "error", ms: 6000 });
+        }
+        return;
+      }
+      const x = buttons[Number(btn.dataset.i)];
+      // Кнопка из самого виджета (не из уведомления сервера) — своё действие.
+      if (x.run) {
+        hideBubble();
+        return x.run();
+      }
+      let m = x.data.match(/^habit:(\d+):(\d{4}-\d{2}-\d{2}):(done|skipped)$/);
+      try {
+        if (m) {
+          // «Позже» (later) сюда не доходит — habitSnoozeStep выше.
+          // ×N («Пить воду» ×5): «Сделал» — одна отметка из нормы (сервер ставит step 1), поэтому сначала тихий «чпок», а праздник —
+          // только если ответ говорит, что норма набрана (status «done» или count >= need). Обычная привычка — как раньше.
+          const multi = m[3] === "done" && habitNeed(data?.habits?.find((v) => v.id === Number(m[1]))) > 1;
+          if (multi) popTone(1, { vol: 0.18, soft: true });
+          else if (m[3] === "done") { popTone(3); reactEv("habit_bubble_done"); } else if (m[3] === "skipped") { popTone(-5, { vol: 0.2, soft: true }); reactEv("habit_bubble_skip"); }
+          const r = await maid.api("POST", `/api/habits/${m[1]}/mark`, { status: m[3], day: m[2] });
+          if (multi && (r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need))) { popTone(3); reactEv("habit_bubble_done"); }
+          const full = m[3] === "done" && (!multi || r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need));
+          say(r.text, { ms: full ? 3500 : 5000, block: full ? habitDayBlock(Number(m[1]), m[2]) : "" });
+          maid.changed();
+        } else if ((m = x.data.match(/^trait:(\d+):(yes|no)$/))) {
+          // Закономерность из уведомления: добавить в дебафы профиля или нет.
+          const r = await maid.api("POST", `/api/traits/${m[1]}`, { status: m[2] === "yes" ? "active" : "declined" });
+          say(r.text || "Готово", { ms: 5000 });
+          maid.changed();
+        } else if (/^you:\w+:\w+$/.test(x.data)) {
+          // Вопрос Рины о вас и «Записать в профиль?» (you.ts youButton): ответ — её словами; «Не скажу» / «Нет» — без радости.
+          const r = await maid.api("POST", "/api/you/button", { data: x.data });
+          say(r.text, { ms: 5000, mood: rinaMood(/:(never|no|later)$/.test(x.data) ? "bg_you_answer_no" : "bg_you_answer") });
+          maid.changed();
+        } else if ((m = x.data.match(/^rate:(\d{4}-\d{2}-\d{2}):(\d+)$/))) {
+          // Оценка дня под вечерним итогом (звёзды, 1–10): звёзды зажигаются по одной и по ступени оценки осыпаются,
+          // подпрыгивают или летят к горничной (rate.js); ответ сервера — когда анимация закончилась.
+          const shown = rateShow(Number(m[2]));
+          const r = await maid.api("POST", "/api/rate", { day: m[1], value: Number(m[2]) });
+          await shown;
+          say(r.text, { ms: 5000, mood: rinaMood(rateEv(Number(m[2]))) });
+          maid.changed();
+        } else hideBubble();
+      } catch (e) {
+        say(errText(e), { kind: "error", retry: () => btn.onclick(), ms: 6000 });
+      }
+    };
+  });
+  b.className = `bubble ${emotion}`;
+  if (k) b.dataset.kind = k; else delete b.dataset.kind;
+  b.dataset.failq = queued ? "1" : "";
+  // Главная кнопка — залитая цветом акцента (ревью облачков: «главная — залитая, остальные серые»): первая обычная кнопка ответа.
+  acts.querySelector("button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])")?.classList.add("main");
+  // Превращение облачка (bubblefx.js) — если слова с характером в этой реплике не играют; линии уныния — у каждой грустной.
+  const bx = fxAllow && $("#bubbleText").dataset.fx !== "1" ? bubblefxPick({ emotion, heard, plain, weighty }) : null;
+  if (bx || $("#bubbleText").dataset.fx === "1") bubblefxUsed();
+  if (emotion === "sad" && text !== "…") bubblefxMark("gloom", 2800);
+  // Походка букв: буква впрыгивает со сдвигом и увеличением и на миг выступает за край текста — у обрезанного текста от этого
+  // мигала полоса прокрутки и текст дёргался (20.11.2026). Весь текст помещается — обрезку снимает fitBubble (fxb), как у слов
+  // с характером. Мерить сейчас: буквы ещё не двигаются.
+  const tx = $("#bubbleText");
+  tx.dataset.fits = tx.dataset.gait && tx.scrollHeight <= tx.clientHeight + 1 ? "1" : "";
+  $("#stage").classList.remove("bubble-side"); // новая реплика — место облачку выбирается заново (placeBubble)
+  placeBubble();
+  fitBubble();
+  if (tw) runType(tw, emotion);
+  // Кнопка с самонажатием (auto: секунды) — облачко держит она, своего таймера нет.
+  const autoBtn = acts.querySelector("button.auto");
+  if (autoBtn) {
+    startAuto(autoBtn, buttons[Number(autoBtn.dataset.i)].auto * 1000);
+    ms = 0;
+  }
+  // Реакция горничной: записала что-то — пишет, отметила — галочка, иначе по эмоции ответа.
+  if (text !== "…") {
+    const marked = changes.some((c) => c.kind === "mark" || c.kind === "habit");
+    // Записала только планы — «Есть!»; спокойный ответ списком (три строки с точками и больше) — читает свиток.
+    // Позы — из набора Рины (reply_*: rinaset.js); выключенное событие — облачко без своей позы. mood: false — без позы
+    // вовсе (тычок с выключенным событием); quiet — без звука позы (у события звук «без звука» или файл).
+    const emo = Object.hasOwn(EMOTION_MOOD, emotion) ? emotion : "neutral";
+    const pick = as === false ? null : as ?? (marked ? rinaPose("reply_marked") : changes.length ? rinaPose(changes.every((c) => c.kind === "event") ? "reply_plans" : "reply_write")
+      : emo === "neutral" && listy(text) ? rinaPose("reply_list") : rinaPose("reply_" + emo));
+    // Эмоция держится, пока висит облачко (уходит в hideBubble); «стираю память» — свой один показ.
+    if (pick) {
+      react(pick, pick === "forget" ? 0 : 30 * 60_000, quiet);
+      moodOfBubble = pick !== "forget";
+    }
+    // «Стираю память»: облачко с ответом — когда сойдёт засветка (щелчок + ~0,9 с), а не одновременно со вспышкой.
+    if (pick === "forget") {
+      b.classList.add("after-flash");
+      setTimeout(() => b.classList.remove("after-flash"), FORGET.click + 900);
+    }
+  }
+  // Своего звука-файла нет — облачко появляется со своим звуком (настройка «Звук облачка»); у «…» (думает) — тихо.
+  if (sound) play(sound);
+  else if (text !== "…") bubbleSound();
+  if (changes.some((c) => c.kind === "event")) farPlanSoon(changes);
+  stopLife();
+  // Вопрос «добавить?» облачко закрывает сам (полоса на «Не надо»).
+  if (proposal) ms = 0;
+  // Длинный текст висит дольше (время на чтение), а под курсором не пропадает вовсе — см. startLife.
+  if (ms) {
+    const total = ms + changes.length * 900 + Math.min(60000, Math.max(0, plain.length - 120) * 55);
+    // Время жизни пошло — когда текст допечатан.
+    if (typing) typing.then = () => startLife(total, weighty);
+    else startLife(total, weighty);
+  }
+  // Превращение — когда текст допечатан.
+  if (bx) {
+    if (typing) { const then = typing.then; typing.then = () => { then?.(); bubblefxStart(bx); }; }
+    else bubblefxStart(bx);
+  }
+}
+
+// --- печать текста в облачке: буквы появляются по одной, тихий «бип» на каждые 2–3 буквы (как речь персонажей в играх) ---
+// Место под текст занято сразу (буквы просто невидимы), поэтому облачко не прыгает. Щелчок по облачку — весь текст сразу.
+const TYPE_CPS = { slow: 22, normal: 35, fast: 60 }; // знаков в секунду (настройка «typeSpeed»)
+// Высота «бипа» — своя у всех 11 эмоций сервера (personas.ts, EMOTIONS) и у местных (excited, love, angry, annoyed).
+const TYPE_PITCH = { neutral: 1, happy: 1.18, proud: 1.1, worried: 0.92, stern: 0.78, sleepy: 0.7, surprised: 1.3, sad: 0.82, teasing: 1.08, awkward: 1.22, deadpan: 0.88,
+  excited: 1.25, love: 1.12, angry: 0.78, annoyed: 0.85 };
+// Походка букв по эмоции (style.css): как появляется каждая буква. Эмоции без своей походки — ближайшая из шести.
+const TYPE_GAIT = { happy: "happy", excited: "happy", proud: "happy", love: "happy", stern: "stern", angry: "stern", annoyed: "stern",
+  sad: "sad", sleepy: "sad", surprised: "surprised", awkward: "surprised", teasing: "teasing", neutral: "neutral", worried: "neutral", deadpan: "neutral" };
+let typing = null;
+let typeTimers = [];
+function planType(box, speed, gait = false) {
+  const chars = [];
+  // gait — походка букв: буквы слова лежат в .gw (слово не рвётся на строки, буквы двигаются). Не у слов с характером
+  // (у них своё движение) и не у слов длиннее 24 знаков (ссылки — им нужно переноситься где угодно).
+  const walk = (n, fx = false) => {
+    for (const c of [...n.childNodes]) {
+      if (c.nodeType === 3) {
+        const frag = document.createDocumentFragment();
+        for (const part of gait && !fx ? c.data.split(/(\s+)/) : [c.data]) {
+          const word = gait && !fx && part && !/\s/.test(part) && [...part].length <= 24 ? document.createElement("span") : null;
+          if (word) word.className = "gw";
+          for (const ch of part) {
+            const sp = document.createElement("span");
+            sp.className = "tw";
+            sp.textContent = ch;
+            (word ?? frag).appendChild(sp);
+            chars.push(sp);
+          }
+          if (word) frag.appendChild(word);
+        }
+        c.replaceWith(frag);
+      } else if (c.nodeType === 1 && !c.classList.contains("heard")) walk(c, fx || c.classList.contains("fx"));
+    }
+  };
+  walk(box);
+  wordfxPrep(box);
+  // У помеченного слова (wordfx.js) свой темп: пауза перед ним, буквы медленнее или всё слово разом, пауза после.
+  // Когда показать каждую букву: ровно по TYPE_CPS, после .!? — пауза 260 мс, после , ; : — 120 мс, перевод строки — 180 мс.
+  const step = 1000 / ((TYPE_CPS[cfg.typeSpeed] ?? 35) * speed);
+  let t = 0, tail = 0; // tail — когда кончится действие последнего помеченного слова (печать ждёт его и после последней буквы)
+  const at = chars.map((sp) => {
+    const now = t;
+    const ch = sp.textContent;
+    const pause = (/[.!?…]/.test(ch) ? 260 : /[,;:]/.test(ch) ? 120 : ch === "\n" ? 180 : 0) / speed;
+    const fx = wordfxStep(sp, t, step, pause);
+    if (fx) { t = fx.next; if (sp === sp._fx._last) tail = t; return fx.at; }
+    t += step + pause;
+    return now;
+  });
+  return { chars, at, total: Math.round(t), tail: Math.round(tail) };
+}
+function runType(tw, emotion) {
+  const b = $("#bubble");
+  const pitch = (TYPE_PITCH[emotion] ?? 1) * 640;
+  /** @type {any} */
+  const run = (typing = { i: 0, t0: performance.now(), timer: 0, then: null, n: 0 });
+  b.classList.add("typing");
+  const finish = (cut) => {
+    if (typing !== run) return;
+    clearInterval(run.timer);
+    for (const sp of tw.chars) sp.classList.add("on");
+    wordfxFinish($("#bubbleText"), cut === true);
+    typing = null;
+    b.classList.remove("typing");
+    b.removeEventListener("click", skip, true);
+    run.then?.();
+  };
+  // Щелчок во время печати — дописать сразу; карточки и кнопки тоже сразу.
+  const skip = (e) => {
+    e.stopPropagation();
+    typeTimers.forEach(clearTimeout);
+    typeTimers = [];
+    b.querySelectorAll(".card, .prop-list").forEach((el) => (el.style.animationDelay = "0ms"));
+    finish(true);
+  };
+  run.skip = skip;
+  b.addEventListener("click", skip, true);
+  // Длинный текст выше облачка: печать уходит под край — облачко листается за ней, пока его не листнули рукой
+  // так, что последняя буква ушла под край (листнули вниз — снова листается и держит её у нижнего края).
+  const box = b.querySelector(".bubble-text");
+  let follow = true, want = 0;
+  // Где буква стоит в строке — по её слову: сама буква ещё летит (походка, эффект слова), её сдвиг дёргал прокрутку.
+  const spot = (sp) => (sp.closest(".gw, .fw") ?? sp).getBoundingClientRect();
+  // Обычный таймер, а не кадры отрисовки: печать идёт и когда окно не перерисовывается.
+  const tick = () => {
+    if (typing !== run) return;
+    if (b.classList.contains("hidden")) return;
+    if (box && Math.abs(box.scrollTop - want) >= 2) {
+      want = box.scrollTop;
+      const last = tw.chars[run.i - 1];
+      follow = !last || spot(last).bottom <= box.getBoundingClientRect().bottom + 4;
+    }
+    const t = performance.now() - run.t0;
+    let shown = null;
+    while (run.i < tw.chars.length && tw.at[run.i] <= t) {
+      const sp = tw.chars[run.i++];
+      sp.classList.add("on");
+      if (/\S/.test(sp.textContent)) shown = sp;
+      wordfxShown(sp);
+    }
+    if (shown && follow && box) {
+      const last = spot(tw.chars[run.i - 1]), r = box.getBoundingClientRect();
+      if (last.bottom > r.bottom || last.top < r.top) { box.scrollTop += last.bottom - r.bottom; want = box.scrollTop; }
+    }
+    // «Бип»: у буквы помеченного слова — свой (высота, громкость, частота), у обычной — на каждый третий такт.
+    if (shown && !wordfxBlip(shown, run.n, pitch) && run.n % 3 === 0) typeBlip(pitch);
+    if (shown) run.n++;
+    if (run.i >= tw.chars.length && t >= (tw.tail ?? 0)) finish();
+  };
+  run.timer = setInterval(tick, 16);
+}
+// Сначала Рина договаривает, потом выезжает левая панель (решение владельца 01.12.2026): два движения сразу спорили за взгляд.
+// Печати нет (выключена, «меньше движения») — сразу. Печать оборвали новым ответом — панели старого ответа нет.
+function afterTyping(fn) {
+  if (!typing) return fn();
+  const then = typing.then;
+  typing.then = () => { then?.(); fn(); };
+}
+function stopType() {
+  typeTimers.forEach(clearTimeout);
+  typeTimers = [];
+  if (!typing) return;
+  clearInterval(typing.timer);
+  // Перехватчик щелчков снимается вместе с печатью: иначе после нового say() он съедал нажатия на кнопки.
+  $("#bubble").removeEventListener("click", typing.skip, true);
+  typing = null;
+  $("#bubble").classList.remove("typing");
+}
+// «Бип» речи: короткий квадратный тон с мягким фильтром, высота чуть гуляет.
+function typeBlip(base) {
+  if (cfg.mute || cfg.typing === "quiet") return;
+  try {
+    actx ??= new AudioContext();
+    const t = actx.currentTime + 0.002;
+    const o = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
+    o.type = "square";
+    o.frequency.setValueAtTime(base * (0.9 + Math.random() * 0.22), t);
+    f.type = "lowpass";
+    f.frequency.value = 2200;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    o.connect(f).connect(g).connect(sfxOut());
+    o.start(t);
+    o.stop(t + 0.07);
+  } catch {}
+}
+function hideBubble() {
+  if (moodOfBubble) {
+    moodOfBubble = false;
+    clearTimeout(moodTimer);
+    moodUntil = 0;
+    settle();
+  }
+  stopType();
+  stopLife();
+  stopProposal();
+  stopAuto();
+  sleepAskHide(); // вопрос о времени сна (sleepask.js)
+  amendHide(); // строка поправки отпускает фокус, черновик стирается (amend.js)
+  bubblefxExit(); // превращённое облачко уходит по-своему: стекает, падает сдутым, роняет цветы (bubblefx.js)
+  $("#bubble").classList.add("hidden");
+  maid.hover(false);
+  $("#inbox").classList.remove("away");
+  refoldLater();
+}
+
+// Свёрнутый виджет и сообщение горничной: разворачивается, показывает его и, когда облачко ушло, сворачивается обратно.
+// Если вы за это время сами взялись за панель (щелчок, чат, курсор на ней) — остаётся развёрнутым.
+let refoldTimer = 0;
+function openForMessage() {
+  clearTimeout(refoldTimer);
+  if (!collapsed) return;
+  autoOpened = true;
+  foldAnimated(false);
+}
+function refoldLater() {
+  if (!autoOpened) return;
+  clearTimeout(refoldTimer);
+  refoldTimer = setTimeout(function again() {
+    if (!autoOpened || collapsed) return (autoOpened = false);
+    if (!$("#bubble").classList.contains("hidden")) return; // новое сообщение — ждём, когда уйдёт и оно
+    // Курсор на панели или в чате (или в строке поправки, amend.js) что-то пишут — не трогаем, пока не отпустят.
+    if ($("#w").matches(":hover") || document.activeElement === chatInput || chatInput.value.trim() || amendHeld() || sleepAskHeld()) return (refoldTimer = setTimeout(again, 1500));
+    // Висит плашка «Не отправилось» (очередь чата) — тоже ждём: свернуть — значит спрятать ошибку.
+    if (outbox.some((x) => x.state === "failed" || x.state === "login")) return (refoldTimer = setTimeout(again, 1500));
+    autoOpened = false;
+    foldAnimated(true);
+  }, 900);
+}
+// Взялись за панель — она ваша: остаётся развёрнутой и после перезапуска.
+$("#w").addEventListener("pointerdown", () => { if (autoOpened) { autoOpened = false; saveFold(); } });
+// Облачко спрашивает о привычке за день («… — сегодня сделали?») или о задаче с прошедшим сроком (tails.js), а ответили не в нём:
+// галочкой в списке, в Telegram, на сайте. Тогда облачко с вопросом закрывается, оповещение прочитано, и она коротко реагирует.
+// dataset.ask: «h:id:день» — привычка, «t:id» — задача; пусто — не вопрос.
+function bubbleAsk(buttons) {
+  const m = buttons.map((x) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(x.data ?? "")).find(Boolean);
+  return m ? `h:${m[1]}:${m[2]}` : "";
+}
+// key — «h:id» (галочка привычки сегодня) или «t:id» (задача).
+function answeredInList(key) {
+  const b = $("#bubble");
+  const ask = b.dataset.ask ?? "";
+  if (!ask || b.classList.contains("hidden")) return;
+  // «h:id» — галочка в списке (сегодня); «h:id:день» — отметка за этот день пришла с данными (askSettled).
+  if (ask !== (/^h:\d+$/.test(key) ? `${key}:${data.day}` : key)) return;
+  b.dataset.ask = "";
+  if (b.dataset.notice) inboxRead(Number(b.dataset.notice));
+  const v = lineItem("answered");
+  say(v.t, { ms: 3500, mood: v.m });
+}
+// Данные дня обновились: на вопрос уже ответили в другом месте.
+function askSettled() {
+  const ask = $("#bubble").dataset.ask ?? "";
+  let m = /^h:(\d+):(.+)$/.exec(ask);
+  if (m && habitAnswered(Number(m[1]), m[2])) return answeredInList(ask); // и вчерашний вопрос, отмеченный за вчера
+  m = /^t:(\d+)$/.exec(ask);
+  if (m && !(data.tasks ?? []).some((t) => t.id === Number(m[1]))) answeredInList(ask);
+  tailsSettled(); // список из нескольких хвостов: закрытые где-то ещё строки уходят (tails.js)
+}

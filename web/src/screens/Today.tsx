@@ -2,8 +2,8 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { get, post } from "../api";
 import { Card, Chip, Empty, NoteBar, Spinner, undoNote, useNote } from "../components";
 import { failNote } from "../notice";
-import { TASK_WAKE, TaskBox, taskListOrder, useTaskDone } from "../taskdone";
-import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, parts, plainReply, plural, shortDay } from "../format";
+import { TASK_WAKE, TaskBox, daysFrom, taskDueText, taskListOrder, useTaskDone } from "../taskdone";
+import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, plainReply, plural, shortDay } from "../format";
 import { markTip } from "../habitview";
 import { navigate } from "../router";
 import type { EventRow, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
@@ -12,10 +12,6 @@ import { PlanEditSheet } from "./PlanEdit";
 // «Сегодня» — как панель виджета ПК: сверху «что сейчас» с горничной и полосой дня; задачи (квадратная галочка, срок справа,
 // просроченное сверху, дальние спят до недели, «+ Новая задача»); план дня и привычки; строка фактов. Ниже — даты и дневник.
 
-const WD_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
-const MONTH_SHORT = ["янв", "февр", "марта", "апр", "мая", "июня", "июля", "авг", "сент", "окт", "нояб", "дек"];
-
-const daysFrom = (a: string, b: string) => Math.round((parts(b).date.getTime() - parts(a).date.getTime()) / 864e5);
 const hm = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 const live = (e: EventRow) => e.status !== "cancelled" && e.status !== "deleted";
 
@@ -101,7 +97,7 @@ function NowCard({ d, nowMin }: { d: TodayData; nowMin: number }) {
     : soon ? `${daysFrom(d.day, soon.date_iso) === 1 ? "Завтра" : shortDay(soon.date_iso)}${soon.time ? ` в ${soon.time}` : ""} — ${soon.title}`
     : "Свободный день";
 
-  const open = awakeTasks(d.tasks, d.day);
+  const open = awakeTasks(d.tasks, d.day, d.task_wake);
   const overdue = open.filter((t) => t.due_date && t.due_date < d.day);
   const doneHabits = d.habits.filter((h) => h.status === "done").length;
   const bits: string[] = [];
@@ -157,16 +153,15 @@ function until(min: number) {
 
 // --- задачи ---
 
-function awakeTasks(tasks: TaskRow[], day: string) {
-  return tasks.filter((t) => !t.due_date || daysFrom(day, t.due_date) <= TASK_WAKE);
+/** Не спящие задачи: без срока или со сроком не дальше task_wake дней (число с сервера; старый сервер — TASK_WAKE сайта). */
+function awakeTasks(tasks: TaskRow[], day: string, wake = TASK_WAKE) {
+  return tasks.filter((t) => !t.due_date || daysFrom(day, t.due_date) <= wake);
 }
 
-function dueTag(due: string, day: string) {
-  const n = daysFrom(day, due);
-  const [, m, dd] = due.split("-").map(Number);
-  const text = n === -1 ? "вчера" : n === -2 ? "позавчера" : n === 0 ? "сегодня" : n === 1 ? "завтра"
-    : n > 1 && n < 7 ? WD_SHORT[parts(due).date.getDay()] : `${dd} ${MONTH_SHORT[m - 1]}`;
-  return <span className={`due ${n < 0 ? "over" : n === 0 ? "today" : ""}`}>{text}</span>;
+/** Метка срока: текст — готовый с сервера (due_text) или по тем же правилам (taskorder.ts dueLabel), цвет — по дню. */
+function dueTag(t: TaskRow, day: string) {
+  const n = daysFrom(day, t.due_date!);
+  return <span className={`due ${n < 0 ? "over" : n === 0 ? "today" : ""}`}>{taskDueText(t, day)}</span>;
 }
 
 function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
@@ -197,7 +192,7 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
     }
   }
 
-  const awake = taskListOrder(awakeTasks(d.tasks, d.day), d.day); // как в виджете, со своим порядком
+  const awake = taskListOrder(awakeTasks(d.tasks, d.day, d.task_wake), d.day); // порядок с сервера (rank), без него — как в виджете
   const later = d.tasks.length - awake.length;
   const shown = all ? taskListOrder(d.tasks, d.day) : awake.slice(0, 8);
   const hidden = d.tasks.length - shown.length;
@@ -212,7 +207,7 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
               <li key={t.id} className={`task ${done ? "did" : ""}`}>
                 <TaskBox task={t} done={done} onClose={close} />
                 <span className={`grow task-title ${t.priority === "high" ? "high" : ""}`}>{t.title}</span>
-                {t.due_date && dueTag(t.due_date, d.day)}
+                {t.due_date && dueTag(t, d.day)}
               </li>
             );
           })}

@@ -2102,7 +2102,8 @@ const shortDay = (day) => {
   return `${d} ${MONTHS[m - 1].slice(0, 3)}`;
 };
 
-// Настройка повтора — как на сервере (repeat.ts): старые строки и JSON.
+// Настройка повтора — как на сервере (repeat.ts): старые строки и JSON. В JSON может лежать и шаблон серии (tpl, его from —
+// начало сетки дат), если первое занятие правили отдельно.
 function specOf(e) {
   const r = e?.repeat;
   if (!r) return null;
@@ -2169,7 +2170,7 @@ function openPlanMenu(e, li, x, y) {
   const item = (act, text) => `<button type="button" data-act="${act}">${text}</button>`;
   const menu = document.createElement("div");
   menu.className = "pl-menu";
-  menu.innerHTML = item("repeat", spec ? `🔁 Повтор <span>${esc(howOften(spec, head.date_iso))}</span>` : "🔁 Повторять…")
+  menu.innerHTML = item("repeat", spec ? `🔁 Повтор <span>${esc(howOften(spec, spec.tpl?.from ?? head.date_iso))}</span>` : "🔁 Повторять…")
     + `<hr>`
     + (e.status === "active" || !e.status ? item("time", e.time ? "🕒 Изменить время" : "🕒 Задать время") : "")
     + ((e.status === "active" || !e.status) && e.time ? item("notime", "⌀ Убрать время") : "")

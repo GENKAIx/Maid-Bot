@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 
 // «Настройки → Виджет» (screens/Widget.tsx): 27.11.2026 раздел переложен по дизайну v2 — каждая настройка виджета
@@ -44,7 +45,9 @@ test("копия виджета на сайте — те же цвета, раз
   assert.deepEqual(WIDGET_ACCENT, acc, "цвета — как ACCENTS в widget.js");
   assert.deepEqual(MAID_W, obj(/const MAID_W = (\{[^}]*\});/), "ширина горничной — как MAID_W");
   assert.deepEqual(TEXT_ZOOM, obj(/const TEXT_ZOOM = (\{[^}]*\});/), "размер текста — как TEXT_ZOOM");
-  assert.match(widget, /const TYPE_CPS = \{ slow: 22, normal: 35, fast: 60 \};/);
+  // Скорость печати — в облачке (bubble.js): ищем по склейке частей бывшего widget.js (desktop/test/helpers/widget-src.cjs).
+  const { widgetSrc } = createRequire(import.meta.url)("../../desktop/test/helpers/widget-src.cjs") as { widgetSrc: () => string };
+  assert.match(widgetSrc(), /const TYPE_CPS = \{ slow: 22, normal: 35, fast: 60 \};/);
   assert.match(src, /const TYPE_CPS = \{ slow: 22, normal: 35, fast: 60 \};/, "скорость печати — как у виджета");
   // Панель 324 px с полями 12/14 и скруглением 16, облачко не шире 270 px, горничная выглядывает на 26 px — как в style.css.
   assert.match(css, /\.w \{\n[^}]*width: 324px;[^}]*border-radius: 16px; padding: 12px 14px;/);

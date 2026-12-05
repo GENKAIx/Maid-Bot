@@ -8,12 +8,15 @@
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { FEATURE_GROUPS, FEATURES, FEATURE_IDS } from "../../server/src/feature-list.ts";
 import { ALBUM_CARDS } from "../../web/src/album.ts";
 import { NAV_TABS } from "../../web/src/nav.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+// Бывший widget.js — он сам и вынесенные из него файлы (облачко — bubble.js…), склеенные по порядку widget.html.
+const { widgetSrc } = createRequire(import.meta.url)("../../desktop/test/helpers/widget-src.cjs") as { widgetSrc: () => string };
 export const REGISTRY_FILE = join(ROOT, "web", "src", "registry.gen.ts");
 
 // Окна программы на ПК (desktop/src/main.js, loadFile(page("…"))): название и фича, по которой его считают (этап 3).
@@ -115,8 +118,8 @@ function effects() {
     if (!SKIES[id]) throw new Error(`реестр: у неба «${id}» нет описания — допиши SKIES в tools/registry/make_registry.ts`);
     return { id, text: SKIES[id] };
   });
-  // Походка букв: эмоции → шесть походок (TYPE_GAIT в widget.js), анимация и ключевые кадры — из style.css, как есть.
-  const widget = read("desktop", "renderer", "widget.js"), css = read("desktop", "renderer", "style.css");
+  // Походка букв: эмоции → шесть походок (TYPE_GAIT в bubble.js), анимация и ключевые кадры — из style.css, как есть.
+  const widget = widgetSrc(), css = read("desktop", "renderer", "style.css");
   const gaits: Record<string, string[]> = {};
   for (const [, e, g] of block(widget, "const TYPE_GAIT = {", "};").matchAll(/(\w+): "(\w+)"/g)) (gaits[g] ??= []).push(e);
   const gait = Object.entries(gaits).map(([id, emotions]) => {

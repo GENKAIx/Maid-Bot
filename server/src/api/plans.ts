@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { TRASH_DAYS } from "../pipeline.ts";
-import { RepeatSpec, habitScheduleOf, setRepeat, specOf } from "../repeat.ts";
-import { planEventReminders } from "../scheduler.ts";
+import { RepeatSpec, habitScheduleOf, hasTemplate, headSpec, seriesTemplate, setRepeat, withTemplate } from "../repeat.ts";
+import { REMIND_MAX_MIN, planEventReminders, remindText } from "../scheduler.ts";
+import type { EventRow, Store, User } from "../db.ts";
 import { addDays, isTime } from "../time.ts";
 import { HttpError, readJson, parseBody, Day, norm } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
@@ -60,6 +61,27 @@ export async function trashRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   return NEXT;
 }
 
+/** Своё напоминание плана (events.remind, лист плана на сайте): '' — по общей настройке, «off» — не напоминать, иначе как
+ *  users.event_reminders — «day» и минуты до начала (не больше недели) через запятую; хранится по порядку (remindText). */
+const Remind = z.string().max(100).transform((v, ctx) => {
+  const t = v.trim();
+  if (!t) return "";
+  if (t !== "off" && !t.split(",").every((x) => x.trim() === "day" || (/^\d+$/.test(x.trim()) && Number(x.trim()) <= REMIND_MAX_MIN))) {
+    ctx.addIssue({ code: "custom", message: "напоминание: day, минуты до начала (до недели) или off" });
+    return z.NEVER;
+  }
+  return remindText(t);
+});
+
+/** Серия плана (решение 66): первый план и его копии. null — план не повторяется (повтор сняли или его не было). */
+async function seriesOf(store: Store, u: User, e: EventRow): Promise<{ head: EventRow; all: EventRow[] } | null> {
+  const id = e.series ?? (e.repeat ? e.id : null);
+  if (id === null) return null;
+  const head = id === e.id ? e : await store.event(id);
+  if (!head || head.user_id !== u.id || !headSpec(head)) return null;
+  return { head, all: (await store.allEvents(u.id)).filter((x) => x.id === id || x.series === id) };
+}
+
 /** Планы и задачи: список, новые, порядок, правка, превращения, копии, повтор, «Сделать привычкой». */
 export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
@@ -76,10 +98,13 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     return { ...(await store.task(id)), undo };
   }
   // Новый план кнопкой «+ план на день» в панели планов виджета: название как есть, день, время (если задали). Отменяется («↩ Отменить»).
+  // Лист плана на сайте (решение 66) задаёт сразу и повтор (repeat, как POST /api/events/:id/repeat), и своё напоминание (remind):
+  // «Отменить» убирает и план, и все копии его серии.
   if (m === "POST" && p === "/api/events") {
     const Time = z.string().refine(isTime, "время ЧЧ:ММ");
     const b = parseBody(z.object({
       title: z.string().trim().min(1).max(200), date: Day.optional(), time: Time.nullable().optional(), end_time: Time.nullable().optional(),
+      repeat: RepeatSpec.nullable().optional(), remind: Remind.optional(),
     }), await readJson(req));
     if (b.end_time && !b.time) throw new HttpError(400, "end_time — только вместе с time");
     if (b.time && b.end_time && b.end_time <= b.time) throw new HttpError(400, "конец раньше начала");
@@ -87,10 +112,14 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const undo = await pipeline.manual(u, `＋ ${b.title}`, async (log) => {
       id = await store.addEvent({
         user_id: u.id, title: b.title, date_iso: b.date ?? today, time: b.time ?? null, end_time: b.time ? b.end_time ?? null : null,
-        details: "", domain: "life", message_id: null,
+        details: "", domain: "life", message_id: null, remind: b.remind ?? "",
       });
       await log("events", id, { status: "deleted" });
       await planEventReminders(store, u, (await store.event(id))!, new Date());
+      if (b.repeat) {
+        await setRepeat(store, u, (await store.event(id))!, b.repeat, today);
+        for (const x of await store.allEvents(u.id)) if (x.series === id) await log("events", x.id, { status: "deleted" });
+      }
     });
     return { ...(await store.event(id))!, undo };
   }
@@ -189,6 +218,20 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // План (событие): состоялся / отменён / снова в планах — из списка планов виджета; date — перенос на день (перетащили на день в полосе);
   // time и end_time — сдвиг по времени (потянули время на карточке), end_time: null — без конца; time: null — убрать время (и конец).
   const ev = p.match(/^\/api\/events\/(\d+)$/);
+  // Один план для листа на сайте (решение 66): сам план, его повтор (spec первого плана серии, null — не повторяется) и сколько
+  // занятий серии ещё впереди (active с сегодняшнего дня) — «Вся серия» правит и удаляет именно их.
+  if (m === "GET" && ev) {
+    const e = await store.event(Number(ev[1]));
+    if (!e || e.user_id !== u.id || e.status === "purged") throw new HttpError(404, "нет плана");
+    const s = await seriesOf(store, u, e);
+    return {
+      ...e,
+      // start — начало сетки дат серии (шаблон, repeat.ts): от него лист считает, сколько раз серии осталось с этого занятия.
+      head: s ? { id: s.head.id, date_iso: s.head.date_iso, status: s.head.status, start: seriesTemplate(s.head).from } : null,
+      spec: s ? headSpec(s.head) : null,
+      ahead: s ? s.all.filter((x) => x.status === "active" && x.date_iso >= today).length : 0,
+    };
+  }
   if (m === "POST" && ev) {
     const Time = z.string().refine(isTime, "время ЧЧ:ММ");
     const b = parseBody(z.object({
@@ -197,11 +240,13 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       time: Time.nullable().optional(),
       end_time: Time.nullable().optional(),
       title: z.string().trim().min(1).max(200).optional(),
+      // Своё напоминание этого занятия (лист плана на сайте, решение 66): '' — по общей настройке.
+      remind: Remind.optional(),
       // Лист плана на сайте (Д-15): правит только то, что ещё в планах. Убрали или отметили где-то ещё, пока лист был открыт, —
       // 409, старая копия не переписывает отметку и не правит план в корзине.
       if_active: z.literal(true).optional(),
     }), await readJson(req));
-    if (!b.status && !b.date && b.time === undefined && !b.title) throw new HttpError(400, "нужно status, date, time или title");
+    if (!b.status && !b.date && b.time === undefined && !b.title && b.remind === undefined) throw new HttpError(400, "нужно status, date, time, title или remind");
     if (b.end_time !== undefined && !b.time) throw new HttpError(400, "end_time — только вместе с time");
     if (b.time && b.end_time && b.end_time <= b.time) throw new HttpError(400, "конец раньше начала");
     const e = await store.event(Number(ev[1]));
@@ -215,9 +260,17 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const what = b.status === "done" ? "✓" : b.status === "cancelled" ? "✕" : b.status || b.title ? "✎" : "↪";
     const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
       // if_status — какой статус поставила эта правка: «Отменить» вернёт прежний, только если план всё ещё в нём (pipeline undoOne).
-      await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, if_status: b.status ?? e.status });
+      await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, remind: e.remind ?? "", if_status: b.status ?? e.status });
+      // Первый план серии правят как одно занятие: с него раскладываются следующие копии (repeat.ts) — прежние поля
+      // замораживаются шаблоном серии, и копии, разложенные позже, остаются как были. В журнал не идёт: «Отменить» вернёт
+      // поля плана, а шаблон и так прежний.
+      if (e.repeat && !hasTemplate(e) && (b.title || b.date || b.time !== undefined || b.remind !== undefined)) {
+        const frozen = withTemplate(e);
+        if (frozen) await store.updateEvent(e.id, { repeat: frozen });
+      }
       await store.updateEvent(e.id, {
         ...(b.title ? { title: b.title } : {}),
+        ...(b.remind !== undefined ? { remind: b.remind } : {}),
         ...(b.status ? { status: b.status } : {}),
         ...(b.date ? { date_iso: b.date } : {}),
         ...(b.time ? { time: b.time, end_time: b.end_time ?? null } : {}),
@@ -237,10 +290,71 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const { repeat } = parseBody(z.object({ repeat: RepeatSpec.nullable() }), await readJson(req));
     const e = await store.event(Number(evRepeat[1]));
     if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
+    // Старая копия (виджет, лист сайта) по плану, который уже убрали или сделали задачей, — повтор не воскрешает серию (решение 66).
+    if (repeat && ["deleted", "cancelled", "tasked", "purged"].includes(e.status)) throw new HttpError(409, "план уже убран — вернуть его можно в «Корзине»");
     const r = await setRepeat(store, u, e, repeat, today);
     pipeline.changed(u);
     // Повтор без часа — почти привычка: виджет спросит «Сделать привычкой?» (кнопка → /habit ниже).
     return { ...r, habitOffer: !e.time && habitScheduleOf(repeat) !== null };
+  }
+
+  // «Вся серия» в листе плана на сайте (решение 66, 05.12.2026, как в календарях): правка или удаление всех занятий серии, что ещё
+  // впереди (active с сегодняшнего дня), и этого. Прошедшие и отмеченные остаются как были (история; первое занятие серии —
+  // тоже). Правка — название, время с концом, своё напоминание; они же идут в шаблон серии: с него раскладываются следующие
+  // копии (repeat.ts seriesTemplate). Первое занятие в прошлом или уже отмечено — правится только шаблон, само занятие как было.
+  // День — только у одного занятия (дни серии задаёт повтор). Удаление — занятия в корзину (status deleted, как при снятии
+  // повтора), повтор снимается: серия больше не раскладывается, старая кнопка «Состоялся» по её занятию — 409. «Отменить»
+  // возвращает всё, кроме того, что с тех пор убрали или отметили где-то ещё (if_status), и повтор — только если его с тех пор
+  // не меняли (if_repeat, pipeline undoOne): иначе старая кнопка снова запустила бы серию, которую сменили в другом месте.
+  const evSeries = p.match(/^\/api\/events\/(\d+)\/series$/);
+  if (m === "POST" && evSeries) {
+    const Time = z.string().refine(isTime, "время ЧЧ:ММ");
+    const b = parseBody(z.object({
+      status: z.literal("deleted").optional(),
+      title: z.string().trim().min(1).max(200).optional(),
+      time: Time.nullable().optional(),
+      end_time: Time.nullable().optional(),
+      remind: Remind.optional(),
+      if_active: z.literal(true).optional(),
+    }), await readJson(req));
+    if (!b.status && b.title === undefined && b.time === undefined && b.remind === undefined) throw new HttpError(400, "нужно status, title, time или remind");
+    if (b.status && (b.title !== undefined || b.time !== undefined || b.remind !== undefined)) throw new HttpError(400, "удаление — без правки");
+    if (b.end_time !== undefined && !b.time) throw new HttpError(400, "end_time — только вместе с time");
+    if (b.time && b.end_time && b.end_time <= b.time) throw new HttpError(400, "конец раньше начала");
+    const e = await store.event(Number(evSeries[1]));
+    if (!e || e.user_id !== u.id || e.status === "purged") throw new HttpError(404, "нет плана");
+    if (b.if_active && e.status !== "active") {
+      throw new HttpError(409, e.status === "done" ? "план уже отмечен: состоялся" : e.status === "tasked" ? "план уже стал задачей" : "план уже убран — вернуть его можно в «Корзине»");
+    }
+    const s = await seriesOf(store, u, e);
+    if (!s) throw new HttpError(409, "этот план уже не повторяется");
+    const targets = s.all.filter((x) => x.status === "active" && (x.date_iso >= today || x.id === e.id));
+    const fields = {
+      ...(b.title !== undefined ? { title: b.title } : {}),
+      ...(b.time ? { time: b.time, end_time: b.end_time ?? null } : {}),
+      ...(b.time === null ? { time: null, end_time: null } : {}),
+      ...(b.remind !== undefined ? { remind: b.remind } : {}),
+    };
+    const was = (x: EventRow) => ({ status: x.status, title: x.title, time: x.time, end_time: x.end_time, remind: x.remind ?? "" });
+    const headIn = targets.some((x) => x.id === s.head.id);
+    const undo = await pipeline.manual(u, `${b.status ? "🗑" : "✎"} ${s.head.title} — вся серия`, async (log) => {
+      for (const x of targets) {
+        await log("events", x.id, { ...was(x), if_status: b.status ?? x.status });
+        await store.updateEvent(x.id, b.status ? { status: b.status } : fields);
+        await store.cancelReminders("event", x.id);
+        const now = (await store.event(x.id))!;
+        if (now.status === "active") await planEventReminders(store, u, now, new Date());
+      }
+      // Шаблон серии (первый план): удаление снимает повтор; правка ставится в шаблон, если первое занятие не правилось выше
+      // (прошло или отмечено) или шаблон уже отдельный. Иначе первое занятие и есть шаблон — уже поправлено в цикле.
+      const head = (await store.event(s.head.id))!;
+      const repeat = b.status ? "" : !headIn || hasTemplate(head) ? withTemplate(head, fields) : null;
+      if (repeat !== null && repeat !== head.repeat) {
+        await log("events", head.id, { repeat: head.repeat, if_repeat: repeat });
+        await store.updateEvent(head.id, { repeat });
+      }
+    });
+    return { ...(await store.event(e.id))!, changed: targets.length, undo };
   }
 
   // «Сделать привычкой» (03.12.2026): серия плана без часа становится привычкой с теми же днями (habitDaysOf), сама серия
@@ -251,12 +365,13 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const e = await store.event(Number(evHabit[1]));
     if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
     const head = e.series != null ? await store.event(e.series) : e;
-    const spec = head ? specOf(head.repeat, head.date_iso) : null;
+    const spec = head ? headSpec(head) : null;
     const sch = habitScheduleOf(spec);
     if (!head || !sch || head.status === "deleted") throw new HttpError(409, "этот план уже не повторяется по дням недели");
     const start = head.date_iso > today ? head.date_iso : today;
     // Цикл «каждые N дней» — от первого занятия серии: те же дни, что были у плана.
-    const row = { title: head.title, days: sch.days, times: "[]", start_date: start, end_date: spec?.until ?? null, per_day: 1, every: sch.every, every_from: sch.every > 1 ? head.date_iso : null };
+    const t = seriesTemplate(head);
+    const row = { title: t.title, days: sch.days, times: "[]", start_date: start, end_date: spec?.until ?? null, per_day: 1, every: sch.every, every_from: sch.every > 1 ? t.from : null };
     const id = await store.addHabit({ user_id: u.id, ...row, message_id: null });
     // Прошедшие занятия серии остаются как были (история); с сегодняшнего — убираются, повтор снимается.
     let removed = 0;
@@ -280,7 +395,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
     const same = (await store.eventsBetween(u.id, date, date)).find((x) => x.title === e.title && x.time === e.time);
     if (same) return { ...same, duplicate: true };
-    const id = await store.addEvent({ user_id: u.id, title: e.title, date_iso: date, time: e.time, end_time: e.end_time, details: e.details, domain: e.domain, message_id: null });
+    const id = await store.addEvent({ user_id: u.id, title: e.title, date_iso: date, time: e.time, end_time: e.end_time, details: e.details, domain: e.domain, message_id: null, remind: e.remind ?? "" });
     const made = (await store.event(id))!;
     await planEventReminders(store, u, made, new Date());
     pipeline.changed(u);

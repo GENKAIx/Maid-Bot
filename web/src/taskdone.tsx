@@ -8,7 +8,7 @@ import type { TaskRow } from "./types";
 // «Отменить» на 8 секунд (POST /api/undo с номером из ответа), при сбое отметка снимается и видна причина.
 
 /** Порядок задач и «просыпается за 7 дней» — в taskorder.ts (без React, сверка с виджетом — web/test/same-rules.test.ts). */
-export { TASK_WAKE, taskListOrder } from "./taskorder";
+export { TASK_WAKE, daysFrom, taskDueText, taskListOrder } from "./taskorder";
 
 /** tasks — открытые задачи экрана. closing — отмеченные, пока сервер не прислал список без них. */
 export function useTaskDone(tasks: TaskRow[], onChanged: () => void) {

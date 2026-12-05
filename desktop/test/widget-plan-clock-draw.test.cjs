@@ -23,7 +23,9 @@ const declares = (name) => order.filter((f) => new RegExp(`^(?:async\\s+)?functi
 check(JSON.stringify(declares("drawClock")) === JSON.stringify(["widget.js"]), `drawClock объявлена в: ${declares("drawClock")}`);
 check(JSON.stringify(declares("planClockDraw")) === JSON.stringify(["clock.js"]), `planClockDraw объявлена в: ${declares("planClockDraw")}`);
 check(!/\bdrawClock\b/.test(clock), "clock.js всё ещё зовёт drawClock (часы шапки) вместо ленты");
-for (const f of order.filter((x) => x !== "widget.js")) check(!/\bdrawClock\(/.test(read(f)), `${f} зовёт drawClock — это часы шапки, не лента`);
+// Часы шапки зовут только widget.js и render — перерисовка панели, она же шапка (panel.js, вынесена из widget.js).
+for (const f of order.filter((x) => x !== "widget.js" && x !== "panel.js")) check(!/\bdrawClock\(/.test(read(f)), `${f} зовёт drawClock — это часы шапки, не лента`);
+check((read("panel.js").match(/\bdrawClock\(/g) ?? []).length === 1 && /\nfunction render\(\) \{[^]*?\n  drawClock\(now\);/.test(read("panel.js")), "panel.js зовёт drawClock не только из render");
 
 // Исполнение: clock.js раньше widget.js, как в widget.html.
 check(order.indexOf("clock.js") < order.indexOf("settings.js") && order.indexOf("settings.js") < order.indexOf("widget.js"), "порядок clock.js → settings.js → widget.js");

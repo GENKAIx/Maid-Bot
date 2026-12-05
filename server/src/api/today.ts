@@ -9,6 +9,7 @@ import { addDays, dayKey, zonedToUtc } from "../time.ts";
 import { moveToTomorrow, weatherFor } from "../weather.ts";
 import { addressWord, askNext, askOf, wakeAt, wakeMinOf } from "../you.ts";
 import { rinaPublic, rinaTag } from "../rina.ts";
+import { TASK_WAKE, rankTasks } from "../taskorder.ts";
 import { HttpError, readJson, parseBody } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 
@@ -74,7 +75,11 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     gone_fresh: await store.eventsClosedSince(u.id, today, new Date(now.getTime() - FAR_FRESH_MS).toISOString()),
     // Отмеченные сделанными за 15 минут (в чате, в Telegram, с телефона): виджет ПК ставит им галочку на их дне.
     done_fresh: await store.eventsClosedSince(u.id, today, new Date(now.getTime() - FAR_FRESH_MS).toISOString(), ["done"]),
-    tasks: await store.openTasks(u.id),
+    // Открытые задачи с готовым местом в списке (rank) и подписями (due_text «вчера»/«пт»/«12 нояб», wake_text «через 7 дней»),
+    // посчитанными по дню человека (taskorder.ts, К-05 шаг 2): сайт и виджет ставят их так; свои правила — только без этих полей.
+    tasks: rankTasks(await store.openTasks(u.id), today),
+    // «Просыпается за N дней» (решение 57): задача со сроком дальше — в списке не видна, пока срок не подойдёт.
+    task_wake: TASK_WAKE,
     // Привычки не своего дня с ближайшим днём (решение 58): виджет ставит их внизу «Привычек» бледными.
     habits_later: await habitsLater(store, u, today, active),
     // Сколько заметок «на потом» ждёт на каждой полке: подсказки над строкой чата виджета ПК (desktop hints.js).

@@ -5,6 +5,9 @@
 // позже. Проверка — renderer-globals.test.cjs: новая обратная зависимость роняет тест; ушедшая — тоже, пока её не вычеркнут.
 // Ключ: «страница файл → более поздний файл», значение — имена.
 const BACK = {
+  "widget.html amend.js → bubble.js": [
+    "bubbleCard", "hideBubble", "planRows", "stopType", "typeTimers",
+  ],
   "widget.html amend.js → chat.js": [
     "HIST_KEY", "HIST_MAX", "chatLog", "clashButtons", "drawHistory", "errText", "pumping",
   ],
@@ -18,13 +21,22 @@ const BACK = {
     "play",
   ],
   "widget.html amend.js → widget.js": [
-    "EMOTION_MOOD", "bubbleCard", "hideBubble", "planRows", "react", "sectionOf", "setState", "stopType", "typeTimers",
+    "EMOTION_MOOD", "react", "sectionOf", "setState",
+  ],
+  "widget.html bubble.js → tails.js": [
+    "tailsSettled",
+  ],
+  "widget.html bubble.js → widget.js": [
+    "EMOTION_MOOD", "FORGET", "KIND", "listy", "moodTimer", "react", "sectionOf", "settle",
   ],
   "widget.html bubblefx.js → rinaset.js": [
     "reactEv",
   ],
-  "widget.html bubbleview.js → widget.js": [
+  "widget.html bubbleview.js → panel.js": [
     "minutesUntil", "planHeat",
+  ],
+  "widget.html chat.js → bubble.js": [
+    "afterTyping", "hideBubble", "openForMessage", "say",
   ],
   "widget.html chat.js → hints.js": [
     "syncHints",
@@ -35,8 +47,14 @@ const BACK = {
   "widget.html chat.js → mic.js": [
     "toggleMic",
   ],
+  "widget.html chat.js → panel.js": [
+    "render",
+  ],
   "widget.html chat.js → widget.js": [
-    "KIND", "afterTyping", "hideBubble", "openForMessage", "render", "say", "sectionOf", "setState",
+    "KIND", "sectionOf", "setState",
+  ],
+  "widget.html clock.js → bubble.js": [
+    "say",
   ],
   "widget.html clock.js → chat.js": [
     "errText",
@@ -50,8 +68,11 @@ const BACK = {
   "widget.html clock.js → load.js": [
     "load",
   ],
+  "widget.html clock.js → panel.js": [
+    "render",
+  ],
   "widget.html clock.js → widget.js": [
-    "react", "render", "say",
+    "react",
   ],
   "widget.html clock.js → xp.js": [
     "xpGain", "xpSent", "xpTake", "xpUndo",
@@ -59,23 +80,32 @@ const BACK = {
   "widget.html course.js → habitparty.js": [
     "hpCourseSalute",
   ],
-  "widget.html failq.js → widget.js": [
+  "widget.html failq.js → bubble.js": [
     "hideBubble", "say",
   ],
   "widget.html fold.js → beside.js": [
     "besideRun",
   ],
-  "widget.html fold.js → widget.js": [
+  "widget.html fold.js → bubble.js": [
     "hideBubble",
+  ],
+  "widget.html fun.js → bubble.js": [
+    "say",
   ],
   "widget.html fun.js → nap.js": [
     "afterBedtime", "napWokeAt", "napping",
+  ],
+  "widget.html fun.js → panel.js": [
+    "render",
   ],
   "widget.html fun.js → sound.js": [
     "play",
   ],
   "widget.html fun.js → widget.js": [
-    "react", "render", "say", "settle",
+    "react", "settle",
+  ],
+  "widget.html habitmark.js → bubble.js": [
+    "answeredInList", "say", "stopType", "typing",
   ],
   "widget.html habitmark.js → chat.js": [
     "errText",
@@ -86,17 +116,23 @@ const BACK = {
   "widget.html habitmark.js → load.js": [
     "load", "loadSeq",
   ],
+  "widget.html habitmark.js → panel.js": [
+    "minutesUntil", "render",
+  ],
   "widget.html habitmark.js → rowfx.js": [
     "habitDoneAt",
   ],
   "widget.html habitmark.js → widget.js": [
-    "MONTH_SHORT", "answeredInList", "minutesUntil", "render", "say", "stopType", "typing",
+    "MONTH_SHORT",
+  ],
+  "widget.html habitparty.js → bubble.js": [
+    "say",
   ],
   "widget.html habitparty.js → nap.js": [
     "napping",
   ],
-  "widget.html habitparty.js → widget.js": [
-    "say",
+  "widget.html inbox.js → bubble.js": [
+    "hideBubble", "say",
   ],
   "widget.html inbox.js → fold.js": [
     "fitBubble", "placeBubble",
@@ -107,8 +143,8 @@ const BACK = {
   "widget.html inbox.js → tails.js": [
     "askTail",
   ],
-  "widget.html inbox.js → widget.js": [
-    "hideBubble", "say",
+  "widget.html leftpanel.js → bubble.js": [
+    "say",
   ],
   "widget.html leftpanel.js → chat.js": [
     "errText",
@@ -122,14 +158,17 @@ const BACK = {
   "widget.html leftpanel.js → sound.js": [
     "play",
   ],
-  "widget.html leftpanel.js → widget.js": [
-    "say",
-  ],
   "widget.html lines.js → fun.js": [
     "dayMood",
   ],
+  "widget.html load.js → bubble.js": [
+    "say",
+  ],
   "widget.html load.js → mini.js": [
     "fitMiniSub",
+  ],
+  "widget.html load.js → panel.js": [
+    "render",
   ],
   "widget.html load.js → settings.js": [
     "testGo",
@@ -138,16 +177,25 @@ const BACK = {
     "applyTaskPos",
   ],
   "widget.html load.js → widget.js": [
-    "dayPoll", "pollResume", "render", "say", "settle",
+    "dayPoll", "pollResume", "settle",
   ],
   "widget.html maidlook.js → widget.js": [
     "MOODS", "faceShow", "faceWarmEarly",
   ],
-  "widget.html mic.js → widget.js": [
+  "widget.html mic.js → bubble.js": [
     "say",
   ],
+  "widget.html mini.js → bubble.js": [
+    "say",
+  ],
+  "widget.html mini.js → panel.js": [
+    "ackKey", "minutesUntil", "planAcks", "render",
+  ],
   "widget.html mini.js → widget.js": [
-    "ackKey", "minutesUntil", "overdue", "planAcks", "render", "say",
+    "overdue",
+  ],
+  "widget.html movepick.js → bubble.js": [
+    "hideBubble", "say",
   ],
   "widget.html movepick.js → chat.js": [
     "errText",
@@ -158,7 +206,7 @@ const BACK = {
   "widget.html movepick.js → sound.js": [
     "play",
   ],
-  "widget.html movepick.js → widget.js": [
+  "widget.html nap.js → bubble.js": [
     "hideBubble", "say",
   ],
   "widget.html nap.js → bubbleview.js": [
@@ -171,7 +219,10 @@ const BACK = {
     "plansTodayShow", "poraHero", "sayNotice",
   ],
   "widget.html nap.js → widget.js": [
-    "hideBubble", "pollKick", "say", "setState",
+    "pollKick", "setState",
+  ],
+  "widget.html notices.js → bubble.js": [
+    "say",
   ],
   "widget.html notices.js → bubbleview.js": [
     "noticeLabel",
@@ -179,14 +230,21 @@ const BACK = {
   "widget.html notices.js → failq.js": [
     "failFlush",
   ],
+  "widget.html notices.js → panel.js": [
+    "ackStarted", "minutesUntil", "quench",
+  ],
   "widget.html notices.js → widget.js": [
-    "ackStarted", "lastNotice", "minutesUntil", "quench", "say",
+    "lastNotice",
+  ],
+  "widget.html panel.js → widget.js": [
+    "MONTH_SHORT", "TASKS_STEP", "asleep", "drawClock", "dueTag", "dueWhen", "notePlanWakes", "noteWakes", "planTag",
+    "planWokeAt", "planWokeFresh", "soonPlans", "taskSort", "wokeAt", "wokeFresh",
+  ],
+  "widget.html propose.js → bubble.js": [
+    "hideBubble", "say",
   ],
   "widget.html propose.js → chat.js": [
     "errText",
-  ],
-  "widget.html propose.js → widget.js": [
-    "hideBubble", "say",
   ],
   "widget.html rinaset.js → sound.js": [
     "play",
@@ -194,17 +252,26 @@ const BACK = {
   "widget.html rinaset.js → widget.js": [
     "react",
   ],
+  "widget.html rowleave.js → bubble.js": [
+    "say",
+  ],
   "widget.html rowleave.js → load.js": [
     "load",
+  ],
+  "widget.html rowleave.js → panel.js": [
+    "render",
   ],
   "widget.html rowleave.js → taskdrag.js": [
     "taskDrag",
   ],
-  "widget.html rowleave.js → widget.js": [
-    "render", "say",
+  "widget.html settings.js → bubble.js": [
+    "say",
+  ],
+  "widget.html settings.js → panel.js": [
+    "render",
   ],
   "widget.html settings.js → widget.js": [
-    "ACCENTS", "MAID_W", "TEXT_ZOOM", "dialOff", "render", "say",
+    "ACCENTS", "MAID_W", "TEXT_ZOOM", "dialOff",
   ],
   "widget.html sleepask.js → chat.js": [
     "errText",
@@ -212,11 +279,20 @@ const BACK = {
   "widget.html sleepask.js → sound.js": [
     "play",
   ],
-  "widget.html sound.js → widget.js": [
+  "widget.html sound.js → bubble.js": [
     "typeBlip",
   ],
+  "widget.html taskdrag.js → bubble.js": [
+    "say",
+  ],
+  "widget.html taskdrag.js → panel.js": [
+    "render",
+  ],
   "widget.html taskdrag.js → widget.js": [
-    "render", "say", "taskDayTimer",
+    "taskDayTimer",
+  ],
+  "widget.html taskref.js → bubble.js": [
+    "hideBubble",
   ],
   "widget.html taskref.js → chat.js": [
     "toggleHistory",
@@ -224,29 +300,29 @@ const BACK = {
   "widget.html taskref.js → fold.js": [
     "foldAnimated",
   ],
+  "widget.html taskref.js → panel.js": [
+    "render",
+  ],
   "widget.html taskref.js → rowleave.js": [
     "shownTaskIds",
   ],
-  "widget.html taskref.js → widget.js": [
-    "hideBubble", "render",
+  "widget.html weather.js → bubble.js": [
+    "say",
   ],
   "widget.html weather.js → nap.js": [
     "daySleep", "napping",
   ],
   "widget.html weather.js → widget.js": [
-    "MOODS", "say",
-  ],
-  "widget.html widget.js → tails.js": [
-    "tailsSettled",
+    "MOODS",
   ],
   "widget.html wordfx.js → fold.js": [
     "fitBubble",
   ],
+  "widget.html xp.js → bubble.js": [
+    "say",
+  ],
   "widget.html xp.js → rowleave.js": [
     "leavingRows",
-  ],
-  "widget.html xp.js → widget.js": [
-    "say",
   ],
 };
 

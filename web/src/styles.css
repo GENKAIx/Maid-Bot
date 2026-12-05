@@ -2114,6 +2114,15 @@ button.week-event:active, .plan-open:active { transform: none; }
 .plan-open { display: flex; gap: inherit; align-items: baseline; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: none; text-align: left; }
 .plan-open:hover { background: var(--panel-2); }
 .pe-del { margin-right: auto; }
+/* Повтор, напоминание и «Только это занятие / Вся серия» в листе плана (решение 66): быстрые дни — тихие ссылки под чипами,
+   вопрос встаёт на место кнопок листа, ответы — в ряд (на телефоне — столбиком, во всю ширину). */
+.pe-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.pe-quick .ghost { padding: 2px 8px; font-size: 13px; color: var(--muted); }
+.pe-until { width: auto; }
+.pe-ask { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px; border-radius: 12px; background: var(--panel-2); }
+.pe-ask-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pe-ask-acts button { min-height: 40px; }
+@media (max-width: 760px) { .pe-ask-acts { flex-direction: column; } .pe-ask-acts button { min-height: 44px; } }
 @media (pointer: coarse) { .week-add { min-width: 44px; min-height: 44px; } }
 
 /* Связь и сбой экрана (ревью Н-44, Д-14; docs/ДИЗАЙН.md 4.6). Пометка «Нет связи · данные на ЧЧ:ММ» — над экраном, янтарная
