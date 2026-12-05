@@ -295,12 +295,11 @@ button.link.forever:hover { color: var(--bad-ink); text-decoration: none; }
   .habit-list li, .notes-list li { min-height: 44px; }
   button.box { position: relative; }
   button.box::after { content: ""; position: absolute; inset: -13px; }
-  /* Так же кружок привычки (18 px), «Готово» в заметках (20 px), «?» в «Персонализации» и крестик картинки в строке ввода (20 px), шаг дня в «Обзоре → Компьютер»
-     (32 px), ссылки «Все», «Месяц», «и ещё N» (20 px) и сегменты периода (29 px): значок прежний, зона — 44 px (ревью Д-22). */
-  .habit-list .dot, .check, .you-q > button, .pc-step, .side-head .link, .segment button { position: relative; }
+  /* Так же кружок привычки (18 px), «Готово» в заметках (20 px), «?» в «Персонализации» и крестик картинки в строке ввода (20 px),
+     ссылки «Все», «Месяц», «и ещё N» (20 px) и сегменты периода (29 px): значок прежний, зона — 44 px (ревью Д-22). */
+  .habit-list .dot, .check, .you-q > button, .side-head .link, .segment button { position: relative; }
   .habit-list .dot::after { content: ""; position: absolute; inset: -13px; }
   .check::after, .you-q > button::after, .composer .pic button::after { content: ""; position: absolute; inset: -12px; }
-  .pc-step::after { content: ""; position: absolute; inset: -6px; }
   .side-head .link::after { content: ""; position: absolute; inset: -12px -6px; }
   .task-more { min-height: 44px; margin-top: 0; }
   .segment button::after { content: ""; position: absolute; inset: -8px 0; }
@@ -1025,8 +1024,8 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .day-goal { display: block; height: 8px; border-radius: 99px; background: var(--ring-bg); overflow: hidden; }
 .day-goal i { display: block; height: 100%; border-radius: 99px; animation: growX .6s ease both; transform-origin: left; }
 @media (prefers-reduced-motion: reduce) { .day-pie .pie-arc { animation: none; } }
-/* «Компьютер и игры» (screens/PcCard.tsx, 01.12.2026): кольцо суток по видам и сводка, полоса выбранного столбика, столбики
-   со шкалой в сутки, списки по видам 2×2 с выбором вида. Подсказки по наведению нет — цифры столбика в .pc-pick. */
+/* «Компьютер и игры» (screens/PcCard.tsx, 01.12.2026): роза или кольцо суток и сводка, столбики со шкалой в сутки, списки
+   по видам 2×2 с выбором вида. Подсказки по наведению нет — цифры выбранного столбика в сводке (.pc-sum; с 05.12.2026). */
 .pc-top { display: flex; align-items: center; gap: 22px; }
 .pc-ring { width: 168px; height: 168px; flex: none; display: block; }
 .pc-ring .pie-arc { animation: pieIn .6s ease both; }
@@ -1036,9 +1035,6 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .pc-rose-l { font-size: 8px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 .pc-rose-c { font-size: 8px; fill: var(--muted); }
 .pc-nohours { margin: 0; max-width: 220px; text-align: center; }
-.pc-hours { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 6px; max-width: 420px; }
-.pc-hours div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); }
-.pc-hours b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .pc-sum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .pc-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 .pc-total b { font-size: 28px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -1049,17 +1045,7 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .pc-kinds li { display: grid; grid-template-columns: 10px 1fr auto 40px; gap: 9px; align-items: center; font-size: 14px; }
 .pc-kinds b { font-variant-numeric: tabular-nums; }
 .pc-kinds em { font-style: normal; color: var(--muted); text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
-.pc-pick { display: flex; align-items: center; gap: 6px; min-height: 58px; margin: 16px 0 8px; padding: 8px 10px; border-radius: 12px;
-  background: var(--panel-2); font-size: 13px; }
-.pc-pick.on { outline: 1.5px solid var(--hover-line); }
-.pc-pick-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.pc-pick-b > b { font-size: 14px; }
-.pc-pick-b > div { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); }
-.pc-pick-b > div span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.pc-pick-b > div b { color: var(--text); font-variant-numeric: tabular-nums; }
-.pc-pick .pc-dot { width: 8px; height: 8px; }
-.pc-step { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); color: var(--text); font-size: 16px; }
-.pc-bars { padding: 8px 0 22px; margin-bottom: 6px; }
+.pc-bars { padding: 8px 0 22px; margin: 20px 0 6px; }
 .pc-bars-area { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 160px; margin-left: 40px; }
 .pc-grid, .pc-avg { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--line); pointer-events: none; }
 .pc-grid span { position: absolute; right: 100%; margin-right: 6px; transform: translateY(-50%); color: var(--muted); font-size: 11px; white-space: nowrap; }

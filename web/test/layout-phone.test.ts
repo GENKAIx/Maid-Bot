@@ -44,7 +44,7 @@ test("Д-22: зона нажатия 44 px на телефоне, сами зн�
   assert.match(rule(".you-q > button"), /width: 20px; height: 20px;/);
   // Зона: значок + отступ псевдоэлемента с каждой стороны ≥ 44.
   const zones: [string, number, number][] = [
-    [".habit-list .dot::after", 18, 13], [".check::after", 20, 12], [".you-q > button::after", 20, 12], [".pc-step::after", 32, 6],
+    [".habit-list .dot::after", 18, 13], [".check::after", 20, 12], [".you-q > button::after", 20, 12],
   ];
   for (const [sel, size, pad] of zones) {
     assert.ok(phone.includes(sel), sel);
@@ -52,8 +52,7 @@ test("Д-22: зона нажатия 44 px на телефоне, сами зн�
   }
   assert.ok(phone.includes(".habit-list .dot::after { content: \"\"; position: absolute; inset: -13px; }"));
   assert.ok(phone.includes("inset: -12px; }"));
-  assert.ok(phone.includes(".pc-step::after { content: \"\"; position: absolute; inset: -6px; }"));
-  assert.ok(phone.includes(".habit-list .dot, .check, .you-q > button, .pc-step, .side-head .link, .segment button { position: relative; }"));
+  assert.ok(phone.includes(".habit-list .dot, .check, .you-q > button, .side-head .link, .segment button { position: relative; }"));
   assert.ok(phone.includes(".side-head .link::after { content: \"\"; position: absolute; inset: -12px -6px; }"), "«Все», «Месяц»: 20 + 24");
   assert.ok(phone.includes(".segment button::after { content: \"\"; position: absolute; inset: -8px 0; }"), "сегмент: 29 + 16");
   assert.ok(phone.includes(".task-more { min-height: 44px;"), "«и ещё N»");

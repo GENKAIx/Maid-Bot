@@ -140,5 +140,8 @@ export function hourStats(activity: Row[], days: string[], last: string, map: Ki
   return { n, days: [...withHours].sort(), h, busy, gameHour: n && h[g].game > 0 ? g : -1 };
 }
 
+/** Виды для сводки «Компьютера»: сверху тот, на который ушло больше времени; равные — в общем порядке KINDS (решение 71). */
+export const kindsByTime = (sums: KindSums): Kind[] => [...KINDS].sort((x, y) => sums[y] - sums[x]);
+
 /** «15:00–16:00» — час i. */
 export const hourSpan = (i: number) => `${String(i).padStart(2, "0")}:00–${String((i + 1) % 24).padStart(2, "0")}:00`;

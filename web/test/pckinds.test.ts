@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hourSpan, hourStats, kindOf, kindStats, looksLikeGame, parseKinds, setKind } from "../src/pckinds.ts";
+import { hourSpan, hourStats, kindOf, kindsByTime, kindStats, looksLikeGame, parseKinds, setKind } from "../src/pckinds.ts";
 
 // «Обзор → Компьютер» по видам (01.12.2026, решение 49): вид программы, выбор человека, суммы дня.
 
@@ -78,4 +78,9 @@ test("hourStats: часы по видам в среднем за дни с ча�
   // Нет часов вовсе — n 0, часов нет.
   const none = hourStats([row("2026-11-22", 3600, [["chrome", 3600]])], ["2026-11-22"], "2026-11-22", {});
   assert.deepEqual([none.n, none.busy, none.gameHour], [0, -1, -1]);
+});
+
+test("сводка: виды по убыванию времени, равные — в общем порядке", () => {
+  assert.deepEqual(kindsByTime({ work: 6540, other: 16020, fun: 1200, game: 13200, total: 36960 }), ["other", "game", "work", "fun"]);
+  assert.deepEqual(kindsByTime({ work: 0, other: 0, fun: 600, game: 0, total: 600 }), ["fun", "work", "other", "game"]);
 });

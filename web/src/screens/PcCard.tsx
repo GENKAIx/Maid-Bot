@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { get, post } from "../api";
 import { iconKey, prettyName } from "../appnames";
 import { Segment } from "../charts";
@@ -8,17 +8,19 @@ import { failNote } from "../notice";
 import { barLabels, DAY_SEC, statDays, type StatBucket } from "../pcday";
 import { editDeskList, hasList, inList, loadDeskPrefs, withName, withoutName, type DeskPrefsView } from "../pcskip";
 import {
-  hourSpan, hourStats, KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindStats, looksLikeGame, parseKinds, setKind, type Kind, type KindApp,
+  hourSpan, hourStats, KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindsByTime, kindStats, looksLikeGame, parseKinds, setKind, type Kind, type KindApp,
   type KindMap, type KindSums,
 } from "../pckinds";
 import type { ActivityRow } from "../types";
 
 // «Обзор → Компьютер» (01.12.2026, вариант З ревью docs/review/ревью-обзора-компьютер-2026-12-01.html, шаг 1 — на уже
 // собранных данных): кольцо суток по видам (работа, другое, развлечения, игры) и сводка; ниже — столбики со шкалой в целые
-// сутки: нажатый столбик выбран, его цифры — всегда в одной полосе над графиком, ‹ › листают, ✕ снимает выбор; кольцо,
-// сводка и списки показывают выбранный день. Списки — по видам, у строки выбор вида (users.app_kinds через /api/settings).
+// сутки: нажатый столбик выбран (ещё раз — снят; ← → — соседний, Esc — снять), роза или кольцо, сводка и списки показывают
+// выбранный день. Списки — по видам, у строки выбор вида (users.app_kinds через /api/settings).
 // С 01.12.2026 (шаги 2 и 3 ревью, программа на ПК 0.1.117): «Часы · Кольцо» — роза суток (24 сектора, длина — время за ПК в этом
-// часе, части по видам) и карточки «Чаще всего за ПК», «Игры обычно»; дни прежних версий программы — без часов, там кольцо.
+// часе, части по видам); дни прежних версий программы — без часов, там кольцо.
+// С 05.12.2026 (решение владельца): виды в сводке — по убыванию времени; полосы выбранного столбика, карточек «Чаще всего
+// за ПК», «Игры обычно» и подписи «Часы есть за N дн. из M» нет.
 // YouTube, Twitch и др. программа на ПК узнаёт по заголовку окна браузера и пишет отдельной строкой — вид «развлечения».
 // С 04.12.2026 (пачка 9 ревью, И-03): в том же выборе у строки — «не считать». Программа на ПК с этой минуты её не считает и новое
 // время не отправляет; уже посчитанные минуты остаются в обзоре с пометкой «не считается». Список — в учётной записи (pcskip.ts),
@@ -110,6 +112,8 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
     const i = withData.findIndex((x) => x.b.key === sel) + dir;
     if (i >= 0 && i < withData.length) setSel(withData[i].b.key);
   };
+  // Виды в сводке — сверху то, на что уходит больше всего времени (решение 71); равные — в общем порядке.
+  const byTime = kindsByTime(view.sums);
   const head = picked ? (picked.b.days.length === 1 ? dayWords(picked.b.key) : picked.b.title) : oneDay ? "За день" : view.n > 1 ? `${periodWord} в среднем` : "Пока один день";
 
   return (
@@ -123,55 +127,28 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
             ? <HourRose h={hours.h} center={hours.n === 1 ? dayWords(hours.days[0]).split(",")[0] : "в среднем"} />
             : <KindRing sums={view.sums} k={k} />}
           {mode === "hours" && hoursAll.n > 0 && !hours.n && <p className="muted small pc-nohours">В этот день часы ещё не писались — показано кольцо.</p>}
-          {showRose && hours.n < view.n && <p className="muted small pc-nohours">Часы есть за {hours.n} дн. из {view.n}: роза — по ним.</p>}
         </div>
         <div className="pc-sum">
           <div className="muted small">{head}</div>
           <div className="pc-total"><b>{dur(avg("total"))}</b><span>за ПК{perDay ? " в день" : ""} · {pct(avg("total"), DAY_SEC)}% суток</span></div>
           <div className="pc-share" aria-hidden="true">
-            {KINDS.filter((q) => view.sums[q] > 0).map((q) => <i key={q} style={{ width: `${pct(view.sums[q], view.sums.total)}%`, background: KIND_COLOR[q] }} />)}
+            {byTime.filter((q) => view.sums[q] > 0).map((q) => <i key={q} style={{ width: `${pct(view.sums[q], view.sums.total)}%`, background: KIND_COLOR[q] }} />)}
           </div>
           <ul className="pc-kinds">
-            {KINDS.map((q) => (
+            {byTime.map((q) => (
               <li key={q}><i className="pc-dot" style={{ background: KIND_COLOR[q] }} /><span>{KIND_TITLE[q]}</span><b>{dur(avg(q))}</b><em>{pct(view.sums[q], view.sums.total)}%</em></li>
             ))}
           </ul>
-          {hours.n > 0 && (
-            <div className="pc-hours">
-              <div><span className="muted small">Чаще всего за ПК</span><b>{hourSpan(hours.busy)}</b></div>
-              {hours.gameHour >= 0 && <div><span className="muted small">Игры обычно</span><b>{hourSpan(hours.gameHour)}</b></div>}
-            </div>
-          )}
         </div>
       </div>
       {!oneDay && (
-        <>
-          <div className={`pc-pick${picked ? " on" : ""}`} aria-live="polite">
-            {picked ? (
-              <>
-                <button type="button" className="pc-step" onClick={() => step(-1)} aria-label="Предыдущий">‹</button>
-                <div className="pc-pick-b">
-                  <b>{head}</b>
-                  <div>
-                    <span>за ПК <b>{dur(picked.v.total)}</b> · {pct(picked.v.total, DAY_SEC)}% суток{picked.b.days.length > 1 ? " в среднем" : ""}</span>
-                    {KINDS.filter((q) => picked.v[q] > 0).map((q) => (
-                      <span key={q}><i className="pc-dot" style={{ background: KIND_COLOR[q] }} />{KIND_TITLE[q].toLowerCase()} <b>{dur(picked.v[q])}</b></span>
-                    ))}
-                  </div>
-                </div>
-                <button type="button" className="pc-step" onClick={() => step(1)} aria-label="Следующий">›</button>
-                <button type="button" className="pc-step" onClick={() => setSel(null)} aria-label="Снять выбор">✕</button>
-              </>
-            ) : <span className="muted">Нажмите на столбик — здесь появятся его цифры, а кольцо и списки покажут этот {bs[0]?.days.length > 1 ? "период" : "день"}.</span>}
-          </div>
-          <DayBars bars={bars} sel={picked ? sel : null} onPick={(key) => setSel(sel === key ? null : key)} />
-        </>
+        <DayBars bars={bars} sel={picked ? sel : null} onPick={(key) => setSel(sel === key ? null : key)} onStep={step} onClear={() => setSel(null)} />
       )}
       <div className="pc-lists">
         {KINDS.map((q) => <KindList key={q} kind={q} apps={view.apps.filter((a) => a.kind === q)} k={k} icons={icons} onKind={choose}
           skip={skipOn ? skipList : null} onSkip={(a, on) => void setSkip(a, on)} />)}
       </div>
-      <p className="muted small pc-foot">{picked ? "Списки — за выбранный столбик." : perDay ? "Списки — в среднем за день." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.{hoursAll.n ? "" : " Часы суток программа на ПК пишет с версии 0.1.117."}</p>
+      <p className="muted small pc-foot">{picked ? "Списки — за выбранный столбик; нажмите на него ещё раз, чтобы снять выбор." : perDay ? "Списки — в среднем за день; нажмите на столбик, чтобы увидеть его." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.{hoursAll.n ? "" : " Часы суток программа на ПК пишет с версии 0.1.117."}</p>
       {note && <NoteBar note={note} className="note-stick" onUndo={() => { const f = undo.current; undo.current = null; say(null); f?.(); }} onClose={() => say(null)} />}
     </Card>
   );
@@ -237,15 +214,24 @@ function HourRose({ h, center }: { h: KindSums[]; center: string }) {
   );
 }
 
-/** Столбики со шкалой в целые сутки: дорожка — 24 ч, закрашено — время за ПК по видам. Столбик — кнопка: нажатие выбирает. */
-function DayBars({ bars, sel, onPick }: {
+/** Столбики со шкалой в целые сутки: дорожка — 24 ч, закрашено — время за ПК по видам. Столбик — кнопка: нажатие выбирает,
+ *  повторное — снимает; цифры выбранного — в сводке над столбиками (своей полосы нет, 05.12.2026). Клавиши: ← → — соседний, Esc — снять. */
+function DayBars({ bars, sel, onPick, onStep, onClear }: {
   bars: { b: StatBucket; n: number; v: KindSums }[]; sel: string | null; onPick: (key: string) => void;
+  onStep: (dir: -1 | 1) => void; onClear: () => void;
 }) {
+  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!sel) return;
+    if (e.key === "Escape") onClear();
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") onStep(e.key === "ArrowLeft" ? -1 : 1);
+    else return;
+    e.preventDefault();
+  };
   const labels = barLabels(bars.map((x) => x.b.label), -1);
   const shown = bars.filter((x) => x.n);
   const avg = shown.length > 1 ? shown.reduce((s, x) => s + x.v.total, 0) / shown.length : 0;
   return (
-    <div className="pc-bars">
+    <div className="pc-bars" onKeyDown={keys}>
       <div className="pc-bars-area">
         {[6, 12, 18, 24].map((h) => <div key={h} className="pc-grid" style={{ bottom: `${(h / 24) * 100}%` }}><span>{h === 24 ? "сутки" : `${h} ч`}</span></div>)}
         {avg > 0 && <div className="pc-avg" style={{ bottom: `${(avg / DAY_SEC) * 100}%` }}><span>обычно {dur(avg)} · {pct(avg, DAY_SEC)}% суток</span></div>}
