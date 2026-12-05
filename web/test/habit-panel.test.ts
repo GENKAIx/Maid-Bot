@@ -147,11 +147,12 @@ test("серия: дорога к рекорду, когда побьёте, в�
   assert.equal(streakView({ streak: 5, best: 10, todayOpen: false, isDue: (d) => (d < "2026-12-01" ? true : null), today: "2026-11-27" }).beatOn, null, "расписание дальше не знаем — даты нет");
 });
 
-test("циферблат: 00:00 сверху, по часовой; час под указателем", () => {
-  assert.deepEqual(clockPos(0, 84), [100, 16]);
-  assert.deepEqual(clockPos(360, 84), [184, 100]);
-  assert.deepEqual(clockPos(720, 84), [100, 184]);
-  assert.deepEqual([[0, -10], [10, 0], [0, 10], [-10, 0]].map(([x, y]) => hourAt(x, y)), [0, 6, 12, 18]);
+test("циферблат: 00:00 снизу, 6 слева, полдень сверху, по часовой; час под указателем", () => {
+  assert.deepEqual(clockPos(0, 84), [100, 184]);
+  assert.deepEqual(clockPos(360, 84), [16, 100]);
+  assert.deepEqual(clockPos(720, 84), [100, 16]);
+  assert.deepEqual(clockPos(1080, 84), [184, 100]);
+  assert.deepEqual([[0, 10], [-10, 0], [0, -10], [10, 0]].map(([x, y]) => hourAt(x, y)), [0, 6, 12, 18]);
 });
 
 test("дни недели: лучший и слабый, ровно, мало данных; день с пропусками", () => {

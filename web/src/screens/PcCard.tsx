@@ -198,11 +198,11 @@ function KindRing({ sums, k }: { sums: KindSums; k: number }) {
   );
 }
 
-/** Роза суток: 24 сектора по часу, 0:00 сверху, по часовой; длина сектора — время за ПК в этом часе (самый занятый час — во всю
+/** Роза суток: 24 сектора по часу, 0:00 снизу, 6:00 слева, 12:00 сверху, по часовой; длина сектора — время за ПК в этом часе (самый занятый час — во всю
  *  длину, как в макете: в среднем за день полного часа почти не бывает), части по видам изнутри наружу в общем порядке. */
 function HourRose({ h, center }: { h: KindSums[]; center: string }) {
   const R0 = 26, R1 = 88, C = 100;
-  const pt = (r: number, a: number) => `${(C + r * Math.sin(a)).toFixed(2)} ${(C - r * Math.cos(a)).toFixed(2)}`;
+  const pt = (r: number, a: number) => `${(C - r * Math.sin(a)).toFixed(2)} ${(C + r * Math.cos(a)).toFixed(2)}`;
   const sector = (r0: number, r1: number, a0: number, a1: number) =>
     `M${pt(r0, a0)} L${pt(r1, a0)} A${r1} ${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
   const step = (Math.PI * 2) / 24;
@@ -230,7 +230,7 @@ function HourRose({ h, center }: { h: KindSums[]; center: string }) {
       })}
       {[0, 3, 6, 9, 12, 15, 18, 21].map((i) => {
         const a = i * step;
-        return <text key={i} className="pc-rose-l" x={C + 98 * Math.sin(a)} y={C - 98 * Math.cos(a) + 2} textAnchor="middle">{`${i}:00`}</text>;
+        return <text key={i} className="pc-rose-l" x={C - 98 * Math.sin(a)} y={C + 98 * Math.cos(a) + 2} textAnchor="middle">{`${i}:00`}</text>;
       })}
       <text x={C} y={C + 2} textAnchor="middle" className="pc-rose-c">{center}</text>
     </svg>

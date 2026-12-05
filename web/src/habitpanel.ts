@@ -219,9 +219,9 @@ export function streakView(o: { streak: number; best: number; todayOpen: boolean
 
 // ── сутки циферблатом ──
 
-/** Точка на циферблате (центр 100,100): 00:00 — сверху, по часовой. */
+/** Точка на циферблате (центр 100,100): 00:00 — снизу, 6 слева, полдень сверху, 18 справа (по часовой). */
 export function clockPos(min: number, r: number): [number, number] {
-  const a = (min / 1440) * Math.PI * 2 - Math.PI / 2;
+  const a = (min / 1440) * Math.PI * 2 + Math.PI / 2;
   return [+(100 + r * Math.cos(a)).toFixed(1), +(100 + r * Math.sin(a)).toFixed(1)];
 }
 /** Отметки на циферблате: ближе к краю — недавние дни отрезка [a, b]. */
@@ -231,7 +231,7 @@ export function clockDots(pts: MarkPoint[], a: string, b: string): { x: number; 
 }
 /** Час под указателем: смещение от центра → 0..23. */
 export function hourAt(dx: number, dy: number): number {
-  let a = Math.atan2(dy, dx) + Math.PI / 2;
+  let a = Math.atan2(dy, dx) - Math.PI / 2;
   if (a < 0) a += Math.PI * 2;
   return Math.floor((a / (Math.PI * 2)) * 24) % 24;
 }
