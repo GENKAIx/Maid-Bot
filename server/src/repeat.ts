@@ -73,6 +73,22 @@ export function withTemplate(head: EventRow, patch: Partial<Omit<SeriesTpl, "fro
   if (!spec) return null;
   return JSON.stringify({ ...spec, tpl: { ...seriesTemplate(head), ...patch } });
 }
+/** Статусы, которыми одно занятие убирают (в корзину, задачей): у первого плана серии — тоже правка только этого занятия. */
+const ONE_GONE = ["cancelled", "deleted", "tasked"];
+type OnePatch = Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time" | "remind" | "status" | "details">>;
+/** Правка одного занятия (решения 66 и 68, «только занятие»): лист плана и перенос мышью на сайте и в виджете, разбор в чате
+ *  (переименовать, перенести, отменить), поправка к ответу, кнопки «Сдвинуть» и «Перенести на завтра». Вызывать ДО правки:
+ *  у первого плана серии без шаблона прежние поля замораживаются в шаблон (repeat.tpl), и копии, разложенные позже, и сетка
+ *  дат остаются как были. Не первый план, шаблон уже есть, правка не задевает шаблон — ничего. В журнал отмены не идёт:
+ *  «Отменить» возвращает поля занятия, а шаблон и так прежний. */
+export async function freezeTemplate(store: Store, e: EventRow, patch: OnePatch): Promise<void> {
+  if (!e.repeat || e.series != null || hasTemplate(e)) return;
+  const touches = (["title", "date_iso", "time", "end_time", "remind"] as const).some((k) => patch[k] !== undefined)
+    || (patch.status !== undefined && ONE_GONE.includes(patch.status));
+  if (!touches) return;
+  const frozen = withTemplate(e);
+  if (frozen) await store.updateEvent(e.id, { repeat: frozen });
+}
 
 const weekday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 const lastOfMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();

@@ -152,6 +152,7 @@ test("ключи kv с номером человека: каждый префи�
   // trialused:<хеш chat id> — проба этому Telegram уже была (invite.ts): переживает удаление аккаунта нарочно, без номера человека.
   global.add("trialused");
   notKv.add("maid-trial"); // соль хеша chat id в trialUsedKey, не ключ kv
+  notKv.add("msg"); // ключ inFlight разбора сообщения (pipeline.ts msgKey) — только в памяти процесса, не ключ kv
   assert.ok(found.size >= 20, `нашлось мало ключей: ${[...found]}`);
   for (const p of found) assert.ok(user.has(p) || byRow.has(p) || byTg.has(p) || global.has(p) || notKv.has(p), `ключ kv «${p}:…» не разобран: с номером человека — в USER_KV_EXACT/USER_KV_PREFIX (db.ts), иначе — в список этого теста`);
 });

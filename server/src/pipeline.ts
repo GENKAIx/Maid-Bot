@@ -11,6 +11,7 @@ import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
 import { addDays, dayKey, humanDay, timeOf, zonedToUtc } from "./time.ts";
 import { habitButtons, habitQuestion, planEventReminders, snoozeDayRefusal, snoozeOptions } from "./scheduler.ts";
+import { freezeTemplate } from "./repeat.ts";
 import { EVER, answerData, linkDays } from "./ask.ts";
 import { clashLine, findClash, keepPair, overlaps, shiftTime, type Clash } from "./clash.ts";
 import { addTraitFromChat, traitPrompt } from "./profile.ts";
@@ -256,6 +257,22 @@ export const CHAT_FAILED = "chat:";
  *  разбора обещано «попробую ещё раз» — фон пробует дальше (RETRY_AFTER_MIN), после последней попытки честно просит спросить
  *  снова, без заметки: вопрос — не запись (retryFailed). После него — код сбоя (llmErrorCode). */
 export const ANSWER_FAILED = "answer:";
+/** reply старого упавшего сообщения, закрытого фоновым повтором: позже то же самое написали ещё раз, и оно разобрано
+ *  (решение 67, retryFailed). Служебный текст: history() такое сообщение модели не отдаёт (его копия — в новом сообщении). */
+/** Ключ inFlight разбора сообщения: handle, retry, closeAsked и «Оставить заметкой» (noteMessage) идут по одному. */
+const msgKey = (userId: number, source: string, sourceId: string) => `msg:${userId}:${source}:${sourceId}`;
+export const ASKED_AGAIN = "Закрыто без разбора: то же самое пришло ещё раз и уже разобрано";
+/** Ответ кнопке «Повторить» у такого сообщения: без обращения (ты/вы — у характера, решение не принято). */
+const SAME_DONE = "Это сообщение уже разобрано: то же самое пришло позже.";
+/** Ответ кнопке «Повторить» у сообщения, закрытого в другом месте, — без обращения, как SAME_DONE. */
+const DONE_ALREADY = "Это сообщение уже разобрано.";
+/** Ответ «Повторить», нажатой, пока это же сообщение кладут заметкой («Оставить заметкой» на другом устройстве). */
+const NOTED_ALREADY = "Это сообщение уже записано заметкой.";
+/** Ответы кнопке «Повторить», после которых отдельного ответа не будет: сообщение закрыто без разбора (retry). */
+const CLOSED_TEXTS = new Set([SAME_DONE, DONE_ALREADY, NOTED_ALREADY]);
+/** Текст для сравнения «то же самое ещё раз»: без регистра, лишних пробелов и конечной пунктуации. Вопросительный знак
+ *  остаётся: «выпила таблетку?» — вопрос, а не переспрос отметки «выпила таблетку». */
+export const sameText = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim().replace(/[\s.,!…;:)]+$/u, "");
 
 /** Вопрос «добавить?» с пунктами-галочками. Кнопки: remind (если есть) — завести с напоминанием, add — просто в список, «Не надо». */
 export interface Proposal {
@@ -440,7 +457,7 @@ export class Pipeline {
   }
 
   async handle(inc: Incoming): Promise<Reply> {
-    const { value, again } = await this.inFlight(`msg:${inc.user.id}:${inc.source}:${inc.sourceId}`, () => this.handleNew(inc));
+    const { value, again } = await this.inFlight(msgKey(inc.user.id, inc.source, inc.sourceId), () => this.handleNew(inc));
     return again ? { ...value, duplicate: true } : value;
   }
   private async handleNew(inc: Incoming): Promise<Reply> {
@@ -760,6 +777,7 @@ export class Pipeline {
       else {
         await s.transaction(async () => {
           await s.logAction(u.id, messageId, "update", "events", e.id, { time: e.time, end_time: e.end_time });
+          await freezeTemplate(s, e, { time: to.time, end_time: to.end });
           await s.updateEvent(e.id, { time: to.time, end_time: to.end });
           await s.cancelReminders("event", e.id);
           await planEventReminders(s, u, (await s.event(e.id))!, new Date());
@@ -885,7 +903,7 @@ export class Pipeline {
 
   private async history(userId: number, beforeId: number) {
     return (await this.store.recentMessages(userId, 7))
-      .filter((m) => m.id !== beforeId && m.state !== "failed")
+      .filter((m) => m.id !== beforeId && m.state !== "failed" && !m.reply?.startsWith(ASKED_AGAIN))
       .slice(-6)
       .flatMap((m) => [
         { role: "user" as const, content: m.text },
@@ -1040,6 +1058,9 @@ export class Pipeline {
         const ev = await s.event(e.id);
         if (!ev || ev.user_id !== u.id) continue;
         const before = { date_iso: ev.date_iso, time: ev.time, status: ev.status, title: ev.title };
+        // Первый план серии правят словами как одно занятие — как мышью на сайте и в виджете (решение 68, repeat.ts freezeTemplate).
+        await freezeTemplate(s, ev, e.action === "rename" ? { title: e.newTitle! } : e.action === "cancel" ? { status: "cancelled" }
+          : e.action === "done" || e.action === "reopen" ? {} : { date_iso: e.newDate ?? ev.date_iso, time: e.newTime ?? ev.time });
         if (e.action === "rename") await s.updateEvent(ev.id, { title: e.newTitle! });
         else if (e.action === "cancel") await s.updateEvent(ev.id, { status: "cancelled" });
         else if (e.action === "done") await s.updateEvent(ev.id, { status: "done" });
@@ -1615,9 +1636,27 @@ export class Pipeline {
 
   /** «Это просто заметка»: отменить разбор и записать текст целиком в заметки. */
   async asNote(u: User, messageId: number, at = new Date()): Promise<string> {
-    const r = await this.asNoteOne(u, messageId, at);
-    this.changed(u);
-    return r;
+    return (await this.noteMessage(u, messageId, at)).text;
+  }
+  /** «Оставить заметкой» под тем же ключом inFlight, что разбор (msgKey): идёт разбор этого сообщения («Повторить» на другом
+   *  устройстве, фоновый повтор) — сначала дождаться его. Упавшее сообщение, которое за это время разобрали или закрыли, заметкой
+   *  не ложится (иначе одно сообщение легло бы дважды — разбором и заметкой; каталог 01, «Одна запись — много копий»).
+   *  written — заметка легла (retryFailed говорит «записала» только тогда). */
+  private async noteMessage(u: User, messageId: number, at: Date): Promise<{ text: string; written: boolean }> {
+    const msg = await this.store.message(messageId);
+    if (!msg || msg.user_id !== u.id) return { text: "Не нашла сообщение.", written: false };
+    const key = msgKey(u.id, msg.source, msg.source_id);
+    for (let job = this.running.get(key); job; job = this.running.get(key)) await job.catch(() => undefined);
+    let out = { text: "Не нашла сообщение.", written: false };
+    await this.inFlight(key, async (): Promise<Reply> => {
+      const cur = await this.store.message(messageId);
+      if (cur && msg.state === "failed" && cur.state !== "failed") {
+        out = { text: cur.reply?.startsWith(ASKED_AGAIN) ? SAME_DONE : DONE_ALREADY, written: false };
+      } else out = { text: await this.asNoteOne(u, messageId, at), written: true };
+      return { text: out.written ? NOTED_ALREADY : out.text, emotion: "neutral", messageId, undoable: false };
+    });
+    if (out.written) this.changed(u);
+    return out;
   }
   private async asNoteOne(u: User, messageId: number, at: Date): Promise<string> {
     const s = this.store;
@@ -1734,15 +1773,61 @@ export class Pipeline {
   async retry(u: User, messageId: number, at = new Date(), client?: string, background = false): Promise<Reply> {
     const msg = await this.store.message(messageId);
     if (!msg || msg.user_id !== u.id) return { text: "Не нашла сообщение.", emotion: "neutral", messageId, undoable: false };
-    if (msg.state !== "failed") return { text: "Это сообщение уже разобрано.", emotion: "neutral", messageId, undoable: false };
+    if (msg.state !== "failed") return { text: msg.reply?.startsWith(ASKED_AGAIN) ? SAME_DONE : DONE_ALREADY, emotion: "neutral", messageId, undoable: false };
     if (msg.text.startsWith("📷")) return { text: "Картинку я не сохраняю — пришлите её ещё раз, пожалуйста.", emotion: "worried", messageId, undoable: false };
-    const r = await this.handle({ user: u, source: msg.source, sourceId: msg.source_id, text: msg.text, at: new Date(msg.received_at), client, background });
-    // Кнопка нажата, пока этот разбор уже шёл (фон или первое нажатие): ответ отправит тот, кто начал, — фон уведомлением
-    // «Разобрала «…»». Здесь не повторять его целиком (иначе человек получит ответ дважды). Неудачу и потолок дня фон не
-    // присылает — их показать как есть.
-    if (r.duplicate && !background && !r.failed && !r.blocked)
-      return { text: "Уже разбираю это сообщение — ответ придёт отдельно.", emotion: "neutral", messageId, undoable: false };
-    return r;
+    const inc: Incoming = { user: u, source: msg.source, sourceId: msg.source_id, text: msg.text, at: new Date(msg.received_at), client, background };
+    // Тот же ключ, что у handle: again — разбор этого сообщения уже шёл (фон или первое нажатие), и мы получили его итог.
+    const { value: r, again } = await this.inFlight(msgKey(u.id, msg.source, msg.source_id), () => this.handleNew(inc));
+    if (!background) {
+      // Пока ждали, сообщение закрыли без разбора (closeAsked — то же самое ещё раз, «Оставить заметкой») — так и сказать.
+      if (again && CLOSED_TEXTS.has(r.text)) return r;
+      // Кнопка нажата, пока этот разбор уже шёл: ответ отправит тот, кто начал, — фон уведомлением «Разобрала «…»».
+      // Здесь не повторять его целиком (иначе человек получит ответ дважды). Неудачу и потолок дня фон не присылает — их
+      // показать как есть. Решение 69 («сделай там то что лучше подходит»): реплика характера (persona.busy, ты/вы по характеру).
+      if (again && !r.failed && !r.blocked) return { text: persona(u.persona, u).busy, emotion: "neutral", messageId, undoable: false };
+      // Не идущий разбор, а уже закрытое (между проверкой выше и разбором его закрыли в другом месте): отдельного ответа
+      // не будет — «пришлю отдельно» было бы неправдой.
+      if (!again && r.duplicate) {
+        const cur = await this.store.message(messageId);
+        return { text: cur?.reply?.startsWith(ASKED_AGAIN) ? SAME_DONE : DONE_ALREADY, emotion: "neutral", messageId, undoable: false };
+      }
+    }
+    return again ? { ...r, duplicate: true } : r;
+  }
+
+  /** То же самое, написанное ещё раз и уже разобранное (state done), — для упавшего msg. Окно — сообщения после msg, полученные
+   *  не позже его последней попытки (received_at + последний RETRY_AFTER_MIN). Картинки («📷…») и пустой текст не сравниваются:
+   *  все картинки без подписи хранятся одинаково («📷 Фото»). Закрытое так же (ASKED_AGAIN) и отменённое образцом не служат. */
+  private async askedAgain(u: User, msg: Message): Promise<Message | undefined> {
+    const same = sameText(msg.text);
+    if (!same || msg.text.startsWith("📷")) return undefined;
+    const until = new Date(new Date(msg.received_at).getTime() + RETRY_AFTER_MIN[RETRY_AFTER_MIN.length - 1] * 60_000);
+    for (const m of await this.store.messagesAfter(u.id, msg.id, until)) {
+      if (m.state !== "done" || m.text.startsWith("📷") || m.reply?.startsWith(ASKED_AGAIN) || sameText(m.text) !== same) continue;
+      // Новое отменили («Отменить»): оно образцом не служит — человек, может быть, ждёт обещанного повтора старого.
+      if (await this.store.wasUndone(m.id)) continue;
+      return m;
+    }
+    return undefined;
+  }
+
+  /** Закрыть упавшее сообщение как «то же самое пришло ещё раз» (решение 67). Под тем же ключом inFlight, что разбор
+   *  (handle): «Повторить», нажатая в это же время, ждёт закрытия и получает «уже разобрано», а идущий по кнопке разбор
+   *  фон не закрывает (его ответ человек получит там). */
+  private async closeAsked(u: User, msg: Message, twin: Message) {
+    const s = this.store;
+    const { again } = await this.inFlight(msgKey(u.id, msg.source, msg.source_id), async (): Promise<Reply> => {
+      const cur = await s.message(msg.id);
+      if (cur?.state === "failed") {
+        await s.setMessage(msg.id, { state: "done", reply: `${ASKED_AGAIN} (сообщение #${twin.id}).` });
+        await s.kvDel(`retry:${msg.id}`);
+        await s.kvDel(`owe:${msg.id}`);
+        console.log(`[retry] сообщение #${msg.id} закрыто: то же самое ещё раз в #${twin.id}`);
+        this.changed(u);
+      }
+      return { text: SAME_DONE, emotion: "neutral", messageId: msg.id, undoable: false };
+    });
+    return !again;
   }
 
   /** Фоновый повтор (раз в такт планировщика): сообщения, разбор которых упал, — через 2, 10 и 30 минут;
@@ -1766,8 +1851,14 @@ export class Pipeline {
       // Список взят в начале такта, а повтор каждого — запрос к модели: за это время сообщение могли разобрать в другом месте.
       const msg = await s.message(listed.id);
       if (!msg || msg.state !== "failed") continue;
-      // Тот же текст, написанный ещё раз, повтор не закрывает: одинаковые отметки подряд («выпила стакан воды») — обычное дело,
-      // а «сообщение я сохранила» обещано. Как быть с переспросом — решает владелец (ВЛАДЕЛЬЦУ.md); пока обе разбираются.
+      // Человек не дождался повтора и написал то же самое ещё раз, и это уже разобрано — старое закрывается тихо (решение 67:
+      // «Закрывать старое»): ответ на новое он уже получил, второе уведомление и вторая запись были бы лишними. Цена: вторая
+      // одинаковая отметка («выпила стакан воды»), написанная до последней попытки старого, второй записью не ляжет.
+      const twin = await this.askedAgain(u, msg);
+      if (twin) {
+        await this.closeAsked(u, msg, twin).catch((e) => console.error(`[retry] сообщение #${msg.id}:`, errLine(e)));
+        continue;
+      }
       await s.kvSet(key, String(tries + 1));
       const last = tries + 1 >= RETRY_AFTER_MIN.length;
       const short = msg.text.length > 60 ? `${msg.text.slice(0, 57)}…` : msg.text;
@@ -1803,7 +1894,8 @@ ${r.text}`, r.emotion);
 ${gaveUp}`, "worried");
           continue;
         }
-        await this.asNote(u, msg.id, now);
+        // Пока шла последняя попытка, его могли разобрать в другом месте — тогда заметкой не ложится и «записала» не говорим.
+        if (!(await this.noteMessage(u, msg.id, now)).written) continue;
         await send(u, `Так и не смогла разобрать «${esc(short)}» — записала целиком в заметки.`, "worried");
       } catch (e) {
         // Не вышло с одним сообщением (заметка не легла, база) — остальные повторяются; «записала» не сказано.

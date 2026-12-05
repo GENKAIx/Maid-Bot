@@ -570,3 +570,22 @@ test("POST /api/tasks/order: ставит порядок своим открыт
     await store.close();
   }
 });
+
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: messagesAfter — свои сообщения после id и не позже срока, без импорта`, async () => {
+    const store = await open();
+    const u = await store.ensureUser("100", "Тест", TZ);
+    const other = await store.ensureUser("200", "Другой", TZ);
+    const t = (min: number) => new Date(AT.getTime() + min * 60_000);
+    const save = (userId: number, source: string, id: string, min: number) =>
+      store.saveMessage({ userId, source, sourceId: id, text: id, dayKey: "2026-11-08", at: t(min) }).then((r) => r.message);
+    const a = await save(u.id, "telegram", "a", 0);
+    const b = await save(u.id, "web", "b", 5);
+    await save(other.id, "telegram", "c", 6);
+    await save(u.id, "import", "d", 7);
+    await save(u.id, "telegram", "e", 40);
+    assert.deepEqual((await store.messagesAfter(u.id, a.id, t(30))).map((m) => m.id), [b.id]);
+    assert.deepEqual(await store.messagesAfter(u.id, b.id, t(30)), []);
+    await store.close();
+  });
+}

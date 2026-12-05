@@ -1827,6 +1827,14 @@ export class Store {
   failedMessages(since: Date): Promise<Message[]> {
     return this.all<Message>("SELECT * FROM messages WHERE state = 'failed' AND received_at >= ? ORDER BY id", since.toISOString());
   }
+  /** Сообщения человека после afterId, полученные не позже until (без импорта), от старых к новым — фоновый повтор ищет
+   *  среди них то же самое, написанное ещё раз (pipeline.ts retryFailed, askedAgain). */
+  messagesAfter(userId: number, afterId: number, until: Date): Promise<Message[]> {
+    return this.all<Message>(
+      "SELECT * FROM messages WHERE user_id = ? AND id > ? AND received_at <= ? AND source <> 'import' ORDER BY id",
+      userId, afterId, until.toISOString(),
+    );
+  }
   /** Сообщение, которое ждёт уточнения (последнее). */
   pendingClarify(userId: number): Promise<Message | undefined> {
     return this.get<Message>("SELECT * FROM messages WHERE user_id = ? AND state = 'clarify' ORDER BY id DESC LIMIT 1", userId);

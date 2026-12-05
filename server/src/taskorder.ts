@@ -1,7 +1,7 @@
 import type { TaskRow } from "./db.ts";
 import { plural } from "./format.ts";
 import { LIST_WAKE } from "./pipeline.ts";
-import { weekdayOf } from "./time.ts";
+import { daysBetween, weekdayOf } from "./time.ts";
 
 // Порядок задач и подписи к ним — готовыми в /api/today (ревью К-05, шаг 2, 05.12.2026; каталог 01, «Одни правила в трёх
 // частях»). Сайт и виджет ПК берут отсюда rank, due_text и wake_text, а свои копии правил (web/src/taskorder.ts,
@@ -14,12 +14,8 @@ export const TASK_WAKE = LIST_WAKE;
 const WD_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 const MONTH_SHORT = ["янв", "февр", "марта", "апр", "мая", "июня", "июля", "авг", "сент", "окт", "нояб", "дек"];
 
-/** Дней от a до b. Не time.ts daysBetween: тот сдвигает месяц на 1 (Date.UTC без «- 1») и на стыке месяцев разной длины
- *  ошибается (5 дек → 1 фев: 55 вместо 58) — см. admin-analytics.ts; здесь — как daysFrom сайта и виджета. */
-const daysFrom = (a: string, b: string) => {
-  const utc = (k: string) => { const [y, m, d] = k.split("-").map(Number); return Date.UTC(y, m - 1, d); };
-  return Math.round((utc(b) - utc(a)) / 864e5);
-};
+/** Дней от a до b — общий time.ts daysBetween (как daysFrom сайта и виджета). */
+const daysFrom = daysBetween;
 
 /** Порядок списка задач: расставленные перетаскиванием (pos) — по pos ниже нерасставленных; те — просроченные (старые первыми),
  *  со сроком сегодня, дальше новые сверху (id растёт с записью). */

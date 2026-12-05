@@ -9,6 +9,7 @@ import { prompt, setPromptPreview } from "./prompts.ts";
 import { droppedLine } from "./log-redact.ts";
 import { esc, hhmm } from "./format.ts";
 import { isDayKey, normalizeTime } from "./time.ts";
+import { freezeTemplate } from "./repeat.ts";
 
 // Поправка к ответу: под облачком горничной — строка «поправить этот ответ…». Сказанное там («не в 15, а в 17», «это еда,
 // а не транспорт», «сумма 540», «на завтра») меняет только записи этого ответа. Модель видит только их (r1…rn) и отвечает,
@@ -471,7 +472,12 @@ export function planEdit(x: Editable, set: Record<string, unknown>, today: strin
 export async function applyPlanned(s: Store, p: Planned) {
   const patch = p.patch as never;
   switch (p.x.tbl) {
-    case "events": return s.updateEvent(p.x.id, patch);
+    case "events": {
+      // Первый план серии правят как одно занятие (решение 68): прежние поля — в шаблон серии.
+      const e = await s.event(p.x.id);
+      if (e) await freezeTemplate(s, e, patch);
+      return s.updateEvent(p.x.id, patch);
+    }
     case "tasks": return s.updateTask(p.x.id, patch);
     case "money": return s.updateMoney(p.x.id, patch);
     case "metrics": return s.updateMetric(p.x.id, patch);
@@ -485,10 +491,16 @@ export async function applyPlanned(s: Store, p: Planned) {
  *  статус, а у денег, показателя и дневника — снимет пометку deleted (Pipeline.undoOne). У плана снимаются напоминания. */
 export async function removeRow(s: Store, x: Editable): Promise<Record<string, unknown>> {
   switch (x.tbl) {
-    case "events":
+    case "events": {
       await s.cancelReminders("event", x.id);
-      await s.updateEvent(x.id, { status: "deleted" });
+      // Первый план серии убирают как одно занятие (решение 68, как «Только это занятие» на сайте): отменён, а не удалён —
+      // удалённое начало обрывает серию (repeat.ts extendSeries); прежние поля — в шаблон серии.
+      const e = await s.event(x.id);
+      const one = e?.repeat && e.series == null;
+      if (e && one) await freezeTemplate(s, e, { status: "cancelled" });
+      await s.updateEvent(x.id, { status: one ? "cancelled" : "deleted" });
       return { status: x.row.status };
+    }
     case "tasks":
       await s.updateTask(x.id, { status: "deleted" });
       return { status: x.row.status };

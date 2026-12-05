@@ -88,10 +88,12 @@ export function addDays(key: string, days: number): string {
   return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
 }
 
+/** Дней от from до to (ГГГГ-ММ-ДД; to раньше — минус). До 05.12.2026 месяц шёл в Date.UTC без «- 1» и на стыке месяцев разной
+ *  длины счёт сбивался (5 дек → 1 фев: 55 вместо 58; ошибка = длина месяца to − длина месяца from). Решение 70 в ДИЗАЙН.md:
+ *  якоря привычек «каждые N дней» не переставлялись — сайт, виджет и iPhone всегда считали верно, их дни и история не меняются. */
 export function daysBetween(from: string, to: string): number {
-  const a = Date.UTC(...(from.split("-").map(Number) as [number, number, number]));
-  const b = Date.UTC(...(to.split("-").map(Number) as [number, number, number]));
-  return Math.round((b - a) / 86400000);
+  const utc = (k: string) => { const [y, m, d] = k.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((utc(to) - utc(from)) / 86400000);
 }
 
 /** Момент UTC для местных даты и времени в зоне tz. */

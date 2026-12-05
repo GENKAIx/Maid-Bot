@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TRASH_DAYS } from "../pipeline.ts";
-import { RepeatSpec, habitScheduleOf, hasTemplate, headSpec, seriesTemplate, setRepeat, withTemplate } from "../repeat.ts";
+import { RepeatSpec, freezeTemplate, habitScheduleOf, hasTemplate, headSpec, seriesTemplate, setRepeat, withTemplate } from "../repeat.ts";
 import { REMIND_MAX_MIN, planEventReminders, remindText } from "../scheduler.ts";
 import type { EventRow, Store, User } from "../db.ts";
 import { addDays, isTime } from "../time.ts";
@@ -193,6 +193,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       });
       await log("tasks", id, { status: "deleted" });
       await log("events", e.id, { status: e.status });
+      await freezeTemplate(store, e, { status: "tasked" });
       await store.updateEvent(e.id, { status: "tasked" });
       await store.cancelReminders("event", e.id);
     });
@@ -261,13 +262,12 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
       // if_status — какой статус поставила эта правка: «Отменить» вернёт прежний, только если план всё ещё в нём (pipeline undoOne).
       await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, remind: e.remind ?? "", if_status: b.status ?? e.status });
-      // Первый план серии правят как одно занятие: с него раскладываются следующие копии (repeat.ts) — прежние поля
-      // замораживаются шаблоном серии, и копии, разложенные позже, остаются как были. В журнал не идёт: «Отменить» вернёт
-      // поля плана, а шаблон и так прежний.
-      if (e.repeat && !hasTemplate(e) && (b.title || b.date || b.time !== undefined || b.remind !== undefined)) {
-        const frozen = withTemplate(e);
-        if (frozen) await store.updateEvent(e.id, { repeat: frozen });
-      }
+      // Первый план серии правят как одно занятие (repeat.ts freezeTemplate — та же, что у разбора в чате): прежние поля
+      // замораживаются шаблоном серии, и копии, разложенные позже, остаются как были.
+      await freezeTemplate(store, e, {
+        ...(b.title ? { title: b.title } : {}), ...(b.date ? { date_iso: b.date } : {}), ...(b.time !== undefined ? { time: b.time } : {}),
+        ...(b.remind !== undefined ? { remind: b.remind } : {}), ...(b.status ? { status: b.status } : {}),
+      });
       await store.updateEvent(e.id, {
         ...(b.title ? { title: b.title } : {}),
         ...(b.remind !== undefined ? { remind: b.remind } : {}),

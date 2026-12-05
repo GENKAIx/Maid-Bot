@@ -1,6 +1,7 @@
 import type { EventRow, Store, TaskRow, User } from "./db.ts";
 import { addDays, dayKey, timeOf } from "./time.ts";
 import { callAs, cityOf, type City } from "./you.ts";
+import { freezeTemplate } from "./repeat.ts";
 
 // Погода утром (ревью docs/review/погода-утром-2026-11-20.html, сделано 21.11.2026). Не прогноз, а совет: какая погода и какое
 // одно дело дня она задевает. Прогноз по часам на сегодня — Open-Meteo (без ключа, некоммерческое использование), по координатам
@@ -305,6 +306,8 @@ export async function moveToTomorrow(store: Store, u: User, eventId: number, bac
   const today = dayKey(at, u.tz);
   const e = (await store.eventsBetween(u.id, today, addDays(today, 1))).find((x) => x.id === eventId);
   if (!e || e.date_iso !== (back ? addDays(today, 1) : today)) return null;
+  // Первый план серии переносят как одно занятие (решение 68): сетка дат серии остаётся прежней.
+  await freezeTemplate(store, e, { date_iso: back ? today : addDays(today, 1) });
   await store.updateEvent(e.id, { date_iso: back ? today : addDays(today, 1) });
   return { ...e, date_iso: back ? today : addDays(today, 1) };
 }

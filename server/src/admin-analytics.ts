@@ -1,5 +1,5 @@
 import type { AnalyticsRange, Store } from "./db.ts";
-import { addDays, dayKey, timeOf, zonedToUtc } from "./time.ts";
+import { addDays, dayKey, daysBetween, timeOf, zonedToUtc } from "./time.ts";
 import { HttpError } from "./api.ts";
 import { quantile } from "./admin-stats.ts";
 import { CHAT_FAILED } from "./pipeline.ts";
@@ -304,7 +304,7 @@ function daysWin(endDay: string, days: number, step: "d" | "w"): Win {
     // Корзины по 7 дней от конца; первая (самая ранняя) обрезана началом периода.
     const to = addDays(endDay, -7 * i);
     const from = addDays(to, -6) < fromDay ? fromDay : addDays(to, -6);
-    buckets.push({ key: from, from, to, days: Math.round((dayMs(to) - dayMs(from)) / DAY) + 1 }); // не daysBetween: он сдвигает месяц на 1
+    buckets.push({ key: from, from, to, days: daysBetween(from, to) + 1 });
   }
   const dayIdx = new Map<string, number>();
   buckets.forEach((b, i) => { for (let d = b.from; d <= b.to; d = addDays(d, 1)) dayIdx.set(d, i); });
