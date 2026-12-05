@@ -31,7 +31,7 @@ check(/setPlanStatus\(e\.id, act, e\)/.test(clock.match(/\nfunction openPlanMenu
     const calls = [];
     const ctx = {
       clockDay: "2026-11-25", // панель открыта на другом дне (или не открывалась — тогда null)
-      plansOf: () => [], planDone: new Map(), doneTimers: new Map(), planCountdown() {}, lastPlans: null, drawClock() {},
+      plansOf: () => [], planDone: new Map(), doneTimers: new Map(), planCountdown() {}, lastPlans: null, planClockDraw() {},
       farPlans: new Map(), load: async () => {}, react() {}, say(t) { calls.push(["say", t]); }, clearTimeout() {},
       maid: { api: async (m, url, body) => { calls.push([m, url, body]); return {}; } },
     };

@@ -112,7 +112,7 @@ export interface LessReply {
   changed?: boolean;
 }
 
-/** Кнопка less:… — одна для Telegram, push и виджета (api.ts runButton, /api/letters/less, bot.ts). */
+/** Кнопка less:… — одна для Telegram, push и виджета (api/buttons.ts runButton, api/settings.ts /api/letters/less, bot.ts). */
 export async function runLess(store: Pick<Store, "user" | "updateUser">, u: Pick<User, "id">, data: string): Promise<LessReply> {
   const m = LESS.exec(data);
   if (!m || !isLetter(m[1])) throw new Error("неизвестная кнопка");

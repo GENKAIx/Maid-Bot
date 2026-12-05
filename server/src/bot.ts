@@ -51,7 +51,7 @@ export function emotionImage(personaId: string, emotion: Emotion): string | null
 export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Scheduler | null) {
   const bot = new Bot(config.telegramToken);
   // Сообщения с паролем и ключом /token бот убирает сам (ревью Б-08, password.ts): через сутки (уборка — index.ts, такт
-  // планировщика) или сразу после входа паролем (api.ts /api/login).
+  // планировщика) или сразу после входа паролем (api/auth.ts /api/login).
   const secrets = new SecretMessages(store, (chat, msg) => bot.api.deleteMessage(chat, msg));
   // Оплата (billing.ts): платежи и вопросы о них — админам (ADMIN_CHAT_IDS, пусто — первый из ALLOWED_CHAT_IDS, как в админке сайта).
   const payAdmins = config.adminChatIds.length ? config.adminChatIds : config.allowedChatIds.slice(0, 1);

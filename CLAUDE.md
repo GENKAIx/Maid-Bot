@@ -19,7 +19,7 @@
   его с корня (`WEB_DIR`). Новый экран — свой файл в `web/src/screens`, данные — только через `/api/...`; новая ручка API — тест.
   Перед коммитом: `npm --workspace web run typecheck` и `npm run build`.
 - Уведомления идут через один `Send` (Telegram + Web Push, `server/src/push.ts`); кнопки в push — подписанный список,
-  обработка в `api.ts` `runButton` — та же, что callback бота. Боевой сервер — VPS (`deploy/`, Docker + Caddy),
+  обработка в `api/buttons.ts` `runButton` — та же, что callback бота. Боевой сервер — VPS (`deploy/`, Docker + Caddy),
   база SQLite; Render (`render.yaml`, Postgres) — запасной путь, не проверяется. Выкладка — `docs/ВЫКЛАДКА.md`, что делать
   в типовых случаях (новый ПК, подъём базы, утёк ключ, все проверки) — `docs/ЭКСПЛУАТАЦИЯ.md`.
 - Секреты только в `.env` и `secrets/` (в git не идут). Не писать их в документы и логи.

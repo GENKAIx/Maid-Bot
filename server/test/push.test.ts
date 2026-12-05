@@ -29,7 +29,7 @@ test("push: подпись кнопок — верная проходит, чу�
   const buttons = habitButtons(5, "2026-11-08");
   const t0 = Date.now();
   const token = push.sign(u.id, buttons, t0);
-  // issued — когда подписано: кнопки push, подписанные до смены пароля, не действуют (api.ts /api/push/act).
+  // issued — когда подписано: кнопки push, подписанные до смены пароля, не действуют (api/notify.ts /api/push/act).
   assert.deepEqual(push.verify(token), { userId: u.id, buttons: buttons.map((b) => b.data), issued: t0 });
   assert.equal(push.verify(token.slice(0, -2) + "zz"), null);
   assert.equal(push.verify(token, Date.now() + 48 * 3600_000), null); // через двое суток — устарело

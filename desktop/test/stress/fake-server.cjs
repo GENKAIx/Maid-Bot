@@ -307,7 +307,7 @@ function create() {
 
     const d = srv.latency(p, req.method);
     if (d) await new Promise((r) => setTimeout(r, d));
-    // Номер запроса (Idempotency-Key, как server/src/api.ts once): удачный ответ запоминается под «ключ входа + метод, путь, номер»,
+    // Номер запроса (Idempotency-Key, как server/src/api/once.ts once): удачный ответ запоминается под «ключ входа + метод, путь, номер»,
     // повтор с тем же номером получает его, ничего не делая второй раз (srv.replies; rec.replay — ответ из запомненного).
     let rkId = null;
     const finish = (code, obj) => {
@@ -334,7 +334,7 @@ ${req.method} ${p}${url.search} ${rk}`;
       if (srv.replies.has(rkId)) { rec.replay = true; return finish(200, srv.replies.get(rkId)); }
     }
 
-    // Кто вошёл (как server/src/api.ts /api/me): у ключа тестового — его номер и is_test 1, у остальных — #1 и is_test 0.
+    // Кто вошёл (как server/src/api/account.ts /api/me): у ключа тестового — его номер и is_test 1, у остальных — #1 и is_test 0.
     if (req.method === "GET" && p === "/api/me") {
       const s = srv.sessions.find((x) => x.token === key);
       return finish(200, { id: s?.test ?? 1, is_test: s?.test ? 1 : 0, admin: !s?.test, chat_id: null, access: { plan: s?.test ? "friend" : "owner" }, sessions: [] });
@@ -385,7 +385,7 @@ ${req.method} ${p}${url.search} ${rk}`;
     if (req.method === "GET" && p === "/api/events") return finish(200, []);
     // Погода (weather.js): что задано через /__ctl {"weather": {...}}; без города — null.
     if (req.method === "GET" && p === "/api/weather") return finish(200, { weather: srv.weather ?? null });
-    // Свой порядок задач (перетащили строку в виджете): ids сверху вниз → pos 0, 1, 2… (как server/src/api.ts).
+    // Свой порядок задач (перетащили строку в виджете): ids сверху вниз → pos 0, 1, 2… (как server/src/api/plans.ts).
     if (req.method === "POST" && p === "/api/tasks/order") {
       const ids = Array.isArray(body?.ids) ? body.ids : [];
       if (!ids.length) return finish(400, { error: "нужно ids" });
@@ -401,7 +401,7 @@ ${req.method} ${p}${url.search} ${rk}`;
       if (body?.status === "open") { const i = (srv.done ?? []).findIndex((x) => x.id === id); if (i >= 0) { srv.state.tasks.push(...srv.done.splice(i, 1)); srv.xp -= 10; } }
       return finish(200, { ok: true });
     }
-    // «⏰ Позже» (как server/src/api.ts): GET — что успевает до 00:00 по часам стенда, POST {day, in | at} — отложить (srv.snoozes).
+    // «⏰ Позже» (как server/src/api/habits.ts): GET — что успевает до 00:00 по часам стенда, POST {day, in | at} — отложить (srv.snoozes).
     if ((req.method === "GET" || req.method === "POST") && (m = p.match(/^\/api\/habits\/(\d+)\/snooze$/))) {
       const hb = srv.state.habits?.find?.((x) => x.id === Number(m[1]));
       const now = srv.now(), min = now.getHours() * 60 + now.getMinutes(), day = (req.method === "GET" ? url.searchParams.get("day") : body?.day) ?? dayKey(now);

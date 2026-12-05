@@ -1,4 +1,4 @@
-// Что отдаёт сервер (server/src/db.ts, api.ts). Поля — как в базе.
+// Что отдаёт сервер (server/src/db.ts, api/*.ts). Поля — как в базе.
 
 export interface EventRow {
   id: number;

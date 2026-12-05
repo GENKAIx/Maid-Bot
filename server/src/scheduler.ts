@@ -56,7 +56,7 @@ export type Send = (u: User, text: string, emotion: Emotion, buttons?: Button[],
  *  второй шаг (habitLaterRows); later = false — до полуночи не успеть даже 15 минут (snoozeOptions), «Позже» нет.
  *  Старые клиенты (виджеты 0.1.96/97, старые сообщения Telegram с «⏳ Ещё нет») шлют тот же later: виджет получает прежний ответ
  *  habitLater, Telegram — второй шаг. В push на месте «Позже» — «⏰ Через 30 мин» (шаг s30, push.ts buttons); later из старого
- *  push-уведомления откладывает на те же 30 минут (api.ts runButton). */
+ *  push-уведомления откладывает на те же 30 минут (api/buttons.ts runButton). */
 export const habitButtons = (habitId: number, day: string, later = true): Button[] => [
   { text: "✅ Да", data: `habit:${habitId}:${day}:done` },
   ...(later ? [{ text: "⏰ Позже", data: `habit:${habitId}:${day}:later` }] : []),

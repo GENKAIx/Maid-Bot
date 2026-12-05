@@ -51,7 +51,7 @@ const BACK = {
     "load",
   ],
   "widget.html clock.js → widget.js": [
-    "drawClock", "react", "render", "say",
+    "react", "render", "say",
   ],
   "widget.html clock.js → xp.js": [
     "xpGain", "xpSent", "xpTake", "xpUndo",
@@ -204,7 +204,7 @@ const BACK = {
     "render", "say",
   ],
   "widget.html settings.js → widget.js": [
-    "ACCENTS", "MAID_W", "TEXT_ZOOM", "dialOff", "drawClock", "render", "say",
+    "ACCENTS", "MAID_W", "TEXT_ZOOM", "dialOff", "render", "say",
   ],
   "widget.html sleepask.js → chat.js": [
     "errText",
@@ -253,9 +253,7 @@ const BACK = {
 // Повторы имён верхнего уровня между файлами одной страницы, найденные при заведении проверки (не исправлены — в отчёт К-01):
 // «страница: имя» → файлы. Новый повтор роняет тест.
 const DUPES = {
-  // clock.js рисует ленту планов (#planClock), widget.js — часы в шапке (#clock); грузится позже widget.js — его и зовут все
-  // вызовы drawClock(), в том числе из clock.js и из maid.on("prefs") при смене «Даты заранее». Ошибка; в перестройке не правится.
-  "widget.html: drawClock": ["clock.js", "widget.js"],
+  // Был «widget.html: drawClock» (clock.js и widget.js): лента планов переименована в planClockDraw (05.12.2026).
 };
 
 module.exports = { BACK, DUPES };

@@ -59,7 +59,7 @@ async function loadRow(s: Store, tbl: string, id: number): Promise<AnswerRow | n
 }
 
 const GONE = ["deleted", "cancelled", "purged"];
-/** Запись стала другим видом (виджет, api.ts): план без времени — задачей (план — status tasked), задача со временем —
+/** Запись стала другим видом (виджет, api/plans.ts): план без времени — задачей (план — status tasked), задача со временем —
  *  планом (задача — status planned). Закрытая строка скрыта, видна новая — поправлять закрытую нельзя. */
 export const turned = (x: AnswerRow) => (x.tbl === "events" && x.row.status === "tasked") || (x.tbl === "tasks" && x.row.status === "planned");
 /** Запись ещё видна: не удалена, не отменена, не стёрта, не стала другим видом записи. */

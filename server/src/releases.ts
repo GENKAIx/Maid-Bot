@@ -89,7 +89,7 @@ export async function readRelease(store: Pick<Store, "kvGet">): Promise<Release 
 }
 const saveRelease = (store: Pick<Store, "kvSet">, r: Release) => store.kvSet(RELEASE_KEY, JSON.stringify(r));
 
-/** Пункты «что нового» из notes-<версия>.json рядом с latest.yml (api.ts читает файл); нет файла — null. */
+/** Пункты «что нового» из notes-<версия>.json рядом с latest.yml (api/ctx.ts desktopNotes читает файл); нет файла — null. */
 export type NotesOf = (version: string) => Promise<string[] | null>;
 
 /** Настройка выпуска для версии из latest.yml: та же — как есть; другая — новый выпуск (с процентом из файла или по умолчанию — 100%);

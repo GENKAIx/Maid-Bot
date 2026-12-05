@@ -280,7 +280,7 @@ test("API: /api/events/crash, /desktop/latest.yml с процентом, адм�
     assert.ok((await store.crashVersions("2000-01-01")).some((v) => v.version === "0.1.92" && v.active === 1 && v.crashed === 0));
     assert.equal((await call(anya, "/api/me", undefined, "web", "0.1.80")).status, 200);
     assert.ok(!(await store.crashVersions("2000-01-01")).some((v) => v.version === "0.1.80"), "сайт — не программа");
-    // Версия новее выпущенной (в latest.yml 0.1.93) — день программы не отмечается (api.ts knownDesktopVersion).
+    // Версия новее выпущенной (в latest.yml 0.1.93) — день программы не отмечается (api/ctx.ts knownDesktopVersion).
     assert.equal((await call(anya, "/api/me", undefined, "widget", "0.1.99")).status, 200);
     assert.ok(!(await store.crashVersions("2000-01-01")).some((v) => v.version === "0.1.99"), "будущей версии нет");
 

@@ -77,7 +77,7 @@ maid.on("prefs", async () => {
   await loadCfg();
   render();
   if (cfg.clock !== was.clock) hideClock();
-  else if (cfg.dateLead !== was.dateLead) drawClock();
+  else if (cfg.dateLead !== was.dateLead) planClockDraw();
 });
 
 // Кнопка в шапке — полная версия приложения; правым щелчком — сразу её раздел «Виджет» (настройки виджета).

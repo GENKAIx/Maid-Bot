@@ -56,7 +56,7 @@ export const endedOf = (u: User): Ended => {
 /** Аккаунт заморожен админом (шаг 33, admin-account.ts): ИИ, вход на сайт и в программу и ответы бота закрыты, данные остаются.
  *  Владельца заморозить нельзя (admin-account.ts), поэтому в accessOf владелец проверяется раньше. */
 export const isFrozen = (u: Pick<User, "frozen_at">): boolean => Boolean(u.frozen_at);
-/** Что отвечают замороженному: бот на любое сообщение (bot.ts), вход на сайт (api.ts), отказ ИИ (refusalText). */
+/** Что отвечают замороженному: бот на любое сообщение (bot.ts), вход на сайт (api/auth.ts /api/login), отказ ИИ (refusalText). */
 export const FROZEN_TEXT = "Аккаунт приостановлен — я пока не отвечаю. Все записи сохранены, ничего не удалено. Вопросы — /paysupport в боте.";
 
 /** Владельцы — всегда с доступом. */

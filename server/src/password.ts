@@ -3,7 +3,7 @@ import type { Store, User } from "./db.ts";
 
 // Пароль и ключи в Telegram (ревью Б-08 и Б-09, 04.12.2026): «Забыл пароль» через бота (/password), сообщения бота с паролем
 // (регистрация, /password) и с ключом /token, которые бот убирает сам, тексты писем о входе. Смена пароля на сайте —
-// POST /api/password (api.ts), сама смена и закрытие входов — auth.ts setPassword.
+// POST /api/password (api/auth.ts), сама смена и закрытие входов — auth.ts setPassword.
 
 /** Случайный пароль из 10 знаков — как при регистрации (invite.ts). */
 export const randomPassword = () => crypto.randomBytes(9).toString("base64url").slice(0, 10);

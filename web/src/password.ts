@@ -1,5 +1,5 @@
 // Вход и пароль на сайте (ревью Б-08, Б-09, 04.12.2026): проверка формы «Сменить пароль» в «Настройках → Вход и устройства» и
-// имена входов. Без React; проверка — web/test/password.test.ts. Сервер: POST /api/password (server/src/api.ts), те же пределы —
+// имена входов. Без React; проверка — web/test/password.test.ts. Сервер: POST /api/password (server/src/api/auth.ts), те же пределы —
 // server/src/auth.ts (PASSWORD_MIN, PASSWORD_MAX).
 
 import { plural } from "./habitpanel";

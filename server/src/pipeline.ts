@@ -335,11 +335,11 @@ export interface Incoming {
   chatOnly?: boolean;
   /** Картинки (чеки, билеты, скриншоты); text тогда — подпись к ним, может быть пустой. */
   images?: Picture[];
-  /** Клиент для счётчиков фич (feature-events.ts): ставят только api.ts и bot.ts — фоновый повтор и импорт не считаются. */
+  /** Клиент для счётчиков фич (feature-events.ts): ставят только ручки API (api/input.ts) и bot.ts — фоновый повтор и импорт не считаются. */
   client?: string;
   /** Фоновый повтор разбора (retryFailed): без проверки частоты (access.ts AiGate). */
   background?: boolean;
-  /** Частоту уже отметили до этого (голосовое: перед распознаванием, bot.ts и api.ts) — второй раз не считать. */
+  /** Частоту уже отметили до этого (голосовое: перед распознаванием, bot.ts и api/input.ts) — второй раз не считать. */
   gated?: boolean;
 }
 
@@ -428,7 +428,7 @@ export class Pipeline {
     }
   }
   /** Уже разобранное сообщение с этим id (повтор доставки): прежний ответ — до списания лимита и до платного распознавания
-   *  голоса (api.ts, bot.ts). heard — текст сообщения (что услышали). Нет или ещё не готово — null. */
+   *  голоса (api/input.ts, bot.ts). heard — текст сообщения (что услышали). Нет или ещё не готово — null. */
   async delivered(u: User, source: string, sourceId: string): Promise<(Reply & { heard: string }) | null> {
     const m = await this.store.messageBySource(u.id, source, sourceId);
     if (!m || m.state !== "done") return null;
@@ -1196,7 +1196,7 @@ export class Pipeline {
           await s.cancelReminders("event", a.row_id);
           if (a.kind === "add") await s.updateEvent(a.row_id, { status: "deleted" });
           else if (before) {
-            // Правка мышью помнит, какой статус она поставила (if_status, api.ts POST /api/events/:id). С тех пор план убрали,
+            // Правка мышью помнит, какой статус она поставила (if_status, api/plans.ts POST /api/events/:id). С тех пор план убрали,
             // отметили «состоялся» или сделали задачей где-то ещё — статус не трогать: старая «Отменить» не воскрешает убранное
             // и не снимает чужую отметку (CLAUDE.md, синхронизация); название, день и время возвращаются.
             const { if_status: ifStatus, ...back } = before;
@@ -1472,7 +1472,7 @@ export class Pipeline {
     const s = this.store;
     const h = await s.habit(habitId);
     if (!h || h.user_id !== u.id) return "Нет такой привычки.";
-    // Старая кнопка в Telegram у завершённой или удалённой привычки — короткий ответ, отметки нет (сайт получает 409 раньше, api.ts).
+    // Старая кнопка в Telegram у завершённой или удалённой привычки — короткий ответ, отметки нет (сайт получает 409 раньше, api/habits.ts).
     const refused = markRefusal(h, day);
     if (refused) return refused;
     const need = perDayOf(h);
@@ -1711,7 +1711,7 @@ export class Pipeline {
   }
 
   /** «Повторить»: разобрать неудавшееся сообщение ещё раз. Картинки не хранятся — их не повторить.
-   *  client — кто нажал (api.ts, bot.ts): записанное идёт в счётчики фич; фоновый повтор — без клиента, не считается. */
+   *  client — кто нажал (api/input.ts, bot.ts): записанное идёт в счётчики фич; фоновый повтор — без клиента, не считается. */
   async retry(u: User, messageId: number, at = new Date(), client?: string, background = false): Promise<Reply> {
     const msg = await this.store.message(messageId);
     if (!msg || msg.user_id !== u.id) return { text: "Не нашла сообщение.", emotion: "neutral", messageId, undoable: false };

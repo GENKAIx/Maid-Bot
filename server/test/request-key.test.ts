@@ -8,7 +8,7 @@ import { REQUEST_KEY_KEEP_H, Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { Pipeline } from "../src/pipeline.ts";
 
-// Защита от дублей при повторе (ревью Н-08, api.ts once, таблица request_keys — шаг 52). Программа на ПК повторяет запрос, если
+// Защита от дублей при повторе (ревью Н-08, api/once.ts once, таблица request_keys — шаг 52). Программа на ПК повторяет запрос, если
 // ответ не дошёл (обрыв связи, перезапуск сервера при выкладке), с тем же номером в заголовке Idempotency-Key: сервер второй раз
 // ничего не делает и отдаёт прежний ответ. SQLite и Postgres (PGlite).
 

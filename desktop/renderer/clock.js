@@ -17,6 +17,7 @@ const ARC_COLORS = ["#6fb6ff", "#ffa25c", "#7fe0b0", "#ff7fa6", "#ffd45c", "#b59
 const UNTIMED_COLOR = "#8f86a8";
 
 let clockDay = null; // какой день показан (YYYY-MM-DD)
+let planListDay = null; // день, чей список (.pl-list) нарисован сейчас: перерисовка того же дня держит прокрутку
 let clockHideTimer = 0;
 let clockHover = false;
 let clockFresh = new Set(); // id планов, которые только что добавили или поменяли, — подсвечиваются
@@ -108,13 +109,19 @@ async function loadFar() {
   // Пока тянут карточку или новый план выпадает из чипа в список — список не перерисовываем (только полосу дней).
   if (planDrag) return redrawStrip();
   const wait = dropUntil - performance.now();
-  if (wait > 0) return void setTimeout(() => !planDrag && drawClock(), wait);
-  drawClock();
+  if (wait > 0) return void setTimeout(() => !planDrag && planClockDraw(), wait);
+  planClockDraw();
 }
 /** Перерисовать только полосу дат (во время перетаскивания плана). */
 function redrawStrip() {
   const el = $("#planClock .pc-days");
   if (el) el.innerHTML = dayStrip();
+}
+/** Плановая перерисовка открытой панели (таймер раз в 30 с, опрос без новых и убранных записей). Пока тянут карточку —
+ *  только полоса дней, как в loadFar: пересборка списка отвязала бы тянутую карточку от страницы. */
+function planRedraw() {
+  if (planDrag) return redrawStrip();
+  planClockDraw();
 }
 
 // Планы с временем → дуги: начало, конец, ряд. У 12 часов план через полдень делится на два куска — по кольцу на половину.
@@ -165,13 +172,23 @@ function arcSvg(x, mode, nowMin, { gone = false } = {}) {
   </g>`;
 }
 
-function drawClock() {
+function planClockDraw() {
   const box = $("#planClock");
   if (!box || !data || !clockDay) return;
   // Под свёрнутой карточкой — всегда список: полоса дат и планы дня, без циферблата.
   const asList = cfg.clock === "list" || collapsed;
   box.classList.toggle("as-list", asList);
-  if (asList) { drawPlanList(box); return keepBin(box); }
+  if (asList) {
+    // Список пересобирается целиком (innerHTML): прокрутку того же дня ставим новой .pl-list, иначе она прыгала наверх
+    // раз в 30 с и на каждое изменение /api/today (учёт времени за ПК меняет его часто).
+    const top = planListDay === clockDay ? box.querySelector(".pl-list")?.scrollTop ?? 0 : 0;
+    drawPlanList(box);
+    planListDay = clockDay;
+    const ul = top && box.querySelector(".pl-list");
+    if (ul) ul.scrollTop = top;
+    return keepBin(box);
+  }
+  planListDay = null;
   const mode = cfg.clock === "12" ? "12" : "24";
   const d = new Date();
   const nowMin = d.getHours() * 60 + d.getMinutes();
@@ -321,12 +338,12 @@ function saveHiddenDates() {
   // Старые годы не копить: оставить только даты, которые ещё впереди.
   const keep = [...hiddenDates].filter((k) => k.split(":")[1] >= data.day);
   localStorage.setItem("maid.datesHidden", JSON.stringify(keep));
-  drawClock();
+  planClockDraw();
   render();
 }
 // Время «Вернуть» вышло — строка смыкается (высота и промежуток сетки до нуля), дата остаётся убранной.
 function dropDateUndo(key) {
-  const done = () => { dateUndo.delete(key); drawClock(); };
+  const done = () => { dateUndo.delete(key); planClockDraw(); };
   const li = document.querySelector(`#planClock .pl-date.undo[data-date="${CSS.escape(key)}"]`);
   if (!li || matchMedia("(prefers-reduced-motion: reduce)").matches) return done();
   li.animate([{ height: `${li.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", marginTop: "-7px" }],
@@ -487,7 +504,7 @@ function planFly(id) {
   const li = document.querySelector(`#planClock .pl-card[data-id="${id}"]`);
   li?.classList.add("fly");
   doneTimers.set(id, setTimeout(() => {
-    const done = () => { doneTimers.delete(id); if (planDone.get(id)?.fly) { planDone.delete(id); drawClock(); } };
+    const done = () => { doneTimers.delete(id); if (planDone.get(id)?.fly) { planDone.delete(id); planClockDraw(); } };
     const el = document.querySelector(`#planClock .pl-card[data-id="${id}"]`);
     // Под свёрнутой карточкой после перелёта место держится (foldSlots): не сжимать — на его месте встанет пустая карточка.
     if (!el || (collapsed && foldFly)) return done();
@@ -513,12 +530,12 @@ async function setPlanStatus(id, status, known) {
   else planDone.set(id, { e, status, at: Date.now() });
   planCountdown(id);
   lastPlans?.delete(id); // своё действие — не показывать его как «удалено где-то ещё»
-  drawClock();
+  planClockDraw();
   try {
     await maid.api("POST", `/api/events/${id}`, { status });
   } catch (err) {
     planDone.delete(id);
-    drawClock();
+    planClockDraw();
     const msg = String(err?.message ?? err);
     say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет отмечать планы — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => setPlanStatus(id, status, known), emotion: "worried", ms: 6000 });
     return;
@@ -560,7 +577,7 @@ function taskFly(id) {
   x.fly = true;
   document.querySelector(`#planClock .pl-card[data-task="${id}"]`)?.classList.add("fly");
   taskTimers.set(id, setTimeout(() => {
-    const done = () => { taskTimers.delete(id); if (taskDone.get(id)?.fly) { taskDone.delete(id); drawClock(); } };
+    const done = () => { taskTimers.delete(id); if (taskDone.get(id)?.fly) { taskDone.delete(id); planClockDraw(); } };
     const el = document.querySelector(`#planClock .pl-card[data-task="${id}"]`);
     if (!el || (collapsed && foldFly)) return done();
     el.style.height = `${el.offsetHeight}px`;
@@ -575,7 +592,7 @@ async function doneTaskHere(id, from = null) {
   if (!t || taskDone.has(id)) return;
   taskDone.set(id, { t, at: Date.now() });
   taskCountdown(id);
-  drawClock();
+  planClockDraw();
   popTone(4);
   xpGain(from, "task");
   react?.("done", 4000);
@@ -586,7 +603,7 @@ async function doneTaskHere(id, from = null) {
   } catch (err) {
     clearTimeout(taskTimers.get(id));
     taskDone.delete(id);
-    drawClock();
+    planClockDraw();
     xpUndo("task");
     say(err.message, { ms: 6000 });
     return;
@@ -600,7 +617,7 @@ async function undoTaskHere(id) {
   clearTimeout(taskTimers.get(id));
   taskTimers.delete(id);
   taskDone.delete(id);
-  drawClock();
+  planClockDraw();
   xpTake("task");
   try {
     await maid.api("POST", `/api/tasks/${id}`, { status: "open" });
@@ -720,7 +737,7 @@ function showClock(day, { fresh = [], gone = [], open = false } = {}) {
   clockDay = day;
   clockFresh = new Set(fresh);
   clockGone = gone;
-  drawClock();
+  planClockDraw();
   box.classList.remove("hidden");
   syncDrawer();
   const stamped = stampEdits(box);
@@ -733,6 +750,7 @@ function hideClock() {
   // Виджет развернули щелчком по ящику «Планов» (lpFoldBack, leftpanel.js) — «Планы» ушли, виджет сворачивается обратно (решено 30.11).
   const back = lpFoldBack && !collapsed && !lp && !$("#planClock").classList.contains("hidden");
   $("#planClock").classList.add("hidden");
+  planListDay = null; // открытая заново панель начинается сверху
   syncDrawer();
   dropCarry();
   planDone.clear();
@@ -844,7 +862,7 @@ function watchPlans() {
   if (!fresh.length && !freshTasks.length && !gone.length) {
     // Стрелка и прошедшие планы. Пока план выпадает из чипа дня в список, не перерисовывать: опрос раз в 5 с (данные меняются
     // и от учёта времени за ПК) сносил карточку посреди полёта — план просто появлялся.
-    if (!$("#planClock").classList.contains("hidden")) { if (performance.now() > dropUntil) drawClock(); }
+    if (!$("#planClock").classList.contains("hidden")) { if (performance.now() > dropUntil) planRedraw(); }
     else if (farFresh.length) {
       farPlanRun++; // уже нашли — поиск после своей записи (farPlanSoon) не нужен
       const days = new Set(farFresh.map((e) => e.date_iso));
@@ -928,7 +946,7 @@ $("#planClock").addEventListener("click", (e) => {
     clockDay = chip.dataset.day;
     clockFresh = new Set();
     clockGone = [];
-    drawClock();
+    planClockDraw();
     return hideClockLater();
   }
   const add = e.target.closest("[data-add]");
@@ -958,7 +976,7 @@ function goDay(day, { center = false, week = false } = {}) {
   clockDay = day;
   clockFresh = new Set();
   clockGone = [];
-  drawClock();
+  planClockDraw();
   if (stripFrom !== was) slideStrip(Math.sign(stripFrom - was));
   if (moved) popTone(0, { vol: 0.05, soft: true });
   loadFar();
@@ -1026,7 +1044,7 @@ $("#planClock").addEventListener("pointermove", (ev) => {
   if (steps !== sw.steps) {
     sw.steps = steps;
     stripFrom = sw.from + steps;
-    drawClock();
+    planClockDraw();
     popTone(0, { vol: 0.04, soft: true });
   }
   const el = $("#planClock .pc-days");
@@ -1043,7 +1061,7 @@ function endSwipe(ev) {
   const n = daysFrom(data.day, clockDay);
   if (n < stripFrom || n > stripFrom + DAYS_AHEAD) {
     clockDay = dayAfter(data.day, n < stripFrom ? stripFrom : stripFrom + DAYS_AHEAD);
-    drawClock();
+    planClockDraw();
   }
   const el = $("#planClock .pc-days");
   if (el) {
@@ -1168,7 +1186,7 @@ function stopFly() {
   flyRun++;
   flyNote = null;
   $("#planClock").classList.remove("flying");
-  if (was && !$("#planClock").classList.contains("hidden")) drawClock();
+  if (was && !$("#planClock").classList.contains("hidden")) planClockDraw();
 }
 // start — полоса едет не от сегодня, а от этого дня (номер от сегодня) с того места, где стоит (перенос плана, moveDay);
 // then — по приезде вместо выпадения новых карточек (первая часть переноса).
@@ -1262,7 +1280,7 @@ function flyToDay(day, { fresh = [], gone = [], more = 0, start = null, then = n
     flyNote = inDays(n) + (more ? ` · ещё ${more}` : "");
     if (foldFly) foldFly = "land";
     box.classList.remove("flying");
-    drawClock();
+    planClockDraw();
     const chip = $(`#planClock .day-chip[data-day="${day}"]`);
     chip?.classList.add("landed");
     popTone(7, { vol: 0.09 });
@@ -1285,7 +1303,7 @@ function flyToDay(day, { fresh = [], gone = [], more = 0, start = null, then = n
     hideClockLater(FLY_SHOWN + out);
   };
   flyNote = " "; // заголовок с местом под «через N дней»
-  drawClock();
+  planClockDraw();
   setTimeout(() => {
     if (run !== flyRun) return;
     rail = mount();
@@ -1433,7 +1451,7 @@ function slideToPlace(card) {
   const want = [...plansOf(clockDay)].sort((x, y) => t(x) - t(y)).map((e) => String(e.id)).filter((id) => ids.includes(id));
   if (want.join() === ids.filter((id) => want.includes(id)).join()) return;
   const before = new Map([...box.querySelectorAll(".pl-card[data-id]")].map((li) => [li.dataset.id, li.getBoundingClientRect().top]));
-  drawClock();
+  planClockDraw();
   const now = [...box.querySelectorAll(".pl-card[data-id]")];
   if (now.map((li) => li.dataset.id).join() === ids.join()) return;
   for (const li of now) {
@@ -1509,7 +1527,7 @@ function checkOff(e) {
   if (planDone.has(e.id)) return;
   planDone.set(e.id, { e, status: "done", at: Date.now() });
   planCountdown(e.id);
-  drawClock();
+  planClockDraw();
   const pip = $(`#planClock .pl-card[data-id="${e.id}"] .pl-check`);
   if (pip) {
     pip.classList.add("pop");
@@ -1726,7 +1744,7 @@ $("#pins").addEventListener("click", (ev) => {
   const pin = ev.target.closest(".pin");
   if (pin) togglePlansOn(pin.dataset.day || data?.day, null, true);
 });
-setInterval(() => { if (!$("#planClock").classList.contains("hidden")) drawClock(); }, 30_000);
+setInterval(() => { if (!$("#planClock").classList.contains("hidden")) planRedraw(); }, 30_000);
 
 // Перетащить карточку плана на день в полосе — перенести его туда (POST /api/events/:id {date}) или скопировать (…/copy, исходный остаётся).
 // Нажал и сдвинул мышь дальше PLAN_DRAG_SLOP — карточка едет у курсора (правее и ниже, чтобы не закрывать полосу). Над днём под ним
@@ -2400,7 +2418,7 @@ async function repeatPlan(e, sp, time) {
     say(/нет такого адреса|404|repeat/.test(msg) ? "Сервер ещё не умеет так повторять планы — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => repeatPlan(e, sp, time), emotion: "worried", ms: 6000 });
   }
 }
-// «Сделать привычкой»: серия плана становится привычкой с теми же днями, занятия с сегодня уходят из планов (api.ts).
+// «Сделать привычкой»: серия плана становится привычкой с теми же днями, занятия с сегодня уходят из планов (server/src/api/plans.ts).
 // 409 — повтор уже сняли или поменяли где-то ещё: ничего не меняем, так и говорим.
 async function planToHabit(e) {
   try {

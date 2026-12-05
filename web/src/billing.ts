@@ -11,7 +11,7 @@ export interface Access {
   until: string | null;
   canceled: boolean;
   trial_left_days: number | null;
-  /** Цена подписки в звёздах (сервер api.ts priceOf): у идущей подписки — её цена при оформлении, у остальных — цена новых счетов
+  /** Цена подписки в звёздах (сервер api/ctx.ts priceOf): у идущей подписки — её цена при оформлении, у остальных — цена новых счетов
    *  (тарифы из базы, server/src/tariffs.ts). Старый сервер не присылает — 150. */
   price?: number;
   /** Остаток лимитов в штуках на сегодня (server/src/access.ts todayView): запросы, картинки, секунды голоса и время сброса —
@@ -32,7 +32,7 @@ export interface Refused {
   saved: boolean;
 }
 
-/** 402 и 429 с полями отказа (server/src/api.ts refuse) — иначе null. 429 без полей (вход, счётчики) — тоже отказ, без ссылки. */
+/** 402 и 429 с полями отказа (server/src/api/ctx.ts refuse) — иначе null. 429 без полей (вход, счётчики) — тоже отказ, без ссылки. */
 export function refusedOf(e: unknown): Refused | null {
   if (!(e instanceof ApiError) || (e.status !== 402 && e.status !== 429)) return null;
   const d = e.data;

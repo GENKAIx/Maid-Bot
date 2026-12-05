@@ -1,0 +1,6 @@
+# Текст в git и на диске — с LF на любой ОС: тесты сверяют исходники построчно (на Windows с autocrlf=true
+# без этого падали 10 файлов тестов ПК и тест сайта). Скрипты Windows — с CRLF.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf

@@ -885,7 +885,7 @@ ALTER TABLE habits ADD COLUMN every_from TEXT;
 ALTER TABLE diary ADD COLUMN deleted_at TEXT;
 UPDATE diary SET deleted_at = '${new Date().toISOString()}' WHERE deleted = 1;
 `,
-  // Шаг 52: защита от дублей при повторе запроса (04.12.2026, ревью Н-08; api.ts once). Меняющий запрос /api с заголовком
+  // Шаг 52: защита от дублей при повторе запроса (04.12.2026, ревью Н-08; api/once.ts once). Меняющий запрос /api с заголовком
   // Idempotency-Key: удачный ответ запоминается под ключом «МЕТОД путь номер» этого человека; повтор с тем же номером (ответ
   // потерялся при обрыве связи или перезапуске сервера при выкладке) получает прежний ответ, ничего не делая второй раз.
   // body — JSON ответа, at — когда (UTC ISO). Хранится REQUEST_KEY_KEEP_H часов (pruneStats); удаляется с аккаунтом.
@@ -3208,7 +3208,7 @@ export class Store {
     );
     return { reminders, proposals, keys };
   }
-  // ——— Защита от дублей при повторе (шаг 52, api.ts once): ответ на меняющий запрос под номером запроса (Idempotency-Key).
+  // ——— Защита от дублей при повторе (шаг 52, api/once.ts once): ответ на меняющий запрос под номером запроса (Idempotency-Key).
   /** Запомненный ответ человека на запрос с ключом key («МЕТОД путь номер»); нет — undefined. */
   async requestKey(userId: number, key: string): Promise<{ body: string; at: string } | undefined> {
     return this.get<{ body: string; at: string }>("SELECT body, at FROM request_keys WHERE user_id = ? AND req_key = ?", userId, key);

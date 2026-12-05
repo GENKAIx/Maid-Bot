@@ -1007,7 +1007,7 @@ export function promptError(spec: Pick<PromptCardData, "vars" | "required" | "ma
   for (const t of spec.must_contain ?? []) if (!body.includes(t)) return `в тексте должно остаться «${t}»`;
   return null;
 }
-/** Ключ промпта из адреса /admin/prompts/<id> (нет или не похож на ключ — null); регулярка — как у ручки в server/src/api.ts. */
+/** Ключ промпта из адреса /admin/prompts/<id> (нет или не похож на ключ — null); регулярка — как у ручки в server/src/api/admin.ts. */
 export function promptIdOf(path: string): string | null {
   const m = /^\/admin\/prompts\/([a-z][a-z0-9._-]{1,60})\/?$/.exec(path);
   return m ? m[1] : null;

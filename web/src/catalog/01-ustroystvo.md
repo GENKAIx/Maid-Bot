@@ -106,8 +106,10 @@ lead: Из чего состоит горничная, где что живёт 
 подписи свёрнутой карточки, «на глазах»), `rowfx.js` (строки въезжают и уходят), `mini.js` (свёрнутая карточка), `fold.js`
 (сворачивание, место облачка), `beside.js` (появление рядом с главным окном), `settings.js` (`loadCfg`, `applyCfg`, метка
 тестового аккаунта, кнопки шапки), `drag.js` (перетаскивание окна), `taskdrag.js` (свой порядок задач). То, что при загрузке
-ставит `then` (`obHydrate().then…`, `document.fonts.ready.then(fitMiniSub)`), и `drawClock` остались в `widget.js`: иначе
-менялся бы момент срабатывания или то, какая из двух `drawClock` действует. Проверка `desktop/test/renderer-globals.test.cjs`
+ставит `then` (`obHydrate().then…`, `document.fonts.ready.then(fitMiniSub)`), и `drawClock` (часы шапки) остались в `widget.js`:
+иначе менялся бы момент срабатывания. Лента планов в `clock.js` рисуется `planClockDraw` (до 05.12.2026 тоже звалась `drawClock`,
+и действовала только поздняя, из `widget.js`, — лента не перерисовывалась ни по своему таймеру, ни при смене «Даты заранее»;
+`desktop/test/widget-plan-clock-draw.test.cjs`). Проверка `desktop/test/renderer-globals.test.cjs`
 (К-01): повтор имени верхнего уровня между файлами страницы (и `function`: поздняя молча заменяет раннюю) и «обратная»
 зависимость — файл зовёт имя из файла, что грузится позже, — только из зафиксированной базы `renderer-backrefs.cjs`.
 Тесты, что ищут функцию в тексте виджета, берут его через `desktop/test/helpers/widget-src.cjs` — от переноса между файлами
