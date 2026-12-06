@@ -71,7 +71,7 @@ export function reportCall(c: LlmAttempt) {
 /** Код ошибки для журнала — только вид, без тела ответа провайдера. */
 export function llmErrorCode(e: unknown): string {
   const x = (e ?? {}) as { name?: string; status?: unknown; code?: unknown };
-  if (x.code === "empty" || x.code === "no_key") return x.code;
+  if (x.code === "empty" || x.code === "no_key" || x.code === "meta") return x.code;
   if (x.name === "TimeoutError" || x.name === "AbortError") return "timeout";
   if (typeof x.status === "number") return x.status === 429 ? "http_429" : x.status >= 500 ? "http_5xx" : "http_4xx";
   if (x.name === "SyntaxError") return "bad_body";

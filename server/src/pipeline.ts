@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { HabitRow, MarkRow, Message, ProposalRow, Store, Table, User } from "./db.ts";
-import type { LlmCall, Picture } from "./llm.ts";
+import type { ChatMessage, LlmCall, Picture } from "./llm.ts";
 import type { DrawCall } from "./draw.ts";
 import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
 import { droppedLine } from "./log-redact.ts";
@@ -383,6 +383,13 @@ interface MsgCalls { id: number; calls: number; route: string; missed?: boolean 
 const missBranch = () => { const c = msgCalls.getStore(); if (c) c.missed = true; };
 const msgCalls = new AsyncLocalStorage<MsgCalls>();
 
+/** Служебный текст модели: про JSON (формат её ответа). Если о JSON заговорил сам человек — не служебный. Шире (схема,
+ *  инструкция) не ловим: «работаю по схеме 2/2», «прочитала инструкцию» — обычные слова человека. */
+export const metaText = (reply: string, said: string) => /json/i.test(reply) && !/json/i.test(said);
+/** Разбор с утечкой служебного текста в реплику, уточнение или итог дня — не верить ему: человеку такой текст не показывать. */
+export const metaLeak = (p: Pick<Parsed, "reply" | "clarify" | "summary">, said: string) =>
+  [p.reply, p.clarify, p.summary].some((t) => typeof t === "string" && t !== "" && metaText(t, said));
+
 export class Pipeline {
   private llm: LlmCall;
   /** publicUrl — адрес веб-приложения для ссылок на дни в ответах (пусто — без ссылок). */
@@ -392,6 +399,21 @@ export class Pipeline {
       if (c) c.calls++;
       return llm(m, o);
     };
+  }
+  /** Ответ модели одним JSON-объектом. Ответила словами — один переспрос, только потом это сбой. Переспрос — тот же разговор
+   *  без неудачного ответа, а пометка «ответь JSON» (common.json_retry) — в конце инструкции (system), не репликой человека:
+   *  репликой модель разбирала саму пометку вместо его сообщения (06.12.2026: «Мой вес 87.7» → вес не записан, а Рина ответила
+   *  «меня ведь никто не слушает, когда я говорю без JSON»). В журнал — только длина ответа и номер сообщения (ревью Б-28). */
+  private async askJson(ask: ChatMessage[], kind: "parse" | "correct", id: number): Promise<unknown> {
+    const raw = await this.llm(ask, { json: true, kind });
+    try {
+      return extractJson(raw);
+    } catch {
+      console.warn(`[${kind}] без JSON, переспрашиваю: ответ ${raw.length} зн., сообщение #${id}`);
+      const [sys, ...rest] = ask;
+      const again = [{ ...sys, content: `${sys.content}\n\n${prompt("common.json_retry")}` }, ...rest];
+      return extractJson(await this.llm(again, { json: true, kind }));
+    }
   }
   /** Обработать сообщение со счётчиком вызовов модели; итог — в messages (c.id ставит обработчик, когда сообщение известно). */
   private async counted<T>(fn: (c: MsgCalls) => Promise<T>): Promise<T> {
@@ -574,18 +596,10 @@ export class Pipeline {
         ...(await this.history(u.id, message.id)),
         { role: "user" as const, content: text, images: pics },
       ];
-      let raw = await this.llm(ask, { json: true, kind: "parse" });
-      let json: unknown;
-      try {
-        json = extractJson(raw);
-      } catch {
-        // Модель иногда отвечает словами вместо JSON — один раз переспрашиваем, только потом это сбой.
-        // В журнал — только длина ответа и номер сообщения: в ответе модели часто пересказ слов человека (ревью Б-28).
-        console.warn(`[parse] без JSON, переспрашиваю: ответ ${raw.length} зн., сообщение #${message.id}`);
-        raw = await this.llm([...ask, { role: "assistant", content: raw }, { role: "user", content: prompt("common.json_retry") }], { json: true, kind: "parse" });
-        json = extractJson(raw);
-      }
+      const json = await this.askJson(ask, "parse", message.id);
       parsed = normalize(json, { today, now: ctx.now, text: inc.text });
+      // Служебный текст модели («…без JSON», «по схеме») — не реплика Рины: такой разбор не верен, это сбой (повторит фон).
+      if (metaLeak(parsed, inc.text)) throw Object.assign(new Error("Служебный текст модели в ответе"), { code: "meta" });
     } catch (e) {
       // В базу — только код сбоя (llmErrorCode); в журнал — код и причина провайдера до 100 знаков (errLine), без тела ответа.
       await s.setMessage(message.id, { state: "failed", reply: llmErrorCode(e) });
@@ -908,7 +922,8 @@ export class Pipeline {
       .flatMap((m) => [
         { role: "user" as const, content: m.text },
         // Служебные коды сбоя (answer:…, chat:…) — не реплики Рины: человек их не видел, модели их не показывать.
-        ...(m.reply && !m.reply.startsWith(ANSWER_FAILED) && !m.reply.startsWith(CHAT_FAILED)
+        // Служебный текст модели («…без JSON»), если такой когда-то ушёл, — тоже: модель его подхватит и повторит.
+        ...(m.reply && !m.reply.startsWith(ANSWER_FAILED) && !m.reply.startsWith(CHAT_FAILED) && !metaText(m.reply, m.text)
           ? [{ role: "assistant" as const, content: m.reply.replace(/<[^>]+>/g, "") }] : []),
       ]);
   }
@@ -1387,16 +1402,9 @@ export class Pipeline {
     ];
     let out: CorrectOut;
     try {
-      let raw = await this.llm(ask, { json: true, kind: "correct" });
-      let json: unknown;
-      try {
-        json = extractJson(raw);
-      } catch {
-        console.warn(`[correct] без JSON, переспрашиваю: ответ ${raw.length} зн., сообщение #${message.id}`);
-        raw = await this.llm([...ask, { role: "assistant", content: raw }, { role: "user", content: prompt("common.json_retry") }], { json: true, kind: "correct" });
-        json = extractJson(raw);
-      }
+      const json = await this.askJson(ask, "correct", message.id);
       out = CorrectSchema.parse(json ?? {});
+      if ([out.reply, out.clarify].some((t) => typeof t === "string" && metaText(t, text))) throw Object.assign(new Error("Служебный текст модели в ответе"), { code: "meta" });
     } catch (e) {
       // Не done: повтор с тем же id спросит модель снова. Не failed: фоновый повтор разбора её не подхватит.
       // Одним условным запросом, а не «прочитать и записать»: тот же id мог уже записать другой запрос — тогда его итог.

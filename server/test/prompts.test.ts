@@ -344,7 +344,8 @@ test("разбор: по умолчанию прежние строки; пра�
     assert.ok(!sys.includes("Одно сообщение может содержать много всего сразу"));
     assert.equal(calls[0].at(-1)!.content, "чек\n(Тут картинка.)");
     // Модель ответила словами — переспрос новым текстом.
-    assert.equal(calls[1].at(-1)!.content, "Только JSON, пожалуйста.");
+    assert.ok(String(calls[1][0].content).endsWith("\n\nТолько JSON, пожалуйста."), "переспрос — в конце инструкции");
+    assert.equal(calls[1].at(-1)!.content, "чек\n(Тут картинка.)", "последняя реплика — сообщение человека, а не переспрос");
   } finally {
     overridePrompts();
     await store.close();

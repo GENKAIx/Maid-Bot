@@ -61,6 +61,17 @@ export function metricStats(rows: MetricRow[]): string[] {
   });
 }
 
+/** Насколько назад искать последнее значение показателя, которого нет в периоде ответа. */
+export const LAST_METRIC_DAYS = 365;
+/** Последнее значение каждого показателя из rows (по дате), которого нет в периоде (inRange): «какой у меня вес?» — вес записан
+ *  8 дней назад, а ответ смотрит неделю; без этой строки Рина говорила «веса нет, вы его не отмечали» (06.12.2026). */
+export function lastBefore(rows: MetricRow[], inRange: MetricRow[]): string[] {
+  const have = new Set(inRange.map((m) => m.key));
+  const last = new Map<string, MetricRow>();
+  for (const m of rows) if (!have.has(m.key)) last.set(m.key, m); // rows — по дате, последнее перезаписывает
+  return [...last.values()].map((m) => `${m.label || m.key}: ${fmt(m.value)}${m.unit ? " " + m.unit : ""} (${m.day_key})`);
+}
+
 const fmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString("ru-RU");
 
 /** Всё, что нужно модели для ответа: найденные записи, дневник за период, точные итоги. */
@@ -72,8 +83,11 @@ export async function answerData(store: Store, u: User, range: { from: string; t
     parts.push(`Записи со словами «${words.join("», «")}» (${found.length}):\n${lines.join("\n") || "не найдено"}`);
   }
   const money = moneyTotals(await store.moneyRange(u.id, range.from, range.to));
-  const metrics = metricStats(await store.metricsRange(u.id, range.from, range.to));
+  const inRange = await store.metricsRange(u.id, range.from, range.to);
+  const metrics = metricStats(inRange);
   if (money.length || metrics.length) parts.push(`Итоги за ${range.from}…${range.to} (посчитано точно, бери числа отсюда):\n${[...money, ...metrics].join("\n")}`);
+  const before = lastBefore(await store.metricsRange(u.id, addDays(range.from, -LAST_METRIC_DAYS), addDays(range.from, -1)), inRange);
+  if (before.length) parts.push(`Последнее записанное значение до ${range.from} (в периоде записей нет; называй его с датой):\n${before.join("\n")}`);
   // Дневник целиком — только за короткий период, иначе он не влезет; при поиске хватает найденного.
   if (!words.length || daysBetween(range.from, range.to) <= DIGEST_DAYS) {
     const from = daysBetween(range.from, range.to) > DIGEST_DAYS ? addDays(range.to, -DIGEST_DAYS) : range.from;

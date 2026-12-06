@@ -600,8 +600,9 @@ test("сбой модели — ничего не поменяла, сообще
   const c2 = await fix(r.messageId, "не в 15, а в 17", "same");
   assert.equal(c2.duplicate, undefined);
   assert.equal(calls.length, 4, "повтор спросил модель снова, ответ без JSON — переспросил");
-  assert.equal(calls[3].at(-2)!.content, "Конечно, перенесу на 17!");
-  assert.match(calls[3].at(-1)!.content, /Ответь одним JSON-объектом/);
+  assert.ok(calls[3].every((m) => m.content !== "Конечно, перенесу на 17!"), "неудачный ответ в переспрос не идёт");
+  assert.equal(calls[3].at(-1)!.content, calls[2].at(-1)!.content, "последняя реплика — та же поправка человека");
+  assert.match(calls[3][0].content, /Ответь одним JSON-объектом/, "пометка о формате — в инструкции");
   assert.equal((await store.event(id))!.time, "17:00");
   assert.match(c2.text, /^Поправила\.\n✎ Встреча с Петей/);
   assert.equal((await store.message(service.id))!.state, "done");
