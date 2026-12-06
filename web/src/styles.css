@@ -2208,7 +2208,28 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wg-dh.today .wg-dn b { background: var(--accent-fill); color: var(--on-ink); border-radius: 8px; padding: 3px 6px; }
 .wg-dh.past { opacity: .62; }
 .wg-due, .wg-allday { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; min-height: 26px; padding: 2px 6px; border-radius: 7px; font-size: 12px; font-weight: 600; text-align: left; color: var(--text); }
-.wg-due span, .wg-allday span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Название целиком (06.12.2026, владелец): переносится по словам, длинное слово — по буквам. */
+.wg-due span, .wg-allday span { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.wg-due, .wg-allday { align-items: flex-start; padding-top: 4px; padding-bottom: 4px; }
+.wg-due svg { margin-top: 1px; }
+/* Меню задачи (TaskMenu.tsx) — пункты как ПКМ по задаче в виджете. */
+.task-menu { position: fixed; z-index: var(--z-overlay, 50); width: 240px; padding: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 1px; animation: reveal .14s ease both; }
+@media (prefers-reduced-motion: reduce) { .task-menu { animation: none; } }
+.task-menu > button, .task-menu form > button { text-align: left; }
+.task-menu > button { background: none; border: 0; color: var(--text); padding: 7px 10px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
+.task-menu > button:hover, .task-menu > button:focus-visible { background: var(--panel-2); outline: none; }
+.task-menu > button.danger { color: var(--high); }
+.task-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+.task-menu .tm-head { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 6px; font-size: 13px; }
+.task-menu .tm-name { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.task-menu form { display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 4px; }
+.task-menu .tm-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; padding: 0 6px; }
+.task-menu input { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 13px; }
+.task-menu .tm-input { margin: 0 6px; }
+.task-menu .tm-hint { margin: 0 6px; }
+.task-menu .tm-err { margin: 0 6px; color: var(--bad-ink); font-size: 12.5px; }
+.task-menu .tm-act { display: flex; justify-content: flex-end; gap: 6px; padding: 0 6px; }
+
 .wg-due { border: 1px solid color-mix(in srgb, var(--high) 45%, transparent); background: color-mix(in srgb, var(--high) 12%, transparent); }
 .wg-due svg { color: var(--high); flex: none; }
 .wg-due[aria-pressed="true"] { border-color: var(--line); background: var(--panel-2); color: var(--muted); opacity: 1; }

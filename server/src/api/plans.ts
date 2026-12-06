@@ -242,6 +242,8 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const { date } = parseBody(z.object({ date: Day }), await readJson(req));
     const t = await store.task(Number(taskCopy[1]));
     if (!t || t.user_id !== u.id) throw new HttpError(404, "нет задачи");
+    // Старое меню (сайт, виджет) по задаче, которую уже убрали или сделали планом где-то ещё, — не «воскрешает» её копией.
+    if (["deleted", "cancelled", "purged", "planned"].includes(t.status)) throw new HttpError(409, "задача уже убрана — вернуть её можно в «Корзине»");
     const same = (await store.openTasks(u.id)).find((x) => x.title === t.title && x.due_date === date);
     if (same) return { ...same, duplicate: true };
     const id = await store.addTask({

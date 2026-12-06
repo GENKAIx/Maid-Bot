@@ -12,6 +12,7 @@ import {
 } from "../weekgrid";
 import { weekHint } from "../weekview";
 import { PlanEditSheet } from "./PlanEdit";
+import { TaskMenu } from "./TaskMenu";
 
 // «Планы → Неделя» шкалой времени (решение 76, 06.12.2026; макет `parts/d-plans.html`, вариант А без плиток, Рины и колонки
 // «Без времени»). Часы 0–24 в своей прокрутке, планы — блоками по началу и концу, наложившиеся — рядом с рамкой и «!», линия
@@ -75,6 +76,10 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
 
   // Отметка задачи — та же, что на «Сегодня» (taskdone.tsx): плашка «Отменить» на 8 секунд, при сбое отметка снимается.
   const { closing, note, say, close, undo } = useTaskDone(tasks, onChanged);
+  // Щелчок по плашке срока — меню задачи, как в виджете (TaskMenu.tsx), а не отметка сразу (06.12.2026, владелец).
+  const [menu, setMenu] = useState<{ task: TaskRow; at: DOMRect } | null>(null);
+  // Задачу убрали или отметили где-то ещё, пока меню открыто, — меню закрывается.
+  useEffect(() => { if (menu && !tasks.some((t) => t.id === menu.task.id)) setMenu(null); }, [tasks, menu]);
 
   const rows = data && data.key === key ? data.rows : null;
   const rowsRef = useRef<EventRow[]>([]);
@@ -250,7 +255,9 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
                       const done = closing.has(t.id);
                       return (
                         <button type="button" key={t.id} className="wg-due" aria-pressed={done} disabled={done} title={t.title}
-                          aria-label={done ? `Срок: ${t.title}, сделано` : `Срок: ${t.title}. Отметить сделанной`} onClick={() => void close(t)}>
+                          aria-haspopup="menu" aria-expanded={menu?.task.id === t.id}
+                          aria-label={done ? `Срок: ${t.title}, сделано` : `Срок: ${t.title}. Действия`}
+                          onClick={(ev) => setMenu(menu?.task.id === t.id ? null : { task: t, at: ev.currentTarget.getBoundingClientRect() })}>
                           <Icon name={done ? "check" : "flag"} size={13} /><span>{t.title}</span>
                         </button>
                       );
@@ -328,6 +335,10 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
       )}
       {planNote && <NoteBar note={planNote} onUndo={(id) => void undoNote(id, sayPlan, onChanged)} onClose={() => sayPlan(null)} />}
       {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
+      {menu && (
+        <TaskMenu task={menu.task} at={menu.at} today={today} onClose={() => setMenu(null)} onDone={(t) => void close(t)}
+          onPlan={(plan) => setSheet({ plan, day: plan.date_iso })} say={say} onChanged={onChanged} />
+      )}
       {sheet && (
         <PlanEditSheet
           plan={sheet.plan} day={sheet.day} time={sheet.time} onClose={() => setSheet(null)}

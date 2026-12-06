@@ -94,6 +94,15 @@ test("хвосты: «не сделано» закрывает задачу, п�
     assert.equal((again.json as { id: number; duplicate?: boolean }).duplicate, true);
     assert.equal((again.json as { id: number }).id, copy.id);
     assert.equal((await call(`/api/tasks/${other}/copy`, { date: "2026-11-09" }, token)).status, 404);
+    // Удалили в другом месте, а меню старое: копия не создаётся (каталог 01, «отметили в другом месте»).
+    const gone = await add("Вынести мусор");
+    await call(`/api/tasks/${gone}`, { status: "deleted" }, token);
+    const n0 = (await store.openTasks(u.id)).length;
+    assert.equal((await call(`/api/tasks/${gone}/copy`, { date: "2026-11-10" }, token)).status, 409);
+    assert.equal((await store.openTasks(u.id)).length, n0, "удалённая не воскресла копией");
+    // То же меню на сайте шлёт if_status: open — перенос и переименование удалённой задачи отказываются.
+    assert.equal((await call(`/api/tasks/${gone}`, { due_date: "2026-11-10", if_status: "open" }, token)).status, 409);
+    assert.equal((await call(`/api/tasks/${gone}`, { title: "Новое", if_status: "open" }, token)).status, 409);
 
     // Быстрый ввод на «Сегодня»: задача с названием как есть; «Отменить» её убирает; пустое название — 400.
     const nt = await call("/api/tasks", { title: "  Купить хлеб ", due_date: "2026-11-09" }, token);
@@ -109,7 +118,7 @@ test("хвосты: «не сделано» закрывает задачу, п�
     assert.equal((await call(`/api/tasks/${moved}`, {}, token)).status, 400);
     assert.equal((await call(`/api/tasks/${other}`, { status: "failed" }, token)).status, 404);
     assert.equal((await store.task(other))!.status, "open");
-    assert.equal(changed, 10, "список-виджет в Telegram обновится после каждого изменения");
+    assert.equal(changed, 11, "список-виджет в Telegram обновится после каждого изменения (отказы 409 — не изменение)");
   } finally {
     server.close();
   }
