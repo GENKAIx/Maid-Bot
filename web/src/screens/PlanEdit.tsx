@@ -8,7 +8,8 @@ import {
   REMIND_CHOICES, type RepeatForm, type RepeatSpec, WD_SHORT, WEEK_ORDER, howOften, remindFlip, remindName, remindTokens, repeatSummary, specFrom, specOfForm,
 } from "../planrepeat";
 
-// Лист «План» (Д-15, 04.12.2026): щелчок по плану в «Планах → Неделя» и в «Плане дня» на «Сегодня», «+» у дня недели — новый.
+// Лист «План» (Д-15, 04.12.2026): щелчок по плану в «Планах → Неделя» и в «Плане дня» на «Сегодня»; «+ План» и щелчок по
+// пустому часу шкалы недели (решение 76: начало — этот получас, конец пустой) — новый.
 // Лист справа (на телефоне — снизу), как «Изменить привычку» (решение 61): название, день, начало и конец, повтор и своё
 // напоминание (решение 66, 05.12.2026); «Сохранить», «Удалить» — сразу, без «Вы уверены?»: план уходит в корзину, плашка «Отменить».
 // Занятие повторяющегося плана (как в календарях): «Сохранить» и «Удалить» спрашивают «Только это занятие / Вся серия»
@@ -24,12 +25,14 @@ const ENDS: [RepeatForm["end"], string][] = [["never", "Без конца"], ["c
 const unitOf = (r: RepeatForm) => r.kind === "day" ? plural(r.every, "день", "дня", "дней") : r.kind === "week" ? plural(r.every, "неделю", "недели", "недель") : plural(r.every, "месяц", "месяца", "месяцев");
 const times = (n: number) => `${n} ${plural(n, "занятие", "занятия", "занятий")}`;
 
-export function PlanEditSheet({ plan, day, onDone, onClose }: {
+export function PlanEditSheet({ plan, day, time, onDone, onClose }: {
   /** Нет — новый план на день day. */
   plan?: PlanSource & { id: number }; day: string;
+  /** Новый план: начало, если его выбрали щелчком по часу на шкале недели («ЧЧ:ММ»). Конец не подставляется. */
+  time?: string;
   onDone: (note: Note) => void; onClose: () => void;
 }) {
-  const start = useRef<PlanForm>(plan ? planOf(plan) : blankPlan(day));
+  const start = useRef<PlanForm>(plan ? planOf(plan) : { ...blankPlan(day), time: time ?? "" });
   const [f, setF] = useState<PlanForm>(start.current);
   // Повтор и своё напоминание плана — с сервера (у копии серии повтор хранится в первом плане). Пока не пришло — их не правим.
   const [info, setInfo] = useState<PlanInfo | null>(plan ? null : { spec: null, ahead: 0 });

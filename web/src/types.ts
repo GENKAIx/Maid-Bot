@@ -8,6 +8,9 @@ export interface EventRow {
   end_time: string | null;
   details: string;
   status: string;
+  /** Повтор серии — только у первого плана серии ('' — не повторяется); series — id первого плана у копий. С сервера как есть. */
+  repeat?: string | null;
+  series?: number | null;
 }
 export interface TaskRow {
   id: number;

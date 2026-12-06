@@ -7,7 +7,7 @@ import { weekHint } from "../src/weekview";
 // поля 16 px на телефоне (Д-23), зоны нажатия 44 px без увеличения значков (Д-22).
 
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-const plans = readFileSync(new URL("../src/screens/Plans.tsx", import.meta.url), "utf8");
+const plans = readFileSync(new URL("../src/screens/WeekGrid.tsx", import.meta.url), "utf8");
 /** Тело правила sel вне @media (первое, что начинается с начала строки). */
 const rule = (sel: string) => { const m = ("\n" + css).split("\n" + sel + " {")[1]; return m ? m.slice(0, m.indexOf("}")) : ""; };
 /** Все блоки @media (max-width: 760px) одним текстом. */
@@ -15,19 +15,26 @@ const phone = css.split("@media (max-width: 760px) {").slice(1).map((b) => b.sli
 
 test("Д-18: длинное слово в названии строки списка переносится, а не раздвигает экран", () => {
   assert.match(rule(".task-title, .list .grow"), /overflow-wrap: anywhere;/);
-  // На телефоне неделя — строками: название плана переносится там же.
-  assert.ok(phone.includes(".week-event { white-space: normal; overflow-wrap: anywhere; }"), "план недели на телефоне");
 });
 
-test("Д-13: неделя — семь равных колонок, длинное название — многоточие и подсказка целиком", () => {
-  assert.match(rule(".week"), /grid-template-columns: repeat\(7, minmax\(0, 1fr\)\);/);
-  assert.match(rule(".week-day"), /min-width: 0;/);
-  const ev = rule(".week-event");
-  for (const d of ["overflow: hidden;", "text-overflow: ellipsis;", "white-space: nowrap;"]) assert.ok(ev.includes(d), d);
-  assert.ok(/className="week-event" title=\{weekHint\(e\)\}/.test(plans), "подсказка плана — weekHint");
+test("Д-13 и решение 76: неделя — шкала из семи равных колонок, длинное название — многоточие, целиком — в подписи", () => {
+  // Колонки равные при любом тексте; на телефоне шкала не сжимается, а прокручивается вбок внутри своей карточки.
+  assert.match(rule(".wg-head"), /grid-template-columns: 48px repeat\(7, minmax\(0, 1fr\)\);/);
+  assert.match(rule(".wg-cols"), /grid-template-columns: repeat\(7, minmax\(0, 1fr\)\);/);
+  assert.match(rule(".wg-grid"), /min-width: 620px;/);
+  assert.match(rule(".wg-scroll"), /overflow: auto;/);
+  const b = rule(".wg-b b");
+  for (const d of ["overflow: hidden;", "text-overflow: ellipsis;", "white-space: nowrap;"]) assert.ok(b.includes(d), d);
+  // Палец на блоке сначала прокручивает шкалу; блок берётся только после удержания (HOLD_MS, WeekGrid touchmove).
+  assert.match(rule(".wg-b"), /touch-action: pan-x pan-y;/);
+  assert.ok(/title=\{weekHint\(e\)\}/.test(plans), "подсказка плана — weekHint");
+  assert.ok(/aria-label=\{blockLabel\(/.test(plans), "подпись блока для диктора — blockLabel");
   assert.equal(weekHint({ time: null, title: "Переоформитьстраховойполис", details: "" }), "Переоформитьстраховойполис");
   assert.equal(weekHint({ time: "10:00", end_time: "11:30", title: "Встреча", details: "в офисе" }), "10:00–11:30 Встреча\nв офисе");
   assert.equal(weekHint({ time: "09:00", end_time: null, title: "Зал", details: "" }), "09:00 Зал");
+  // Телефон: стрелки, «Сегодня» и «+ План» — от 44 px; плашки срока и плана на весь день в шапке дня — тоже 44 px (решение 11).
+  assert.ok(phone.includes(".wg-ib, .wg-today, .wg-plus { min-height: 44px; }"));
+  assert.ok(phone.includes(".wg-due, .wg-allday { min-height: 44px; }"));
 });
 
 test("Д-23: поля на телефоне 16 px, поля входа — 16 px всегда", () => {
