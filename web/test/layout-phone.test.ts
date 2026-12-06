@@ -66,6 +66,10 @@ test("Д-22: зона нажатия 44 px на телефоне, сами зн�
   assert.ok(phone.includes(".day-nav .ghost { min-width: 44px; min-height: 44px; }"), "стрелки недели и месяца");
   assert.ok(phone.includes(".sleep-row.editable { min-height: 44px; }"), "строка сна");
   assert.ok(phone.includes(".top-find, .top-gear { display: grid; place-items: center; width: 44px; height: 44px;"), "лупа и шестерёнка");
+  // «Планы → Задачи»: название — цель листа «Задача», на всю ширину и 44 px; квадрат — в своей колонке 44 px (не накрывается).
+  assert.ok(phone.includes(".tk-name { display: flex; align-items: center; width: 100%; min-height: 44px; }"), "название задачи в таблице");
+  assert.ok(phone.includes(".tk-t tr { display: grid; grid-template-columns: 44px minmax(0, 1fr);"), "колонка квадрата 44 px");
+  assert.ok(phone.includes(".tk-psort { display: inline-flex;"), "порядок таблицы на телефоне — сегментом");
 });
 
 test("Д-22: столбик «Обзор → Компьютер» нажимается всей колонкой дня", () => {

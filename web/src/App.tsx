@@ -132,7 +132,7 @@ export function App() {
     : tab === "diary" ? <Diary day={arg} version={version} onChanged={onChanged} />
     : tab === "habits" && arg === "history" ? <HabitHistory version={version} onChanged={onChanged} />
     : tab === "habits" ? <Habits month={arg} version={version} onChanged={onChanged} />
-    : tab === "plans" ? <Plans tab={arg} version={version} onChanged={onChanged} />
+    : tab === "plans" ? <Plans tab={arg} sub={path.split("/")[3] || undefined} version={version} onChanged={onChanged} />
     : tab === "notes" ? <Notes version={version} onChanged={onChanged} />
     : tab === "profile" ? <Profile version={version} onChanged={onChanged} />
     : tab === "persona" ? <Persona version={version} onChanged={onChanged} />

@@ -24,6 +24,7 @@ import { eventsRoutes } from "./api/events.ts";
 import { settingsRoutes } from "./api/settings.ts";
 import { profileRoutes } from "./api/profile.ts";
 import { trashRoutes, plansRoutes } from "./api/plans.ts";
+import { tasksRoutes } from "./api/tasks.ts";
 import { notesRoutes } from "./api/notes.ts";
 import { datesRoutes } from "./api/dates.ts";
 import { activityReadRoutes, activityRoutes } from "./api/activity.ts";
@@ -99,7 +100,7 @@ export function createApi(deps: ApiDeps) {
     if (early !== NEXT) return early;
     r.today = dayKey(new Date(), u.tz);
     const out = await first(r, c, [
-      accountRoutes, sessionRoutes, settingsRoutes, notifyRoutes, todayRoutes, profileRoutes, diaryRoutes, trashRoutes, notesRoutes,
+      accountRoutes, sessionRoutes, settingsRoutes, notifyRoutes, todayRoutes, profileRoutes, diaryRoutes, trashRoutes, tasksRoutes, notesRoutes,
       datesRoutes, activityReadRoutes, plansRoutes, habitsRoutes, moneyRoutes, diaryListRoutes, inputRoutes, activityRoutes,
     ]);
     if (out !== NEXT) return out;

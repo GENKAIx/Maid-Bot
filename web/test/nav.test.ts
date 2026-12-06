@@ -7,11 +7,13 @@ import { hubs, NAV_TABS, navCount, oldPath, settingsTab, settingsTabs, STAT_SECT
 // 29.11.2026: «Деньги» — раздел статистики (/stats/money); «Здоровье» — четвёртая вкладка «Дневника» (адрес прежний, /health).
 // 30.11.2026: разделы «Обзора» — вкладки шапки, как у «Планов»; строки разделов на экране нет.
 // 06.12.2026 (решение 75): «Сегодня» — первая вкладка «Планов», адрес прежний (/); разделов четыре и Настройки.
+// 06.12.2026 (решение 77): «Задачи» — вкладка «Планов» после «Недели» (/plans/tasks); подробная статистика (/plans/tasks/stats) — не вкладка.
 
 test("разделы меню: четыре главных и Настройки, «Сегодня» — первая вкладка «Планов», у «Обзора» — его разделы", () => {
   assert.deepEqual(hubs(false).map((h) => h.title), ["Планы", "Дневник", "Обзор", "Рина", "Настройки"]);
   const tabs = (id: string, desk = false) => hubs(desk).find((h) => h.id === id)!.tabs.map((t) => t.title);
-  assert.deepEqual(tabs("plans"), ["Сегодня", "Неделя", "Привычки", "Даты"]);
+  assert.deepEqual(tabs("plans"), ["Сегодня", "Неделя", "Задачи", "Привычки", "Даты"]);
+  assert.equal(hubs(false)[0].tabs.find((t) => t.title === "Задачи")!.path, "/plans/tasks");
   assert.equal(hubs(false)[0].path, "/", "«Планы» открываются на «Сегодня»");
   assert.deepEqual(tabs("diary"), ["Дни", "Заметки", "История", "Здоровье"]);
   assert.deepEqual(tabs("stats"), ["Компьютер", "Сон", "Шаги и спорт", "Оценка дня", "Деньги"]);
@@ -41,6 +43,9 @@ test("где я: раздел и вкладка по адресу", () => {
   assert.deepEqual(at("/"), { hub: "plans", tab: "today" });
   assert.deepEqual(at("/plans"), { hub: "plans", tab: "plans" });
   assert.deepEqual(at("/plans/dates"), { hub: "plans", tab: "plans/dates" });
+  assert.deepEqual(at("/plans/tasks"), { hub: "plans", tab: "plans/tasks" });
+  assert.deepEqual(at("/plans/tasks/stats"), { hub: "plans", tab: "plans/tasks" }, "«Подробная статистика» задач — не вкладка, подсвечены «Задачи»");
+  assert.deepEqual(at("/plans/непонятно"), { hub: "plans", tab: "plans" });
   assert.deepEqual(at("/habits/2026-11"), { hub: "plans", tab: "habits" });
   assert.deepEqual(at("/habits/history"), { hub: "plans", tab: "habits" }, "«История привычек» — не вкладка, подсвечены «Привычки»");
   assert.deepEqual(at("/diary/2026-11-08"), { hub: "diary", tab: "diary" });

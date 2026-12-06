@@ -526,6 +526,56 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
   });
 }
 
+// Страница «Задачи» сайта (06.12.2026): таблица «Все задачи» (tasksTable, taskCounts, taskCategories), строки итогов
+// (taskStatRows) и правка категории и прежних моментов отметки (updateTask) — на обеих базах.
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: «Все задачи» — открытые, закрытые без корзины, счёт и категории; строки итогов; правка категории и отметки`, async () => {
+    const { store, u } = await setup(open);
+    const add = async (title: string, status: string | null, created_at: string, category = "", user = u.id) => {
+      const id = await store.addTask({ user_id: user, title, priority: "normal", category, due_date: null, notes: "", message_id: null, created_at });
+      if (status) await store.updateTask(id, { status });
+      return id;
+    };
+    const a = await add("Открытая", null, "2026-11-01T10:00:00Z", "Дом");
+    const b = await add("Новая открытая", null, "2026-11-05T10:00:00Z", "Покупки");
+    const c = await add("Сделана", "done", "2026-11-03T10:00:00Z", "Дом");
+    const d = await add("Стала планом", "planned", "2026-11-04T10:00:00Z");
+    const f = await add("Не буду", "failed", "2026-11-02T10:00:00Z", "Работа");
+    const g = await add("Сбежал", "dodged", "2026-11-02T11:00:00Z");
+    const e = await add("Удалена", "deleted", "2026-11-06T10:00:00Z", "Мусор");
+    const x = await add("Отменена", "cancelled", "2026-11-06T11:00:00Z", "Мусор");
+    const p = await add("Стёрта", "purged", "2026-11-06T12:00:00Z");
+    await add("Чужая", null, "2026-11-07T10:00:00Z", "Дом", (await store.ensureUser("200", "Чужой", TZ)).id);
+    await store.orderTasks(u.id, [a]);
+
+    const ids = async (w: "open" | "closed" | "all", limit = 100) => (await store.tasksTable(u.id, w, limit)).map((t) => t.id);
+    assert.deepEqual(await ids("open"), [b, a], "свежие по записи первыми");
+    assert.deepEqual(await ids("closed"), [d, c, g, f]);
+    assert.deepEqual(await ids("all"), [b, d, c, g, f, a]);
+    assert.deepEqual(await ids("all", 2), [b, d], "не больше limit");
+    const row = (await store.tasksTable(u.id, "open", 10)).find((t) => t.id === a)!;
+    assert.deepEqual([row.title, row.category, row.status, row.pos, row.created_at], ["Открытая", "Дом", "open", 0, "2026-11-01T10:00:00Z"]);
+    assert.deepEqual(await store.taskCounts(u.id), { open: 2, closed: 4 });
+    assert.deepEqual(await store.taskCategories(u.id), [{ name: "Дом", n: 2 }, { name: "Покупки", n: 1 }, { name: "Работа", n: 1 }]);
+    const stat = await store.taskStatRows(u.id);
+    assert.deepEqual(stat.map((r) => r.id), [a, b, c, d, f, g, e, x, p], "итоги видят всё записанное — и корзину, и стёртые");
+    assert.deepEqual(Object.keys(stat[0]).sort(), ["category", "created_at", "done_at", "due_date", "id", "status"]);
+    assert.ok(stat.find((r) => r.id === c)!.done_at);
+
+    // Категория правится; done_at/closed_at вместе со статусом — прежние моменты (отмена «Вернуть»), без них — «сейчас».
+    await store.updateTask(a, { category: "Ремонт", notes: "мастер" });
+    assert.deepEqual([(await store.task(a))!.category, (await store.task(a))!.notes], ["Ремонт", "мастер"]);
+    await store.updateTask(a, { status: "done", done_at: "2026-11-02T08:00:00Z", closed_at: "2026-11-02T08:00:00Z" });
+    assert.deepEqual([(await store.task(a))!.done_at, (await store.task(a))!.closed_at], ["2026-11-02T08:00:00Z", "2026-11-02T08:00:00Z"]);
+    await store.updateTask(a, { status: "open", done_at: "2026-11-02T08:00:00Z" });
+    assert.deepEqual([(await store.task(a))!.done_at, (await store.task(a))!.closed_at], [null, null], "открытая — без отметки");
+    await store.updateTask(a, { status: "done" }, AT);
+    assert.equal((await store.task(a))!.done_at, AT.toISOString());
+    await assert.rejects(store.updateTask(a, { user_id: 5 } as never), /bad field/, "чужие поля не пишутся");
+    await store.close();
+  });
+}
+
 // «Выйти на всех остальных» (dropOtherSessions): на обеих базах закрывает входы человека, кроме своего; чужие не трогает.
 for (const [kind, open] of Object.entries(BACKENDS)) {
   test(`${kind}: выйти на всех остальных — свой вход и чужие входы остаются`, async () => {

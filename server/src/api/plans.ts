@@ -81,6 +81,13 @@ const Remind = z.string().max(100).transform((v, ctx) => {
   return remindText(t);
 });
 
+/** Категория задачи — свободный текст (как ставит горничная при разборе), до 40 знаков; '' — без категории. */
+const TaskCategory = z.string().trim().max(40);
+/** Важность задачи: high — «важно» в таблице «Все задачи». */
+const TaskPriority = z.enum(["high", "normal", "low"]);
+/** Заметка задачи — не длиннее. */
+export const TASK_NOTES_MAX = 2000;
+
 /** Серия плана (решение 66): первый план и его копии. null — план не повторяется (повтор сняли или его не было). */
 async function seriesOf(store: Store, u: User, e: EventRow): Promise<{ head: EventRow; all: EventRow[] } | null> {
   const id = e.series ?? (e.repeat ? e.id : null);
@@ -95,12 +102,19 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
   const { store, pipeline } = c;
   if (m === "GET" && p === "/api/events") return store.eventsBetween(u.id, q("from") ?? today, q("to") ?? addDays(today, 30));
-  // Новая задача строкой «+ Новая задача» на «Сегодня»: название как есть, без разбора моделью. Отменяется («↩ Отменить»).
+  // Новая задача строкой «+ Новая задача» на «Сегодня» и в таблице «Все задачи» сайта: название как есть, без разбора моделью.
+  // Лист задачи на сайте (06.12.2026) задаёт сразу и категорию, срок, важность, заметку. Отменяется («↩ Отменить»).
   if (m === "POST" && p === "/api/tasks") {
-    const b = parseBody(z.object({ title: z.string().trim().min(1).max(200), due_date: Day.nullable().optional() }), await readJson(req));
+    const b = parseBody(z.object({
+      title: z.string().trim().min(1).max(200), due_date: Day.nullable().optional(),
+      category: TaskCategory.optional(), priority: TaskPriority.optional(), notes: z.string().trim().max(TASK_NOTES_MAX).optional(),
+    }), await readJson(req));
     let id = 0;
     const undo = await pipeline.manual(u, `＋ ${b.title}`, async (log) => {
-      id = await store.addTask({ user_id: u.id, title: b.title, priority: "normal", category: "", due_date: b.due_date ?? null, notes: "", message_id: null });
+      id = await store.addTask({
+        user_id: u.id, title: b.title, priority: b.priority ?? "normal", category: b.category ?? "", due_date: b.due_date ?? null, notes: b.notes ?? "",
+        message_id: null,
+      });
       await log("tasks", id, { status: "deleted" });
     });
     return { ...(await store.task(id)), undo };
@@ -143,21 +157,34 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const task = p.match(/^\/api\/tasks\/(\d+)$/);
   if (m === "POST" && task) {
     // Разбор хвостов в виджете: failed — «не буду делать», dodged — закрыл крестиком, не ответив (сбежал от задачи);
-    // обе закрывают задачу невыполненной; deleted — удалить задачу (ПКМ или × на карточке). due_date — перенос на день.
-    const b = parseBody(z.object({ status: z.enum(["open", "done", "cancelled", "failed", "dodged", "deleted"]).optional(), due_date: Day.optional(), title: z.string().trim().min(1).max(200).optional() }), await readJson(req));
+    // обе закрывают задачу невыполненной; deleted — удалить задачу (ПКМ или × на карточке). due_date — перенос на день,
+    // null — снять срок. Лист задачи на сайте (06.12.2026) правит ещё category, priority и notes; if_status — какой статус лист
+    // видел: задачу с тех пор отметили, убрали или вернули где-то ещё — 409, старая копия не переписывает чужую правку.
+    const b = parseBody(z.object({
+      status: z.enum(["open", "done", "cancelled", "failed", "dodged", "deleted"]).optional(), due_date: Day.nullable().optional(),
+      title: z.string().trim().min(1).max(200).optional(), category: TaskCategory.optional(), priority: TaskPriority.optional(),
+      notes: z.string().trim().max(TASK_NOTES_MAX).optional(), if_status: z.string().max(20).optional(),
+    }), await readJson(req));
+    const { if_status: ifStatus, ...patch } = b;
     const t = await store.task(Number(task[1]));
     if (!t || t.user_id !== u.id || t.status === "purged") throw new HttpError(404, "нет задачи");
-    if (!b.status && !b.due_date && !b.title) throw new HttpError(400, "нужно status, due_date или title");
+    if (!Object.keys(patch).length) throw new HttpError(400, "нужно status, due_date, title, category, priority или notes");
+    if (ifStatus !== undefined && ifStatus !== t.status) throw new HttpError(409, "задачу уже изменили в другом месте");
     // Старая кнопка или облачко (виджет, push) по задаче, которую уже убрали где-то ещё: закрыть её из корзины или из плана
     // нельзя — иначе она «воскресает» сделанной (01.12.2026, сверка синхронизации). Вернуть из корзины — status open.
     if (t.status === "planned") throw new HttpError(409, "задача уже стала планом");
     if ((t.status === "deleted" || t.status === "cancelled") && b.status && b.status !== "open" && b.status !== t.status)
       throw new HttpError(409, "задача уже удалена — вернуть её можно в «Корзине»");
     // В журнал отмены: «Отменить» (и «Вернуть» после удаления) откатывает правку мышью.
-    const what = b.status === "deleted" ? "🗑" : b.status === "done" ? "✓" : b.status || b.title ? "✎" : "↪";
+    // Журнал помнит только тронутые поля (и моменты отметки, если меняется статус): отмена переименования не возвращает статус —
+    // задачу, отмеченную после переименования где-то ещё, старая «Отменить» не открывает; отмена «Вернуть» возвращает прежний done_at.
+    const what = b.status === "deleted" ? "🗑" : b.status === "done" ? "✓" : b.status || b.title || b.category !== undefined || b.priority || b.notes !== undefined ? "✎" : "↪";
+    const before: Record<string, unknown> = {};
+    for (const k of Object.keys(patch) as (keyof typeof patch)[]) before[k] = t[k];
+    if (patch.status) Object.assign(before, { done_at: t.done_at, closed_at: t.closed_at ?? null });
     const undo = await pipeline.manual(u, `${what} ${t.title}`, async (log) => {
-      await log("tasks", t.id, { status: t.status, due_date: t.due_date, title: t.title });
-      await store.updateTask(t.id, b);
+      await log("tasks", t.id, before);
+      await store.updateTask(t.id, patch);
     });
     return { ...(await store.task(t.id)), undo };
   }

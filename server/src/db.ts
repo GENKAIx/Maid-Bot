@@ -1184,6 +1184,9 @@ export interface EventRow {
   /** Своё напоминание (шаг 57): как users.event_reminders; '' — по общей настройке. */
   remind?: string;
 }
+/** Закрытые задачи не в корзине: сделана (done), стала планом (planned), «не буду делать» (failed), сбежал (dodged).
+ *  Корзина — deleted и cancelled, стёртые — purged. «Закрытые» таблицы «Все задачи» (GET /api/tasks/all). */
+export const TASK_CLOSED = ["done", "planned", "failed", "dodged"];
 export interface TaskRow {
   id: number;
   user_id: number;
@@ -2022,12 +2025,16 @@ export class Store {
     return this.get<TaskRow>("SELECT * FROM tasks WHERE id = ?", id);
   }
   // at — время отметки (по умолчанию сейчас; виджет Telegram передаёт своё «сейчас», с которым считает «сегодня»).
-  async updateTask(id: number, patch: Partial<Pick<TaskRow, "title" | "due_date" | "status" | "priority" | "notes">>, at?: Date) {
-    for (const [k, v] of Object.entries(patch)) await this.run(`UPDATE tasks SET ${k} = ? WHERE id = ?`, v as never, id);
+  // done_at и closed_at в patch — только вместе со status: прежние моменты отметки, которые возвращает «Отменить» (журнал правки
+  // мышью помнит их, api/plans.ts POST /api/tasks/:id) — иначе отмена «Вернуть» сделанной задачи ставила бы ей отметку «сейчас»
+  // и итоги задач (taskstats.ts) переносили бы её в сегодняшний день.
+  async updateTask(id: number, patch: Partial<Pick<TaskRow, "title" | "due_date" | "status" | "priority" | "notes" | "category" | "done_at" | "closed_at">>, at?: Date) {
+    const { done_at: doneAt, closed_at: closedAt, ...rest } = patch;
+    await this.patchRow("tasks", id, rest, ["title", "due_date", "status", "priority", "notes", "category"]);
     if (patch.status) {
       const when = at ? at.toISOString() : now();
-      await this.run("UPDATE tasks SET done_at = ? WHERE id = ?", patch.status === "done" ? when : null, id);
-      await this.run("UPDATE tasks SET closed_at = ? WHERE id = ?", patch.status === "open" ? null : when, id);
+      await this.run("UPDATE tasks SET done_at = ? WHERE id = ?", patch.status !== "done" ? null : doneAt !== undefined ? doneAt : when, id);
+      await this.run("UPDATE tasks SET closed_at = ? WHERE id = ?", patch.status === "open" ? null : closedAt !== undefined ? closedAt : when, id);
     }
   }
   /** Задачи, закрытые как сделанные в промежутке [from, to) — «сделано сегодня» у виджета. */
@@ -2191,6 +2198,43 @@ export class Store {
   }
   allTasks(userId: number): Promise<TaskRow[]> {
     return this.all<TaskRow>("SELECT * FROM tasks WHERE user_id = ? ORDER BY id", userId);
+  }
+  /** Таблица «Все задачи» на сайте (GET /api/tasks/all, 06.12.2026): open — открытые, closed — закрытые не в корзину (TASK_CLOSED:
+   *  сделана, стала планом, «не буду», сбежал), all — и те и другие. Корзина (deleted, cancelled) и стёртые (purged) — никогда.
+   *  Свежие по записи первыми, не больше limit строк. */
+  tasksTable(userId: number, which: "open" | "closed" | "all", limit: number): Promise<TaskRow[]> {
+    const st = which === "open" ? ["open"] : which === "closed" ? TASK_CLOSED : ["open", ...TASK_CLOSED];
+    return this.all<TaskRow>(
+      `SELECT id, user_id, title, priority, category, due_date, notes, status, message_id, created_at, done_at, closed_at, pos FROM tasks
+       WHERE user_id = ? AND status IN (${st.map(() => "?").join(", ")}) ORDER BY created_at DESC, id DESC LIMIT ?`,
+      userId, ...st, limit,
+    );
+  }
+  /** Сколько задач открыто и сколько закрыто (TASK_CLOSED) — числа в «Открытые N · Закрытые N». */
+  async taskCounts(userId: number): Promise<{ open: number; closed: number }> {
+    const r = await this.get<{ open: unknown; closed: unknown }>(
+      `SELECT SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open,
+              SUM(CASE WHEN status IN (${TASK_CLOSED.map(() => "?").join(", ")}) THEN 1 ELSE 0 END) AS closed
+       FROM tasks WHERE user_id = ?`,
+      ...TASK_CLOSED, userId,
+    );
+    return { open: Number(r?.open ?? 0), closed: Number(r?.closed ?? 0) };
+  }
+  /** Категории задач человека (свободный текст: её ставит горничная при разборе или человек в листе задачи) — у открытых и
+   *  закрытых, без корзины; частые первыми, n — сколько задач. Пустая категория не в списке. */
+  async taskCategories(userId: number): Promise<{ name: string; n: number }[]> {
+    const rows = await this.all<{ name: string; n: unknown }>(
+      `SELECT category AS name, COUNT(*) AS n FROM tasks
+       WHERE user_id = ? AND category <> '' AND status IN ('open', ${TASK_CLOSED.map(() => "?").join(", ")})
+       GROUP BY category ORDER BY COUNT(*) DESC, category`,
+      userId, ...TASK_CLOSED,
+    );
+    return rows.map((r) => ({ name: r.name, n: Number(r.n) }));
+  }
+  /** Строки для итогов задач (taskstats.ts): все задачи человека, в любом статусе (что идёт в «добавлено», решает
+   *  taskstats.ts ADDED_STATUSES), только поля счёта. */
+  taskStatRows(userId: number): Promise<Pick<TaskRow, "id" | "status" | "category" | "due_date" | "created_at" | "done_at">[]> {
+    return this.all("SELECT id, status, category, due_date, created_at, done_at FROM tasks WHERE user_id = ? ORDER BY id", userId);
   }
 
   // --- заметки «на потом» ---

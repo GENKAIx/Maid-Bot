@@ -8,8 +8,8 @@ import { hhmm, lineRuns, timeScale, tipLeft, tipTop, toMin } from "../timechart"
 // и полоса обзора всего срока с рамкой. Расчёты — habitpanel.ts и timechart.ts. Точки — отдельным memo-слоем: наведение
 // перерисовывает только перекрестье и подсказку (у «Всё» на ×12 за год — тысячи точек).
 
-/** Ширина блока — по ResizeObserver (графики рисуются в пикселях, без растяжения). */
-function useWidth(fallback: number) {
+/** Ширина блока — по ResizeObserver (графики рисуются в пикселях, без растяжения). Им же меряются графики задач (TaskCharts.tsx). */
+export function useWidth(fallback: number) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(fallback);
   useEffect(() => {
@@ -139,12 +139,10 @@ const Dots = memo(function Dots({ points, xs, ys, rad, today }: { points: MarkPo
 });
 
 /** Полоса обзора всего срока [from, from + total − 1]: у обычной привычки — засечка времени отметки, у ×N — столбик доли нормы.
- *  Рамка — выбранный отрезок: протянуть по полосе — новый, за середину — сдвинуть, за края — растянуть (мышь и палец);
- *  касание без протяжки — неделя вокруг дня. С клавиатуры: стрелки двигают, с Shift — растягивают. */
+ *  Рамка и жесты — RangeBrush. */
 export function Overview({ points, perDay, from, total, span, onSpan, today }: {
   points: MarkPoint[]; perDay: number; from: string; total: number; span: Span; onSpan: (s: Span) => void; today: string;
 }) {
-  const drag = useRef<{ mode: "l" | "r" | "m" | "n"; k0: number; start: Span; moved: boolean; last: Span } | null>(null);
   const N = Math.max(1, total);
   // Путь полосы — только когда меняются отметки (рамку двигают часто, точки те же).
   const d = useMemo(() => {
@@ -160,6 +158,17 @@ export function Overview({ points, perDay, from, total, span, onSpan, today }: {
     }
     return d;
   }, [points, perDay, from, N]);
+  return <RangeBrush path={d} pathClass={perDay > 1 ? "q" : ""} from={from} total={total} span={span} onSpan={onSpan} today={today} />;
+}
+
+/** Полоса обзора с рамкой — общая у привычки (Overview) и «Динамики по дням» задач (TaskStats.tsx): path — рисунок всего срока
+ *  в viewBox 600×46 (class «q» — заливкой). Рамка — выбранный отрезок: протянуть по полосе — новый, за середину — сдвинуть, за края —
+ *  растянуть (мышь и палец); касание без протяжки — неделя вокруг дня. С клавиатуры: стрелки двигают, с Shift — растягивают. */
+export function RangeBrush({ path, pathClass = "", from, total, span, onSpan, today }: {
+  path: string; pathClass?: string; from: string; total: number; span: Span; onSpan: (s: Span) => void; today: string;
+}) {
+  const drag = useRef<{ mode: "l" | "r" | "m" | "n"; k0: number; start: Span; moved: boolean; last: Span } | null>(null);
+  const N = Math.max(1, total);
   const l = (span.a / N) * 100, wd = ((span.b - span.a + 1) / N) * 100;
   const at = (e: PointerEvent<HTMLDivElement>) => { const rc = e.currentTarget.getBoundingClientRect(); return dayIndexAt((e.clientX - rc.left) / Math.max(1, rc.width), N); };
   function down(e: PointerEvent<HTMLDivElement>) {
@@ -196,7 +205,7 @@ export function Overview({ points, perDay, from, total, span, onSpan, today }: {
   const a = addDays(from, span.a), b = addDays(from, span.b);
   return (
     <div className="hp-ov" role="group" aria-label="Весь срок. Протяните, чтобы выбрать отрезок" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
-      <svg viewBox="0 0 600 46" preserveAspectRatio="none" aria-hidden="true"><path className={perDay > 1 ? "q" : ""} d={d} vectorEffect="non-scaling-stroke" /></svg>
+      <svg viewBox="0 0 600 46" preserveAspectRatio="none" aria-hidden="true"><path className={pathClass} d={path} vectorEffect="non-scaling-stroke" /></svg>
       <i className="hp-dim l" style={{ width: `${l}%` }} />
       <i className="hp-dim r" style={{ width: `${Math.max(0, 100 - l - wd)}%` }} />
       <div

@@ -503,7 +503,8 @@ export async function removeRow(s: Store, x: Editable): Promise<Record<string, u
     }
     case "tasks":
       await s.updateTask(x.id, { status: "deleted" });
-      return { status: x.row.status };
+      // и моменты отметки: «Отменить» вернёт сделанной её прежний done_at (Store.updateTask), итоги задач не сдвинутся.
+      return { status: x.row.status, done_at: x.row.done_at, closed_at: x.row.closed_at ?? null };
     case "notes":
       await s.updateNote(x.id, { status: "deleted" });
       return { status: x.row.status };

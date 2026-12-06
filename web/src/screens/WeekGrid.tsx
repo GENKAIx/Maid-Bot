@@ -1,9 +1,9 @@
 import { type CSSProperties, type MouseEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { get, post } from "../api";
-import { Card, Chip, Empty, LoadError, NoteBar, Spinner, undoNote, useNote } from "../components";
-import { addDays, addMonths, hhmm, monthTitle, shortDay, todayKey } from "../format";
+import { LoadError, NoteBar, Spinner, undoNote, useNote } from "../components";
+import { addDays, addMonths, hhmm, monthTitle, todayKey } from "../format";
 import { Icon } from "../icons";
-import { TaskBox, taskListOrder, useTaskDone } from "../taskdone";
+import { taskListOrder, useTaskDone } from "../taskdone";
 import type { EventRow, TaskRow } from "../types";
 import {
   DRAG_PX, HOLD_MS, type Moved, type Pending, type Pos, blockLabel, cellLabel, dayShort, keepMoved, layout, minToPx, mondayOf, monthCells,
@@ -17,7 +17,8 @@ import { PlanEditSheet } from "./PlanEdit";
 // «Без времени»). Часы 0–24 в своей прокрутке, планы — блоками по началу и концу, наложившиеся — рядом с рамкой и «!», линия
 // «сейчас», сроки задач и планы на весь день — плашками в шапке дня; «Месяц» — клетки с точками. Щелчок по плану — лист «План»,
 // по пустому часу — новый с этим началом; перетаскивание (шаг 30 минут) и нижний край — как «Только это занятие» листа
-// (POST /api/events/:id), итог — плашкой с «Отменить». Логика без React — weekgrid.ts.
+// (POST /api/events/:id), итог — плашкой с «Отменить». Логика без React — weekgrid.ts. Списка задач под шкалой нет (с 06.12.2026,
+// решение 77): у задач своя вкладка «Задачи» (screens/Tasks.tsx); здесь только их сроки — плашками в шапке дня и точками месяца.
 
 type View = "week" | "month";
 type Sheet = { plan?: EventRow; day: string; time?: string };
@@ -74,9 +75,6 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
 
   // Отметка задачи — та же, что на «Сегодня» (taskdone.tsx): плашка «Отменить» на 8 секунд, при сбое отметка снимается.
   const { closing, note, say, close, undo } = useTaskDone(tasks, onChanged);
-  // Где показать итог отметки: у шкалы (срок в шапке дня) или в карточке «Задачи».
-  const [doneAt, setDoneAt] = useState<"grid" | "list">("list");
-  const markDone = (t: TaskRow, at: "grid" | "list") => { setDoneAt(at); void close(t); };
 
   const rows = data && data.key === key ? data.rows : null;
   const rowsRef = useRef<EventRow[]>([]);
@@ -252,7 +250,7 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
                       const done = closing.has(t.id);
                       return (
                         <button type="button" key={t.id} className="wg-due" aria-pressed={done} disabled={done} title={t.title}
-                          aria-label={done ? `Срок: ${t.title}, сделано` : `Срок: ${t.title}. Отметить сделанной`} onClick={() => markDone(t, "grid")}>
+                          aria-label={done ? `Срок: ${t.title}, сделано` : `Срок: ${t.title}. Отметить сделанной`} onClick={() => void close(t)}>
                           <Icon name={done ? "check" : "flag"} size={13} /><span>{t.title}</span>
                         </button>
                       );
@@ -329,30 +327,13 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
         </div>
       )}
       {planNote && <NoteBar note={planNote} onUndo={(id) => void undoNote(id, sayPlan, onChanged)} onClose={() => sayPlan(null)} />}
-      {note && doneAt === "grid" && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
+      {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
       {sheet && (
         <PlanEditSheet
           plan={sheet.plan} day={sheet.day} time={sheet.time} onClose={() => setSheet(null)}
           onDone={(n) => { setSheet(null); sayPlan(n); onChanged(); }}
         />
       )}
-
-      <div className="cards">
-        <Card title={`Задачи · ${tasks.length}`} className="reveal">
-          {tasks.length ? (
-            <ul className="list">
-              {tasks.map((t) => (
-                <li key={t.id} className={`task ${closing.has(t.id) ? "did" : ""}`}>
-                  <TaskBox task={t} done={closing.has(t.id)} onClose={(x) => markDone(x, "list")} />
-                  <span className={`grow task-title ${t.priority === "high" ? "high" : ""}`}>{t.title}{t.notes && <span className="muted small"> · {t.notes}</span>}</span>
-                  {t.due_date && <Chip tone={t.due_date < today ? "bad" : ""}>до {shortDay(t.due_date)}</Chip>}
-                </li>
-              ))}
-            </ul>
-          ) : <Empty>Открытых задач нет</Empty>}
-          {note && doneAt === "list" && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
-        </Card>
-      </div>
     </div>
   );
 }

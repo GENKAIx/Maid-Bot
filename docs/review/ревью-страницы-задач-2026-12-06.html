@@ -380,6 +380,108 @@ table.tt-t tr.sel td { background: var(--a-accent-soft); }
 .vd .bigline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .vd .card + .card { margin-top: 12px; }
 
+/* ===== Вариант Д: итог по правкам — список слева, «Итоги» справа, статистика как у привычек ===== */
+.ve { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+.ve-main { min-width: 0; }
+.ve-side { display: grid; gap: 10px; min-width: 0; }
+.ve-sh { display: flex; align-items: center; gap: 8px; }
+.ve-sh .card-t { margin: 0; }
+.ve-sh .btn { margin-left: auto; }
+.ve-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.kt { display: flex; flex-direction: column; align-items: flex-start; text-align: left; min-width: 0; background: var(--a-surface); border: 1px solid var(--a-line); border-radius: 14px; padding: 11px 13px; color: var(--a-text); font: inherit; }
+button.kt:hover { border-color: var(--a-accent); }
+.kt.wide { grid-column: 1 / -1; }
+.kt small { font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--a-muted); font-weight: 700; display: flex; gap: 5px; align-items: center; }
+.kt .big { display: block; margin: 6px 0 3px; font-size: 26px; }
+.kt.wide .big { font-size: 32px; }
+.kt p { font-size: 12px; color: var(--a-muted); line-height: 1.35; }
+.kt.more { grid-column: 1 / -1; flex-direction: row; justify-content: center; align-items: center; color: var(--a-accent); font-weight: 650; font-size: 13px; min-height: 40px; padding: 6px 12px; border-style: dashed; background: none; }
+.ve-hint { font-size: 12px; color: var(--a-muted); margin: 6px 6px 2px; }
+.ve-sep { margin-top: 18px; }
+.ve-more { margin: 8px 0 0 6px; }
+.ve-r { grid-template-columns: 36px minmax(0, 1fr) auto; }
+.ago { font-weight: 650; color: var(--a-soft); }
+.ago.old { color: var(--a-warn); }
+.app.ve-full .app-top, .app.ve-full .app-rail { display: none; }
+
+.vs { display: grid; gap: 12px; }
+.app section { margin-top: 0; }
+.vs-top { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.vs-top h4 { margin: 0; font: 700 17px/1.2 var(--fd); letter-spacing: -.01em; }
+.vs-top .muted { font-size: 13px; }
+.vs .card { display: flex; flex-direction: column; gap: 10px; }
+.vs .card-t { margin: 0; }
+.vs .concl { margin: 0; }
+.vs-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
+.vs-chh { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; justify-content: space-between; }
+.vs-rng { margin: 2px 0 0; font-size: 13px; color: var(--a-muted); }
+.vs-rng b { font-size: 15px; color: var(--a-text); }
+.vs-ch { position: relative; min-width: 0; min-height: 190px; border-radius: 8px; touch-action: pan-y; outline-offset: 2px; }
+.vs-ch svg { display: block; }
+.vs-ch text { fill: var(--a-muted); font-size: 10.5px; font-family: var(--f); }
+.vs-ch .gr { stroke: var(--a-grid); }
+.vs-ch .bar { fill: var(--a-accent); }
+.vs-ch .ad { fill: color-mix(in srgb, var(--a-muted) 45%, transparent); }
+.vs-ch .hlb { fill: var(--a-accent-soft); }
+.vs-tip { position: absolute; z-index: 3; pointer-events: none; background: var(--a-ink-bg); color: var(--a-ink); font-size: 12px; font-weight: 600; border-radius: 8px; padding: 4px 9px; white-space: nowrap; }
+.vs-empty { position: absolute; left: 0; right: 0; top: 40%; margin: 0; text-align: center; font-size: 13px; color: var(--a-muted); }
+.vs-leg { display: flex; gap: 14px; font-size: 12px; color: var(--a-muted); flex-wrap: wrap; min-height: 0; }
+.vs-leg:empty { display: none; }
+.vs-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.vs-leg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+/* полоса обзора с рамкой — как .hp-ov у привычек (web/src/styles.css), токены макета */
+.hp-ov { position: relative; height: 46px; border-radius: 8px; background: var(--a-surface-2); box-shadow: inset 0 0 0 1px var(--a-line); touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; margin-inline: 24px; }
+.hp-ov svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hp-ov path { fill: var(--a-muted); opacity: .8; }
+.hp-dim { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--a-text) 10%, transparent); pointer-events: none; }
+.hp-dim.l { left: 0; border-radius: 8px 0 0 8px; }
+.hp-dim.r { right: 0; border-radius: 0 8px 8px 0; }
+.hp-br { position: absolute; top: -2px; bottom: -2px; min-width: 12px; box-sizing: border-box; border: 2px solid var(--a-text); border-radius: 7px; background: color-mix(in srgb, var(--a-text) 7%, transparent); cursor: grab; }
+.hp-br:active { cursor: grabbing; }
+.hp-hl, .hp-hr { position: absolute; top: 50%; width: 36px; height: 44px; margin-top: -22px; cursor: ew-resize; }
+.hp-hl { right: 100%; }
+.hp-hr { left: 100%; }
+.hp-hl::after, .hp-hr::after { content: ""; position: absolute; top: 10px; bottom: 10px; width: 6px; border-radius: 3px; background: var(--a-text); }
+.hp-hl::after { right: 2px; }
+.hp-hr::after { left: 2px; }
+.hp-ovx { display: flex; justify-content: space-between; gap: 10px; margin: 0; font-size: 11.5px; color: var(--a-muted); }
+.hp-ovx span:nth-child(2) { text-align: center; }
+.hp-ovx span:first-child, .hp-ovx span:last-child { white-space: nowrap; }
+/* столбики месяцев и дней недели: каждый — кнопка или элемент с фокусом, значение над столбиком */
+.vs-mb { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; align-items: end; height: 136px; }
+.vs-mb > * { background: none; border: 0; padding: 0 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; color: var(--a-muted); font-size: 11px; min-width: 0; border-radius: 8px; }
+.vs-mb > * b { font-size: 12px; color: var(--a-text); font-variant-numeric: tabular-nums; }
+.vs-mb > * i { width: 100%; max-width: 34px; border-radius: 5px 5px 2px 2px; background: var(--a-accent); min-height: 2px; }
+.vs-mb > .cur i { background: color-mix(in srgb, var(--a-accent) 55%, transparent); }
+.vs-mb > .dim i { background: color-mix(in srgb, var(--a-accent) 40%, transparent); }
+.vs-mb > .top { color: var(--a-text); font-weight: 700; }
+.vs-mb > [aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--a-surface), 0 0 0 4px var(--a-text); }
+.vs-mb > [aria-pressed="true"] span { color: var(--a-text); font-weight: 700; }
+.vs-mb > *:hover i { filter: brightness(1.12); }
+.vs-mb.wk { height: 118px; }
+.vs-mb.mo { grid-auto-columns: minmax(44px, 1fr); height: 146px; padding: 3px 4px 8px; overflow-x: auto; scrollbar-width: thin; }
+@container tc (max-width: 760px) {
+  .ve { grid-template-columns: 1fr; gap: 12px; }
+  .ve-side { order: -1; }
+  .ve-tiles { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: thin; padding-bottom: 6px; }
+  .kt { flex: 0 0 124px; scroll-snap-align: start; }
+  .kt.wide { flex-basis: 140px; }
+  .kt.more { flex: 0 0 104px; flex-direction: column; }
+  .kt .big, .kt.wide .big { font-size: 22px; }
+  .vs-row { grid-template-columns: 1fr; }
+  .vs-chh { flex-direction: column; align-items: stretch; }
+  .vs-chh .seg { align-self: flex-start; }
+}
+@container tc (max-width: 560px) {
+  .ve-r .acts .ib.del { display: grid; }
+  .ve-r .acts .lb { display: none; }
+  .ve-r .ib { width: 44px; height: 44px; }
+  .hp-ovx span:nth-child(2) { font-size: 11px; }
+  .vs-mb > * b { font-size: 11px; }
+}
+.app.ph .vs-top .btn, .app.ph .ve-sh .btn { min-height: 44px; }
+.app.ph .vs .seg button { min-height: 40px; padding: 4px 8px; }
+
 @media (max-width: 760px) {
   main { padding: 16px 12px 70px; }
   .hero { padding: 20px; }
@@ -393,34 +495,38 @@ table.tt-t tr.sel td { background: var(--a-accent-soft); }
 <main>
   <div class="hero">
     <div class="kick">Ревью · 6 декабря 2026 · только макет, код программы не менялся</div>
-    <h1>Планы → Задачи: четыре варианта страницы</h1>
-    <p>Задачи без времени уходят с «Недели» на свою вкладку сразу после неё: <b>Сегодня · Неделя · Задачи · Привычки · Даты</b>. Лоток «Без времени» из макета недели переезжает сюда, а связь с неделей остаётся кнопкой «В план» — она ищет свободный час.</p>
-    <p>Что вы просили, есть в каждом варианте. Варианты отличаются раскладкой: где список, а где итоги. Всё живое: отмечайте задачи (снизу появится «Отменить»), фильтруйте, ищите, переключайте тему, ширину «ПК / телефон 375» и «сколько данных».</p>
+    <h1>Планы → Задачи: вариант Д по вашим правкам</h1>
+    <p>Новый вариант <b>Д</b> собран по вашим четырём пунктам. Он открыт первым. Прежние варианты А–Г остались ниже в переключателе — для сравнения.</p>
+    <p>Всё живое: отмечайте задачи (снизу появится «Отменить»), перетаскивайте строки, открывайте статистику плиткой месяца, тяните рамку под графиком. Переключайте тему, ширину «ПК / телефон 375» и «сколько данных».</p>
     <div class="asks">
-      <div><b>Список всех задач</b>Открытые, сделанные, ставшие планами. Поиск и категории.</div>
-      <div><b>Когда добавлена</b>«добавлена 3 дек», а у тех, что лежат дольше месяца, — «лежит 114 дн.».</div>
-      <div><b>Итоги по сделанным</b>Сделано за месяц, среднее «от записи до дела», день недели, серия недель.</div>
-      <div><b>Сколько сделано по месяцам</b>Столбики с выводом словами и пустым видом (глава 8).</div>
+      <div><b>Итоги справа</b>Сначала «Сделано всего», дальше плитки по месяцам. Плитка открывает статистику по месяцам, как у привычек.</div>
+      <div><b>Сколько дней прошло</b>У каждой задачи: «добавлена 3 дек · 3 дня назад».</div>
+      <div><b>Динамика по дням и дни недели</b>График по дням с отрезками и рамкой, под ним — дни недели за тот же отрезок.</div>
+      <div><b>Срок и статус</b>Ответ ниже: задачи и планы — раздельно, срок — метка только там, где он есть.</div>
     </div>
   </div>
 
   <div class="rec">
-    <h3>Совет: вариант А «Список и итоги сбоку», к нему два кусочка из других</h3>
-    <p>В А главное — список, как и должно быть на странице, где задачи отмечают каждый день. Итоги видны всегда, но не мешают, а на телефоне сворачиваются в одну строку. Из Г стоит взять журнал сделанного по месяцам («Декабрь · сделано 5 · добавлено 9» с «Вернуть»), из Б — календарь закрытий за полгода как четвёртую карточку справа. Доска В хороша для разбора завалов, но на телефоне и в узком окне ПК её неудобно двигать.</p>
+    <h3>Совет: вариант Д «Итог по вашим правкам»</h3>
+    <p>Слева — список открытых задач своим порядком, как в виджете. Справа — «Итоги»: сделано всего, потом месяцы от нового к старому, среднее «от записи до дела» и «неделя за неделей». Плитка месяца или «Открыть статистику» открывают статистику: по месяцам, по дням с рамкой (как «Во сколько отмечали» у привычек) и по дням недели.</p>
+  </div>
+
+  <div class="rec">
+    <h3>Задачи и планы — вместе или отдельно? Отдельно</h3>
+    <p>Срок и статус у задач в программе есть. Срок необязательный (<code>due_date</code>, например «Оплатить интернет до 1 дек»), на новой сетке «Недели» он уже виден флажком в шапке дня. Статус — открыта или сделана; удалённые и «не буду делать» уходят в корзину. Часа у задачи не бывает никогда: время есть только у планов.</p>
+    <p>Поэтому так: <b>«Неделя»</b> — всё, что со временем, и флажки сроков; <b>«Задачи»</b> — список дел. Колонки статуса нет: открытые — это сам список, сделанные — за фильтром «Открытые · Сделанные · Все». Срок — маленькая метка только у задач, где он есть (у большинства его нет), пустой колонки нет. Если делу нужно время, кнопка «В план» превращает задачу в план (ручка <code>POST /api/tasks/:id/plan</code> уже есть). Смешивать планы и задачи на одной странице не нужно.</p>
   </div>
 
   <div class="qs">
     <h3>Вопросы к вам</h3>
     <ol>
-      <li><b>Какой вариант</b> (или сборка «А + журнал из Г + календарь из Б»)?</li>
-      <li><b>Сделанные в списке по умолчанию:</b> прятать за переключателем «Закрытые» (как в А) или показывать внизу «Сделано за 7 дней»?</li>
-      <li><b>Порядок:</b> по сроку группами (Просрочено · Сегодня · Завтра · 7 дней · Позже · Без срока) или свой, перетаскиванием, как в виджете (решение 47)? В А есть оба с переключателем. Что включено сначала?</li>
-      <li><b>Какие цифры оставить:</b> сделано за месяц, «от записи до дела», день недели, время суток, серия недель, по категориям, «добавлено и сделано»? Лишнее уберём.</li>
-      <li><b>Период графика по месяцам:</b> последние 6 месяцев, год или выбор «6 мес · Год · Всё»?</li>
-      <li><b>Считать ли сделанной задачу, которая стала планом</b> («В план»)? Сейчас в макете не считается, в списке она с меткой «стала планом».</li>
-      <li><b>«Давно лежит»:</b> с какого срока метка (в макете 30 дней) и нужна ли карточка «Давно лежат» с «В план / Не буду делать»?</li>
-      <li><b>Задача со сроком</b> видна и здесь, и плашкой в дне «Недели» (как в принятой сетке) — так и оставить?</li>
-      <li><b>«Не буду делать»</b> (отменённые) — показывать в истории серой строкой или только в «Корзине»?</li>
+      <li><b>Вариант Д берём?</b> Что убрать или добавить?</li>
+      <li><b>Задачи и планы раздельно</b>, как в совете выше, — согласны?</li>
+      <li><b>Группы по сроку</b> (Просрочено · Сегодня · Позже) нужны переключателем, или хватит своего порядка и меток срока?</li>
+      <li><b>Давно лежащие:</b> с какого дня выделять «N дней назад» цветом? В макете — с 30.</li>
+      <li><b>Считать ли сделанной задачу, которая стала планом</b> («В план»)? Сейчас в итогах не считается, в «Все» она с меткой «стала планом».</li>
+      <li><b>Длинные отрезки:</b> на «Год» и «Всё» столбик — неделя (иначе столбики тоньше пикселя). Так подходит?</li>
+      <li><b>Плитки «От записи до дела» и «Неделя за неделей»</b> в колонке итогов оставить или убрать?</li>
     </ol>
   </div>
 
@@ -430,9 +536,10 @@ table.tt-t tr.sel td { background: var(--a-accent-soft); }
     <div class="tbl-wrap"><table class="rv">
       <tr><th>Что</th><th>Есть?</th><th>Подробно</th></tr>
       <tr><td>Открытые задачи: название, срок, категория, важность, заметка</td><td class="yes">есть</td><td><code>GET /api/tasks</code> (<code>openTasks</code>)</td></tr>
-      <tr><td>Когда добавлена, «лежит N дней»</td><td class="yes">есть</td><td><code>created_at</code> у каждой задачи; «лежит» считается на сайте</td></tr>
-      <tr><td>Сделанные с датой и часом</td><td class="part">в базе, ручки нет</td><td><code>done_at</code> хранится, но наружу его отдаёт только «Сегодня» (сделанное за день). Нужна <code>GET /api/tasks/history?from=…</code>: done, planned, cancelled / failed / dodged</td></tr>
-      <tr><td>Сделано по месяцам, среднее «от записи до дела», день недели, время суток, серия недель</td><td class="part">считается</td><td>Из <code>created_at</code> и <code>done_at</code>. Лучше одной ручкой <code>GET /api/tasks/stats</code>. Месяц и день недели — по поясу человека (<code>u.tz</code>). Тест на SQLite и PGlite</td></tr>
+      <tr><td>Когда добавлена, сколько дней прошло</td><td class="yes">есть</td><td><code>created_at</code> у каждой задачи; «N дней назад» считает сайт</td></tr>
+      <tr><td>Срок и статус</td><td class="yes">есть</td><td><code>due_date</code> (необязательный), <code>status</code>: open, done, planned; deleted и cancelled — в корзине. Часа у задачи нет</td></tr>
+      <tr><td>Сделанные с датой и часом</td><td class="part">в базе, ручки нет</td><td><code>done_at</code> хранится, запрос <code>doneTasksBetween</code> есть, но наружу отдаёт только «Сегодня». Для Д — <code>GET /api/tasks/done?from=&amp;to=</code></td></tr>
+      <tr><td>Сделано по дням и месяцам, добавлено по дням, «от записи до дела», недели подряд</td><td class="part">считается</td><td>Из <code>created_at</code> и <code>done_at</code>, новых колонок не нужно. Одна ручка <code>GET /api/tasks/stats?from=&amp;to=</code>. День и месяц — по поясу человека (<code>users.tz</code>). Тест на SQLite и PGlite</td></tr>
       <tr><td>Отметить, вернуть, удалить в корзину, срок, название</td><td class="yes">есть</td><td><code>POST /api/tasks/:id</code> {status, due_date, title} с «Отменить» (<code>pipeline.manual</code>)</td></tr>
       <tr><td>Править категорию, важность, заметку</td><td class="no">нет</td><td>Ручка их не принимает (у <code>updateTask</code> есть важность и заметка, категории нет). Расширить</td></tr>
       <tr><td>Свой порядок</td><td class="yes">есть</td><td><code>POST /api/tasks/order</code> (поле <code>pos</code>), тот же, что в виджете</td></tr>
@@ -444,14 +551,15 @@ table.tt-t tr.sel td { background: var(--a-accent-soft); }
 
   <section id="mock">
     <h2>Макет</h2>
-    <p class="lead">Сегодня в макете воскресенье, 6 декабря 2026. Данные выдуманы: 15 открытых задач, 34 сделанных с июня, одна стала планом, одну решили не делать.</p>
+    <p class="lead">Сегодня в макете воскресенье, 6 декабря 2026. Данные выдуманы: <span id="dnote">15 открытых задач и сделанные с сентября 2025</span>.</p>
     <div class="ctl">
       <div><span class="lbl">Вариант</span>
         <div class="pseg vtabs" id="vtabs">
-          <button data-v="A" aria-pressed="true">А · Список и итоги сбоку <span class="r">совет</span><small>список главный, сводка справа</small></button>
-          <button data-v="B" aria-pressed="false">Б · Итоги сверху<small>числа, графики, таблица</small></button>
-          <button data-v="C" aria-pressed="false">В · Доска по сроку<small>колонки, перетаскивание</small></button>
-          <button data-v="D" aria-pressed="false">Г · Журнал<small>телефон первым, история по месяцам</small></button>
+          <button data-v="E" aria-pressed="true">Д · Итог по вашим правкам <span class="r">совет</span><small>список, итоги справа, статистика</small></button>
+          <button data-v="A" aria-pressed="false">А · Список и итоги сбоку<small>раньше · сводка справа</small></button>
+          <button data-v="B" aria-pressed="false">Б · Итоги сверху<small>раньше · числа, таблица</small></button>
+          <button data-v="C" aria-pressed="false">В · Доска по сроку<small>раньше · колонки</small></button>
+          <button data-v="D" aria-pressed="false">Г · Журнал<small>раньше · телефон первым</small></button>
         </div>
       </div>
       <div><span class="lbl">Ширина</span><div class="pseg" id="wsel"><button data-w="pc" aria-pressed="true">ПК</button><button data-w="ph" aria-pressed="false">Телефон 375</button></div></div>
@@ -493,14 +601,14 @@ table.tt-t tr.sel td { background: var(--a-accent-soft); }
     <h2>Что сделать после выбора</h2>
     <div class="notes" style="margin-top:12px">
       <div><h4>Сервер</h4><ul>
-        <li><code>GET /api/tasks/history</code> и <code>GET /api/tasks/stats</code> с тестами на обеих базах.</li>
+        <li><code>GET /api/tasks/stats?from=&amp;to=</code> (по дням, по месяцам, добавлено) и <code>GET /api/tasks/done?from=&amp;to=</code> с тестами на обеих базах. Новых колонок нет.</li>
         <li>Расширить <code>POST /api/tasks/:id</code>: категория, важность, заметка.</li>
         <li>Если нужно: поле «сколько раз переносили», <code>POST /api/tasks/bulk</code>.</li>
       </ul></div>
       <div><h4>Сайт</h4><ul>
         <li>Экран <code>web/src/screens/Tasks.tsx</code>, вкладка «Задачи» после «Неделя» в <code>nav.ts</code>.</li>
         <li>Отметка — общий <code>TaskBox</code> / <code>useTaskDone</code> (квадрат, «Отменить» 8 с, решение 18).</li>
-        <li>Столбики — общий <code>Bars</code> с подсказкой по касанию, вывод словами, пустой вид (глава 8).</li>
+        <li>Столбики — общий <code>Bars</code> с подсказкой по касанию, вывод словами, пустой вид (глава 8). Полоса с рамкой — <code>Overview</code> из <code>HabitMarkChart.tsx</code>, обобщённый на числа по дням.</li>
         <li>Тест «отметили в виджете — страница перечитала» (синхронизация, каталог 01).</li>
       </ul></div>
       <div><h4>Документы</h4><ul>
@@ -528,14 +636,14 @@ var WDP = ["по воскресеньям", "по понедельникам", "
 /* ——— данные: [название, категория, срок, добавлена, важная] */
 var OPEN = [
   ["Позвонить в сервис по стиралке", "Дом", "2026-12-02", "2026-11-28 09:12", 1],
-  ["Оплатить интернет", "Дом", "2026-12-04", "2026-11-30 21:40", 0],
-  ["Записаться к стоматологу", "Здоровье", "2026-12-05", "2026-10-12 13:05", 0],
-  ["Купить лампочки E27", "Покупки", "2026-12-06", "2026-12-03 18:20", 0],
+  ["Оплатить интернет", "Дом", "2026-12-01", "2026-11-30 21:40", 0],
+  ["Записаться к стоматологу", "Здоровье", null, "2026-10-12 13:05", 0],
+  ["Купить лампочки E27", "Покупки", null, "2026-12-03 18:20", 0],
   ["Отправить отчёт Ане", "Работа", "2026-12-06", "2026-12-05 10:02", 1],
-  ["Забрать посылку с пункта", "Покупки", "2026-12-07", "2026-12-04 16:44", 0],
+  ["Забрать посылку с пункта", "Покупки", null, "2026-12-04 16:44", 0],
   ["Купить подарок маме", "Покупки", "2026-12-10", "2026-11-20 20:15", 1],
-  ["Сдать анализы", "Здоровье", "2026-12-11", "2026-11-25 08:30", 0],
-  ["Подготовить презентацию", "Работа", "2026-12-12", "2026-12-01 11:47", 0],
+  ["Сдать анализы", "Здоровье", null, "2026-11-25 08:30", 0],
+  ["Подготовить презентацию", "Работа", null, "2026-12-01 11:47", 0],
   ["Продлить страховку машины", "Личное", "2026-12-20", "2026-11-15 19:03", 0],
   ["Разобрать фото с поездки", "Личное", null, "2026-08-14 22:10", 0],
   ["Починить полку в коридоре", "Дом", null, "2026-09-30 17:25", 0],
@@ -585,6 +693,29 @@ var OTHER = [
   { t: "Купить абонемент в бассейн", cat: "Здоровье", st: "cancelled", cr: "2026-10-01 19:00", cl: "2026-11-10 21:00", note: "не буду делать" }
 ];
 function P(s) { if (!s) return null; var a = s.split(/[- :]/).map(Number); return new Date(a[0], a[1] - 1, a[2], a[3] || 0, a[4] || 0); }
+/* архив: ещё сделанные задачи с сентября 2025 (выдуманы, но всегда одни и те же), чтобы «Всё», «Год» и «3 месяца» отличались.
+   Ко вторникам закрывают чаще, к выходным реже; к осени дел больше. [название, категория, добавлена, сделана] */
+var POOL = [["Купить продукты на неделю", "Покупки"], ["Оплатить коммуналку", "Дом"], ["Позвонить бабушке", "Личное"], ["Разобрать почту", "Работа"],
+  ["Вынести хлам с балкона", "Дом"], ["Купить батарейки", "Покупки"], ["Записаться к парикмахеру", "Личное"], ["Ответить клиенту", "Работа"],
+  ["Сдать вещи в химчистку", "Дом"], ["Купить таблетки от аллергии", "Здоровье"], ["Заказать воду", "Покупки"], ["Подкачать шины", "Личное"],
+  ["Сверить счета", "Работа"], ["Протереть пыль на шкафах", "Дом"], ["Записаться на массаж", "Здоровье"], ["Купить подарок коллеге", "Покупки"],
+  ["Сменить пароль от почты", "Личное"], ["Скопировать фото на диск", "Личное"], ["Подготовить отчёт", "Работа"], ["Помыть холодильник", "Дом"],
+  ["Купить зубную щётку", "Покупки"], ["Отменить лишнюю подписку", "Личное"], ["Сходить к терапевту", "Здоровье"], ["Созвониться с Петей", "Работа"]];
+function rng(seed) { return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+var ARCH = (function () {
+  var r = rng(7), out = [], start = new Date(2025, 8, 2), stop = new Date(2026, 11, 6), floor = new Date(2025, 8, 1, 10, 0), WW = [0.6, 1.1, 1.75, 1, 1.15, 0.85, 0.5];
+  for (var d = new Date(start); d < stop; d.setDate(d.getDate() + 1)) {
+    var k = Math.round((d - start) / 864e5), lam = (0.07 + 0.3 * Math.min(1, k / 440)) * WW[d.getDay()], n = 0;
+    while (n < 4 && r() < lam) { n++; lam *= 0.5; }
+    for (var j = 0; j < n; j++) {
+      var p = POOL[Math.floor(r() * POOL.length)], dn = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8 + Math.floor(r() * 14), Math.floor(r() * 60));
+      var age = Math.min(50, Math.floor(-Math.log(1 - r()) * 5)), cr = new Date(dn.getFullYear(), dn.getMonth(), dn.getDate() - age, age ? 9 + Math.floor(r() * 13) : Math.max(7, dn.getHours() - 3), Math.floor(r() * 60));
+      if (cr < floor) cr = new Date(floor);
+      out.push([p[0], p[1], cr, dn]);
+    }
+  }
+  return out;
+})();
 
 var T = [], uid = 0;
 function build(mode) {
@@ -593,6 +724,7 @@ function build(mode) {
   OPEN.forEach(function (r, i) { T.push({ id: ++uid, t: r[0], cat: r[1], due: P(r[2]), cr: P(r[3]), imp: !!r[4], st: "open", dn: null, pos: null }); });
   DONE.forEach(function (r) { T.push({ id: ++uid, t: r[0], cat: r[1], due: null, cr: P(r[2]), dn: P(r[3]), st: "done", pos: null }); });
   OTHER.forEach(function (r) { T.push({ id: ++uid, t: r.t, cat: r.cat, due: null, cr: P(r.cr), dn: P(r.cl), st: r.st, note: r.note, pos: null }); });
+  ARCH.forEach(function (r) { T.push({ id: ++uid, t: r[0], cat: r[1], due: null, cr: new Date(r[2]), dn: new Date(r[3]), st: "done", pos: null }); });
   if (mode === "few") T = T.filter(function (t) { return t.cr >= new Date(2026, 11, 1); });
   if (mode === "clear") T.forEach(function (t, i) { if (t.st === "open") { t.st = "done"; t.dn = new Date(2026, 11, 6, 9 + (i % 6), 10 + i); } });
   // свой порядок: как будто часть расставлена в виджете
@@ -641,7 +773,7 @@ function closedMeta(t) {
 }
 
 /* ——— состояние страницы */
-var S = { v: "A", w: "pc", m: "many", status: "open", cat: "", q: "", order: "due", sideOpen: false, sort: "cr", dir: -1, selMode: false, sel: {}, dview: "list", period: 6, cMore: false, dTouched: false };
+var S = { v: "E", eF: "open", eView: "list", eMore: false, eMonth: null, ePre: 30, eSpan: null, eAdd: false, eDoneN: 3, w: "pc", m: "many", status: "open", cat: "", q: "", order: "due", sideOpen: false, sort: "cr", dir: -1, selMode: false, sel: {}, dview: "list", period: 6, cMore: false, dTouched: false };
 function inCat(t) { return !S.cat || t.cat === S.cat; }
 function inQ(t) { return !S.q || t.t.toLowerCase().indexOf(S.q.toLowerCase()) >= 0; }
 function live() { return T.filter(function (t) { return t.st !== "deleted"; }); }
@@ -934,8 +1066,420 @@ function renderD() {
     '<div class="sec-h">Журнал <small>что и когда закрыли</small></div>' + (journal || '<p class="nothing">Сделанных задач пока нет.</p>') + "</div>";
 }
 
+/* ——— Вариант Д: итог по правкам владельца (06.12.2026) ——— */
+I.back = '<path d="M15 6l-6 6 6 6"/>';
+var PRESETS = [[7, "7 дней"], [30, "30 дней"], [90, "3 месяца"], [365, "Год"], [0, "Всё"]];
+var WDV = ["в воскресенье", "в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу"];
+var WDN = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+/* расчёты рамки — те же, что в web/src/habitpanel.ts (presetSpan, fixSpan, dayIndexAt, dragSpan, keySpan) */
+function presetSpan(total, v) { return { a: v ? Math.max(0, total - v) : 0, b: Math.max(0, total - 1) }; }
+function fixSpan(s, total) {
+  var last = Math.max(0, total - 1);
+  if (total <= 3) return { a: 0, b: last };
+  var a = Math.max(0, Math.min(s.a, last)), b = Math.max(0, Math.min(s.b, last));
+  if (a > b) { var x = a; a = b; b = x; }
+  if (b - a < 2) { a = Math.max(0, Math.min(a, last - 2)); b = a + 2; }
+  return { a: a, b: b };
+}
+function dayIndexAt(frac, total) { return Math.max(0, Math.min(total - 1, Math.floor(frac * total))); }
+function dragSpan(mode, st, k0, k, total) {
+  var dk = k - k0, last = total - 1;
+  if (mode === "l") return { a: Math.max(0, Math.min(st.a + dk, st.b - 2)), b: st.b };
+  if (mode === "r") return { a: st.a, b: Math.min(last, Math.max(st.b + dk, st.a + 2)) };
+  if (mode === "m") { var len = st.b - st.a, a = Math.max(0, Math.min(st.a + dk, last - len)); return { a: a, b: a + len }; }
+  return { a: Math.min(k0, k), b: Math.max(k0, k) };
+}
+function keySpan(s, dir, shift, total) {
+  if (shift) return { a: s.a, b: Math.min(total - 1, Math.max(s.a + 2, s.b + dir)) };
+  if (s.a + dir < 0 || s.b + dir > total - 1) return s;
+  return { a: s.a + dir, b: s.b + dir };
+}
+function tipLeft(x, tw, w) { return Math.max(4, Math.min(x - tw / 2, w - tw - 4)); }
+function rangeText(a, b) {
+  var y = TODAY.getFullYear(), yb = b.getFullYear() !== y ? " " + b.getFullYear() : "";
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) return (+a === +b ? "" : a.getDate() + " — ") + b.getDate() + " " + MGF[b.getMonth()] + yb;
+  if (a.getFullYear() === b.getFullYear()) return a.getDate() + " " + MGF[a.getMonth()] + " — " + b.getDate() + " " + MGF[b.getMonth()] + yb;
+  return a.getDate() + " " + MGF[a.getMonth()] + " " + a.getFullYear() + " — " + b.getDate() + " " + MGF[b.getMonth()] + " " + b.getFullYear();
+}
+function dateAt(first, k) { return new Date(first.getFullYear(), first.getMonth(), first.getDate() + k); }
+function nTasks(n) { return n + " " + pl(n, "задача", "задачи", "задач"); }
+function nDays(n) { return n + " " + pl(n, "день", "дня", "дней"); }
+function num1(x) { return String(Math.round(x * 10) / 10).replace(".", ","); }
+function setH(id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; }
+
+/* итоги для Д: сделанные — status done по done_at; добавленные — все созданные по created_at, вместе с ставшими планами и корзиной */
+var EST = null, EB = [], EH = -1, EW = 0, ECH = null, ERAF = 0;
+function statsE() {
+  var all = T.slice();
+  if (!all.length) return null;
+  var done = all.filter(function (t) { return t.st === "done"; });
+  var first = day0(all.reduce(function (a, t) { return t.cr < a ? t.cr : a; }, all[0].cr));
+  var total = dd(first, TODAY) + 1, dayDone = [], dayAdd = [], k;
+  for (k = 0; k < total; k++) { dayDone.push(0); dayAdd.push(0); }
+  done.forEach(function (t) { var i = dd(first, t.dn); if (i >= 0 && i < total) dayDone[i]++; });
+  all.forEach(function (t) { var i = dd(first, t.cr); if (i >= 0 && i < total) dayAdd[i]++; });
+  var months = [], y = first.getFullYear(), m = first.getMonth(), now = TODAY.getFullYear() * 12 + TODAY.getMonth();
+  while (y * 12 + m <= now) {
+    var key = y * 12 + m, v = 0, ad = 0;
+    for (var i = 0; i < done.length; i++) if (done[i].dn.getFullYear() * 12 + done[i].dn.getMonth() === key) v++;
+    for (i = 0; i < all.length; i++) if (all[i].cr.getFullYear() * 12 + all[i].cr.getMonth() === key) ad++;
+    months.push({ key: key, y: y, m: m, v: v, add: ad, cur: key === now });
+    m++; if (m > 11) { m = 0; y++; }
+  }
+  var best = months.filter(function (x) { return !x.cur; }).reduce(function (a, x) { return !a || x.v > a.v ? x : a; }, null);
+  var ds = done.map(function (t) { return dd(t.cr, t.dn); }).sort(function (a, b) { return a - b; });
+  var avg = ds.length ? Math.round(ds.reduce(function (a, b) { return a + b; }, 0) / ds.length) : null;
+  var med = ds.length ? ds[Math.floor(ds.length / 2)] : null;
+  var streak = 0, mon = day0(TODAY); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  // текущая неделя без закрытых не обрывает серию (как у привычек): она ещё идёт
+  for (var w = 0; w < 80; w++) {
+    var a0 = new Date(mon); a0.setDate(a0.getDate() - 7 * w); var b0 = new Date(a0); b0.setDate(b0.getDate() + 7);
+    if (done.some(function (t) { return t.dn >= a0 && t.dn < b0; })) streak++; else if (w > 0) break;
+  }
+  return { all: all, done: done, n: done.length, first: first, total: total, dayDone: dayDone, dayAdd: dayAdd, months: months, best: best, avg: avg, med: med, streak: streak, mxDay: Math.max.apply(null, dayDone.concat([1])) };
+}
+
+/* строка задачи Д: квадрат, название, категория, «добавлена 3 дек · 3 дня назад», срок — только если есть */
+function addedTxt(t) {
+  var n = dd(t.cr, TODAY);
+  if (n <= 0) return "добавлена сегодня";
+  if (n === 1) return "добавлена вчера";
+  return "добавлена " + dm(t.cr) + ' · <b class="ago' + (n >= 30 ? " old" : "") + '">' + nDays(n) + " назад</b>";
+}
+function dueChip(t) {
+  if (!t.due) return "";
+  var n = dd(TODAY, t.due);
+  if (n < 0) return '<span class="tag bad">' + ic("alert") + "просрочено, до " + dm(t.due) + "</span>";
+  if (n === 0) return '<span class="tag warn">' + ic("flag") + "срок — сегодня</span>";
+  if (n === 1) return '<span class="tag">' + ic("flag") + "срок — завтра</span>";
+  return '<span class="tag">' + ic("flag") + "до " + (n <= 7 ? WD[t.due.getDay()] + " " : "") + dm(t.due) + "</span>";
+}
+function rowE(t, drag) {
+  var isOpen = t.st === "open", cls = "tr ve-r" + (t.st === "done" ? " done" : "") + (t.st === "planned" ? " closed" : "") + (isOpen && t.imp ? " imp" : "");
+  var meta = catTag(t.cat);
+  if (isOpen) meta += '<span title="Добавлена ' + full(t.cr) + '">' + addedTxt(t) + "</span>" + dueChip(t) + (t.imp ? '<span class="tag warn">важно</span>' : "");
+  else if (t.st === "done") { var n = dd(t.cr, t.dn); meta += '<span title="Добавлена ' + full(t.cr) + ", сделана " + full(t.dn) + '">сделана ' + dm(t.dn) + " · " + (n <= 0 ? "в тот же день" : "за " + nDays(n)) + "</span>"; }
+  else meta += closedMeta(t);
+  var box = isOpen || t.st === "done" ? '<button type="button" class="box" data-act="toggle" data-id="' + t.id + '" aria-pressed="' + (t.st === "done") + '" aria-label="Сделано: ' + esc(t.t) + '"><i>' + ic("check") + "</i></button>" : '<span class="box"></span>';
+  var acts = isOpen
+    ? '<button type="button" class="ib txt" data-act="plan" data-id="' + t.id + '" aria-label="В план: ' + esc(t.t) + '">' + ic("cal") + '<span class="lb">В план</span></button><button type="button" class="ib del" data-act="del" data-id="' + t.id + '" aria-label="Удалить в корзину: ' + esc(t.t) + '">' + ic("trash") + "</button>"
+    : t.st === "done" ? '<button type="button" class="ib txt" data-act="reopen" data-id="' + t.id + '" aria-label="Вернуть в открытые: ' + esc(t.t) + '">' + ic("restore") + '<span class="lb">Вернуть</span></button>' : "";
+  return '<li class="' + cls + '" data-id="' + t.id + '"' + (drag && isOpen ? ' draggable="true"' : "") + ">" + box + '<div class="tm"><span class="tt">' + esc(t.t) + '</span><span class="meta">' + meta + '</span></div><span class="acts">' + acts + "</span></li>";
+}
+
+/* колонка «Итоги» справа (на телефоне — полоса плиток над списком) */
+function eTiles(st) {
+  if (!st) return "";
+  var ms = st.months.slice().reverse(), show = S.eMore ? ms : ms.slice(0, 4), rest = ms.length - 4, yr = TODAY.getFullYear();
+  var t = '<button type="button" class="kt wide" data-act="estats"><small>' + ic("check") + 'Сделано всего</small><span class="big">' + st.n + "</span><p>" +
+    (st.n ? "с " + MGF[st.first.getMonth()] + " " + st.first.getFullYear() : "пока ни одной — отметьте задачу квадратом") + "</p></button>";
+  t += show.map(function (m) {
+    // большое число — сделано; подпись это говорит, а «добавлено» видно всегда, и у лучшего месяца тоже
+    var sub = (m.cur ? "сделано, месяц идёт" : st.best && m.key === st.best.key && ms.length > 2 ? "сделано, лучший месяц" : "сделано") + " · добавлено " + m.add;
+    return '<button type="button" class="kt" data-act="emonth" data-k="' + m.key + '" aria-label="' + MN[m.m] + ": сделано " + m.v + '. Открыть статистику"><small>' + MN[m.m] + (m.y !== yr ? " " + m.y : "") +
+      '</small><span class="big">' + m.v + "</span><p>" + sub + "</p></button>";
+  }).join("");
+  if (rest > 0) t += '<button type="button" class="kt more" data-act="emore" aria-expanded="' + S.eMore + '">' + (S.eMore ? "Свернуть" : "Ещё " + rest + " " + pl(rest, "месяц", "месяца", "месяцев")) + "</button>";
+  t += '<div class="kt"><small>' + ic("hour") + 'От записи до дела</small><span class="big">' + (st.n >= 3 ? st.avg + " дн." : "—") + "</span><p>" + (st.n >= 3 ? "в среднем, обычно " + st.med : "нужно хотя бы 3 задачи") + "</p></div>";
+  t += '<div class="kt"><small>' + ic("fire") + 'Неделя за неделей</small><span class="big">' + st.streak + "</span><p>" + pl(st.streak, "неделя", "недели", "недель") + " подряд с закрытой задачей</p></div>";
+  return '<aside class="ve-side" aria-label="Итоги"><div class="ve-sh"><p class="card-t">Итоги</p><button type="button" class="btn ghost sm" data-act="estats">' + ic("wk") + "Открыть статистику</button></div>" +
+    '<div class="ve-tiles">' + t + "</div></aside>";
+}
+
+function renderE() {
+  if (!T.length) { S.eView = "list"; EST = null; return addForm() + emptyAll(); }
+  EST = statsE();
+  if (S.eView === "stats" && EST) return renderEStats(EST);
+  var o = opens(), dn = live().filter(function (t) { return t.st === "done"; }), pln = live().filter(function (t) { return t.st === "planned"; });
+  var fseg = '<div class="seg" role="group" aria-label="Какие задачи">' + [["open", "Открытые", o.length], ["done", "Сделанные", dn.length], ["all", "Все", 0]].map(function (f) {
+    return '<button type="button" data-act="ef" data-f="' + f[0] + '" aria-pressed="' + (S.eF === f[0]) + '">' + f[1] + (f[2] ? "<small>" + f[2] + "</small>" : "") + "</button>";
+  }).join("") + "</div>";
+  var src = S.eF === "open" ? o : S.eF === "done" ? dn : o.concat(dn, pln), openPart = "", donePart = "";
+  if (S.eF !== "done") {
+    var L = o.filter(inCat).filter(inQ).sort(byPos);
+    openPart = !o.length ? allDone() : L.length ? '<p class="ve-hint">Свой порядок, как в виджете: перетащите строку. Новые встают сверху.</p><ul class="tl sortable">' + L.map(function (t) { return rowE(t, true); }).join("") + "</ul>" : noFound();
+  }
+  if (S.eF !== "open") {
+    var D = dn.concat(S.eF === "all" ? pln : []).filter(inCat).filter(inQ).sort(function (a, b) { return b.dn - a.dn; }), by = {}, keys = [];
+    D.forEach(function (t) { var k = t.dn.getFullYear() * 12 + t.dn.getMonth(); if (!by[k]) { by[k] = []; keys.push(k); } by[k].push(t); });
+    var shown = keys.slice(0, S.eDoneN), left = Math.min(3, keys.length - shown.length);
+    donePart = (S.eF === "all" ? '<h4 class="gh ve-sep">Сделанные</h4>' : "") + (D.length ? shown.map(function (k) {
+      var nd = by[k].filter(function (t) { return t.st === "done"; }).length;
+      return '<div class="grp"><h4 class="gh">' + MN[k % 12] + " <small>" + nd + '</small></h4><ul class="tl">' + by[k].map(function (t) { return rowE(t, false); }).join("") + "</ul></div>";
+    }).join("") + (left > 0 ? '<button type="button" class="btn ghost sm ve-more" data-act="edonemore">Показать ещё ' + left + " " + pl(left, "месяц", "месяца", "месяцев") + "</button>" : "")
+      : '<p class="nothing">' + (S.q || S.cat ? "Ничего не нашлось." : "Сделанных задач пока нет.") + "</p>");
+  }
+  var main = addForm() + '<div class="t-bar">' + fseg + '<span class="t-sp"></span>' + findBox() + '</div><div class="t-bar" style="margin-top:0">' + catChips(src) + "</div>" + openPart + donePart;
+  return '<div class="ve"><div class="ve-main">' + main + "</div>" + eTiles(EST) + "</div>";
+}
+
+/* статистика: на ПК — вместо списка во всю ширину, на телефоне — на весь экран */
+function conclM(st) {
+  if (!st.n) return "Пока ни одной сделанной задачи. Столбики появятся после первой.";
+  var cur = st.months[st.months.length - 1], t;
+  if (st.months.length < 2) t = "Пока виден один месяц: в " + MP[cur.m] + " сделано <b>" + nTasks(cur.v) + "</b>. Сравнение появится в следующем месяце.";
+  else if (cur.v > st.best.v) t = "В " + MP[cur.m] + " уже <b>" + cur.v + "</b> — больше, чем в любом прошлом месяце.";
+  else if (cur.v === st.best.v) t = "В " + MP[cur.m] + " уже <b>" + cur.v + "</b> — столько же, сколько в лучшем месяце (" + MN[st.best.m].toLowerCase() + ").";
+  else t = "Больше всего — в " + MP[st.best.m] + ": <b>" + st.best.v + "</b>. В " + MP[cur.m] + " пока <b>" + cur.v + "</b>, месяц идёт.";
+  var sel = st.months.filter(function (m) { return m.key === S.eMonth; })[0];
+  if (sel && st.months.length > 1) t += " Выбран " + MN[sel.m].toLowerCase() + ": сделано " + sel.v + ", добавлено " + sel.add + ".";
+  return t;
+}
+function ovPath(st) {
+  var N = st.total, bw = Math.max(1.6, 600 / N * 0.7), d = "";
+  st.dayDone.forEach(function (v, k) { if (!v) return; var x = (k + 0.5) / N * 600, h = Math.max(4, Math.min(1, v / st.mxDay) * 36); d += "M" + (x - bw / 2).toFixed(1) + " 42v" + (-h).toFixed(1) + "h" + bw.toFixed(1) + "V42Z"; });
+  return d;
+}
+function renderEStats(st) {
+  var mx = Math.max(1, Math.max.apply(null, st.months.map(function (m) { return m.v; })));
+  // столбик-кнопка не уже 44 px (решение 11): месяцев много — полоса листается вбок, сначала видны последние
+  var mb = '<div class="vs-mb mo" role="group" aria-label="Сделано по месяцам. Нажмите месяц, чтобы увидеть его по дням">' + st.months.map(function (m) {
+    var tip = MN[m.m] + (m.y !== TODAY.getFullYear() ? " " + m.y : "") + (m.cur ? " (идёт)" : "") + ": сделано " + m.v + ", добавлено " + m.add;
+    return '<button type="button" class="' + (m.cur ? "cur" : "") + '" data-act="emon" data-k="' + m.key + '" aria-pressed="false" data-tip="' + tip + '" aria-label="' + tip + '. Показать по дням"><b>' + m.v + '</b><i style="height:' + Math.round(m.v / mx * 92) + 'px"></i><span>' + MS[m.m] + "</span></button>";
+  }).join("") + "</div>";
+  var top = '<div class="vs-top"><button type="button" class="btn ghost sm" data-act="eback">' + ic("back") + 'К задачам</button><h4>Статистика задач</h4><span class="muted">' +
+    (st.n ? "сделано " + nTasks(st.n) + " с " + MGF[st.first.getMonth()] + " " + st.first.getFullYear() : "сделанных задач пока нет") + "</span></div>";
+  var months = '<section class="card"><p class="card-t">Сделано по месяцам</p><p class="concl" id="vs-mc"></p>' + (st.n ? mb : "") + "</section>";
+  var daily = '<section class="card" id="vs-d"><div class="vs-chh"><div><p class="card-t">Динамика по дням</p><p class="vs-rng" id="vs-rng" aria-live="polite"></p></div>' +
+    '<div class="seg" role="group" aria-label="Отрезок">' + PRESETS.map(function (p) { return '<button type="button" data-act="epre" data-p="' + p[0] + '" aria-pressed="false">' + p[1] + "</button>"; }).join("") + "</div>" +
+    '<div class="seg" role="group" aria-label="Что показать"><button type="button" data-act="eadd" data-x="0" aria-pressed="true">Сделано</button><button type="button" data-act="eadd" data-x="1" aria-pressed="false">И добавлено</button></div></div>' +
+    '<p class="concl" id="vs-dc"></p>' +
+    (st.n ? '<div class="vs-ch" id="vs-ch" tabindex="0" role="img"></div><div class="vs-leg" id="vs-leg"></div>' +
+      '<div class="hp-ov" id="vs-ov" role="group" aria-label="Весь срок. Протяните, чтобы выбрать отрезок"><svg viewBox="0 0 600 46" preserveAspectRatio="none" aria-hidden="true"><path d="' + ovPath(st) + '"/></svg>' +
+      '<i class="hp-dim l"></i><i class="hp-dim r"></i><div class="hp-br" tabindex="0" role="slider" aria-label="Выбранный отрезок. Стрелки двигают, стрелки с Shift растягивают" aria-valuemin="0" aria-valuemax="' + (st.total - 1) + '"><i class="hp-hl"></i><i class="hp-hr"></i></div></div>' +
+      '<p class="hp-ovx"><span>с ' + dm(st.first) + (st.first.getFullYear() !== TODAY.getFullYear() ? " " + st.first.getFullYear() : "") + "</span><span>Протяните по полосе, чтобы выбрать свой отрезок; рамку можно двигать и растягивать за края.</span><span>сегодня</span></p>"
+      : '<p class="nothing">Отметьте задачу квадратом — здесь появится первый столбик.</p>') + "</section>";
+  var week = '<section class="card"><p class="card-t">По дням недели<span class="r muted" id="vs-wr"></span></p><p class="concl" id="vs-wc"></p>' + (st.n ? '<div class="vs-mb wk" id="vs-wd" role="group" aria-label="Сделано по дням недели"></div>' : "") + "</section>";
+  var facts = '<section class="card"><p class="card-t">На этом отрезке</p><div class="facts" id="vs-f"></div></section>';
+  return '<div class="vs" id="vs">' + top + months + daily + '<div class="vs-row">' + week + facts + "</div></div>";
+}
+function eBins(st, a, b) {
+  var out = [], k, j;
+  if (b - a + 1 <= 120) { for (k = a; k <= b; k++) out.push({ s: k, e: k, v: st.dayDone[k], ad: st.dayAdd[k] }); return out; }
+  k = a;
+  while (k <= b) {
+    var d = dateAt(st.first, k), e = Math.min(b, k + 6 - (d.getDay() + 6) % 7), v = 0, ad = 0;
+    for (j = k; j <= e; j++) { v += st.dayDone[j]; ad += st.dayAdd[j]; }
+    out.push({ s: k, e: e, v: v, ad: ad }); k = e + 1;
+  }
+  return out;
+}
+/* подписи оси X: края и месяцы; если отрезок кончается сегодня — последняя подпись «сегодня» (гл. 8.1) */
+function eXLabels(first, a, n, pw, toToday) {
+  var out = [], k;
+  if (n > 75) {
+    for (k = 0; k < n; k++) { var d = dateAt(first, a + k); if (d.getDate() === 1) out.push({ k: k, l: MS[d.getMonth()] + (d.getMonth() === 0 ? " " + d.getFullYear() : ""), m: true }); }
+    var every = Math.ceil(out.length / Math.max(2, Math.floor(pw / 70)));
+    out = out.filter(function (_, i) { return i % every === 0; });
+    // «сегодня» у правого края; подпись месяца, на которую оно налезло бы, убираем
+    if (toToday) {
+      while (out.length && (n - out[out.length - 1].k) / n * pw <= 90) out.pop();
+      out.push({ k: n - 1, l: "сегодня", m: false, e: true });
+    }
+    return out;
+  }
+  var cnt = n <= 1 ? 1 : Math.min(5, Math.max(2, Math.floor(pw / 100))), ks = [];
+  for (var i = 0; i < cnt; i++) { k = cnt === 1 ? 0 : Math.round(i * (n - 1) / (cnt - 1)); if (ks.indexOf(k) < 0) ks.push(k); }
+  return ks.map(function (k) { var d = dateAt(first, a + k); return { k: k, l: toToday && k === n - 1 ? "сегодня" : d.getDate() + " " + MS[d.getMonth()], m: false }; });
+}
+function binTip(x) {
+  var A = dateAt(EST.first, x.s), B = dateAt(EST.first, x.e);
+  return (x.s === x.e ? WD[A.getDay()] + " " + A.getDate() + " " + MGF[A.getMonth()] : rangeText(A, B)) + " · " + (x.v ? "сделано " + nTasks(x.v) : "ничего не сделано") + (S.eAdd ? " · добавлено " + x.ad : "");
+}
+/* график по дням: SVG в пикселях по ширине блока (как MarkChart), подсказка — наведение, касание, стрелки */
+function drawDay() {
+  var box = document.getElementById("vs-ch"); if (!box || !EST || !S.eSpan) return;
+  var st = EST, a = S.eSpan.a, b = S.eSpan.b, n = b - a + 1, bins = EB = eBins(st, a, b), weekly = n > 120;
+  if (EH >= bins.length) EH = bins.length - 1;
+  var W = Math.max(200, box.clientWidth), H = W < 480 ? 190 : 220, L = 30, R = 8, Tp = 12, Bm = 24, pw = W - L - R, ph = H - Tp - Bm, mx = 0, sum = 0;
+  bins.forEach(function (x) { mx = Math.max(mx, x.v, S.eAdd ? x.ad : 0); sum += x.v; });
+  var step = mx <= 5 ? 1 : mx <= 12 ? 2 : mx <= 30 ? 5 : 10, top = Math.max(mx <= 5 ? 2 : step, Math.ceil(mx / step) * step);
+  function X(k) { return L + (k - a) / n * pw; }
+  function Y(v) { return Tp + ph - v / top * ph; }
+  var s = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '" aria-hidden="true">', t;
+  for (t = 0; t <= top; t += step) s += '<line class="gr" x1="' + L + '" x2="' + (L + pw) + '" y1="' + Y(t) + '" y2="' + Y(t) + '"/><text x="' + (L - 6) + '" y="' + (Y(t) + 3.5) + '" text-anchor="end">' + t + "</text>";
+  var hb = EH >= 0 ? bins[EH] : null;
+  if (hb) s += '<rect class="hlb" x="' + X(hb.s) + '" y="' + Tp + '" width="' + ((hb.e - hb.s + 1) / n * pw) + '" height="' + ph + '" rx="3"/>';
+  bins.forEach(function (x) {
+    var w = (x.e - x.s + 1) / n * pw, bw = Math.max(1, Math.min(22, w * 0.7)), cx = X(x.s) + w / 2, r = Math.min(3, bw / 2);
+    // «И добавлено» — два узких столбика рядом: сделано слева, добавлено справа (гл. 8.1: не прятать одну величину под другой)
+    var hw = S.eAdd ? Math.max(1, bw / 2 - 0.5) : bw, rr = Math.min(r, hw / 2), dx = cx - bw / 2;
+    if (x.v) s += '<rect class="bar" x="' + dx + '" y="' + Y(x.v) + '" width="' + hw + '" height="' + (Y(0) - Y(x.v)) + '" rx="' + rr + '"/>';
+    if (S.eAdd && x.ad) s += '<rect class="ad" x="' + (cx + 0.5) + '" y="' + Y(x.ad) + '" width="' + hw + '" height="' + (Y(0) - Y(x.ad)) + '" rx="' + rr + '"/>';
+  });
+  var labs = eXLabels(st.first, a, n, pw, b === st.total - 1);
+  labs.forEach(function (l, i) {
+    var anc = l.e ? "end" : l.m || i === 0 ? "start" : i === labs.length - 1 ? "end" : "middle";
+    var x = l.m ? L + l.k / n * pw : anc === "start" ? L : anc === "end" ? L + pw : L + (l.k + 0.5) / n * pw;
+    s += '<text x="' + x + '" y="' + (H - 6) + '" text-anchor="' + anc + '">' + l.l + "</text>";
+  });
+  s += "</svg>";
+  if (!sum) s += '<p class="vs-empty">На этом отрезке сделанных задач нет.</p>';
+  if (hb) s += '<div class="vs-tip">' + binTip(hb) + "</div>";
+  box.innerHTML = s;
+  if (hb) {
+    var tp = box.querySelector(".vs-tip"), hx = X(hb.s) + (hb.e - hb.s + 1) / n * pw / 2, hy = Y(Math.max(hb.v, S.eAdd ? hb.ad : 0));
+    tp.style.left = tipLeft(hx, tp.offsetWidth, W) + "px"; tp.style.top = (hy < 30 ? hy + 10 : hy - 30) + "px";
+  }
+  var unit = weekly ? "неделям" : "дням";
+  box.setAttribute("aria-label", "Сделано задач по " + unit + ", " + rangeText(dateAt(st.first, a), dateAt(st.first, b)) + ": " + nTasks(sum) + ". Стрелки влево и вправо переходят по " + unit);
+  EW = W; ECH = { L: L, pw: pw, n: n, a: a };
+}
+/* полоса месяцев шире экрана — показать выбранный месяц, иначе последние; после того как человек сам листал, не трогать */
+function moScroll(resized) {
+  var mo = document.querySelector(".vs-mb.mo"); if (!mo || mo.dataset.u || mo.scrollWidth <= mo.clientWidth) return;
+  if (!mo.dataset.h) { mo.dataset.h = "1"; ["pointerdown", "wheel", "keydown"].forEach(function (ev) { mo.addEventListener(ev, function () { mo.dataset.u = "1"; }, { passive: true }); }); }
+  var pk = mo.querySelector('[aria-pressed="true"]'), key = pk ? pk.dataset.k : "";
+  if (!resized && mo.dataset.k !== undefined && (!pk || mo.dataset.k === key)) return; // рамку двигали — полосу месяцев не дёргать
+  mo.dataset.k = key;
+  mo.scrollLeft = pk ? pk.getBoundingClientRect().left - mo.getBoundingClientRect().left + mo.scrollLeft - (mo.clientWidth - pk.offsetWidth) / 2 : mo.scrollWidth;
+}
+function eUpd() {
+  var st = EST, root = document.getElementById("vs"); if (!root || !st) return;
+  var N = st.total, sp = S.eSpan || presetSpan(N, 30), a = Math.max(0, Math.min(sp.a, N - 1)), b = Math.max(a, Math.min(sp.b, N - 1)), k;
+  S.eSpan = { a: a, b: b };
+  var A = dateAt(st.first, a), B = dateAt(st.first, b), days = b - a + 1, sum = 0, add = 0, weekly = days > 120;
+  for (k = a; k <= b; k++) { sum += st.dayDone[k]; add += st.dayAdd[k]; }
+  setH("vs-rng", "<b>" + rangeText(A, B) + "</b> · " + nDays(days) + " · " + nTasks(sum));
+  root.querySelectorAll('[data-act="epre"]').forEach(function (x) { x.setAttribute("aria-pressed", String(S.ePre === +x.dataset.p)); });
+  root.querySelectorAll('[data-act="eadd"]').forEach(function (x) { x.setAttribute("aria-pressed", String((x.dataset.x === "1") === S.eAdd)); });
+  root.querySelectorAll('[data-act="emon"]').forEach(function (x) { x.setAttribute("aria-pressed", String(+x.dataset.k === S.eMonth)); });
+  moScroll();
+  setH("vs-mc", conclM(st));
+  // вывод словами над графиком по дням
+  var dc = "";
+  if (st.n && !sum) dc = "На этом отрезке сделанных задач нет. Выберите отрезок длиннее или протяните рамку.";
+  else if (st.n) {
+    var bins = eBins(st, a, b), tb = bins.reduce(function (x, y) { return y.v > x.v ? y : x; }, bins[0]), d0 = dateAt(st.first, tb.s);
+    dc = "В среднем <b>" + num1(sum / days) + "</b> в день. Больше всего " + (weekly ? "за неделю — <b>" + tb.v + "</b>, " + rangeText(d0, dateAt(st.first, tb.e)) : "— <b>" + tb.v + "</b>, " + WD[d0.getDay()] + " " + dm(d0)) + ".";
+    if (a - days >= 0) {
+      var prev = 0; for (k = a - days; k < a; k++) prev += st.dayDone[k];
+      var df = sum - prev;
+      dc += df > 0 ? " На <b>" + df + "</b> больше, чем за столько же дней до этого." : df < 0 ? " На " + -df + " меньше, чем за столько же дней до этого." : " Столько же, сколько за столько же дней до этого.";
+    }
+    if (weekly) dc += " Отрезок длиннее 120 дней — здесь столбик это неделя.";
+  }
+  setH("vs-dc", dc);
+  setH("vs-leg", S.eAdd && st.n ? '<span><i style="background:var(--a-accent)"></i>сделано (левый столбик)</span><span><i style="background:color-mix(in srgb, var(--a-muted) 45%, transparent)"></i>добавлено (правый)</span>' : "");
+  drawDay();
+  var ov = document.getElementById("vs-ov");
+  if (ov) {
+    var l = a / N * 100, w = days / N * 100, br = ov.querySelector(".hp-br");
+    ov.querySelector(".hp-dim.l").style.width = l + "%";
+    ov.querySelector(".hp-dim.r").style.width = Math.max(0, 100 - l - w) + "%";
+    br.style.left = l + "%"; br.style.width = w + "%";
+    br.setAttribute("aria-valuenow", String(b)); br.setAttribute("aria-valuetext", rangeText(A, B) + ", " + days + " дн.");
+  }
+  // дни недели — по отрезку
+  var wd = [0, 0, 0, 0, 0, 0, 0], order = [1, 2, 3, 4, 5, 6, 0];
+  for (k = a; k <= b; k++) wd[dateAt(st.first, k).getDay()] += st.dayDone[k];
+  // максимум и минимум ищем по порядку пн…вс: при равенстве побеждает более ранний день недели
+  var mxw = Math.max(1, Math.max.apply(null, wd)), hi = order.reduce(function (x, d) { return wd[d] > wd[x] ? d : x; }, 1),
+    low = order.reduce(function (x, d) { return wd[d] < wd[x] ? d : x; }, 1), even = wd[hi] === wd[low], topD = sum >= 5 && !even ? hi : -1;
+  setH("vs-wr", rangeText(A, B));
+  setH("vs-wd", order.map(function (d) {
+    var tip = WDN[d] + ": " + nTasks(wd[d]);
+    // бледные — только когда выделен лучший день; иначе все обычного цвета
+    return '<div class="' + (topD < 0 ? "" : d === topD ? "top" : "dim") + '" tabindex="0" role="img" data-tip="' + tip + '" aria-label="' + tip + '"><b>' + wd[d] + '</b><i style="height:' + Math.round(wd[d] / mxw * 76) + 'px"></i><span>' + WD[d] + "</span></div>";
+  }).join(""));
+  setH("vs-wc", !st.n ? "Пока ни одной сделанной задачи." : sum < 5 ? "Мало задач на этом отрезке, чтобы сравнивать дни: нужно хотя бы 5." :
+    even ? "Все дни недели поровну: по <b>" + wd[hi] + "</b>." :
+    "Чаще всего закрываете <b>" + WDV[topD] + "</b>: " + wd[topD] + " из " + sum + ". Реже всего — " + WDV[low] + ".");
+  // факты отрезка
+  var inS = st.done.filter(function (t) { var i = dd(st.first, t.dn); return i >= a && i <= b; });
+  var dsx = inS.map(function (t) { return dd(t.cr, t.dn); }).sort(function (x, y) { return x - y; });
+  // добавлено — все созданные на отрезке (и ставшие планами, и корзина); вторая строка — сколько из них ещё открыто сейчас
+  var A0 = day0(A), B1 = dateAt(st.first, b + 1), stillOpen = T.filter(function (t) { return t.st === "open" && t.cr >= A0 && t.cr < B1; }).length;
+  var f = '<div class="fact"><span class="fi">' + ic("check") + "</span><span><b>Сделано " + sum + ", добавлено " + add + "</b>" +
+    (add ? "из добавленных ещё открыто " + stillOpen : "новых задач не было") + "</span></div>";
+  if (dsx.length >= 3) {
+    var av = Math.round(dsx.reduce(function (x, y) { return x + y; }, 0) / dsx.length);
+    f += '<div class="fact"><span class="fi">' + ic("hour") + "</span><span><b>" + nDays(av) + " от записи до дела</b>в среднем, обычно " + dsx[Math.floor(dsx.length / 2)] + "</span></div>";
+    var cc = {}; inS.forEach(function (t) { cc[t.cat] = (cc[t.cat] || 0) + 1; });
+    var tc = Object.keys(cc).sort(function (x, y) { return cc[y] - cc[x]; })[0];
+    if (tc) f += '<div class="fact"><span class="fi">' + ic("list") + "</span><span><b>Больше всего — «" + esc(tc) + "»</b>" + cc[tc] + " из " + inS.length + "</span></div>";
+  } else f += '<p class="muted" style="font-size:13px">Среднее «от записи до дела» и категория — когда на отрезке будет хотя бы 3 сделанные задачи.</p>';
+  setH("vs-f", f);
+}
+function selectMonth(key) {
+  var st = EST; if (!st) return;
+  var y = Math.floor(key / 12), m = key % 12;
+  var a = Math.max(0, dd(st.first, new Date(y, m, 1))), b = Math.min(st.total - 1, dd(st.first, new Date(y, m + 1, 0)));
+  S.eMonth = key; S.ePre = null; S.eSpan = fixSpan({ a: a, b: b }, st.total); EH = -1;
+}
+function chartPick(e) {
+  if (!ECH || !EB.length) return;
+  var rc = e.currentTarget.getBoundingClientRect(), k = ECH.a + Math.floor((e.clientX - rc.left - ECH.L) / ECH.pw * ECH.n);
+  k = Math.max(ECH.a, Math.min(ECH.a + ECH.n - 1, k));
+  for (var i = 0; i < EB.length; i++) if (k >= EB[i].s && k <= EB[i].e) { if (EH !== i) { EH = i; drawDay(); } return; }
+}
+/* обработчики графика и полосы — на свежих узлах после каждой отрисовки */
+function eBind() {
+  var box = document.getElementById("vs-ch");
+  if (box) {
+    box.addEventListener("pointermove", chartPick);
+    box.addEventListener("pointerdown", chartPick);
+    box.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse" && EH >= 0) { EH = -1; drawDay(); } });
+    box.addEventListener("focus", function () { if (EH < 0 && EB.length) { EH = EB.length - 1; drawDay(); } });
+    box.addEventListener("blur", function () { if (EH >= 0) { EH = -1; drawDay(); } });
+    box.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault(); EH = Math.max(0, Math.min(EB.length - 1, (EH < 0 ? EB.length : EH) + (e.key === "ArrowLeft" ? -1 : 1))); drawDay();
+    });
+  }
+  var ov = document.getElementById("vs-ov"); if (!ov) return;
+  var g = null;
+  function at(e) { var rc = ov.getBoundingClientRect(); return dayIndexAt((e.clientX - rc.left) / Math.max(1, rc.width), EST.total); }
+  ov.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0) return;
+    var t = e.target, mode = t.closest(".hp-hl") ? "l" : t.closest(".hp-hr") ? "r" : t.closest(".hp-br") ? "m" : "n";
+    g = { mode: mode, k0: at(e), start: S.eSpan, moved: false, last: S.eSpan };
+    if (ov.setPointerCapture) ov.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  ov.addEventListener("pointermove", function (e) {
+    if (!g) return;
+    var k = at(e); if (k !== g.k0) g.moved = true; if (!g.moved) return;
+    g.last = dragSpan(g.mode, g.start, g.k0, k, EST.total);
+    S.ePre = null; S.eMonth = null; S.eSpan = g.last; EH = -1;
+    if (!ERAF) ERAF = requestAnimationFrame(function () { ERAF = 0; eUpd(); });
+  });
+  function up() {
+    if (!g) return;
+    var x = g; g = null;
+    // касание рамки или края без протяжки — отрезок тот же; касание полосы — неделя вокруг дня
+    if (!x.moved && x.mode !== "n") return;
+    S.ePre = null; S.eMonth = null; EH = -1;
+    S.eSpan = fixSpan(x.mode === "n" && !x.moved ? { a: x.k0 - 3, b: x.k0 + 3 } : x.last, EST.total);
+    eUpd();
+  }
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (ev) { ov.addEventListener(ev, up); });
+  ov.querySelector(".hp-br").addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault(); S.ePre = null; S.eMonth = null; EH = -1;
+    S.eSpan = keySpan(S.eSpan, e.key === "ArrowLeft" ? -1 : 1, e.shiftKey, EST.total); eUpd();
+  });
+}
+
 /* ——— заметки под макетом */
 var NOTES = {
+  E: {
+    how: ["Слева — открытые задачи своим порядком, как в виджете (решение 47): строку перетаскивают, новые встают сверху. Над списком строка ввода, «Открытые · Сделанные · Все», поиск и категории.",
+      "У каждой строки — «добавлена 3 дек · 3 дня назад» («сегодня», «вчера»); с 30 дней число дней оранжевое. Срок — только меткой у задач, где он есть: «просрочено, до 1 дек», «срок — сегодня», «до 20 дек». Пустой колонки «Срок и статус» нет.",
+      "При наведении или фокусе — «В план» (план на свободный час, задача уходит на «Неделю», «Отменить» 8 с — этого в программе пока нет, см. «Что нужно в коде») и «Удалить» (в корзину, «Отменить» 8 с). «Сделанные» — по месяцам, у строки «сделана 4 дек · за 3 дня» и «Вернуть».",
+      "Справа «Итоги»: «Сделано всего» с месяца первой задачи, плитки месяцев от нового к старому (4 и «Ещё»), «От записи до дела», «Неделя за неделей». Плитка месяца или «Открыть статистику» открывают статистику.",
+      "Статистика: «Сделано по месяцам» (нажатый месяц выделен и открывается по дням); «Динамика по дням» с отрезками «7 дней · 30 дней · 3 месяца · Год · Всё» и полосой с рамкой, как «Во сколько отмечали» у привычек; «По дням недели» и «На этом отрезке» считаются по рамке. Отрезок дольше 120 дней — столбик это неделя."],
+    pm: ["+ Всё, что вы просили: итоги справа, дни с добавления, динамика по дням, дни недели.", "+ Список остаётся главным: отметить задачу можно, не листая.", "+ Рамка и отрезки те же, что у привычек — учиться заново не надо.",
+      "− Новая ручка статистики на сервере.", "− «В план» с «Отменить» и поиском свободного часа — доработка сервера.","− Перетаскивание пальцем на телефоне в макете не работает (нужно как в виджете, по долгому нажатию)."],
+    phone: "Итоги — полоса плиток над списком, листается вбок; «Открыть статистику» над ней. «В план» и «Удалить» видны всегда, зона 44 px. Статистика открывается на весь экран, сверху «‹ К задачам»; рамку тянут пальцем, графики те же.",
+    code: ["<code>GET /api/tasks/stats?from=&amp;to=</code> — одна ручка: сделано по дням и по месяцам, добавлено по дням, среднее и обычное «от записи до дела», недели подряд. Дни и месяцы — по поясу человека (<code>users.tz</code>). Тест на SQLite и PGlite.",
+      "Правила счёта: «сделано» — <code>status = done</code> по дню <code>done_at</code>; «добавлено» — все созданные по дню <code>created_at</code>, вместе со ставшими планами и корзиной; «из добавленных ещё открыто» — сколько из них сейчас <code>open</code>. «Неделя за неделей»: текущая неделя без закрытых серию не обрывает, её просто не считают (как у серий привычек).",
+      "<code>GET /api/tasks/done?from=&amp;to=</code> — сделанные для фильтра «Сделанные» помесячно; запрос в базе уже есть (<code>doneTasksBetween</code>).",
+      "Новых колонок не нужно: в <code>tasks</code> уже есть <code>created_at</code>, <code>done_at</code>, <code>due_date</code>, <code>status</code>, <code>pos</code> (<code>server/src/db.ts</code>).",
+      "«N дней назад» считает сайт из <code>created_at</code> — календарными днями, как <code>daysBetween</code> (решение 70).",
+      "Полоса с рамкой — общий <code>Overview</code> из <code>HabitMarkChart.tsx</code>: обобщить с отметок на числа по дням; рамка — те же <code>presetSpan</code>, <code>dragSpan</code>, <code>fixSpan</code>, <code>keySpan</code>.",
+      "«В план» — есть <code>POST /api/tasks/:id/plan</code>, но сейчас он ставит план на срок задачи или на сегодня без часа и отмены не даёт. Новая работа: обернуть в <code>pipeline.manual</code> ради «Отменить» и, если нужно, искать свободный час. Порядок — <code>POST /api/tasks/order</code>. Тест «отметили в виджете — список и итоги перечитались» (каталог 01)."]
+  },
   A: {
     how: ["Слева список, справа итоги. Строка ввода сверху, под ней «Открытые · Закрытые · Все», «По сроку · Свой порядок», поиск и категории.",
       "По сроку: Просрочено · Сегодня · Завтра · Ближайшие 7 дней · Позже · Без срока. У строки — «добавлена 3 дек», при наведении точное время; дольше 30 дней — метка «лежит N дн.».",
@@ -982,30 +1526,38 @@ function renderNotes() {
     "<div><h4>Что нужно в коде</h4><ul>" + n.code.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul></div>";
 }
 var IDEAS = [
-  ["Список всех задач, поиск, категории", "✓", "✓", "✓", "✓"],
-  ["«добавлена 3 дек» у каждой", "✓", "колонкой", "в карточке", "«3 дня назад»"],
-  ["«лежит N дн.» дольше месяца", "✓", "✓", "✓", "✓"],
-  ["Группы по сроку", "✓", "сортировка", "колонки", "—"],
-  ["Свой порядок перетаскиванием (решение 47)", "переключатель", "—", "—", "✓"],
-  ["Сделано по месяцам, столбики", "✓ 6 мес.", "✓ 6 мес. / год, с «добавлено»", "свёрнуто", "полосами"],
-  ["Среднее «от записи до дела»", "✓", "✓", "✓", "✓"],
-  ["Любимый день недели", "✓", "✓ + время суток", "—", "✓"],
-  ["Недели подряд с закрытой задачей", "✓", "✓", "—", "✓"],
-  ["Календарь закрытий за полгода", "—", "✓", "—", "—"],
-  ["По категориям", "✓", "—", "✓", "✓"],
-  ["«Давно лежат» с «В план / Не буду делать»", "✓", "—", "—", "—"],
-  ["«В план» — свободный час на неделе", "✓", "—", "✓", "✓"],
-  ["Несколько задач разом", "—", "✓", "—", "—"],
-  ["Срок перетаскиванием", "—", "—", "✓", "—"],
-  ["Журнал сделанного по месяцам, «Вернуть»", "фильтр «Закрытые»", "таблица", "только 7 дней", "✓"]
+  ["Список всех задач, поиск, категории", "✓", "✓", "✓", "✓", "✓"],
+  ["«добавлена 3 дек» у каждой", "✓", "✓", "колонкой", "в карточке", "«3 дня назад»"],
+  ["Сколько дней прошло с добавления", "✓ у каждой", "с 30 дней", "с 30 дней", "с 30 дней", "✓"],
+  ["Итоги справа: сделано всего, потом по месяцам", "✓ плитками", "сводка справа", "сверху", "полоской", "вкладкой"],
+  ["Статистика: месяцы, дни с рамкой, дни недели", "✓", "—", "—", "—", "—"],
+  ["Отрезок «7 дней · 30 дней · 3 месяца · Год · Всё»", "✓", "6 мес.", "6 мес. / год", "—", "—"],
+  ["Срок — метка только у задач со сроком", "✓", "группы", "колонка", "колонки", "метка"],
+  ["Статус: фильтр, а не колонка", "✓", "✓", "колонка", "—", "журнал"],
+  ["Группы по сроку", "—", "✓", "сортировка", "колонки", "—"],
+  ["Свой порядок перетаскиванием (решение 47)", "✓", "переключатель", "—", "—", "✓"],
+  ["Сделано по месяцам, столбики", "✓ всё время", "✓ 6 мес.", "✓ с «добавлено»", "свёрнуто", "полосами"],
+  ["Среднее «от записи до дела»", "✓", "✓", "✓", "✓", "✓"],
+  ["Любимый день недели", "✓ по отрезку", "✓", "✓ + время суток", "—", "✓"],
+  ["Недели подряд с закрытой задачей", "✓", "✓", "✓", "—", "✓"],
+  ["Календарь закрытий за полгода", "—", "—", "✓", "—", "—"],
+  ["По категориям", "на отрезке", "✓", "—", "✓", "✓"],
+  ["«Давно лежат» с «В план / Не буду делать»", "—", "✓", "—", "—", "—"],
+  ["«В план» — свободный час на неделе", "✓", "✓", "—", "✓", "✓"],
+  ["Несколько задач разом", "—", "—", "✓", "—", "—"],
+  ["Срок перетаскиванием", "—", "—", "—", "✓", "—"],
+  ["Сделанные по месяцам, «Вернуть»", "фильтр «Сделанные»", "фильтр «Закрытые»", "таблица", "только 7 дней", "✓"]
 ];
-document.getElementById("ideas").innerHTML = "<tr><th>Идея</th><th>А</th><th>Б</th><th>В</th><th>Г</th></tr>" + IDEAS.map(function (r) { return "<tr><td>" + r[0] + "</td>" + r.slice(1).map(function (c) { return '<td class="c' + (c === "✓" ? " yes" : c === "—" ? " muted" : "") + '">' + c + "</td>"; }).join("") + "</tr>"; }).join("");
+document.getElementById("ideas").innerHTML = "<tr><th>Идея</th><th>Д · итог</th><th>А</th><th>Б</th><th>В</th><th>Г</th></tr>" +IDEAS.map(function (r) { return "<tr><td>" + r[0] + "</td>" + r.slice(1).map(function (c) { return '<td class="c' + (c === "✓" ? " yes" : c === "—" ? " muted" : "") + '">' + c + "</td>"; }).join("") + "</tr>"; }).join("");
 
 /* ——— отрисовка и действия */
 var appc = document.getElementById("appc"), app = document.getElementById("app");
 function render() {
-  appc.innerHTML = { A: renderA, B: renderB, C: renderC, D: renderD }[S.v]();
+  appc.innerHTML = { A: renderA, B: renderB, C: renderC, D: renderD, E: renderE }[S.v]();
   app.classList.toggle("ph", S.w === "ph");
+  var vs = S.v === "E" && S.eView === "stats" && EST;
+  app.classList.toggle("ve-full", !!vs && S.w === "ph");
+  if (vs) { if (!S.eSpan) S.eSpan = presetSpan(EST.total, S.ePre == null ? 30 : S.ePre); EH = -1; eBind(); eUpd(); }
   renderNotes(); hideTip();
 }
 var toastT = null, toastUndo = null;
@@ -1034,12 +1586,24 @@ document.getElementById("vtabs").addEventListener("click", function (e) {
   render();
 });
 document.getElementById("wsel").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; S.w = b.dataset.w; S.dTouched = true; press("wsel", "w", S.w); render(); });
-document.getElementById("msel").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; S.m = b.dataset.m; press("msel", "m", S.m); build(S.m); S.cat = ""; S.q = ""; render(); });
+document.getElementById("msel").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; S.m = b.dataset.m; press("msel", "m", S.m); build(S.m); S.cat = ""; S.q = ""; S.eSpan = null; S.ePre = 30; S.eMonth = null; S.eDoneN = 3; S.eMore = false; render(); });
 document.getElementById("tsel").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; press("tsel", "t", b.dataset.t); setTheme(b.dataset.t); });
 
 appc.addEventListener("click", function (e) {
   var b = e.target.closest("[data-act]"); if (!b || b.tagName === "FORM" || b.tagName === "INPUT") return;
   var a = b.dataset.act, t = b.dataset.id ? byId(+b.dataset.id) : null, s0 = t ? snap(t) : null;
+  // статистика Д: отрезок, «и добавлено», месяц — перерисовка без пересборки (рамка не теряет захват)
+  if (a === "epre") { S.ePre = +b.dataset.p; S.eSpan = presetSpan(EST.total, S.ePre); S.eMonth = null; EH = -1; eUpd(); return; }
+  if (a === "eadd") { S.eAdd = b.dataset.x === "1"; eUpd(); return; }
+  if (a === "emon") { selectMonth(+b.dataset.k); eUpd(); return; }
+  if (a === "estats" || a === "emonth" || a === "eback") {
+    if (a === "eback") S.eView = "list";
+    else { S.eView = "stats"; if (a === "emonth") selectMonth(+b.dataset.k); else { S.eMonth = null; S.ePre = 30; S.eSpan = null; } }
+    render();
+    var r = app.getBoundingClientRect(); if (r.top < 0) window.scrollBy(0, r.top - 80);
+    var f = appc.querySelector(a === "eback" ? '.ve-sh [data-act="estats"]' : '[data-act="eback"]'); if (f) f.focus({ preventScroll: true });
+    return;
+  }
   if (a === "toggle" && t) {
     if (t.st === "open") {
       t.st = "done"; t.dn = new Date(TODAY);
@@ -1067,6 +1631,9 @@ appc.addEventListener("click", function (e) {
     toast(ids.length + " " + pl(ids.length, "задача", "задачи", "задач") + (a === "bulkdone" ? " — сделано" : a === "bulkdel" ? " — в корзину" : " — срок завтра"), function () { saved.forEach(function (p) { back(p[0], p[1]); }); });
   }
   else if (a === "cmore") S.cMore = !S.cMore;
+  else if (a === "ef") { S.eF = b.dataset.f; S.eDoneN = 3; }
+  else if (a === "emore") S.eMore = !S.eMore;
+  else if (a === "edonemore") S.eDoneN += 3;
   else if (a === "dview") S.dview = b.dataset.d;
   else if (a === "pickday" && t) { var d = day0(TODAY); d.setDate(d.getDate() + +b.dataset.k); t.due = d; pickFor = null; toast("«" + t.t + "»: срок — " + WD[d.getDay()] + " " + dm(d), function () { back(t, s0); }); }
   else if (a === "ex") { var inp = appc.querySelector(".t-add input"); if (inp) { inp.value = b.textContent; inp.focus(); } return; }
@@ -1140,8 +1707,16 @@ function hideTip() { tipEl.hidden = true; }
 appc.addEventListener("mouseover", function (e) { var el = e.target.closest("[data-tip]"); if (el) showTip(el); });
 appc.addEventListener("mouseout", function (e) { if (e.target.closest("[data-tip]")) hideTip(); });
 appc.addEventListener("pointerdown", function (e) { var el = e.target.closest("[data-tip]"); if (el && e.pointerType !== "mouse") showTip(el); });
+appc.addEventListener("focusin", function (e) { var el = e.target.closest("[data-tip]"); if (el) showTip(el); });
+appc.addEventListener("focusout", function (e) { if (e.target.closest("[data-tip]")) hideTip(); });
+// график по дням рисуется в пикселях: ширина блока поменялась (ПК ↔ телефон, окно) — перерисовать
+if (window.ResizeObserver) new ResizeObserver(function () { var box = document.getElementById("vs-ch"); if (box && box.clientWidth !== EW) drawDay(); moScroll(true); }).observe(appc);
 
 build("many"); render();
+(function () {
+  var o = T.filter(function (t) { return t.st === "open"; }).length, d = T.filter(function (t) { return t.st === "done"; }).length;
+  document.getElementById("dnote").textContent = o + " открытых задач; с сентября 2025 сделано " + d + ", одна задача стала планом, одну решили не делать";
+})();
 </script>
 </body>
 </html>

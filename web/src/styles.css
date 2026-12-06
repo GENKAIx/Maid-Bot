@@ -45,6 +45,9 @@
   /* Виды времени за ПК (решение 49, «Обзор → Компьютер»): холодные — дела, тёплые — отдых; порядок везде — работа, другое,
      развлечения, игры. Только заливка данных и метки видов. */
   --c-work: #2a78d6; --c-other: #8a84a3; --c-fun: #d98a12; --c-game: #d8366a;
+  /* Категории задач (решение 77; tasksview.ts catColor): пять своих цветов — бирюза, олива, медь, орхидея, сталь; не статусные
+     и не цвета других сущностей. Только точки и полосы категорий. */
+  --tcat-1: #12808c; --tcat-2: #6b8a12; --tcat-3: #a8602e; --tcat-4: #a04bb5; --tcat-5: #5d7896;
   color-scheme: light;
   font-family: "Onest Variable", "Segoe UI", -apple-system, system-ui, sans-serif;
 }
@@ -83,6 +86,7 @@
   --habit-done: var(--green); --habit-skip: var(--red); --habit-gold: #f2c14e;
   --c-sleep: #9085e9;
   --c-work: #4c9df0; --c-other: #8a84a3; --c-fun: #f5b04a; --c-game: #ec4f74;
+  --tcat-1: #3cc4cf; --tcat-2: #a9c95a; --tcat-3: #e0996a; --tcat-4: #cf8be0; --tcat-5: #9db4cf;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -2252,4 +2256,155 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
   .wg-scroll { max-height: 460px; }
   .wg-due, .wg-allday { min-height: 44px; }
   .wg-mc { min-height: 48px; padding: 4px; }
+}
+
+/* «Планы → Задачи» и «Подробная статистика» задач (решение 77, 06.12.2026; ревью страницы задач, вариант Б): screens/Tasks.tsx,
+   TaskStats.tsx, графики — TaskCharts.tsx, лист — TaskEdit.tsx. Цвета — токены; категория — точкой цвета (tasksview.ts catColor). */
+.tk { display: flex; flex-direction: column; gap: 12px; }
+.tk-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px 12px; flex-wrap: wrap; }
+.tk-head.st { justify-content: flex-start; }
+.tk-head .btn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; }
+.tk-h { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+.tk-back-link { border-color: transparent; background: transparent; padding-left: 6px; }
+.tk-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 12px; }
+.tk-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
+.tk-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tk-card h3, .tk-ch h3 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.tk-ch { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tk-concl { margin: 0; font-size: 13.5px; color: var(--text); }
+.tk-leg { display: flex; align-items: center; gap: 14px; margin: 0; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.tk-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.tk-sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.tk-sw.done { background: var(--accent); }
+.tk-sw.add { border: 1.5px dashed var(--muted); }
+.tk-tip { z-index: 4; }
+/* столбики месяцев и дней недели: кнопка на колонку, число над «сделано», «добавлено» — пунктирной рамкой рядом */
+.tk-mb { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; min-height: 136px; padding-top: 4px; }
+.tk-mc { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; height: 100%; padding: 0 0 2px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 11.5px; }
+.tk-mc:hover { background: var(--panel-2); }
+.tk-pair { display: flex; align-items: flex-end; justify-content: center; gap: 2px; width: 100%; }
+.tk-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 1 18px; min-width: 0; }
+.tk-col b { font-size: 11.5px; color: var(--text); font-variant-numeric: tabular-nums; min-height: 14px; line-height: 14px; }
+.tk-done { display: block; width: 100%; border-radius: 4px 4px 2px 2px; background: var(--accent); }
+.tk-addb { display: block; width: 100%; box-sizing: border-box; border: 1.5px dashed var(--muted); border-bottom: 0; border-radius: 4px 4px 0 0; }
+.tk-nil { display: block; width: 24px; height: 2px; border-radius: 1px; background: var(--line); }
+.tk-ml { white-space: nowrap; }
+.tk-mc.cur .tk-ml { color: var(--text); font-weight: 700; }
+.tk-mc.none .tk-ml { opacity: .7; }
+.tk-wk { min-height: 104px; }
+.tk-wk .tk-col { flex-basis: 26px; }
+.tk-wk .tk-mc.dim .tk-done { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.tk-wk .tk-mc.max .tk-ml { color: var(--text); font-weight: 700; }
+.tk-pod { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.tk-pod li { background: var(--panel-2); border-radius: 10px; padding: 6px 8px; font-size: 12px; color: var(--muted); text-align: center; }
+.tk-pod li b { display: block; color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
+.tk-pod li.max { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+/* «Все задачи» */
+.tk-all { display: flex; flex-direction: column; gap: 10px; }
+.tk-all .card-head { margin-bottom: 0; }
+.tk-add { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--muted); }
+.tk-add:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tk-add input, .tk-add input:focus { flex: 1; min-width: 0; border: 0; box-shadow: none; outline: none; background: transparent; padding: 10px 4px; }
+.tk-add button { flex: none; margin: 4px 0; }
+.tk-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.tk-seg small { margin-left: 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tk-find { display: flex; align-items: center; gap: 6px; flex: 0 1 260px; margin-left: auto; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.tk-find:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tk-find input, .tk-find input:focus { border: 0; box-shadow: none; outline: none; background: transparent; padding: 7px 2px; min-width: 0; }
+.tk-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.tk-chip { display: inline-flex; align-items: center; gap: 6px; }
+.tk-chip small { font-size: 11.5px; opacity: .8; font-variant-numeric: tabular-nums; }
+.tk-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cc, var(--grey)); }
+.chip-btn.on .tk-dot { box-shadow: 0 0 0 1.5px var(--panel); }
+.tk-catn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.tk-empty { display: flex; flex-direction: column; gap: 8px; }
+.tk-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tk-t th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 700; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tk-t th button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; }
+.tk-t th button svg { opacity: .55; }
+.tk-t th button.on { color: var(--text); }
+.tk-t th button.on svg { opacity: 1; }
+.tk-t td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); vertical-align: middle; }
+.tk-t tbody tr:hover td { background: var(--panel-2); }
+.tk-t .tk-w { width: 34px; padding-right: 0; }
+.tk-t .box.on { animation: none; }
+.tk-nobox { opacity: .35; }
+.tk-tt { min-width: 0; }
+.tk-name { display: block; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.tk-name:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+span.tk-name { cursor: default; }
+span.tk-name:hover { color: inherit; text-decoration: none; }
+.tk-notes { display: block; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.tk-t tr.imp .tk-name { font-weight: 650; }
+.tk-t tr.done .tk-name, .tk-t tr.closed .tk-name, .tk-t tr.did .tk-name { text-decoration: line-through; color: var(--muted); }
+.tk-t tr.did { opacity: .6; transition: opacity .3s; }
+.tk-added { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tk-ad { display: block; font-size: 13px; }
+.tk-ago { display: block; font-size: 12px; color: var(--muted); }
+.tk-st { white-space: nowrap; }
+.tk-st .chip { display: inline-flex; align-items: center; gap: 4px; margin: 1px 4px 1px 0; }
+.tk-st .link { font-size: 12.5px; }
+.tk-psort { display: none; }
+.tk-psort button { display: inline-flex; align-items: center; gap: 4px; }
+/* «Подробная статистика» */
+.tk-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tk-kpi { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; }
+.tk-kpi small { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.tk-kpi b { font-size: 28px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tk-kpi p { margin: 0; font-size: 12.5px; color: var(--muted); }
+.tk-kpi p.bad { color: var(--bad-ink); font-weight: 600; }
+.tk-dc { min-height: 190px; }
+.tk-dc .tk-dbar { fill: var(--accent); }
+.tk-dc .tk-hl { fill: var(--accent-soft); }
+.tk-heat-w { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px; }
+.tk-heat-wd { display: grid; grid-template-rows: 16px repeat(7, 14px); gap: 3px; font-size: 10px; color: var(--muted); }
+.tk-heat { position: relative; display: flex; gap: 3px; overflow-x: auto; padding-bottom: 4px; border-radius: 6px; scrollbar-width: thin; outline-offset: 2px; }
+.tk-hw { display: grid; grid-template-rows: 16px repeat(7, 14px); gap: 3px; flex: none; }
+.tk-hm { font-size: 10px; color: var(--muted); white-space: nowrap; width: 14px; overflow: visible; }
+.tk-hc { display: inline-block; width: 14px; height: 14px; border-radius: 3px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+.tk-hc.l1 { background: color-mix(in srgb, var(--accent) 35%, var(--panel-2)); box-shadow: none; }
+.tk-hc.l2 { background: color-mix(in srgb, var(--accent) 65%, var(--panel-2)); box-shadow: none; }
+.tk-hc.l3 { background: var(--accent); box-shadow: none; }
+.tk-hc.none { background: none; box-shadow: none; border: 1px dashed var(--line); box-sizing: border-box; }
+.tk-hc.out { visibility: hidden; }
+.tk-hc.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.tk-heat-leg { gap: 4px; }
+.tk-heat-leg .tk-hc { width: 12px; height: 12px; }
+.tk-cb { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tk-cb li { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(60px, 2fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.tk-cb b { font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.tk-cbar { height: 8px; border-radius: 4px; background: var(--ring-bg); overflow: hidden; }
+.tk-cbar i { display: block; height: 100%; border-radius: inherit; background: var(--cc, var(--accent)); }
+@media (prefers-reduced-motion: reduce) { .tk-t tr.did { transition: none; } }
+@media (max-width: 900px) {
+  .tk-top, .tk-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .tk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tk-kpi b { font-size: 24px; }
+  .tk-find { flex-basis: 100%; margin-left: 0; }
+  .tk-find input { min-height: 44px; }
+  .tk-add { flex-wrap: wrap; padding: 0 8px 8px 12px; }
+  .tk-add input { min-height: 44px; flex-basis: calc(100% - 30px); }
+  .tk-add button { flex: 1; margin: 0; }
+  .tk-add button, .tk-head .btn, .tk-st .link, .tk-cats .chip-btn { min-height: 44px; }
+  .tk-mc { min-height: 44px; }
+  /* Таблица складывается в строки: квадрат слева, под названием — категория, «добавлена 5 дек · вчера», срок и статус. */
+  .tk-t thead { display: none; }
+  .tk-t, .tk-t tbody, .tk-t tr, .tk-t td { display: block; }
+  .tk-t tr { display: grid; grid-template-columns: 44px minmax(0, 1fr); padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .tk-t td { border: 0; padding: 0 4px; }
+  .tk-t tbody tr:hover td { background: none; }
+  .tk-t td.tk-w { grid-row: span 4; display: flex; align-items: flex-start; justify-content: center; padding-top: 12px; width: auto; }
+  .tk-t td.tk-c { font-size: 12.5px; color: var(--muted); }
+  .tk-t td.tk-c:empty { display: none; }
+  /* Название — цель листа «Задача»: на всю ширину строки и 44 px высотой (решение 11); квадрат — в своей колонке 44 px. */
+  .tk-name { display: flex; align-items: center; width: 100%; min-height: 44px; }
+  /* Шапки таблицы нет — порядок выбирается сегментом над списком (тот же sort). */
+  .tk-psort { display: inline-flex; align-self: flex-start; }
+  .tk-t td.tk-added { display: flex; gap: 5px; flex-wrap: wrap; }
+  .tk-added::before { content: "добавлена"; }
+  .tk-ad, .tk-ago { display: inline; font-size: 12.5px; }
+  .tk-ago::before { content: "· "; }
+  .tk-st { white-space: normal; }
 }

@@ -1084,7 +1084,8 @@ export class Pipeline {
       } else if (e.kind === "task") {
         const t = await s.task(e.id);
         if (!t || t.user_id !== u.id) continue;
-        const before = { status: t.status, due_date: t.due_date, title: t.title };
+        // done_at и closed_at — чтобы «Отменить» вернула прежние моменты отметки (Store.updateTask), а не «сейчас».
+        const before = { status: t.status, due_date: t.due_date, title: t.title, done_at: t.done_at, closed_at: t.closed_at ?? null };
         if (e.action === "rename") await s.updateTask(t.id, { title: e.newTitle! });
         else if (e.action === "done") await s.updateTask(t.id, { status: "done" });
         else if (e.action === "cancel") await s.updateTask(t.id, { status: "cancelled" });

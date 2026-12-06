@@ -4,6 +4,8 @@
 // 29.11.2026: «Деньги» — последний раздел «Обзора» (/stats/money, прежний /money переводит туда); «Здоровье» — вкладка «Дневника» (адрес /health).
 // 30.11.2026: разделы «Обзора» (STAT_SECTIONS, адрес /stats/<раздел>) — вкладки шапки, как у «Планов»; строки разделов на экране нет.
 // 06.12.2026 (решение 75): «Сегодня» — первая вкладка «Планов» (адрес прежний, /), отдельного раздела нет; разделов четыре и Настройки.
+// 06.12.2026 (решение 77): «Задачи» — вкладка «Планов» после «Недели» (/plans/tasks); «Подробная статистика» задач (/plans/tasks/stats)
+// вкладкой не стоит — подсвечены «Задачи».
 
 export type NavTab = { id: string; path: string; title: string; icon: string };
 
@@ -38,6 +40,7 @@ export function hubs(desk: boolean): Hub[] {
     { id: "plans", title: "Планы", icon: "plans", path: "/", tabs: [
       { key: "today", path: "/", title: "Сегодня" },
       { key: "plans", path: "/plans", title: "Неделя" },
+      { key: "plans/tasks", path: "/plans/tasks", title: "Задачи" },
       { key: "habits", path: "/habits", title: "Привычки" },
       { key: "plans/dates", path: "/plans/dates", title: "Даты" },
     ] },
@@ -67,7 +70,7 @@ export function whereAmI(path: string, desk: boolean): { hub: HubId | null; tab:
   if (a === "search" || a === "catalog") return { hub: null, tab: null };
   // Голый /stats экран сразу переводит на запомненный раздел (Stats.tsx); до этого подсвечен раздел из адреса или первый.
   if (a === "stats") return { hub: "stats", tab: `stats/${statSection(b, null)}` };
-  if (a === "plans") return { hub: "plans", tab: b === "dates" ? "plans/dates" : "plans" };
+  if (a === "plans") return { hub: "plans", tab: b === "dates" ? "plans/dates" : b === "tasks" ? "plans/tasks" : "plans" };
   if (a === "settings") return { hub: "settings", tab: `settings/${settingsTab(b || undefined, desk)}` };
   for (const h of hubs(desk)) if (h.tabs.some((t) => t.key === a)) return { hub: h.id, tab: a };
   return { hub: "plans", tab: "today" };
