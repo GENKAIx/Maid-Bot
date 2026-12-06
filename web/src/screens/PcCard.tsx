@@ -252,7 +252,7 @@ function DayBars({ bars, sel, onPick, onStep, onClear }: {
 }
 
 const PALETTE = ["#6b3fd4", "#3d8fe0", "#e0566a", "#2fa86e", "#e98a2e", "#8a6f3b", "#c04fb0", "#4b9a9a"];
-function AppIcon({ name, icons }: { name: string; icons: Record<string, string> }) {
+export function AppIcon({ name, icons }: { name: string; icons: Record<string, string> }) {
   const key = iconKey(name);
   const src = icons[key];
   if (src) return <img className="app-icon" src={src} alt="" />;

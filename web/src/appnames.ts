@@ -2,7 +2,12 @@
 
 /** Тот же ключ, что на сервере (server/src/activity.ts iconKey) и в программе на ПК (desktop/src/icons.js). */
 export const iconKey = (name: string) => name.toLowerCase().replace(/\.exe$/, "").replace(/[^\p{L}\p{N}]+/gu, "");
-export const prettyName = (name: string) => name.replace(/\.exe$/i, "");
+/** Имя для показа: без .exe; сборка Unreal «FortniteClient-Win64-Shipping» — «Fortnite» (06.12.2026). */
+export const prettyName = (name: string) => {
+  const n = name.replace(/\.exe$/i, "");
+  const m = n.match(/^(.+?)(?:Client)?-Win64-Shipping$/i);
+  return m ? m[1] : n;
+};
 
 /** Одна игра под разными именами: «cs2» (имя файла, новый трекер) и «Counter-Strike 2» (прежний трекер). */
 const SAME_GAME: Record<string, string> = { cs2: "counterstrike2" };

@@ -1086,6 +1086,13 @@ button.pc-bar:active { transform: none; } /* иначе на нажатии по
 .app-bar { height: 6px; background: var(--ring-bg); border-radius: 99px; overflow: hidden; }
 .app-bar i { display: block; height: 100%; border-radius: 99px; animation: growX .6s ease both; transform-origin: left; }
 .app-time { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+/* «Дневник → день», карточка «Компьютер» (DayPc.tsx): язык «Обзора → Компьютер» в узкой колонке. */
+.day-pc .pc-total { margin-bottom: 10px; }
+.day-pc-kinds { list-style: none; margin: 10px 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.day-pc-kinds li { display: flex; align-items: center; gap: 6px; }
+.day-pc-kinds b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.day-pc-apps li { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.day-pc-more { margin: 10px 0 0; }
 
 /* Сон по часам суток */
 .sleep { display: flex; flex-direction: column; gap: 3px; }

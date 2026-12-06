@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appsWithoutGames, iconKey as siteKey, sumByApp } from "../src/appnames.ts";
+import { appsWithoutGames, iconKey as siteKey, prettyName, sumByApp } from "../src/appnames.ts";
 import { iconKey } from "../../server/src/activity.ts";
 
 // Статистика на сайте (web/src/appnames.ts): одна программа под разными именами — одна строка, ключ — как у значков на сервере.
@@ -28,4 +28,11 @@ test("appsWithoutGames: игра этого же дня не попадает в
 
 test("sumByApp: cs2 и Counter-Strike 2 — одна игра", () => {
   assert.deepEqual([...sumByApp([{ name: "Counter-Strike 2", sec: 300 }, { name: "cs2", sec: 15 }])], [["Counter-Strike 2", 315]]);
+});
+
+test("prettyName: без .exe; сборка Unreal «…Client-Win64-Shipping» — имя игры", () => {
+  assert.equal(prettyName("chrome.exe"), "chrome");
+  assert.equal(prettyName("FortniteClient-Win64-Shipping"), "Fortnite");
+  assert.equal(prettyName("VALORANT-Win64-Shipping.exe"), "VALORANT");
+  assert.equal(prettyName("Telegram"), "Telegram");
 });

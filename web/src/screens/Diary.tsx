@@ -3,11 +3,12 @@ import { del, get } from "../api";
 import { Card, Chip, Empty, LoadError, NoteBar, Spinner, undoNote, useNote } from "../components";
 import { Icon } from "../icons";
 import { failNote, shortText } from "../notice";
-import { HEALTH_TOPICS, SECTIONS, SECTION_ORDER, WEEKDAYS, addDays, addMonths, dur, humanDay, metricText, money, monthGrid, monthTitle, todayKey } from "../format";
+import { HEALTH_TOPICS, SECTIONS, SECTION_ORDER, WEEKDAYS, addDays, addMonths, humanDay, metricText, money, monthGrid, monthTitle, todayKey } from "../format";
 import { navigate } from "../router";
 import { dayEmojis, emojiIcon, type DayEmoji, type Why } from "../dayEmoji";
 import { avgText, clearBadge, dayScores, monthAverage, scoreNum, scoreTip, scoreTone, scoreNudge } from "../dayscore";
 import type { ActivityRow, DayData, DiaryRow, MetricRow } from "../types";
+import { DayPc } from "./DayPc";
 import { EventList } from "./Today";
 
 // Дневник по дням: календарь с эмодзи дня (чем занимался — dayEmoji.ts) и оценкой дня (кружок справа сверху — dayscore.ts), день — по разделам, показатели, деньги, компьютер.
@@ -309,16 +310,7 @@ export function Diary({ day, version, onChanged }: { day?: string; version: numb
                 </Card>
               )}
 
-              {data.activity.length > 0 && (
-                <Card title="Компьютер" className="reveal">
-                  {data.activity.map((a) => (
-                    <div key={a.source} className="activity">
-                      {a.active_sec > 0 && <div>💻 {dur(a.active_sec)} за ПК <span className="muted small">{a.apps.slice(0, 5).map((x) => `${x.name} ${dur(x.sec)}`).join(", ")}</span></div>}
-                      {a.games.length > 0 && <div>🎮 {dur(a.games.reduce((s, g) => s + g.sec, 0))} — {a.games.map((g) => `${g.name} ${dur(g.sec)}`).join(", ")}</div>}
-                    </div>
-                  ))}
-                </Card>
-              )}
+              {data.activity.length > 0 && <DayPc activity={data.activity} day={current} />}
 
               {data.events.length > 0 && (
                 <Card title="Планы этого дня" className="reveal"><EventList events={data.events} /></Card>
