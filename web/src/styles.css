@@ -411,6 +411,14 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
 .od-list ul { margin: 6px 0 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 4px; }
 .od-list mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; border-radius: 4px; padding: 0 2px; }
 .od-day { font-weight: 600; }
+/* Статистика выбранного значка (06.12.2026): числа месяца и года, график по месяцам (EmojiYear.tsx, классы .hp-chart) — цвет акцента. */
+.od-stats { margin: 0 0 14px; padding: 12px 12px 6px; border-radius: 12px; background: var(--panel-2); }
+.od-nums { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.od-nums b { color: var(--text); font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.hp-chart.emoji-year .ln { stroke: var(--accent); }
+.hp-chart.emoji-year .pt { fill: var(--accent); }
+.hp-chart.emoji-year .pt.now { fill: var(--panel-2); stroke: var(--accent); }
+.hp-chart.emoji-year .pt { stroke: var(--panel-2); }
 .cal-foot { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cal-top { display: flex; flex-wrap: wrap; gap: 2px; font-size: 18px; align-items: center; }
 .cal-top button { padding: 3px 6px; border-radius: 10px; border: 1px solid transparent; font-size: inherit; }

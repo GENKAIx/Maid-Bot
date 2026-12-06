@@ -6,9 +6,11 @@ import { failNote, shortText } from "../notice";
 import { HEALTH_TOPICS, SECTIONS, SECTION_ORDER, WEEKDAYS, addDays, addMonths, humanDay, metricText, money, monthGrid, monthTitle, todayKey } from "../format";
 import { navigate } from "../router";
 import { dayEmojis, emojiIcon, type DayEmoji, type Why } from "../dayEmoji";
+import { daysWord, monthCounts, yearMonths } from "../emojistats";
 import { avgText, clearBadge, dayScores, monthAverage, scoreNum, scoreTip, scoreTone, scoreNudge } from "../dayscore";
 import type { ActivityRow, DayData, DiaryRow, MetricRow } from "../types";
 import { DayPc } from "./DayPc";
+import { EmojiYear } from "./EmojiYear";
 import { EventList } from "./Today";
 
 // Дневник по дням: календарь с эмодзи дня (чем занимался — dayEmoji.ts) и оценкой дня (кружок справа сверху — dayscore.ts), день — по разделам, показатели, деньги, компьютер.
@@ -83,12 +85,27 @@ function DayStickers({ list, picked, onPick }: { list: DayEmoji[]; picked: strin
 }
 
 /** Выбран значок внизу календаря: дни месяца с ним и записи, из-за которых он там. Щелчок по дню — открыть день. */
-function OnlyDays({ emoji, days, onOpen, onClose }: { emoji: string; days: [string, DayEmoji][]; onOpen: (d: string) => void; onClose: () => void }) {
+function OnlyDays({ emoji, days, year, onOpen, onClose }: {
+  emoji: string; days: [string, DayEmoji][];
+  /** Дни со значком по 12 месяцам (последний — этот); null — ещё грузится, «error» — не загрузилось. */ year: { month: string; n: number }[] | null | "error";
+  onOpen: (d: string) => void; onClose: () => void;
+}) {
+  const total = Array.isArray(year) ? year.reduce((s, c) => s + c.n, 0) : 0;
   return (
     <Card className="reveal wide only-days">
       <div className="od-head">
         <b className="grow">Дни с <Sticker emoji={emoji} /> в этом месяце: {days.length}</b>
         <button className="ghost" onClick={onClose} aria-label="Закрыть">✕</button>
+      </div>
+      <div className="od-stats">
+        <div className="od-nums">
+          <span><b>{daysWord(days.length)}</b> в этом месяце</span>
+          {Array.isArray(year) && <span><b>{daysWord(total)}</b> за год</span>}
+          {Array.isArray(year) && <span><b>{(total / year.length).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}</b> в среднем за месяц</span>}
+        </div>
+        {year === null && <p className="muted small">Считаю за год…</p>}
+        {year === "error" && <p className="muted small">Год не загрузился — видно только этот месяц.</p>}
+        {Array.isArray(year) && <EmojiYear counts={year} />}
       </div>
       <ul className="od-list">
         {days.map(([d, e]) => (
@@ -169,6 +186,27 @@ export function Diary({ day, version, onChanged }: { day?: string; version: numb
     }
     return out.sort((a, b) => a[0].localeCompare(b[0]));
   }, [emojis, month, only]);
+  // Выбран значок — значки дней за 12 месяцев (по этот), для «за год» и графика по месяцам; грузятся один раз на месяц.
+  const [yearEmojis, setYearEmojis] = useState<{ key: string; map: Map<string, DayEmoji[]> | "error" } | null>(null);
+  const yearKey = `${month}|${version}|${again}`;
+  useEffect(() => {
+    if (!only || yearEmojis?.key === yearKey) return;
+    let alive = true;
+    const from = `${yearMonths(month)[0]}-01`, to = `${month}-31`;
+    Promise.all([
+      get<DiaryRow[]>(`/api/diary?from=${from}&to=${to}`),
+      get<ActivityRow[]>(`/api/activity?from=${from}&to=${to}`).catch(() => []),
+      get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`).then((m) => m.rows).catch(() => []),
+    ])
+      .then(([d, a, m]) => alive && setYearEmojis({ key: yearKey, map: dayEmojis(d, a, m, 99) }))
+      .catch(() => alive && setYearEmojis({ key: yearKey, map: "error" }));
+    return () => { alive = false; };
+  }, [only, yearKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const year = useMemo(() => {
+    if (!only || !yearEmojis || yearEmojis.key !== yearKey) return null;
+    if (yearEmojis.map === "error") return "error" as const;
+    return monthCounts(yearEmojis.map, only, yearMonths(month));
+  }, [only, yearEmojis, yearKey, month]);
   const go = (d: string) => navigate(`/diary/${d}`);
   // Открытое пояснение эмодзи: день и эмодзи; на другом дне закрыто.
   const [pick, setPick] = useState<{ day: string; emoji: string } | null>(null);
@@ -268,7 +306,7 @@ export function Diary({ day, version, onChanged }: { day?: string; version: numb
             {current !== today && <button className="link" onClick={() => go(today)}>сегодня</button>}
           </div>}
 
-          {only && <OnlyDays emoji={only} days={onlyList} onClose={() => setOnly(null)} onOpen={(d) => { setOnly(null); go(d); }} />}
+          {only && <OnlyDays emoji={only} days={onlyList} year={year} onClose={() => setOnly(null)} onOpen={(d) => { setOnly(null); go(d); }} />}
           {!only && error && !data && <LoadError error={error} onRetry={() => setAgain((n) => n + 1)} />}
           {!only && !data && !error && <Spinner />}
           {!only && data && (
