@@ -49,6 +49,9 @@ test("стили: всё про окно без полосы — только п
   assert.match(rule("html.win-own .top"), /padding-right: 150px/);
   assert.match(rule("html.win-own .top"), /-webkit-app-region: drag/);
   assert.match(rule("html.win-own .top a, html.win-own .top-tabs"), /-webkit-app-region: no-drag/);
+  // Ссылки и картинки в программе не перетаскиваются (адрес сервера не всплывает); в браузере — как обычно.
+  assert.match(rule("html.win-own a, html.win-own img"), /-webkit-user-drag: none/);
+  assert.ok(css.split("\n").filter((l) => l.includes("-webkit-user-drag")).every((l) => /^html\.win-own /.test(l.trim())));
   // Верх боковой панели со значком тоже тащит окно.
   assert.match(rule("html.win-own .rail-head"), /-webkit-app-region: drag/);
   // Экраны без шапки (вход, админка): полоса сверху левее кнопок окна — со своим местом: экран стоит и прокручивается под

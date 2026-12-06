@@ -146,6 +146,8 @@ input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px
    после правил телефона). */
 html.win-own .top { padding-right: 150px; -webkit-app-region: drag; }
 html.win-own .top a, html.win-own .top-tabs { -webkit-app-region: no-drag; }
+/* Ссылки и картинки в программе не тащатся: иначе пункт меню уезжает призраком с адресом сервера (06.12.2026). */
+html.win-own a, html.win-own img { -webkit-user-drag: none; }
 html.win-own .rail-head { align-self: stretch; display: grid; justify-items: center; margin: -14px -6px 0; padding: 14px 0 10px; -webkit-app-region: drag; }
 html.win-own .rail-app { margin: 0; border-radius: 12px; background: none; object-position: 50% 50%; }
 html.win-own .rail-widget { display: block; padding: 0; border: 0; border-radius: 12px; background: none; line-height: 0; transition: box-shadow .15s, transform .1s; -webkit-app-region: no-drag; }
