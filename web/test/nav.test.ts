@@ -6,12 +6,13 @@ import { hubs, NAV_TABS, navCount, oldPath, settingsTab, settingsTabs, STAT_SECT
 // экраны — вкладки своего раздела; шторки «Ещё» нет. Поиск — Ctrl+K и «/» (на телефоне — лупа в шапке), Каталог — ссылкой внизу «Возможностей».
 // 29.11.2026: «Деньги» — раздел статистики (/stats/money); «Здоровье» — четвёртая вкладка «Дневника» (адрес прежний, /health).
 // 30.11.2026: разделы «Обзора» — вкладки шапки, как у «Планов»; строки разделов на экране нет.
+// 06.12.2026 (решение 75): «Сегодня» — первая вкладка «Планов», адрес прежний (/); разделов четыре и Настройки.
 
-test("разделы меню: пять главных и Настройки, у «Сегодня» вкладок нет, у «Обзора» — его разделы", () => {
-  assert.deepEqual(hubs(false).map((h) => h.title), ["Сегодня", "Планы", "Дневник", "Обзор", "Рина", "Настройки"]);
-  assert.deepEqual(hubs(false)[0].tabs, []);
+test("разделы меню: четыре главных и Настройки, «Сегодня» — первая вкладка «Планов», у «Обзора» — его разделы", () => {
+  assert.deepEqual(hubs(false).map((h) => h.title), ["Планы", "Дневник", "Обзор", "Рина", "Настройки"]);
   const tabs = (id: string, desk = false) => hubs(desk).find((h) => h.id === id)!.tabs.map((t) => t.title);
-  assert.deepEqual(tabs("plans"), ["Неделя", "Привычки", "Даты"]);
+  assert.deepEqual(tabs("plans"), ["Сегодня", "Неделя", "Привычки", "Даты"]);
+  assert.equal(hubs(false)[0].path, "/", "«Планы» открываются на «Сегодня»");
   assert.deepEqual(tabs("diary"), ["Дни", "Заметки", "История", "Здоровье"]);
   assert.deepEqual(tabs("stats"), ["Компьютер", "Сон", "Шаги и спорт", "Оценка дня", "Деньги"]);
   assert.deepEqual(hubs(false).find((h) => h.id === "stats")!.tabs.map((t) => t.path), ["/stats/pc", "/stats/sleep", "/stats/body", "/stats/rating", "/stats/money"]);
@@ -21,12 +22,11 @@ test("разделы меню: пять главных и Настройки, у
   assert.deepEqual(tabs("settings", false), ["Программа", "Корзина"]);
 });
 
-test("каждый экран сайта, кроме «Сегодня», — в своём разделе меню; вкладки ведут на экраны", () => {
+test("каждый экран сайта — в своём разделе меню; вкладки ведут на экраны", () => {
   const all = hubs(true).flatMap((h) => h.tabs);
   for (const t of NAV_TABS) {
-    if (t.id === "today") continue;
     const at = whereAmI(t.path, true);
-    assert.ok(at.hub && at.hub !== "today", `экрана ${t.id} нет в меню`);
+    assert.ok(at.hub, `экрана ${t.id} нет в меню`);
     const hub = hubs(true).find((h) => h.id === at.hub)!;
     assert.ok(hub.tabs.length === 0 || hub.tabs.some((x) => x.key === at.tab), `экран ${t.id}: вкладки ${at.tab} нет в разделе ${hub.id}`);
     assert.equal(oldPath(t.path), null, `экран ${t.id} стоит на прежнем адресе`);
@@ -38,7 +38,7 @@ test("каждый экран сайта, кроме «Сегодня», — в 
 
 test("где я: раздел и вкладка по адресу", () => {
   const at = (p: string, desk = false) => whereAmI(p, desk);
-  assert.deepEqual(at("/"), { hub: "today", tab: null });
+  assert.deepEqual(at("/"), { hub: "plans", tab: "today" });
   assert.deepEqual(at("/plans"), { hub: "plans", tab: "plans" });
   assert.deepEqual(at("/plans/dates"), { hub: "plans", tab: "plans/dates" });
   assert.deepEqual(at("/habits/2026-11"), { hub: "plans", tab: "habits" });
@@ -59,7 +59,7 @@ test("где я: раздел и вкладка по адресу", () => {
   assert.deepEqual(at("/settings/widget"), { hub: "settings", tab: "settings/app" }, "виджет вне программы — Программа");
   assert.deepEqual(at("/search/кофе"), { hub: null, tab: null });
   assert.deepEqual(at("/catalog"), { hub: null, tab: null });
-  assert.deepEqual(at("/непонятно"), { hub: "today", tab: null });
+  assert.deepEqual(at("/непонятно"), { hub: "plans", tab: "today" });
 });
 
 test("счётчик Персонализации: «N/7» по заполненному «О вас», у других вкладок — нет", () => {

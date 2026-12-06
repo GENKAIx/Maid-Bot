@@ -40,7 +40,7 @@ test("ссылки сайта, виджета и бота — на нынешн�
     assert.equal(oldPath(path), null, `${where}: ${path} — прежний адрес, сейчас ${oldPath(path)}`);
     const seg = path.split("/")[1] ?? "";
     if (seg === "search" || seg === "catalog") continue;
-    assert.ok(path === "/" || path === "" || whereAmI(path, true).hub !== "today", `${where}: ${path} — незнакомый адрес (откроется «Сегодня»)`);
+    assert.ok(path === "/" || path === "" || whereAmI(path, true).tab !== "today", `${where}: ${path} — незнакомый адрес (откроется «Сегодня»)`);
   }
 });
 

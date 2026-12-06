@@ -3,6 +3,7 @@
 // Рина) и Настройки; экраны стали вкладками своего раздела. Адреса экранов прежние. Поиск — Ctrl+K и «/» (с 30.11.2026 кнопки в шапке на ПК нет, на телефоне — лупа).
 // 29.11.2026: «Деньги» — последний раздел «Обзора» (/stats/money, прежний /money переводит туда); «Здоровье» — вкладка «Дневника» (адрес /health).
 // 30.11.2026: разделы «Обзора» (STAT_SECTIONS, адрес /stats/<раздел>) — вкладки шапки, как у «Планов»; строки разделов на экране нет.
+// 06.12.2026 (решение 75): «Сегодня» — первая вкладка «Планов» (адрес прежний, /), отдельного раздела нет; разделов четыре и Настройки.
 
 export type NavTab = { id: string; path: string; title: string; icon: string };
 
@@ -25,17 +26,17 @@ export const NAV_TABS: NavTab[] = [
   { id: "settings", path: "/settings", title: "Настройки", icon: "settings" },
 ];
 
-export type HubId = "today" | "plans" | "diary" | "stats" | "rina" | "settings";
+export type HubId = "plans" | "diary" | "stats" | "rina" | "settings";
 /** Вкладка раздела: key — какой экран открыт (см. whereAmI), path — куда ведёт. */
 export type HubTab = { key: string; path: string; title: string };
 export type Hub = { id: HubId; title: string; icon: string; path: string; tabs: HubTab[] };
 
-/** Разделы меню: пять главных (слева на ПК, внизу на телефоне) и Настройки (внизу меню на ПК, шестерёнка в шапке на телефоне).
- *  У «Сегодня» вкладок нет; у «Обзора» вкладки — его разделы (STAT_SECTIONS). «Виджет» — только в программе на ПК (desk). */
+/** Разделы меню: четыре главных (слева на ПК, внизу на телефоне) и Настройки (внизу меню на ПК, шестерёнка в шапке на телефоне).
+ *  «Планы» открываются на «Сегодня» (/); у «Обзора» вкладки — его разделы (STAT_SECTIONS). «Виджет» — только в программе на ПК (desk). */
 export function hubs(desk: boolean): Hub[] {
   return [
-    { id: "today", title: "Сегодня", icon: "today", path: "/", tabs: [] },
-    { id: "plans", title: "Планы", icon: "plans", path: "/plans", tabs: [
+    { id: "plans", title: "Планы", icon: "plans", path: "/", tabs: [
+      { key: "today", path: "/", title: "Сегодня" },
       { key: "plans", path: "/plans", title: "Неделя" },
       { key: "habits", path: "/habits", title: "Привычки" },
       { key: "plans/dates", path: "/plans/dates", title: "Даты" },
@@ -60,7 +61,7 @@ export function hubs(desk: boolean): Hub[] {
   ];
 }
 
-/** Какой раздел и какая вкладка открыты по адресу. Поиск и Каталог — вне разделов (hub null); незнакомый адрес — «Сегодня». */
+/** Какой раздел и какая вкладка открыты по адресу. Поиск и Каталог — вне разделов (hub null); незнакомый адрес — «Сегодня» («Планы»). */
 export function whereAmI(path: string, desk: boolean): { hub: HubId | null; tab: string | null } {
   const [, a = "", b] = path.split("/");
   if (a === "search" || a === "catalog") return { hub: null, tab: null };
@@ -69,7 +70,7 @@ export function whereAmI(path: string, desk: boolean): { hub: HubId | null; tab:
   if (a === "plans") return { hub: "plans", tab: b === "dates" ? "plans/dates" : "plans" };
   if (a === "settings") return { hub: "settings", tab: `settings/${settingsTab(b || undefined, desk)}` };
   for (const h of hubs(desk)) if (h.tabs.some((t) => t.key === a)) return { hub: h.id, tab: a };
-  return { hub: "today", tab: null };
+  return { hub: "plans", tab: "today" };
 }
 
 /** Разделы «Обзора» — вкладки шапки (hubs), экран — screens/Stats.tsx с общим периодом; адрес — /stats/<id>. */
