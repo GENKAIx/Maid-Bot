@@ -5,7 +5,8 @@ import { addDays, humanDay } from "./format";
 
 export type TaskAct = "repeat" | "time" | "move" | "copy" | "rename" | "done" | "delete";
 
-/** Пункты меню по порядку; null — черта между группами (как <hr> в виджете). */
+/** Пункты меню по порядку; null — черта между группами (как <hr> в виджете). «Сделано» — не в списке, а крупной кнопкой
+ *  в самом верху меню (07.12.2026, владелец: отметить выполнение — первым делом). */
 export const TASK_MENU: ({ act: TaskAct; text: string } | null)[] = [
   { act: "repeat", text: "🔁 Повторять…" },
   null,
@@ -13,7 +14,6 @@ export const TASK_MENU: ({ act: TaskAct; text: string } | null)[] = [
   { act: "move", text: "↪ Перенести…" },
   { act: "copy", text: "⧉ Копия на завтра" },
   { act: "rename", text: "✎ Переименовать" },
-  { act: "done", text: "✓ Сделано" },
   { act: "delete", text: "× Удалить задачу" },
 ];
 

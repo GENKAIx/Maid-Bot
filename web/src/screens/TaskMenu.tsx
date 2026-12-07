@@ -100,6 +100,8 @@ export function TaskMenu({ task, at, today, onClose, onDone, onPlan, say, onChan
       {mode === "list" && (
         <>
           <div className="tm-head">{name}</div>
+          <button type="button" role="menuitem" className="primary tm-done" disabled={busy} onClick={() => act("done")}>✓ Сделано</button>
+          <hr />
           {TASK_MENU.map((x, i) => x
             ? <button key={x.act} type="button" role="menuitem" className={x.act === "delete" ? "danger" : ""} disabled={busy} onClick={() => act(x.act)}>{x.text}</button>
             : <hr key={`hr${i}`} />)}

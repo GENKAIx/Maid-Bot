@@ -2216,9 +2216,10 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .task-menu { position: fixed; z-index: var(--z-overlay, 50); width: 240px; padding: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 1px; animation: reveal .14s ease both; }
 @media (prefers-reduced-motion: reduce) { .task-menu { animation: none; } }
 .task-menu > button, .task-menu form > button { text-align: left; }
-.task-menu > button { background: none; border: 0; color: var(--text); padding: 7px 10px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
-.task-menu > button:hover, .task-menu > button:focus-visible { background: var(--panel-2); outline: none; }
+.task-menu > button:not(.primary) { background: none; border: 0; color: var(--text); padding: 7px 10px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
+.task-menu > button:not(.primary):hover, .task-menu > button:not(.primary):focus-visible { background: var(--panel-2); outline: none; }
 .task-menu > button.danger { color: var(--high); }
+.task-menu > button.primary.tm-done { text-align: center; margin: 2px 4px 4px; padding: 8px 10px; font-weight: 650; }
 .task-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
 .task-menu .tm-head { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 6px; font-size: 13px; }
 .task-menu .tm-name { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }

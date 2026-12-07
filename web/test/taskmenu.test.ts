@@ -5,12 +5,15 @@ import { copyDay, TASK_MENU, timeOf } from "../src/taskmenu.ts";
 
 // Меню задачи на сайте (Планы → Неделя): пункты как ПКМ по задаче в виджете, копия — на завтра, время — проверка полей.
 
-test("пункты — те же и в том же порядке, что в меню задачи виджета", () => {
+test("пункты — те же и в том же порядке, что в меню задачи виджета; «Сделано» — кнопкой сверху", () => {
   const widget = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8");
   const fn = widget.slice(widget.indexOf("function openTaskMenu("), widget.indexOf("showPlanMenu(menu, x, y);", widget.indexOf("function openTaskMenu(")));
   const theirs = [...fn.matchAll(/item\("(\w+)", "([^"]+)"\)/g)].map((m) => `${m[1]}:${m[2]}`);
   const ours = TASK_MENU.filter((x) => x !== null).map((x) => `${x!.act}:${x!.text}`);
-  assert.deepEqual(ours, theirs);
+  assert.deepEqual(ours, theirs.filter((x) => !x.startsWith("done:")));
+  assert.ok(theirs.includes("done:✓ Сделано"));
+  const menu = readFileSync(new URL("../src/screens/TaskMenu.tsx", import.meta.url), "utf8");
+  assert.match(menu, /tm-head">\{name\}<\/div>\s*<button [^\n]*tm-done[^\n]*act\("done"\)/, "«Сделано» — первая кнопка под названием");
 });
 
 test("копия: на день после срока; просроченная и без срока — на завтра от сегодня", () => {
