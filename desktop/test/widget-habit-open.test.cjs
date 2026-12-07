@@ -207,6 +207,19 @@ async function sim() {
   check(JSON.stringify(s.hsDaysBody(hb({ end_date: "2026-12-28" }), d0).body) === JSON.stringify({ end_date: null }), "без срока — не end_date:null");
   check(s.hsDaysBody(h0, { ...d0, end: "2026-10-01" }).error === "Срок раньше начала", "срок раньше начала ушёл на сервер");
   check(s.hsDaysBody(h0, { ...d0, days: "" }).error === "Выберите хотя бы один день", "привычка без дней ушла на сервер");
+  // «Считать от» (решение 79): не трогали — не шлём; сменили — с расписанием; сменили шаг — тот же день, цикл не перескакивает.
+  const c0 = hb({ every: 2, every_from: "2026-12-04" });
+  const dc = { cycle: true, days: "1234567", every: 2, from: "2026-12-04", start: "2026-11-01", end: "" };
+  check(JSON.stringify(s.hsDaysBody(c0, dc).body) === "{}", "цикл не трогали — что-то шлём");
+  check(JSON.stringify(s.hsDaysBody(c0, { ...dc, from: "2026-12-02" }).body) === JSON.stringify({ every: 2, every_from: "2026-12-02" }), "«Считать от» — не every_from");
+  check(JSON.stringify(s.hsDaysBody(c0, { ...dc, every: 3 }).body) === JSON.stringify({ every: 3, every_from: "2026-12-04" }), "сменили шаг — цикл перескочит на «с сегодня»");
+  check(JSON.stringify(s.hsDaysBody(h0, { ...d0, cycle: true, every: 2, from: "" }).body) === JSON.stringify({ every: 2 }), "из дней недели в цикл без «Считать от» — лишнее");
+  check(s.hsDaysBody(c0, { ...dc, from: "вчера" }).error === "С какого дня считать цикл?", "кривой день цикла ушёл на сервер");
+  // Сдвинули начало: цикл от дня начала идёт за ним, свой «Считать от» остаётся.
+  const fs = { cycle: true, from: "2026-11-01", start: "2026-11-01" };
+  check(JSON.stringify(s.hsMoveStart(fs, "start", "2026-11-03")) === JSON.stringify({ start: "2026-11-03", from: "2026-11-03" }), "цикл от начала не пошёл за началом");
+  check(JSON.stringify(s.hsMoveStart({ ...fs, from: "2026-11-05" }, "start", "2026-11-03")) === JSON.stringify({ start: "2026-11-03" }), "свой «Считать от» сдвинулся с началом");
+  check(JSON.stringify(s.hsMoveStart(fs, "end", "2026-12-31")) === JSON.stringify({ end: "2026-12-31" }), "срок не записался");
 }
 
 sim().catch((e) => check(false, `vm: ${e?.stack ?? e}`)).finally(() => {

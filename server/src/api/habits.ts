@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { HabitRow } from "../db.ts";
-import { dayCount, everyOf, finishedHabits, finishPatch, habitBefore, habitFinished, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch } from "../habits.ts";
+import { dayCount, dropStrayMinuses, everyOf, finishedHabits, finishPatch, habitBefore, habitFinished, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch } from "../habits.ts";
 import { habitPanel } from "../panel.ts";
 import { snoozeDayRefusal, snoozeOptions } from "../scheduler.ts";
 import { daysBetween, isDayKey, isTime } from "../time.ts";
@@ -147,7 +147,7 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const every = b.every ?? 1;
     const days = every > 1 ? "1234567" : b.days ?? "1234567";
     const row = {
-      title: b.title, days, every, every_from: null, start_date: start, end_date: b.end_date ?? null,
+      title: b.title, days, every, every_from: every > 1 && b.every_from && b.every_from !== start ? b.every_from : null, start_date: start, end_date: b.end_date ?? null,
       times: JSON.stringify([...new Set(b.times ?? [])].sort()), quiet: b.quiet ? 1 : 0, per_day: b.per_day ?? 1,
     };
     let id = 0;
@@ -195,6 +195,9 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       await log("habits", h.id, habitBefore(h, patch.status ?? h.status));
       // Пересчитанные сменой per_day отметки — в журнал после привычки: отмена вернёт их как были (в любой день).
       for (const r of await store.updateHabit(h.id, patch, today)) await log("habit_marks", r.id, r);
+      // Сменили дни, цикл, «считать от» или даты — минусы, поставленные в полночь по старому расписанию на дни, которые теперь
+      // не её, уходят (решение 79); отмена вернёт их.
+      if (Object.keys(plan).length) for (const r of await dropStrayMinuses(store, h.id, today)) await log("habit_marks", r.id, r);
     });
     return { ...(await store.habit(h.id)), undo };
   }
@@ -214,14 +217,18 @@ const GONE_TEXT = "Этой привычки больше нет.";
 const HabitPlan = {
   days: z.string().regex(/^[1-7]{1,7}$/, "дни недели цифрами 1–7").optional(),
   every: z.number().int().min(1).max(30).optional(),
+  // «Считать от» (07.12.2026, решение 79): с какого дня идёт цикл, можно в прошлом — сетка перестроится под него. Только при every > 1.
+  every_from: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").optional(),
   start_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").optional(),
   end_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").nullable().optional(),
 };
-const planAsked = (b: { days?: string; every?: number; start_date?: string; end_date?: string | null }) =>
-  b.days !== undefined || b.every !== undefined || b.start_date !== undefined || b.end_date !== undefined;
+type PlanBody = { days?: string; every?: number; every_from?: string; start_date?: string; end_date?: string | null };
+const planAsked = (b: PlanBody) =>
+  b.days !== undefined || b.every !== undefined || b.every_from !== undefined || b.start_date !== undefined || b.end_date !== undefined;
 /** Что поменять в расписании привычки: только то, что отличается. Цикл, поставленный идущей привычке, считается с сегодня
- *  (every_from, как правка из чата); до начала — от дня начала. Срок раньше начала — 400. */
-function habitPlanPatch(h: HabitRow, b: { days?: string; every?: number; start_date?: string; end_date?: string | null }, today: string): Partial<HabitRow> {
+ *  (every_from, как правка из чата); до начала — от дня начала; every_from в теле («Считать от», решение 79) — от него.
+ *  Срок раньше начала — 400. */
+function habitPlanPatch(h: HabitRow, b: PlanBody, today: string): Partial<HabitRow> {
   const out: Partial<HabitRow> = {};
   const start = b.start_date ?? h.start_date;
   const end = b.end_date !== undefined ? b.end_date : h.end_date;
@@ -232,8 +239,15 @@ function habitPlanPatch(h: HabitRow, b: { days?: string; every?: number; start_d
   const days = every > 1 ? "1234567" : [...new Set((b.days ?? h.days).split(""))].sort().join("");
   if (every !== everyOf(h)) {
     out.every = every;
-    out.every_from = every > 1 && start < today ? today : null;
+    out.every_from = every > 1 ? (b.every_from ?? (start < today ? today : null)) : null;
+  } else if (every > 1 && b.every_from !== undefined && b.every_from !== (h.every_from ?? h.start_date)) out.every_from = b.every_from;
+  // Сдвинули только начало у идущего цикла без every_from — сетка не переезжает: прежнее начало закрепляется как «Считать от»
+  // (его и показывает форма). Ещё не начавшаяся — цикл идёт за началом, как у новой.
+  if (every > 1 && every === everyOf(h) && b.every_from === undefined && !h.every_from && out.start_date !== undefined && h.start_date < today) {
+    out.every_from = h.start_date;
   }
+  // От дня начала — то же, что без every_from: храним null.
+  if (out.every_from !== undefined && out.every_from === start) out.every_from = null;
   if (days !== h.days) out.days = days;
   return out;
 }

@@ -19,11 +19,12 @@ export interface PanelPoint { day: string; v: number | null; a?: number; b?: num
 /** Привычка, открытая щелчком в виджете (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html): всё, что
  *  нужно ряду «Сегодня» и строкам «Напоминания», «Дни и срок». due — сегодня её день; next — ближайший её день после
  *  сегодня (null — в ближайшие 60 дней нет); status, count, need — сегодняшняя отметка (как в /api/today); days, every,
+ *  every_from (с какого дня цикл: «Считать от», решение 79; у цикла без него — день начала, у дней недели — null),
  *  start_date, end_date, times, quiet — расписание и напоминания (как в окне «Изменить привычку»); ask — общее время вопросов
  *  из настроек (у привычки без своего времени). */
 export interface PanelHabit {
   id: number; due: boolean; next: string | null; status: "done" | "skipped" | null; count: number; need: number;
-  days: string; every: number; start_date: string; end_date: string | null; times: string[]; quiet: boolean; ask: string;
+  days: string; every: number; every_from: string | null; start_date: string; end_date: string | null; times: string[]; quiet: boolean; ask: string;
 }
 export interface PanelChart {
   /** bars — столбики по дням, line — линия (вес), dots — точки привычки (v: 1 сделано, 0 нет, null — не по расписанию),
@@ -294,7 +295,8 @@ export async function habitPanel(s: Store, u: User, habitId: number, today: stri
     ...base,
     habit: {
       id: h.id, due: dueOn(live, today), next, status: markClosed(mark) ? (mark!.status as "done" | "skipped") : null,
-      count: dayCount(mark, need), need, days: h.days, every: everyOf(h), start_date: h.start_date, end_date: h.end_date,
+      count: dayCount(mark, need), need, days: h.days, every: everyOf(h),
+      every_from: everyOf(h) > 1 ? h.every_from ?? h.start_date : null, start_date: h.start_date, end_date: h.end_date,
       times: timesOf(h), quiet: Boolean(h.quiet), ask: u.habit_first,
     },
   };

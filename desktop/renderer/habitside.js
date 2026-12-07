@@ -167,6 +167,11 @@ async function hsSave(p, body, box, done) {
   load();
   await hsFetch(p.habit.id, false);
 }
+/** Ввод в окошке «Дни и срок»: k — поле (start, end, from). Сменили начало, а цикл шёл от него («Считать от» = начало) — идёт
+ *  за ним (как moveStart сайта, решение 79). */
+function hsMoveStart(st, k, v) {
+  return k === "start" && st.cycle && st.from && st.from === st.start ? { start: v, from: v } : { [k]: v };
+}
 const hsIsTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 /** Что послать из «Напоминаний»: только изменённое; { error } — что не так. st: { on, times }. */
 function hsRemindBody(hb, st) {
@@ -178,14 +183,19 @@ function hsRemindBody(hb, st) {
   return { body, text: !st.on ? "выключены" : times.length ? times.join(", ") : `общее время, ${hb.ask}` };
 }
 /** Что послать из «Дней и срока» (как formBody сайта): расписание целиком, если поменялось, начало и срок — если другие.
- *  st: { cycle, days, every, start, end }; { error } — что не так. */
+ *  У цикла — «Считать от» (st.from, решение 79): тронули или сменили шаг — шлём с расписанием; пусто — решает сервер
+ *  (идущей, ставшей циклом, — с сегодня). st: { cycle, days, every, from, start, end }; { error } — что не так. */
 function hsDaysBody(hb, st) {
   if (!/^\d{4}-\d\d-\d\d$/.test(st.start)) return { error: "С какого дня начать?" };
   if (st.end && st.end < st.start) return { error: "Срок раньше начала" };
   if (!st.cycle && !/^[1-7]+$/.test(st.days)) return { error: "Выберите хотя бы один день" };
+  if (st.cycle && st.from && !/^\d{4}-\d\d-\d\d$/.test(st.from)) return { error: "С какого дня считать цикл?" };
   const every = st.cycle ? st.every : 1;
+  const from = st.cycle && st.from ? st.from : null;
   const body = {};
-  if (every !== hb.every || (every === 1 && st.days !== hb.days)) Object.assign(body, { every, ...(every === 1 ? { days: st.days } : {}) });
+  if (every !== hb.every || (every === 1 && st.days !== hb.days) || (from && from !== hb.every_from)) {
+    Object.assign(body, { every, ...(every === 1 ? { days: st.days } : {}), ...(from ? { every_from: from } : {}) });
+  }
   if (st.start !== hb.start_date) body.start_date = st.start;
   if ((st.end || null) !== hb.end_date) body.end_date = st.end || null;
   return { body, text: lpSchedText({ days: st.days, every, end_date: st.end || null }) };
@@ -239,7 +249,10 @@ function hsRemind(p, row) {
  *  (пусто — без срока). Правила — как у окна «Изменить привычку» на сайте (web/src/habitform.ts), сервер проверяет их сам. */
 function hsDays(p, row) {
   const hb = p.habit;
-  const st = { cycle: hb.every > 1, days: hb.every > 1 ? "1234567" : hb.days, every: hb.every > 1 ? hb.every : 2, start: hb.start_date, end: hb.end_date ?? "" };
+  const st = { cycle: hb.every > 1, days: hb.every > 1 ? "1234567" : hb.days, every: hb.every > 1 ? hb.every : 2, from: hb.every_from ?? "", start: hb.start_date, end: hb.end_date ?? "" };
+  // «Считать от» не трогали — что выберет сервер: идущей, ставшей циклом, — сегодня, ещё не начавшейся — день начала.
+  const today = p.chart?.today ?? data.day;
+  const defFrom = () => (st.start < today ? today : st.start);
   const box = document.createElement("div");
   box.className = "pl-menu rp-box";
   const draw = () => {
@@ -247,7 +260,9 @@ function hsDays(p, row) {
     box.innerHTML = `<div class="rp-top"><b>Дни и срок</b><span class="rp-name">${esc(p.title)}</span><button type="button" class="rp-x" data-x title="Закрыть">✕</button></div>
       <div class="rp-row"><span>Как часто</span><span class="rp-seg"><button type="button" data-mode="week"${st.cycle ? "" : ` class="on"`}>Дни недели</button><button type="button" data-mode="cycle"${st.cycle ? ` class="on"` : ""}>Цикл</button></span></div>
       ${st.cycle
-        ? `<div class="rp-row"><span>Каждые</span><span class="rp-step"><button type="button" data-every="-1">−</button><b>${st.every}</b><button type="button" data-every="1">+</button> ${esc(lpEveryText(st.every))}</span></div>`
+        ? `<div class="rp-row"><span>Каждые</span><span class="rp-step"><button type="button" data-every="-1">−</button><b>${st.every}</b><button type="button" data-every="1">+</button> ${esc(lpEveryText(st.every))}</span></div>
+          <label class="rp-row"><span>Считать от</span><span><input type="date" data-in="from" value="${esc(st.from || defFrom())}" aria-label="С какого дня считать цикл"></span></label>
+          <div class="hs-hint">Можно в прошлом — дни до него идут тем же циклом.</div>`
         : `<div class="rp-row"><span>Дни</span><span class="rp-days">${days}</span></div>
           <div class="rp-row rp-quick"><span></span><span><button type="button" data-preset="12345">будни</button><button type="button" data-preset="67">выходные</button><button type="button" data-preset="1234567">все</button></span></div>`}
       <label class="rp-row"><span>Начало</span><span><input type="date" data-in="start" value="${esc(st.start)}"></span></label>
@@ -266,7 +281,10 @@ function hsDays(p, row) {
   };
   box.addEventListener("input", (ev) => {
     const k = ev.target.dataset.in;
-    if (k) st[k] = ev.target.value;
+    if (k) Object.assign(st, hsMoveStart(st, k, ev.target.value));
+    // Цикл шёл от дня начала — «Считать от» идёт за ним (поле и подсказка — тот же день, что сохранит сервер).
+    const fromIn = box.querySelector('[data-in="from"]');
+    if (k === "start" && fromIn) fromIn.value = st.from || defFrom();
     box.querySelector(".tm-err").textContent = "";
   });
   box.addEventListener("click", (ev) => {

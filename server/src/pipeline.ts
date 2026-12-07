@@ -5,7 +5,7 @@ import type { DrawCall } from "./draw.ts";
 import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
 import { droppedLine } from "./log-redact.ts";
 import { buildPrompt, normalize, type Parsed, type Section } from "./parse.ts";
-import { finishPatch, habitBefore, habitsOfDay, isAutoMinus, markClosed, markRefusal, perDayOf, reopenPatch, scheduleText } from "./habits.ts";
+import { dropStrayMinuses, everyOf, finishPatch, habitBefore, habitsOfDay, isAutoMinus, markClosed, markRefusal, perDayOf, reopenPatch, scheduleText } from "./habits.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
 import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
@@ -1186,15 +1186,28 @@ export class Pipeline {
         for (const m of await s.updateHabit(h.id, { per_day: e.newPerDay }, dayKey(at, u.tz))) await log("mark", "habit_marks", m.id, m);
         editLines.push(`✎ ${esc(h.title)}: ${e.newPerDay === 1 ? "раз в день" : `${e.newPerDay} раз в день`}`);
       } else if (e.kind === "habit" && e.action === "schedule" && e.newDays) {
-        // «Пылесосить через день», «по пн и чт» (шаг 50): цикл считается от сегодня — с этого дня и пойдёт; прошлые отметки как были.
+        // «Пылесосить через день», «по пн и чт» (шаг 50): цикл считается от сегодня — с этого дня и пойдёт; прошлые отметки как были,
+        // кроме минусов полуночи на днях, которые теперь не её.
         const h = await s.habit(e.id);
         // Стёртую навсегда (корзина) не вернуть и не трогать.
         if (!h || h.user_id !== u.id || h.status === "purged" || h.status === "deleted") continue;
         const today = dayKey(at, u.tz);
         const every = e.newEvery ?? 1;
-        await log("update", "habits", h.id, habitBefore(h));
-        // Цикл — от сегодня (every_from), начало привычки и её прошлые отметки не трогаем.
-        await s.updateHabit(h.id, { days: e.newDays, every, every_from: every > 1 && h.start_date < today ? today : null });
+        const days = every > 1 ? "1234567" : [...new Set(e.newDays.split(""))].sort().join("");
+        // Только то, что правда поменялось: «через день» у привычки, которая и так через день, — цикл не сдвигается, минусы на месте.
+        const patch: Partial<HabitRow> = {};
+        if (every !== everyOf(h)) {
+          patch.every = every;
+          // Цикл — от сегодня (every_from), начало привычки и её прошлые отметки не трогаем.
+          patch.every_from = every > 1 && h.start_date < today ? today : null;
+        }
+        if (days !== h.days) patch.days = days;
+        if (Object.keys(patch).length) {
+          await log("update", "habits", h.id, habitBefore(h));
+          await s.updateHabit(h.id, patch);
+          // Минусы, поставленные в полночь по старому расписанию на дни, которые теперь не её, — уходят (решение 79); отмена вернёт.
+          for (const m of await dropStrayMinuses(s, h.id, today)) await log("mark", "habit_marks", m.id, m);
+        }
         editLines.push(`✎ ${esc(h.title)}: ${scheduleText({ days: e.newDays, every, start_date: h.start_date, end_date: null })}`);
       }
     }

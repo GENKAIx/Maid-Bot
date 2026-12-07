@@ -418,7 +418,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
         return (
           <HabitEditSheet
             key={editing} id={h?.id} today={today} ask={data.ask ?? { first: "12:00", last: "23:00" }}
-            habit={h && { title: h.title, week: h.week, every: h.every, start_date: h.start_date, end_date: h.end_date, times: h.times, quiet: h.quiet, per_day: h.per_day }}
+            habit={h && { title: h.title, week: h.week, every: h.every, every_from: h.every_from, start_date: h.start_date, end_date: h.end_date, times: h.times, quiet: h.quiet, per_day: h.per_day }}
             onSaved={(text, undo) => { setEditing(null); say({ text, ...(undo ? { undo } : {}) }); onChanged(); }}
             onClose={() => setEditing(null)}
           />

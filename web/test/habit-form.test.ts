@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blankForm, everyHint, formBody, formOf, formProblem, toggleDay } from "../src/habitform.ts";
+import { blankForm, everyHint, formBody, formOf, formProblem, moveStart, toggleDay } from "../src/habitform.ts";
 
 // Окно «Изменить привычку» (решение 61): проверка формы и тело запроса (правка — только изменённое).
 
@@ -38,4 +38,31 @@ test("дни: щёлк включает и убирает, последний н
   assert.equal(everyHint("2"), "через день");
   assert.equal(everyHint("3"), "каждые 3 дня");
   assert.equal(everyHint("1"), "");
+});
+
+test("«Считать от» у цикла (решение 79): не трогали — не шлём; сменили — шлём с расписанием; сменили шаг — от того же дня", () => {
+  const c = formOf({ ...H, every: 2, every_from: "2026-12-07" });
+  assert.equal(c.mode, "cycle");
+  assert.equal(c.from, "2026-12-07");
+  assert.deepEqual(formBody(c, c), {});
+  assert.deepEqual(formBody({ ...c, from: "2026-12-04" }, c), { every: 2, every_from: "2026-12-04" });
+  assert.deepEqual(formBody({ ...c, every: "3" }, c), { every: 3, every_from: "2026-12-07" }, "шаг сменили — цикл не перескакивает на «с сегодня»");
+  // Цикл без every_from — от дня начала.
+  assert.equal(formOf({ ...H, every: 2 }).from, "2026-12-01");
+  // Из дней недели в цикл, «Считать от» не трогали — решает сервер (с сегодня); тронули — от выбранного.
+  const w = formOf(H);
+  assert.deepEqual(formBody({ ...w, mode: "cycle", every: "2" }, w), { every: 2 });
+  assert.deepEqual(formBody({ ...w, mode: "cycle", every: "2", from: "2026-12-02" }, w), { every: 2, every_from: "2026-12-02" });
+  // Обратно в дни недели — every_from не шлём.
+  assert.deepEqual(formBody({ ...c, mode: "week", days: "135" }, c), { every: 1, days: "135" });
+  assert.equal(formProblem({ ...c, from: "вчера" }), "С какого дня считать цикл?");
+});
+
+test("«Начало» сдвинули: цикл от дня начала идёт за ним, свой «Считать от» остаётся", () => {
+  const c = formOf({ ...H, every: 2 });
+  assert.deepEqual(moveStart(c, "2026-12-02"), { start: "2026-12-02", from: "2026-12-02" });
+  assert.deepEqual(formBody({ ...c, ...moveStart(c, "2026-12-02") }, c), { every: 2, every_from: "2026-12-02", start_date: "2026-12-02" });
+  const own = formOf({ ...H, every: 2, every_from: "2026-12-05" });
+  assert.deepEqual(moveStart(own, "2026-12-02"), { start: "2026-12-02" });
+  assert.deepEqual(moveStart(formOf(H), "2026-12-02"), { start: "2026-12-02" }, "дни недели — только начало");
 });

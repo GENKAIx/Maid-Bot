@@ -135,6 +135,19 @@ function yesterdayOf(h: HabitRow, own: MarkRow[], day: string): HabitDay["yester
 /** Минус за день без ответа ставит планировщик в полночь — отметка без сообщения. */
 export const isAutoMinus = (m: Pick<MarkRow, "status" | "message_id">) => m.status === "skipped" && m.message_id === null;
 
+/** Сменили расписание (дни, цикл, «считать от», даты) — минусы, которые планировщик поставил в полночь (isAutoMinus) по старому
+ *  расписанию на прошлые дни, которые теперь не её, уходят: за такой день и спрашивать было не о чем (решение 79, 07.12.2026).
+ *  Свои отметки и пропуски человека (с сообщением) остаются; минусов на днях, ставших её, не дописываем. Возвращает снятые строки —
+ *  их пишут в журнал отмены (restoreMark вернёт). */
+export async function dropStrayMinuses(store: Store, habitId: number, today: string): Promise<MarkRow[]> {
+  const h = await store.habit(habitId);
+  if (!h || h.status !== "active") return [];
+  const gone = (await store.marksOf(h.user_id, "0000-01-01", addDays(today, -1)))
+    .filter((m) => m.habit_id === h.id && isAutoMinus(m) && !dueOn(h, m.day_key));
+  for (const m of gone) await store.deleteMark(m.id);
+  return gone;
+}
+
 /** Когда отметили, в поясе человека (26.11.2026): at_time — «ЧЧ:ММ»; at_day — день отметки, только если он не день клетки
  *  (отметили задним числом: «отмечено 26 ноя в 10:02»), иначе null. Минус, поставленный сам в полночь, — без времени. */
 export function markTime(m: Pick<MarkRow, "status" | "message_id" | "at" | "day_key"> | undefined, tz: string): { at_time: string | null; at_day: string | null } {

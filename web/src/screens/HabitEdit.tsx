@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { post } from "../api";
-import { type HabitForm, type HabitSource, blankForm, everyHint, formBody, formOf, formProblem, toggleDay } from "../habitform";
+import { type HabitForm, type HabitSource, blankForm, everyHint, formBody, formOf, formProblem, moveStart, toggleDay } from "../habitform";
 
 // Окно «Изменить привычку» и «+ Привычка» (03.12.2026, решение 61): лист справа (на телефоне — снизу), как AskSheet. Всё, что
 // раньше умела только горничная: название, дни недели или цикл «через день», начало, срок, напоминания, сколько раз в день.
@@ -19,6 +19,8 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
   const [fail, setFail] = useState("");
   const box = useRef<HTMLElement>(null);
   const set = (patch: Partial<HabitForm>) => setF((x) => ({ ...x, ...patch }));
+  // «Считать от» не трогали — что выберет сервер: идущей привычке, ставшей циклом, — сегодня, новой — день начала.
+  const defFrom = habit && f.start < today ? today : f.start;
   const problem = formProblem(f);
   const body = habit ? formBody(f, start.current) : formBody(f);
   const nothing = habit !== undefined && Object.keys(body).length === 0;
@@ -80,15 +82,21 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
             ) : (
               <span className="he-cycle">
                 Раз в <input type="number" min={2} max={30} step={1} value={f.every} onChange={(e) => set({ every: e.target.value })} aria-label="Раз в сколько дней" /> дн.
-                <span className="muted small">{everyHint(f.every) && `— ${everyHint(f.every)}, ${habit && start.current.start < today ? "считая с сегодня" : "считая от дня начала"}`}</span>
+                <span className="muted small">{everyHint(f.every) && `— ${everyHint(f.every)}`}</span>
               </span>
+            )}
+            {f.mode === "cycle" && (
+              <label className="he-cycle">
+                Считать от <input type="date" value={f.from || defFrom} onChange={(e) => set({ from: e.target.value })} aria-label="С какого дня считать цикл" />
+                <span className="muted small">можно в прошлом — сетка перестроится, дни до него идут тем же циклом</span>
+              </label>
             )}
           </div>
 
           <div className="he-row">
             <label className="he-field">
               <span className="he-l">Начало</span>
-              <input type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
+              <input type="date" value={f.start} onChange={(e) => set(moveStart(f, e.target.value))} />
             </label>
             <label className="he-field">
               <span className="he-l">До</span>

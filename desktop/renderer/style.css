@@ -1027,9 +1027,8 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list li.habit .mark { border-radius: 50%; }
 /* Отмеченная привычка не зачёркивается и не бледнеет вся: завтра она вернётся. Тише только название; галочка, серия и полоска — в полную яркость. */
 .w .list li.habit.did .t { opacity: .75; }
-/* Название привычки — ссылка на её статистику в главном окне. */
+/* Название привычки открывает её панель слева (решение 78) — как задача и план: без подчёркивания при наведении (07.12.2026). */
 .w .list li.habit:not(.leaving) .t { cursor: pointer; }
-.w .list li.habit:not(.leaving) .t:hover { text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .45); text-underline-offset: 3px; }
 .w .list li .t { flex: 1; min-width: 0; }
 /* Час привычки (решение 58): колонка часа ленты планов — кружок 16 + 10 и 50 + 10 = 86 px, как 20 + 6 + 54 + 6 у планов. */
 .w .list li .h-tm { flex: none; width: 50px; font-weight: 650; font-variant-numeric: tabular-nums; }

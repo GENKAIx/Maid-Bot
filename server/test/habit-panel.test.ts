@@ -64,7 +64,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.deepEqual(p.chart?.points.at(-6), { day: addDays(today, -5), v: 0, k: "skip" }, "пропуск — свой вид");
       assert.deepEqual(p.numbers.map((x) => x.label), ["Рекорд", "За 30 дней"]);
       assert.deepEqual(p.habit, {
-        id, due: true, next: addDays(today, 1), status: null, count: 0, need: 1, days: "1234567", every: 1, start_date: addDays(today, -20), end_date: null,
+        id, due: true, next: addDays(today, 1), status: null, count: 0, need: 1, days: "1234567", every: 1, every_from: null, start_date: addDays(today, -20), end_date: null,
         times: ["08:00"], quiet: false, ask: u.habit_first,
       });
 
@@ -80,7 +80,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       // Цикл «каждые 3 дня» с началом сегодня: сегодня её день, следующий — через 3 дня.
       const cyc = await add({ title: "Растяжка", every: 3, start_date: today });
       const c = (await call<{ panel: Panel }>("GET", `/api/habits/${cyc}/panel`)).json.panel.habit!;
-      assert.deepEqual([c.due, c.next, c.every], [true, addDays(today, 3), 3]);
+      assert.deepEqual([c.due, c.next, c.every, c.every_from], [true, addDays(today, 3), 3, today]);
 
       // Привычка после отметки словами (не calm) — как раньше: серия и вспышка, поля habit нет.
       const { habitPanel } = await import("../src/panel.ts");

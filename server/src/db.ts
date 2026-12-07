@@ -2501,6 +2501,12 @@ export class Store {
     // Строки может уже не быть (отметку сняли) — тогда вставляется заново с прежними значениями. Записи журнала до шага 42 — без
     // count и stamps: «сделано» — одна отметка в at.
     else {
+      // Минус полуночи, снятый сменой расписания (решение 79), а день с тех пор человек отметил сам (строка уже другая) — старая
+      // «Отменить» его отметку не переписывает (CLAUDE.md, синхронизация). Отмена отметки поверх минуса — та же строка, вернётся.
+      if (before.status === "skipped" && before.message_id == null) {
+        const now = await this.get<MarkRow>("SELECT * FROM habit_marks WHERE habit_id = ? AND day_key = ?", before.habit_id, before.day_key);
+        if (now && now.id !== id) return;
+      }
       const stamps = stampsOf(before);
       await this.run(
         `INSERT INTO habit_marks (habit_id, day_key, status, at, message_id, amount, unit, count, stamps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
