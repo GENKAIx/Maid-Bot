@@ -1901,6 +1901,11 @@ export class Store {
   actionsOf(messageId: number): Promise<ActionRow[]> {
     return this.all<ActionRow>("SELECT * FROM actions WHERE message_id = ? AND undone = 0 ORDER BY id DESC", messageId);
   }
+  /** По строке после сообщения messageId есть неотменённая правка (отметка с телефона, из Telegram, с сайта): «↩» старой копии
+   *  её не перетирает (api/habits.ts /restore). */
+  async laterAction(tbl: Table, rowId: number, messageId: number): Promise<boolean> {
+    return Boolean(await this.get("SELECT 1 AS x FROM actions WHERE tbl = ? AND row_id = ? AND message_id > ? AND undone = 0 LIMIT 1", tbl, rowId, messageId));
+  }
   /** Сообщение уже отменяли: в журнале есть его отменённые действия. */
   async wasUndone(messageId: number): Promise<boolean> {
     return Boolean(await this.get("SELECT 1 AS x FROM actions WHERE message_id = ? AND undone = 1 LIMIT 1", messageId));

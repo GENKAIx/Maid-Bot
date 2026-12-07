@@ -71,6 +71,16 @@ check(/data-hact="minus"[^>]*disabled/.test(v(pan({ habit: hb({ need: 3, count: 
 const off = v(pan({ habit: hb({ due: false, next: "2026-12-11" }) }));
 check(/Сегодня не по расписанию · следующий раз пт, 11 дек/.test(off) && !/data-hact="done"/.test(off), "не её день — нет «следующий раз», или есть «Сделано»");
 check((v(pan({ busy: true })).match(/disabled/g) ?? []).length >= 2, "запрос в пути — кнопки не стоят");
+// Ряд «Вчера» (решение 80): виден, пока вчера не отмечено (и при минусе полуночи); отмечено где-то ещё — нет; позавчера — только точки.
+const yv = (y, o = {}) => v(pan({ habit: hb({ yesterday: y }), ...o }));
+const Y0 = "2026-12-06";
+check(/lp-yest[^]*Вчера[^]*data-hact="ydone"[^]*data-hact="yskip"[^>]*>Пропустить/.test(yv({ day: Y0, status: null, count: 0, need: 1, auto: false })), "вчера не отмечено — нет ряда «Вчера» с кружком и «Пропустить»");
+check(/data-hact="ydone"/.test(yv({ day: Y0, status: "skipped", count: 0, need: 1, auto: true })), "минус полуночи — нет ряда «Вчера»");
+check(!/lp-yest/.test(yv({ day: Y0, status: "done", count: 1, need: 1, auto: false })), "вчера отмечено — ряд «Вчера» всё равно есть");
+check(!/lp-yest/.test(yv(null)), "вчера не по расписанию — ряд «Вчера» есть");
+check(/data-hact="yplus"[^]*data-ring[^]*1 из 3[^]*data-hact="yminus"/.test(yv({ day: Y0, status: null, count: 1, need: 3, auto: false }, { yRing: `<svg data-ring="1/3"></svg>` })), "×N вчера: нет кольца и «−1»");
+check(lpYestDays(yv({ day: Y0, status: null, count: 0, need: 1, auto: false })) === 1, "позавчера и раньше — тоже кнопки");
+function lpYestDays(html) { return (html.match(/class="lp-today lp-yest"/g) ?? []).length; }
 check(ctx.lpSchedText({ days: "135", every: 1, end_date: "2026-12-28" }) === "Пн, Ср, Пт · до 28 дек", "расписание «Пн, Ср, Пт · до 28 дек»");
 check(ctx.lpSchedText({ days: "1234567", every: 2, end_date: null }) === "Через день" && ctx.lpSchedText({ days: "1234567", every: 3, end_date: null }) === "Каждые 3 дня"
   && ctx.lpSchedText({ days: "12345", every: 1, end_date: null }) === "Будни", "цикл и будни словами");
@@ -90,7 +100,9 @@ async function sim() {
     xpGain() {}, xpSent() {}, xpUndo() {}, xpTake() {}, habitDoneAt: new Map(), load() {}, keepIn() {}, showPlanMenu() {}, closePlanMenu() {}, lpBox: el,
     lpDraw: () => { draws++; }, lpClose: (o) => { closed.push(o); s.lp = null; },
     lpOpen: (r, o) => { opened.push([r.panel.habit.id, o]); s.lp = { folded: false, steps: [r.panel] }; return true; },
-    stepHabit: async () => {},
+    stepHabit: async () => {}, habitPending: new Map(), inbox: [], inboxRead() {}, hideBubble() {},
+    habitPost: (id, path, body) => s.maid.api("POST", `/api/habits/${id}/${path}`, body),
+    habitRing: (c, n) => `<svg class="mk" data-ring="${c}/${n}"></svg>`,
     maid: { openSection: (h) => sections.push(h), changed() {}, api: async (m, url, body) => { calls.push([m, url, body]); return s.reply(m, url, body); } },
     reply: (_m, url) => ({ panel: pan({ habit: hb({ id: Number(url.match(/\d+/)[0]) }) }) }),
   };
@@ -185,12 +197,35 @@ async function sim() {
   s.lp.steps[0].habit = hb({ status: "done", count: 1 });
   await s.hsMark(s.lp.steps[0], "unmark", el());
   check(calls.find((c) => c[1] === "/api/habits/7/unmark")?.[2].seen.status === "done", "«Снять отметку» без seen");
-  // Сервер отказал (отметили в другом месте) — облачко со словами сервера, панель перечитана.
+  // Сервер отказал (отметили в другом месте) — Рина молчит (решение 80), панель перечитана и показывает, как сейчас.
   s.reply = (m) => { if (m === "POST") throw new Error("Эту привычку уже поменяли в другом месте — показываю, как сейчас."); return { panel: pan() }; };
   said.length = 0; calls.length = 0;
   await s.hsMark(s.lp.steps[0], "skip", el()); await flush();
-  check(said.some(([t, o]) => /в другом месте/.test(t) && o.kind === "error") && calls.some((c) => c[0] === "GET"), "отказ сервера не сказан или панель не перечитана");
+  check(!said.length && calls.some((c) => c[0] === "GET") && !s.lp.steps[0].err, "отказ сервера: Рина заговорила или панель не перечитана");
   check(s.lp.steps[0].busy === false || s.lp.steps[0].busy === undefined, "кнопки остались выключенными после ответа");
+  // Нет связи — строка «Не получилось» в панели, не облачко.
+  s.reply = (m) => { if (m === "POST") throw new Error("нет связи с сервером"); return { panel: pan() }; };
+  said.length = 0;
+  await s.hsMark(s.lp.steps[0], "done", el()); await flush();
+  check(!said.length && s.lp.steps[0].err === true && /Не получилось/.test(ctx.lpHabitHtml(s.lp.steps[0])), "нет связи: не «Не получилось» в панели или Рина заговорила");
+
+  // --- ряд «Вчера» (решение 80): кружок шлёт день вчера и seen, «↩» — /restore с undo и seen из ответа /mark ---
+  const Y = "2026-12-06";
+  const yp = (y, o = {}) => pan({ habit: hb({ yesterday: { day: Y, status: null, count: 0, need: 1, auto: false, ...y } }), ...o });
+  s.lp = { folded: false, steps: [yp({ status: "skipped", auto: true })] };
+  s.reply = (m) => (m === "POST" ? { text: "ok", status: "done", count: 1, need: 1, undo: 55 } : { panel: yp({ status: "done", count: 1 }) });
+  calls.length = 0; said.length = 0;
+  await s.hsMark(s.lp.steps[0], "done", el(), Y); await flush();
+  const ym = calls.find((c) => c[0] === "POST");
+  check(ym?.[1] === "/api/habits/7/mark" && ym[2].day === Y && ym[2].status === "done" && JSON.stringify(ym[2].seen) === JSON.stringify({ status: "skipped", count: 0 }), "вчера: кружок без дня вчера или seen минуса { skipped, 0 }");
+  check(s.lp.steps[0].yRes?.undo === 55 && !said.length, "вчера: нет своей отметки для «↩» или Рина заговорила");
+  check(/data-hact="yundo"/.test(ctx.lpHabitHtml(s.lp.steps[0])) && /сделано/.test(ctx.lpHabitHtml(s.lp.steps[0])), "вчера после отметки: нет итога и «↩»");
+  s.reply = (m) => (m === "POST" ? { text: "ok", status: "skipped", count: 0, need: 1, auto: true } : { panel: yp({ status: "skipped", auto: true }) });
+  calls.length = 0;
+  await s.hsRestore(s.lp.steps[0]); await flush();
+  const yr = calls.find((c) => c[0] === "POST");
+  check(yr?.[1] === "/api/habits/7/restore" && yr[2].day === Y && yr[2].undo === 55 && JSON.stringify(yr[2].seen) === JSON.stringify({ status: "done", count: 1 }), "«↩» вчера: не /restore с undo и seen");
+  check(!s.lp.steps[0].yRes && /data-hact="ydone"/.test(ctx.lpHabitHtml(s.lp.steps[0])), "«↩» вчера: кружок не вернулся");
 
   // Окошки: только изменённое.
   const h0 = hb();

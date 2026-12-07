@@ -137,7 +137,8 @@ function hpAfterRender() {
   }
   // Ярлык рубежа гаснет сам (анимация), а потом уходит из строки, чтобы не держать место до следующей перерисовки.
   for (const t of $("#body").querySelectorAll(".hp-tag")) setTimeout(() => t.remove(), Math.max(0, HP_MARK_MS - (Date.now() - Number(t.dataset.hpAt))));
-  if (!hpParty) return;
+  // Открыта панель дел ⏰ (решение 80): Рина молчит — салют ждёт ближайшей перерисовки после её закрытия.
+  if (!hpParty || ibAlarmOn()) return;
   const p = hpParty;
   hpParty = null;
   if (collapsed || napping) return;

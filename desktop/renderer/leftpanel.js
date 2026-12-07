@@ -50,7 +50,7 @@ function lpFinalMs(p, folded, still) {
 // Включённые режимы (внедрялись пачками, каждая — свой коммит): 1 — сон после записи; 2 — вес, траты, привычка после записи;
 // 3 — ответы на вопрос (шаги, сон, игры, задачи); 4 — очередь «несколько дел» (Вариант А), план — шагом только в ней.
 // Ключ — p.key; у привычки — «habit», у ответа на вопрос — «answer:» + ключ. Очередь «несколько дел» (panels) — LP_QUEUE.
-const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:metric:weight", "answer:games", "answer:tasks", "plans", "summary", "answer:summary"]);
+const LP_MODES = new Set(["metric:sleep_hours", "metric:weight", "money", "habit", "answer:metric:steps", "answer:metric:sleep_hours", "answer:metric:weight", "answer:games", "answer:tasks", "plans", "summary", "answer:summary", "alarm"]);
 const LP_QUEUE = true;
 const lpModeKey = (p) => (p.answer ? "answer:" : "") + (p.mode === "habit" ? "habit" : p.key);
 /** Шаги из ответа сервера: panels (очередь) или panel; не больше LP_MAX, невключённые режимы — мимо. */
@@ -70,7 +70,9 @@ function lpStepsHtml() {
   return `<span class="lp-steps">${dots}<span class="lp-count">${lp.i + 1} / ${lp.steps.length}</span></span>`;
 }
 // Название коротко, без « · 7 дней»: в очереди (период — строкой ниже) и в ящике сна — там одна сегодняшняя ночь, не 7 дней.
+// Своя шапка шага (p.head, панель дел ⏰ — alarmside.js): вкладки вместо названия; обязана содержать .lp-x.
 function lpHeadHtml(p, folded) {
+  if (p.head) return p.head(folded);
   const full = p.full ? `<button type="button" class="lp-btn lp-full" title="Открыть полностью · ${esc(p.full.label)}" aria-label="Открыть полностью: ${esc(p.full.label)}">${LP_ICON_FULL}</button>` : "";
   return `<div class="lp-head"><i class="lp-mdot" data-mc="${lpColor(p)}"></i><b class="lp-title">${esc(p.mode === "summary" ? LP_SUM_TITLE[p.summary?.tab] ?? "Итог" : folded && p.mode === "money" ? "Траты сегодня" : lp?.steps.length > 1 || (folded && p.chart?.type === "nights") ? p.title.split(" · ")[0] : p.title)}</b>${lpStepsHtml()}`
     + (folded ? "" : `<button type="button" class="lp-plans hidden" title="Показать «Планы дня»">Планы изменились</button>${full}<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}</button>`)
@@ -210,18 +212,46 @@ function lpHabitToday(hb, busy) {
   if (hb.status === "done") return `<div class="lp-today"><span class="lp-tstate done">${LP_ICON_TICK}Сделано</span>${unmark("Снять отметку")}</div>`;
   return `<div class="lp-today"><button type="button" class="lp-b main" data-hact="done"${dis}>${LP_ICON_TICK}Сделано</button><button type="button" class="lp-b" data-hact="skip"${dis}>Пропустить</button></div>`;
 }
+/** Ряд «Вчера» (решение 80, пересмотр решения 78): пока вчера не отмечено (или стоит минус полуночи, auto) — кружок «сделано»
+ *  и «Пропустить» (×N — кольцо «+1», «−1»); после своей отметки (p.yRes) — итог и «↩». Отметили вчера где-то ещё, а своей
+ *  отметки нет, — ряда нет. Позавчера и раньше — только точки. Кольцо ×N — p.yRing (рисует habitside.js: habitRing позже). */
+const LP_ICON_MINUS = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg>`;
+function lpHabitYest(p, busy) {
+  const y = p.habit.yesterday, res = p.yRes;
+  if (!y || !(res || y.status === null || y.auto)) return "";
+  const dis = busy ? " disabled" : "";
+  const title = esc(p.title);
+  const undo = `<button type="button" class="al-un" data-hact="yundo" title="Снять отметку за вчера" aria-label="Снять отметку за вчера: ${title}"${dis}>↩</button>`;
+  let row;
+  if (y.status && !y.auto) {
+    const done = y.status === "done";
+    row = `<span class="al-ki al-${y.need > 1 ? "n" : "h"} ${done ? "al-d" : "al-x"}" aria-hidden="true">${done ? LP_ICON_TICK : LP_ICON_MINUS}</span>`
+      + `<span class="lp-tstate${done ? " done" : ""}">${done ? (y.need > 1 ? `${y.count} из ${y.need}` : "сделано") : "пропуск"}</span>${res?.undo ? undo : ""}`;
+  } else if (y.need > 1) {
+    row = `<button type="button" class="al-ki al-n" data-hact="yplus" title="+1" aria-label="Отметить вчера ещё раз: ${title}"${dis}>${p.yRing ?? ""}</button>`
+      + `<span class="lp-tstate">${y.count} из ${y.need}</span>`
+      + (y.count ? `<button type="button" class="lp-b" data-hact="yminus"${dis}>−1</button>` : `<button type="button" class="lp-b" data-hact="yskip"${dis}>Пропустить</button>`)
+      + (res?.undo ? undo : "");
+  } else {
+    row = `<button type="button" class="al-ki al-h" data-hact="ydone" title="Сделано" aria-label="Сделано вчера: ${title}"${dis}></button>`
+      + `<button type="button" class="lp-b" data-hact="yskip"${dis}>Пропустить</button>`;
+  }
+  return `<div class="lp-today lp-yest"><span class="lp-ylab">Вчера</span>${row}</div>`;
+}
 function lpHabitHtml(p) {
   const hb = p.habit;
   const row = (act, icon, label, value) => `<button type="button" class="lp-hrow" data-hact="${act}" title="${esc(`${label}: ${value}`)}">${icon}<span>${label}</span><em>${esc(value)}</em>${LP_ICON_CHEV}</button>`;
   return `<div class="lp-period">${esc(lpPeriod(p.period.from, p.period.to))}</div>`
     + `<div class="lp-graph" role="img" aria-label="${esc(lpChartLabel(p))}">${lpChartSvg(p.chart, { h: 44 })}</div>`
-    + lpNumsHtml(p) + lpHabitToday(hb, Boolean(p.busy))
+    + lpNumsHtml(p) + lpHabitYest(p, Boolean(p.busy)) + lpHabitToday(hb, Boolean(p.busy))
+    + (p.err ? `<div class="al-err" role="alert">Не получилось</div>` : "") // запрос не прошёл (решение 80: без облачка Рины)
     + `<div class="lp-hrows">${row("rem", LP_ICON_BELL, "Напоминания", lpRemindText(hb))}${row("days", LP_ICON_CAL, "Дни и срок", lpSchedText(hb))}</div>`;
 }
 /** Открыта ли сейчас привычка «руками» (щелчком): её id, иначе null. */
 const lpHabitOpenId = () => (lp && !lp.folded && lp.steps.length === 1 && lp.steps[0].habit ? lp.steps[0].habit.id : null);
 
 function lpPageHtml(p, folded) {
+  if (p.html) return p.html(folded); // своя страница шага (панель дел ⏰ — alarmside.js)
   if (p.habit && !folded) return lpHabitHtml(p);
   if (p.mode === "summary" && p.summary) return lpSummaryHtml(p);
   if (p.mode === "plans") {
@@ -261,8 +291,9 @@ function lpDraw(dir = 0) {
   box.title = folded ? "Щелчок — развернуть панель" : "";
   box.setAttribute("aria-label", lp.steps.length > 1 ? `Шаг ${lp.i + 1} из ${lp.steps.length}: ${p.title}` : p.title);
   const old = box.querySelector(".lp-page");
+  const scroll = !dir && old ? old.scrollTop : 0; // перерисовка на месте (отметка, сверка) не сбрасывает прокрутку
   const page = document.createElement("div");
-  page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}${p.habit && !folded ? " hab" : ""}`;
+  page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}${(p.habit || p.alarm) && !folded ? " hab" : ""}`;
   page.innerHTML = lpPageHtml(p, folded);
   const head = box.querySelector(".lp-head");
   const oldTitle = head?.querySelector(".lp-title")?.textContent;
@@ -279,6 +310,7 @@ function lpDraw(dir = 0) {
     setTimeout(() => old.remove(), 260);
   } else old?.remove();
   pages.append(page);
+  if (scroll) page.scrollTop = scroll;
   lpStyle(box);
   lpQueueH(box);
   lpSize();
@@ -364,11 +396,14 @@ function lpOpen(r, { manual = false } = {}) {
   // Привычка, открытая щелчком, — ваша: запись словами или ответ её не вытесняет (вопрос 7 ревью 07.12.2026, «открытое руками
   // остаётся»); она сама перечитается по новым данным (habitside.js).
   if (!manual && lpHabitOpenId() != null) return false;
+  if (!manual && lp?.steps[0]?.alarm) return false; // панель дел ⏰ — тоже ваша (решение 80)
   // Итог — только руками, без ящика: свёрнут — кнопка в облачке; развёрнут — открыт «руками» (сам не закрывается).
   if (steps.length === 1 && steps[0].mode === "summary") {
     if (collapsed) return lpSummaryButton(steps[0]), false;
     manual = true;
   }
+  // Шаг со своим закрытием (панель дел ⏰) вытесняет другая панель (привычка щелчком) — закрыть его молча.
+  if (lp && lp.steps[0]?.onClose) lp.steps[0].onClose({ quiet: true });
   lpStop();
   lp = { steps, i: 0, manual, folded: collapsed, phase: "step", left: 0, total: 1, held: false, plansDay: null, last: performance.now() };
   hideClock(); // одна панель за раз: «Планы» уступают место (после закрытия вернутся, если менялись)
@@ -438,6 +473,7 @@ function lpClose({ auto = false, user = false, quiet = false } = {}) {
   for (const c of document.querySelectorAll("#bubbleCards .lp-chip-step")) c.classList.remove("lp-now", "lp-next");
   syncDrawer();
   setTimeout(() => { if (!lp) box.innerHTML = ""; }, 480);
+  was.steps[0]?.onClose?.({ auto, user, quiet }); // панель дел ⏰: итог сессии (alarmside.js alClosed)
   if (quiet) return;
   if (user && lpFoldBack && !collapsed) {
     lpFoldBack = false;

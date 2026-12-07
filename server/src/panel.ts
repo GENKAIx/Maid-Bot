@@ -1,5 +1,5 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
-import { dayCount, dueOn, everyOf, habitMonth, habitStats, markClosed, perDayOf, timesOf } from "./habits.ts";
+import { dayCount, dueOn, everyOf, habitMonth, habitStats, markClosed, perDayOf, seenOf, timesOf } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
 import { NIGHT_START, nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
 import { addDays, dayKey } from "./time.ts";
@@ -25,6 +25,9 @@ export interface PanelPoint { day: string; v: number | null; a?: number; b?: num
 export interface PanelHabit {
   id: number; due: boolean; next: string | null; status: "done" | "skipped" | null; count: number; need: number;
   days: string; every: number; every_from: string | null; start_date: string; end_date: string | null; times: string[]; quiet: boolean; ask: string;
+  /** Вчера (решение 80, ряд «Вчера» в панели привычки виджета): что у дня сейчас (habits.ts seenOf; auto — минус полуночи).
+   *  null — вчера не по расписанию или привычка тогда ещё не началась. */
+  yesterday: { day: string; status: "done" | "skipped" | null; count: number; need: number; auto: boolean } | null;
 }
 export interface PanelChart {
   /** bars — столбики по дням, line — линия (вес), dots — точки привычки (v: 1 сделано, 0 нет, null — не по расписанию),
@@ -287,8 +290,13 @@ export async function habitPanel(s: Store, u: User, habitId: number, today: stri
   };
   if (!calm) return { ...base, streak: { from: doneToday ? Math.max(0, st.streak - 1) : st.streak, to: st.streak, best: st.best } };
   const need = perDayOf(h);
-  const mark = (await s.marksOf(u.id, today, today)).find((m) => m.habit_id === h.id);
+  const y = addDays(today, -1);
+  const marks = await s.marksOf(u.id, y, today);
+  const mark = marks.find((m) => m.habit_id === h.id && m.day_key === today);
   const live = { ...h, status: "active" };
+  const yesterday = y >= h.start_date && dueOn(live, y)
+    ? { day: y, need, ...seenOf(marks.find((m) => m.habit_id === h.id && m.day_key === y), need) }
+    : null;
   let next: string | null = null;
   for (let i = 1; i <= 60 && !next; i++) if (dueOn(live, addDays(today, i))) next = addDays(today, i);
   return {
@@ -297,7 +305,7 @@ export async function habitPanel(s: Store, u: User, habitId: number, today: stri
       id: h.id, due: dueOn(live, today), next, status: markClosed(mark) ? (mark!.status as "done" | "skipped") : null,
       count: dayCount(mark, need), need, days: h.days, every: everyOf(h),
       every_from: everyOf(h) > 1 ? h.every_from ?? h.start_date : null, start_date: h.start_date, end_date: h.end_date,
-      times: timesOf(h), quiet: Boolean(h.quiet), ask: u.habit_first,
+      times: timesOf(h), quiet: Boolean(h.quiet), ask: u.habit_first, yesterday,
     },
   };
 }

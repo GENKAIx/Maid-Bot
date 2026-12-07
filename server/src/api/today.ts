@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { sendBody } from "../compress.ts";
 import type { HabitRow, Store, User } from "../db.ts";
-import { habitsLater, habitsOfDay } from "../habits.ts";
+import { habitsDue, habitsLater, habitsOfDay, perDayOf, seenOf } from "../habits.ts";
 import { noteCounts } from "../notes.ts";
 import { upcomingDates } from "../report.ts";
 import { xpOf } from "../profile.ts";
@@ -82,6 +82,9 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     task_wake: TASK_WAKE,
     // Привычки не своего дня с ближайшим днём (решение 58): виджет ставит их внизу «Привычек» бледными.
     habits_later: await habitsLater(store, u, today, active),
+    // Вчерашний день привычек (решение 80): все, у кого вчера был день по расписанию (и «пн ср пт», которых нет в habits), с тем,
+    // что у дня сейчас (habits.ts seenOf). Панель дел ⏰ берёт отсюда seen за вчера и видит «отметили с телефона».
+    habits_yesterday: await habitsYesterday(store, u, today, active),
     // Сколько заметок «на потом» ждёт на каждой полке: подсказки над строкой чата виджета ПК (desktop hints.js).
     notes: noteCounts(await store.notesOf(u.id)),
     // Сделанные сегодня (где угодно: виджет, телефон, Telegram) — виджет показывает их внизу и считает в настроение дня.
@@ -91,6 +94,15 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     // Опыт и уровень (profile.ts xpOf): полоса опыта в шапке виджета ПК — один запрос с тремя COUNT (по оглавлениям шага 54).
     xp: await xpOf(store, u.id),
   };
+}
+
+/** Привычки, у которых вчера был день по расписанию, и что у этого дня сейчас (status, count, auto — минус полуночи). */
+export async function habitsYesterday(store: Store, u: User, today: string, active: HabitRow[]) {
+  const y = addDays(today, -1);
+  const rows = habitsDue(active.filter((h) => h.start_date <= y && (h.end_date == null || h.end_date >= y)), u, y, today);
+  if (!rows.length) return [];
+  const marks = await store.marksOf(u.id, y, y);
+  return rows.map((h) => ({ id: h.id, title: h.title, need: perDayOf(h), ...seenOf(marks.find((m) => m.habit_id === h.id), perDayOf(h)) }));
 }
 
 /** «Сегодня», набор Рины (rina.ts), погода утром и перенос в опасную погоду. */

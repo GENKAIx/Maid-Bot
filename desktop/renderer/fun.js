@@ -208,7 +208,7 @@ function dayEvent(now = new Date()) {
   return null;
 }
 function tickDayEvents() {
-  if (!data || !online || napping || Date.now() < sulkUntil || !$("#bubble").classList.contains("hidden")) return;
+  if (!data || !online || napping || rinaHush || Date.now() < sulkUntil || !$("#bubble").classList.contains("hidden")) return;
   const ev = dayEvent();
   if (ev) sayOnce(data.day, ...ev);
 }

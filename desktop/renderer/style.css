@@ -2014,6 +2014,72 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-tab { flex: 1; padding: 3px 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .lp-tab:hover { color: var(--text); }
 .lp-tab.on { background: rgba(255, 255, 255, .12); color: var(--text); font-weight: 650; }
+/* Панель дел под ⏰ (alarmside.js, решение 80): шапка — вкладки «Вчера N · Сегодня N» (красный счётчик неразобранного, ноль — серый)
+   и ✕; ряд — значок вида, название (переносится, не обрезается), время или итог с «↩»; под раскрытым рядом — [Перенести]
+   [Пропустить] … [✕]. Значок: круг — привычка, квадрат — задача, круг с фиолетовой рамкой — план, кольцо — ×N; сделано —
+   зелёная заливка с галочкой, «понятно» — фиолетовая, пропуск и удалено — бледный с минусом. Ряд «Вчера» панели привычки —
+   те же значок и «↩» (.lp-yest). Никаких style= в разметке (CSP). */
+.al-head { gap: 6px; }
+.al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
+.al-tabs button { flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit;
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.al-tabs button:hover { color: var(--text); }
+.al-tabs button[aria-selected="true"] { background: rgba(255, 255, 255, .13); color: var(--text); }
+.al-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.al-tabs i { margin-left: 4px; padding: 0 5px; border-radius: 7px; background: #e0566a; color: #fff; font-style: normal; font-size: 11px; font-weight: 800;
+  font-variant-numeric: tabular-nums; }
+.al-tabs i.z { background: rgba(255, 255, 255, .1); color: var(--muted); }
+.al-list { display: flex; flex-direction: column; }
+.al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }
+.al-row:first-child, .al-row.on + .al-row { border-top-color: transparent; }
+.al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }
+.al-row:not(.res) .al-top { cursor: pointer; }
+.al-row.busy { opacity: .6; pointer-events: none; }
+.al-top { display: flex; align-items: flex-start; gap: 8px; min-height: 20px; }
+.al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.al-row.res .al-nm { color: var(--muted); font-weight: 500; }
+.al-wh, .al-rs { flex: none; padding-top: 1px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.al-rs { color: #cbc4de; }
+.al-rs.al-d { color: var(--accent-2); font-weight: 650; }
+.al-un { flex: none; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-size: 13px;
+  line-height: 20px; cursor: pointer; }
+.al-un:hover { background: rgba(255, 255, 255, .1); }
+.al-un:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.al-ki { flex: none; position: relative; display: grid; place-items: center; width: 24px; height: 22px; margin: -2px -2px -2px -4px; padding: 0; border: 0;
+  border-radius: 8px; background: none; color: #fff; }
+.al-ki::before { content: ""; box-sizing: border-box; grid-area: 1 / 1; transition: background-color .12s, border-color .12s, transform .12s; }
+.al-ki > svg { grid-area: 1 / 1; position: relative; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.al-ki.al-h::before, .al-ki.al-p::before, .al-ki.al-f::before { width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.al-ki.al-p::before, .al-ki.al-f::before { border-color: #b79cff; }
+.al-ki.al-t::before { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted); }
+.al-ki.al-n > svg.mk { width: 18px; height: 18px; stroke: none; stroke-width: 0; }
+.lp .mk-on, .lp .mk-off { fill: none; stroke-linecap: round; }
+.lp .mk-on { stroke: var(--accent-2); stroke-width: 2.6; }
+.lp .mk-off { stroke: var(--muted); stroke-width: 1.3; }
+.lp .mk-pie { fill: var(--accent-2); }
+button.al-ki { cursor: pointer; }
+button.al-ki:hover::before { border-color: var(--accent-2); background-color: rgba(143, 211, 193, .2); }
+button.al-ki:focus-visible { outline: 2px solid #b79cff; outline-offset: 0; }
+button.al-ki:active::before { transform: scale(.85); }
+button.al-ki:disabled { cursor: default; opacity: .5; }
+.al-ki.al-d::before { background: #199e70; border-color: #199e70; }
+.al-ki.al-n.al-d::before { width: 17px; height: 17px; border-radius: 50%; }
+.al-ki.al-s::before { background: #6b3fd4; border-color: #6b3fd4; }
+.al-ki.al-x { color: var(--muted); }
+.al-ki.al-x::before { opacity: .45; }
+.al-ki.al-n.al-x::before { width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.al-lb { min-height: 28px; padding: 4px 10px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--text); font: inherit;
+  font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.al-lb:hover { background: rgba(255, 255, 255, .14); }
+.al-lb:focus-visible { outline: 2px solid #b79cff; outline-offset: 0; }
+.al-lb.al-del { margin-left: auto; width: 28px; padding: 4px 0; background: none; color: var(--muted); font-size: 13px; }
+.al-lb.al-del:hover { background: rgba(224, 86, 106, .18); color: #ff9aa8; }
+.al-err { padding: 3px 8px; border-radius: 7px; background: rgba(224, 86, 106, .16); color: #ff9aa8; font-size: 11.5px; font-weight: 600; }
+.al-pick { font-size: 12px; color: #cbc4de; }
+.al-empty { padding: 12px 6px 4px; text-align: center; }
+.lp-yest .lp-ylab { flex: none; width: 52px; font-size: 12px; color: var(--muted); }
+.lp-yest .lp-tstate { flex: 1; }
 .lp-srows { display: flex; flex-direction: column; gap: 5px; }
 .lp-srow { display: grid; grid-template-columns: 20px 1fr 56px; align-items: center; gap: 7px; min-height: 30px; animation: lpRowIn .38s cubic-bezier(.3, 1.3, .5, 1) both; }
 .lp-srow:nth-child(2) { animation-delay: .11s; } .lp-srow:nth-child(3) { animation-delay: .22s; } .lp-srow:nth-child(4) { animation-delay: .33s; }

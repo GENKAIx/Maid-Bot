@@ -135,6 +135,12 @@ function yesterdayOf(h: HabitRow, own: MarkRow[], day: string): HabitDay["yester
 /** Минус за день без ответа ставит планировщик в полночь — отметка без сообщения. */
 export const isAutoMinus = (m: Pick<MarkRow, "status" | "message_id">) => m.status === "skipped" && m.message_id === null;
 
+/** Что видел человек у дня (решение 80, одна формула для «seen» виджета, сверки старых кнопок и ответа /mark): status — закрыт ли день
+ *  (минус полуночи — тоже «skipped»), count — сколько отмечено (dayCount), auto — это минус полуночи (isAutoMinus), его можно спасти. */
+export function seenOf(m: MarkRow | undefined, need: number): { status: "done" | "skipped" | null; count: number; auto: boolean } {
+  return { status: markClosed(m) ? (m!.status as "done" | "skipped") : null, count: dayCount(m, need), auto: !!m && isAutoMinus(m) };
+}
+
 /** Сменили расписание (дни, цикл, «считать от», даты) — минусы, которые планировщик поставил в полночь (isAutoMinus) по старому
  *  расписанию на прошлые дни, которые теперь не её, уходят: за такой день и спрашивать было не о чем (решение 79, 07.12.2026).
  *  Свои отметки и пропуски человека (с сообщением) остаются; минусов на днях, ставших её, не дописываем. Возвращает снятые строки —

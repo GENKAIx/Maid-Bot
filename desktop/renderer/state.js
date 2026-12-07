@@ -5,6 +5,8 @@
 let data = null;
 let grabbed = false;
 let collapsed = false;
+/** Открыта панель дел ⏰ (alarmside.js, решение 80): Рина молчит — ни реплик дня (fun.js tickDayEvents), ни реакций списка. */
+let rinaHush = false;
 /** Идёт экскурсия (tour.js): облачко — её, прочие реплики молчат. */
 let touring = false;
 let state = "idle"; // idle | think | sleep

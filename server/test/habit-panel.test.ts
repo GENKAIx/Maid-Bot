@@ -66,6 +66,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.deepEqual(p.habit, {
         id, due: true, next: addDays(today, 1), status: null, count: 0, need: 1, days: "1234567", every: 1, every_from: null, start_date: addDays(today, -20), end_date: null,
         times: ["08:00"], quiet: false, ask: u.habit_first,
+        yesterday: { day: addDays(today, -1), status: "done", count: 1, need: 1, auto: false },
       });
 
       // ×N: «2 из 3» — доля в точке и счёт в habit.
@@ -81,6 +82,16 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       const cyc = await add({ title: "Растяжка", every: 3, start_date: today });
       const c = (await call<{ panel: Panel }>("GET", `/api/habits/${cyc}/panel`)).json.panel.habit!;
       assert.deepEqual([c.due, c.next, c.every, c.every_from], [true, addDays(today, 3), 3, today]);
+
+      // Ряд «Вчера» (решение 80): пусто вчера — status null; минус полуночи — skipped и auto; отметили (здесь — сайтом) — done; началась сегодня — null.
+      const yq = await add({ title: "Чтение" });
+      const yOf = async () => (await call<{ panel: Panel }>("GET", `/api/habits/${yq}/panel`)).json.panel.habit!.yesterday;
+      assert.deepEqual(await yOf(), { day: addDays(today, -1), status: null, count: 0, need: 1, auto: false });
+      await store.markHabit(yq, addDays(today, -1), "skipped", null);
+      assert.deepEqual(await yOf(), { day: addDays(today, -1), status: "skipped", count: 0, need: 1, auto: true });
+      await call("POST", `/api/habits/${yq}/mark`, { day: addDays(today, -1), status: "done", seen: { status: "skipped", count: 0 } });
+      assert.deepEqual(await yOf(), { day: addDays(today, -1), status: "done", count: 1, need: 1, auto: false });
+      assert.equal(c.yesterday, null, "началась сегодня — ряда «Вчера» нет");
 
       // Привычка после отметки словами (не calm) — как раньше: серия и вспышка, поля habit нет.
       const { habitPanel } = await import("../src/panel.ts");

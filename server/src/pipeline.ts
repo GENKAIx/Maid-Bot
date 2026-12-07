@@ -1539,28 +1539,35 @@ export class Pipeline {
   async markHabit(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source = "button"): Promise<string> {
     const r = await this.markHabitOne(u, habitId, day, act, source);
     this.changed(u);
+    return r.text;
+  }
+  /** То же для сайта и виджета (POST /api/habits/:id/mark): ещё и undo — номер сообщения отметки, null — ничего не записано.
+   *  По нему «↩» (POST /api/habits/:id/restore, решение 80) вернёт прежнюю строку дня, в том числе минус полуночи. */
+  async markHabitWeb(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1): Promise<{ text: string; undo: number | null }> {
+    const r = await this.markHabitOne(u, habitId, day, act, "web");
+    this.changed(u);
     return r;
   }
-  private async markHabitOne(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source: string): Promise<string> {
+  private async markHabitOne(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source: string): Promise<{ text: string; undo: number | null }> {
     const s = this.store;
     const h = await s.habit(habitId);
-    if (!h || h.user_id !== u.id) return "Нет такой привычки.";
+    if (!h || h.user_id !== u.id) return { text: "Нет такой привычки.", undo: null };
     // Старая кнопка в Telegram у завершённой или удалённой привычки — короткий ответ, отметки нет (сайт получает 409 раньше, api/habits.ts).
     const refused = markRefusal(h, day);
-    if (refused) return refused;
+    if (refused) return { text: refused, undo: null };
     const need = perDayOf(h);
     // По одной отметке (шаг 42): +1 / −1, и «сделал» у ×N. Обычная привычка с «done» — как раньше (markHabit целиком).
     const step = act === 1 || act === -1 ? act : act === "done" && need > 1 ? 1 : null;
     const was = step ? (await s.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id) : undefined;
     const of = (n: number) => (need > 1 ? ` ${Math.min(n, need)}/${need}` : "");
     // Быстрый ответ без записи; что стало у дня, считает stepMark в транзакции (два нажатия сразу не дадут оба «2/3»).
-    if (step === 1 && was?.status === "done") return `${h.title} — уже отмечено${of(need)}.`;
-    if (step === -1 && !was) return `${h.title} — отметок нет.`;
+    if (step === 1 && was?.status === "done") return { text: `${h.title} — уже отмечено${of(need)}.`, undo: null };
+    if (step === -1 && !was) return { text: `${h.title} — отметок нет.`, undo: null };
     // Кнопка вопроса «… — сегодня сделали?» (Telegram, push, облачко), а день уже отметили где-то ещё (01.12.2026, сверка
     // синхронизации): ответ на вопрос не переписывает отметку — ни «сделано» в пропуск, ни время отметки. Поменять — в списке.
     if (step === null && (source === "push" || source === "telegram")) {
       const had = (await s.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id && markClosed(x) && !isAutoMinus(x)); // полуночный минус ответ перекрывает
-      if (had) return had.status === act ? `${h.title} — уже отмечено.` : `${h.title} — уже отмечено: ${had.status === "done" ? "сделано" : "пропуск"}. Поменять можно в списке привычек.`;
+      if (had) return { text: had.status === act ? `${h.title} — уже отмечено.` : `${h.title} — уже отмечено: ${had.status === "done" ? "сделано" : "пропуск"}. Поменять можно в списке привычек.`, undo: null };
     }
     const { message } = await s.saveMessage({
       userId: u.id, source, sourceId: `mark:${habitId}:${day}:${Date.now()}`,
@@ -1586,7 +1593,7 @@ export class Pipeline {
     // не возвращается — так задумано: обычные вопросы по расписанию идут дальше (habitAnswered смотрит markClosed).
     const closed = r.changed && (act === "skipped" || (step === null && act === "done") || (step === 1 && full));
     if (closed) for (const x of await s.pendingReminders("habit", h.id)) if (/habit:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] === day) await s.markReminder(x.id, "cancelled");
-    return text;
+    return { text, undo: r.changed ? message.id : null };
   }
 
   /** «⏰ Позже» → «15 мин» / «1 ч» / «Выбрать»…: тот же вопрос придёт снова в это время (напоминание ref_kind "habit", планировщик);

@@ -411,7 +411,8 @@ function render() {
   const left = todo.length + (sec.tasks ? awake.filter((t) => !doneNow.has(t.id)).length : 0) + soon.length - gone;
   const doneCount = daily.filter((h) => h.status).length + (sec.tasks ? recentDone().length : 0) + gone;
   const allDone = hiding && !left && doneCount > 0;
-  if (allDone && lastLeft > 0) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }
+  // Пока открыта панель дел ⏰, список пустеет от нажатий в ней — без позы и звука (решение 80: Рина молчит до закрытия).
+  if (allDone && lastLeft > 0 && !rinaHush) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }
   lastLeft = left;
   renderMini(taskSort(awake).filter((t) => !doneNow.has(t.id)), todo, left, doneCount);
   const bump = Date.now() - bumpAt < 600 ? " bump" : "";

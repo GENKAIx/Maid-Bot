@@ -343,6 +343,11 @@ function openHabitMenu(h, li, x, y) {
     editHabit(h, act, li);
   });
 }
+/** Тихая отметка (решение 80: панель дел ⏰ и ряд «Вчера» панели привычки): POST /api/habits/:id/<path> без облачка, позы и
+ *  реплики Рины — ответ как есть, ошибка уходит тому, кто звал (он покажет «Не получилось» или перечитает на 409). */
+async function habitPost(id, path, body) {
+  return maid.api("POST", `/api/habits/${id}/${path}`, body);
+}
 async function unmarkHabitDay(h) {
   try {
     await maid.api("POST", `/api/habits/${h.id}/unmark`, {});

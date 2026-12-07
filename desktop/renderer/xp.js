@@ -232,6 +232,8 @@ const XP_PARTY_GAP = 10 * 60_000;
 let xpPartyAt = 0;
 function xpLevelParty(level) {
   if (!level || Date.now() - xpPartyAt < XP_PARTY_GAP || typeof say !== "function") return;
+  // Панель дел ⏰ или панель привычки открыта — Рина молчит до закрытия (решение 80): только прыжок метки «ур. N».
+  if ((typeof rinaHush !== "undefined" && rinaHush) || (typeof lpHabitOpenId === "function" && lpHabitOpenId() != null)) return;
   const b = $("#bubble");
   if (!b || (!b.classList?.contains("hidden") && b.dataset?.choices === "1")) return;
   xpPartyAt = Date.now();

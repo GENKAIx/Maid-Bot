@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { HabitRow } from "../db.ts";
-import { dayCount, dropStrayMinuses, everyOf, finishedHabits, finishPatch, habitBefore, habitFinished, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch } from "../habits.ts";
+import { dayCount, dropStrayMinuses, everyOf, finishedHabits, finishPatch, habitBefore, habitFinished, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch, seenOf } from "../habits.ts";
 import { habitPanel } from "../panel.ts";
 import { snoozeDayRefusal, snoozeOptions } from "../scheduler.ts";
 import { daysBetween, isDayKey, isTime } from "../time.ts";
@@ -16,8 +16,10 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   /** Старая кнопка (каталог 01): день уже не такой, каким его видел человек, — 409 с текстом, отметка не переписывается. */
   async function checkSeen(h: HabitRow, day: string, seen: z.infer<typeof Seen>) {
     const now = (await store.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id);
-    const status = markClosed(now) ? now!.status : null;
-    if (status !== seen.status || dayCount(now, perDayOf(h)) !== seen.count) throw new HttpError(409, SEEN_TEXT);
+    // Одна формула с ответом /mark и полем habits_yesterday (habits.ts seenOf): минус полуночи — { skipped, 0 }.
+    const was = seenOf(now, perDayOf(h));
+    if (was.status !== seen.status || was.count !== seen.count) throw new HttpError(409, SEEN_TEXT);
+    return now;
   }
   // Привычки: сетка месяца и отметка.
   // Сетка — месяц (month=YYYY-MM) или дни from..to (выбор «3 месяца · Год · Всё» на сайте): from=all — с начала самой ранней
@@ -75,11 +77,40 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (refused) throw new HttpError(409, refused);
     if (h && h.user_id === u.id && b.seen) await checkSeen(h, b.day ?? today, b.seen);
     if (b.step === undefined && b.status === "later") return { text: await pipeline.habitLater(u, Number(mark[1]), b.day ?? today) };
-    const text = await pipeline.markHabit(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"), "web");
-    // Что теперь у дня: count из need, status — закрыт ли день (null — не отмечен или отмечено не всё).
+    const { text, undo } = await pipeline.markHabitWeb(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"));
+    // Что теперь у дня: count из need, status — закрыт ли день (null — не отмечен или отмечено не всё). undo — номер сообщения
+    // отметки (null — ничего не записано): «↩» панели дел и панели привычки шлёт его в /restore (решение 80).
     const now = h && h.user_id === u.id ? (await store.marksOf(u.id, b.day ?? today, b.day ?? today)).find((x) => x.habit_id === h.id) : undefined;
     const need = h ? perDayOf(h) : 1;
-    return { text, count: dayCount(now, need), need, status: markClosed(now) ? now!.status : null };
+    return { text, count: dayCount(now, need), need, status: markClosed(now) ? now!.status : null, undo };
+  }
+  // «↩» своей отметки (решение 80: панель дел ⏰, ряд «Вчера» панели привычки): undo — номер, который вернул наш /mark, seen — что
+  // /mark ответил о дне. День с тех пор поменяли в другом месте (телефон, Telegram) — 409, ничего не пишем (каталог 01). Иначе
+  // откат журнала (pipeline.undo → restoreMark): возвращается прежняя строка дня, в том числе минус полуночи.
+  const restore = p.match(/^\/api\/habits\/(\d+)\/restore$/);
+  if (m === "POST" && restore) {
+    const b = parseBody(z.object({ day: Day.optional(), undo: z.number().int(), seen: Seen }), await readJson(req));
+    const h = await store.habit(Number(restore[1]));
+    if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
+    const day = b.day ?? today;
+    const refused = markRefusal(h, day);
+    if (refused) throw new HttpError(409, refused);
+    const now = await checkSeen(h, day, b.seen);
+    // Номер — отметка этой привычки за этот день (та же строка дня) и ещё не отменён; иначе отменять нечего. Строки дня нет —
+    // наш «−1» снял последнюю отметку ×N (stepMark удалил строку): тогда журнал должен помнить строку этой привычки за этот день.
+    const msg = await store.message(b.undo);
+    const acts = msg && msg.user_id === u.id ? await store.actionsOf(msg.id) : [];
+    const ofDay = (a: { before_json: string | null }) => {
+      const was = a.before_json ? (JSON.parse(a.before_json) as { habit_id?: number; day_key?: string }) : null;
+      return was?.habit_id === h.id && was.day_key === day;
+    };
+    const rowId = now?.id ?? acts[0]?.row_id;
+    if (!acts.length || !acts.every((a) => a.tbl === "habit_marks" && a.row_id === rowId && (now || ofDay(a)))) throw new HttpError(409, "Нечего отменять.");
+    // Строку с тех пор правили где-то ещё (телефон, Telegram, сайт) — пусть итог и совпал с seen, старая «↩» её не перетирает.
+    if (await store.laterAction("habit_marks", rowId!, msg!.id)) throw new HttpError(409, SEEN_TEXT);
+    const text = await pipeline.undo(u, msg!.id);
+    const after = (await store.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id);
+    return { text, need: perDayOf(h), ...seenOf(after, perDayOf(h)) };
   }
   // «⏰ Позже» в виджете: GET — что можно выбрать сейчас (в поясе человека: у виджета его нет), POST — отложить вопрос.
   // Чужая, удалённая, завершённая, уже отмеченная или не сегодняшний день — 409 с текстом; POST: не позже, чем сейчас, за 00:00,

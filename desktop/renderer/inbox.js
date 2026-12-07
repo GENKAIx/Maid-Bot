@@ -4,6 +4,7 @@
 //   🎂 date  — дни рождения и другие важные даты;
 //   💌 mail  — письма: утро, «что завтра», итог дня;
 //   ⚙ update — вышла новая версия программы (не письмо: состояние обновления присылает главный процесс, updates.js).
+// ⏰ с 07.12.2026 (решение 80) открывает панель дел слева «Вчера · Сегодня» (alarmside.js); список в облачке ниже — запасной путь.
 // Значка нет, пока в разделе пусто; больше одного — число на значке. Щелчок: одно оповещение — горничная говорит его с
 // кнопками; несколько — список в облачке, щелчок по строке открывает её. У писем иначе: сразу последнее письмо, «ещё N не
 // прочитано» и кнопка «Прочитать все письма» — она открывает «Историю» в полной версии и гасит значок.
@@ -14,6 +15,11 @@
 // «Прочитать все» — гасит открытую вкладку; маленькое облачко над списком «Прочитано: N · ↩ Вернуть» — 5 с. ✕ на строке при
 // наведении (на месте времени) — прочитано, ничего не отмечая.
 // Напоминания об одном плане («📅 Сегодня», «⏰ Через 1 ч», «⏰ Пора») склеиваются: остаётся последнее.
+
+// ⏰ — панель дел слева (решение 80, alarmside.js): крючки ставит alarmside.js (грузится последним). ibAlarmOpen — открыть или
+// закрыть её (false — нельзя: «Часы планов: выкл», Рина спит; тогда старый список в облачке), ibAlarmOn — открыта ли она.
+let ibAlarmOpen = null;
+let ibAlarmOn = () => false;
 
 const INBOX_KEY = "maid.inbox";
 const INBOX_MAX = 20;
@@ -219,7 +225,8 @@ function inboxTidy() {
 function drawInbox(fresh = "") {
   const box = $("#inbox");
   if (!box) return;
-  const shown = IB_GROUPS.map((g) => ({ ...g, n: groupItems(g.id).length })).filter((g) => g.n);
+  // Пока открыта панель дел, ⏰ стоит и без записей (без числа): повторный щелчок её закрывает.
+  const shown = IB_GROUPS.map((g) => ({ ...g, n: groupItems(g.id).length })).filter((g) => g.n || (g.id === "alarm" && ibAlarmOn()));
   box.classList.toggle("hidden", !shown.length);
   const keep = new Set(shown.map((g) => g.id));
   for (const b of [...box.children]) if (!keep.has(b.dataset.group)) b.remove();
@@ -400,6 +407,8 @@ function openMail(items) {
   if (rest) $("#bubbleText").insertAdjacentHTML("afterbegin", `<span class="tail-count">ещё ${rest} не прочитано</span>`);
 }
 function openGroup(id) {
+  // ⏰ — панель дел слева (alarmside.js alOpen), даже когда записей нет (тогда закрывает открытую); false — старый путь.
+  if (id === "alarm" && ibAlarmOpen && ibAlarmOpen() !== false) return;
   const g = IB_GROUPS.find((x) => x.id === id);
   const items = groupItems(id);
   if (!g || !items.length) return;

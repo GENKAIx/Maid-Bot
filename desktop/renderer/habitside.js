@@ -7,6 +7,9 @@
 // Одна запись — много копий (каталог 01): панель перечитывается, когда меняются данные виджета (снимок дня или версия /api/sync) —
 // отметили с телефона, переименовали на сайте, наступила полночь; привычки нет в списке (удалили, закончили) — панель уходит
 // молча. Кнопки шлют seen — что было видно у дня: отметили в другом месте — сервер отказывает, панель показывает как сейчас.
+// Ряд «Вчера» (решение 80, пересмотр решения 78): пока вчера не отмечено — кружок и «Пропустить» (×N — кольцо и «−1»), после
+// своей отметки — итог и «↩» (POST /api/habits/:id/restore: вернёт прежнюю строку дня, и минус полуночи). Рина здесь молчит:
+// ни позы, ни «вижу-вижу», ошибка — строкой «Не получилось» в панели; отказ сервера (409) — панель перечитана, как сейчас.
 // Файл грузится последним из частей виджета: всё, что он зовёт, уже объявлено (renderer-backrefs.cjs — новых обратных нет).
 
 let hsOpenSeq = 0; // номер щелчка: ответ на старый щелчок (быстро щёлкнули по двум привычкам) отбрасывается
@@ -30,6 +33,7 @@ async function hsFetch(id, open) {
   try {
     const r = await maid.api("GET", `/api/habits/${id}/panel`);
     if (stale() || !r?.panel) return;
+    hsDecorate(r.panel, open ? null : lpHabitOpenId() === id ? lp.steps[0] : null);
     hsSeenJson = j;
     hsSeenV = v;
     if (open) {
@@ -53,6 +57,14 @@ async function hsFetch(id, open) {
     play("oops");
     say(errText(err), { kind: "error", ms: 6000 });
   }
+}
+
+/** Свежая панель с сервера: своя отметка вчера (yRes) переходит со старой, если день тот же (сменился день — сброс); кольцо ×N
+ *  для ряда «Вчера» рисуется здесь (habitRing объявлен позже leftpanel.js). */
+function hsDecorate(panel, was) {
+  const y = panel.habit?.yesterday;
+  if (was?.yRes && y && was.habit?.yesterday?.day === y.day) panel.yRes = was.yRes;
+  if (y && y.need > 1) panel.yRing = habitRing(Math.min(y.count, y.need), y.need);
 }
 
 // Сверка с базой: раз в секунду — не поменялись ли данные виджета (load пишет lastJson, опрос — daySyncSeen).
@@ -85,6 +97,10 @@ $("#modePanel").addEventListener("click", (e) => {
   if (act === "rem") return hsRemind(p, b);
   if (act === "days") return hsDays(p, b);
   if (act === "plus" || act === "minus") return hsStep(p, act === "plus" ? 1 : -1);
+  const y = p.habit.yesterday;
+  if (act === "yundo") return hsRestore(p);
+  if (act === "ydone" || act === "yskip") return hsMark(p, act === "ydone" ? "done" : "skip", b, y?.day);
+  if (act === "yplus" || act === "yminus") return hsMark(p, act === "yplus" ? "plus" : "minus", b, y?.day);
   hsMark(p, act, b);
 });
 
@@ -95,48 +111,90 @@ function hsBusy(p, on) {
   if (lp?.steps[0] === p) lpDraw(0);
 }
 
-/** «Сделано», «Пропустить», «Снять отметку» (×1): тем же путём, что кружок в списке — звук, опыт, Рина, закрытие вопроса
- *  в облачке; день — тот, что показан в панели; seen — что на нём было видно (старая кнопка ничего не переписывает). */
-async function hsMark(p, act, btn) {
-  const hb = p.habit, id = hb.id, day = p.chart?.today ?? data.day;
-  const seen = { status: hb.status, count: hb.count };
+/** Вопрос этой привычки за этот день в облачке закрыть молча (решение 80: в панели Рина не говорит «вижу-вижу»), её письма —
+ *  прочитаны. */
+function hsHush(id, day) {
+  const b = $("#bubble");
+  if (b?.dataset && b.dataset.ask === `h:${id}:${day}`) {
+    b.dataset.ask = "";
+    hideBubble();
+  }
+  const re = new RegExp(`^habit:${id}:${day}:`);
+  for (const n of inbox.filter((x) => x.buttons?.some((k) => re.test(k.data ?? "")))) inboxRead(n.id);
+}
+/** Отказ сервера «уже поменяли в другом месте» и подобные (409): не ошибка связи — перечитать и показать, как сейчас. */
+const hsStale = (e) => e?.status === 409 || /в другом месте|Нечего отменять|больше нет|уже заверш|ещё не началась/.test(errText(e));
+
+/** «Сделано», «Пропустить», «Снять отметку» (×1), ряд «Вчера» (day — вчера; plus/minus — шаг ×N за вчера): звук и опыт, как
+ *  у кружка в списке, а Рина молчит (решение 80); day — тот, что показан в панели; seen — что на нём было видно (старая кнопка
+ *  ничего не переписывает). Вчера: ответ undo — в p.yRes, по нему «↩» (hsRestore). Ошибка — строкой «Не получилось» (p.err). */
+async function hsMark(p, act, btn, yDay) {
+  const hb = p.habit, id = hb.id, day = yDay ?? p.chart?.today ?? data.day;
+  const y = yDay ? hb.yesterday : null;
+  const seen = y ? { status: y.status, count: y.count } : { status: hb.status, count: hb.count };
+  const need = y ? y.need : hb.need;
+  const fills = act === "done" || (act === "plus" && seen.count + 1 >= need);
   let xpBack = null;
-  if (act === "done") { popTone(2); burst(btn); xpGain(btn, "habit"); xpBack = () => xpUndo("habit"); }
-  else if (act === "unmark" && hb.status === "done") { popTone(-5, { vol: 0.2, soft: true }); xpTake("habit"); xpBack = () => xpUndo("habit", 1); }
-  else popTone(-3, { vol: 0.15, soft: true });
+  if (fills) { popTone(2); if (btn) burst(btn); xpGain(btn, "habit"); xpBack = () => xpUndo("habit"); }
+  else if ((act === "unmark" || act === "minus") && seen.status === "done") { popTone(-5, { vol: 0.2, soft: true }); xpTake("habit"); xpBack = () => xpUndo("habit", 1); }
+  else popTone(act === "plus" ? 1 : -3, { vol: 0.15, soft: true });
+  p.err = false;
   hsBusy(p, true);
   try {
-    if (act === "unmark") await maid.api("POST", `/api/habits/${id}/unmark`, { day, seen });
-    else await maid.api("POST", `/api/habits/${id}/mark`, { day, status: act === "done" ? "done" : "skipped", seen });
+    let r;
+    if (act === "unmark") r = await habitPost(id, "unmark", { day, seen });
+    else if (act === "plus" || act === "minus") r = await habitPost(id, "mark", { day, step: act === "plus" ? 1 : -1, seen });
+    else r = await habitPost(id, "mark", { day, status: act === "done" ? "done" : "skipped", seen });
     if (xpBack) xpSent();
-    if (act === "done") {
-      reactEv("habit_done");
-      habitDoneAt.set(id, Date.now());
-      answeredInList(`h:${id}`);
-    }
+    if (y && r?.undo) p.yRes = { s: r.status ?? null, undo: r.undo, seen: { status: r.status ?? null, count: r.count ?? 0 }, xp: fills };
+    if (fills) habitDoneAt.set(id, Date.now());
+    if (act !== "unmark") hsHush(id, day);
     maid.changed();
   } catch (err) {
     xpBack?.();
-    play("oops");
-    say(errText(err), { kind: "error", ms: 6000 });
+    if (!hsStale(err)) { play("oops"); p.err = true; }
   }
   load();
-  await hsFetch(id, false); // свежая панель встаёт вместо p; не перечитали — вернуть кнопки старой
+  await hsFetch(id, false); // свежая панель встаёт вместо p (своя отметка вчера и ошибка переходят); не перечитали — вернуть кнопки старой
+  hsKeep(p, id);
+  hsBusy(p, false);
+}
+/** Ошибку и свою отметку вчера — на свежую панель, если её уже поставил hsFetch. */
+function hsKeep(p, id) {
+  const now = lpHabitOpenId() === id ? lp.steps[0] : null;
+  if (!now || now === p) return;
+  now.err = p.err;
+  if (p.yRes && !now.yRes && now.habit?.yesterday?.day === p.habit?.yesterday?.day) now.yRes = p.yRes;
+  lpDraw(0);
+}
+
+/** «↩» своей вчерашней отметки: сервер вернёт прежнюю строку дня (и минус полуночи), если с тех пор её не трогали где-то ещё;
+ *  тронули — 409, панель перечитана, как сейчас. */
+async function hsRestore(p) {
+  const id = p.habit.id, y = p.habit.yesterday, res = p.yRes;
+  if (!y || !res?.undo) return;
+  p.err = false;
+  hsBusy(p, true);
+  try {
+    const r = await habitPost(id, "restore", { day: y.day, undo: res.undo, seen: res.seen });
+    if (res.xp && r?.status !== "done") { popTone(-5, { vol: 0.2, soft: true }); xpTake("habit"); xpSent(); }
+    p.yRes = null;
+    maid.changed();
+  } catch (err) {
+    if (hsStale(err)) p.yRes = null;
+    else { play("oops"); p.err = true; }
+  }
+  load();
+  await hsFetch(id, false);
+  hsKeep(p, id);
   hsBusy(p, false);
 }
 
-/** ×N: «+» — ещё одна отметка, «−» — снять одну (как щелчок и правый щелчок по кольцу: stepHabit, кольцо в списке меняется сразу). */
+/** ×N сегодня: «+» — ещё одна отметка, «−» — снять одну (тихо, через habitPost с seen; Рина молчит — решение 80). Шаг из списка
+ *  ещё в пути (habitPending) — кнопки ждут. */
 async function hsStep(p, step) {
-  const id = p.habit.id;
-  const h = (data?.habits ?? []).find((x) => x.id === id);
-  if (!h) return;
-  hsBusy(p, true);
-  try {
-    await stepHabit(h, step, $(`#body .mark[data-habit="${id}"]`));
-  } finally {
-    await hsFetch(id, false);
-    hsBusy(p, false);
-  }
+  if (habitPending.get(p.habit.id)?.n) return;
+  return hsMark(p, step > 0 ? "plus" : "minus", null);
 }
 
 // --- окошки рядом с панелью ---

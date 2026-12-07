@@ -14,7 +14,9 @@ function startButtons(n) {
   // Вечерний итог: цифры — в левой панели (кнопка «Итог дня ←», в воскресенье — «Итог недели ←»; облачко не закрывает).
   // День — у письма (ibDay), не «сегодня»: письмо, открытое после полуночи, показывает свой день.
   if (n.kind === "evening") return [...(n.buttons ?? []), { text: `${lpWeekday(ibDay(n)) === "вс" ? "Итог недели" : "Итог дня"} ←`, run: () => lpSummaryFetch(ibDay(n)), keep: true }];
-  if (n.buttons?.length || !/^⏰ Пора:/.test(n.text)) return n.buttons ?? [];
+  // «⏰ Позже» у вопроса за прошлый день не показываем (решение 80): отложить можно только сегодняшний.
+  if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^habit:\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) : n.buttons;
+  if (!/^⏰ Пора:/.test(n.text)) return [];
   // «Иду» — ответ, как прежний «Окей»; «+10 мин» — напомнить ещё раз через 10 минут (сам план не двигается; решение владельца 44).
   return [{ text: "Иду", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
 }
@@ -170,6 +172,8 @@ async function pollNotices() {
       if (!inboxAdd({ ...n, emotion })) continue;
       // Спит (человека нет) — не будит и не звенит: перескажет, когда он вернётся.
       if (napping) { missed.push(n); continue; }
+      // Открыта панель дел ⏰ (решение 80): облачка нет — письмо уже в ящике и молча вливается в панель (alarmside.js alTick).
+      if (ibAlarmOn()) continue;
       unheardAt = Date.now();
       sayNotice(n, emotion);
     }
