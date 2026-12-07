@@ -1110,7 +1110,7 @@ button.pc-bar:active { transform: none; } /* иначе на нажатии по
 .sleep-bar { position: absolute; top: 2px; bottom: 2px; background: var(--blue); border-radius: 4px; display: flex; align-items: center; justify-content: center; overflow: hidden; animation: growX .6s ease both; transform-origin: left; }
 .sleep-bar span { color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sleep-unknown { position: absolute; inset: 0; display: flex; align-items: center; padding-left: 8px; color: var(--muted); font-size: 11.5px; }
-.sleep-hours { text-align: right; font-variant-numeric: tabular-nums; }
+.sleep-hours { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Ещё сон без времени рядом с полосами (дневной «поспал 2 часа», 07.12.2026) — подпись у правого края дорожки. */
 .sleep-extra { position: absolute; right: 2px; top: 2px; bottom: 2px; display: flex; align-items: center; padding: 0 4px; border-radius: 4px; background: var(--ring-bg); color: var(--muted); font-size: 11.5px; }
 .sleep-bar.drag-seg { opacity: .35; }
@@ -1145,11 +1145,9 @@ button.pc-bar:active { transform: none; } /* иначе на нажатии по
 
 @media (max-width: 760px) {
   .shares li { grid-template-columns: 80px 1fr auto; }
-  .sleep-row { grid-template-columns: 48px 1fr 40px; gap: 6px; }
+  .sleep-row { grid-template-columns: 48px 1fr 46px; gap: 6px; }
   .sleep-legend { margin-left: 54px; }
   .sleep-edit { margin-left: 0; }
-  .sleep-scale span.minor { display: none; }
-  .sleep-bar span { display: none; }
   .sleep-extra span { display: none; } /* на телефоне — «+2 ч», без «без времени» (полное — в подсказке строки) */
   .day-nav { flex-wrap: wrap; }
 }

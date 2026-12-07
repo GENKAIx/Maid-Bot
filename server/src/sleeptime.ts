@@ -30,14 +30,16 @@ export function parseSleep(text: string): SleepTime {
 export const NIGHT_START = 18;
 const off = (h: number) => (h - NIGHT_START + 24) % 24;
 
-/** Ночь на шкале 0..24 часа от 18:00: [отбой, подъём] или null, если времени нет. hours — часы сна (из записи или показателя). */
+/** Ночь на шкале от 18:00 накануне: [отбой, подъём] или null, если времени нет. hours — часы сна (из записи или показателя).
+ *  Подъём после 18:00 дня записи (дневной сон 17:00–20:30) — за 24, не обрезается: шкалы сайта и виджета дотягиваются до него
+ *  (08.12.2026; раньше конец обрезался на 18:00, и полоса выходила на час без подписи). */
 export function nightSpan(d: SleepTime): [number, number] | null {
   if (d.bed !== undefined && d.wake !== undefined) {
     const a = off(d.bed);
-    return [a, Math.min(24, a + (((d.wake - d.bed + 24) % 24) || 24))];
+    return [a, a + (((d.wake - d.bed + 24) % 24) || 24)];
   }
   if (!d.hours) return null;
-  if (d.bed !== undefined) return [off(d.bed), Math.min(24, off(d.bed) + d.hours)];
+  if (d.bed !== undefined) return [off(d.bed), off(d.bed) + d.hours];
   if (d.wake !== undefined) return [Math.max(0, off(d.wake) - d.hours), off(d.wake) || 24];
   return null;
 }

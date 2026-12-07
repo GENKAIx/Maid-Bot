@@ -161,7 +161,21 @@ const LP_NIGHT0 = 18; // ночи — в часах от 18:00 накануне 
 // Ночь без времени в записи — чёрточка (часы — в подсказке), время не выдумывается.
 // Запись: сегодняшняя полоса вытягивается вправо от отбоя; ответ — полосы встают по очереди.
 // В ящике свёрнутого виджета (mini) — одна сегодняшняя ночь на тех же 24 часах, время по бокам полосы, без отметок шкалы.
-const LP_DAY_TICKS = [0, 6, 12, 18, 24]; // от 18:00: 18:00, 0:00, 6:00, 12:00, 18:00
+/** Шкала полос: обычно 0..24 (18:00 накануне → 18:00); сон за краем (дневной 17:00–20:30) — шкала дотягивается до него с шагом
+ *  3 ч, а не обрезает полосу (08.12.2026, как sleepAxis сайта). Отметки — через 6 ч, края подписаны всегда. */
+function lpNightAxis(pts) {
+  const as = [], bs = [];
+  for (const p of pts) {
+    if (p.a != null && p.b != null) { as.push(p.a); bs.push(p.b); }
+    for (const [a, b] of p.more ?? []) { as.push(a); bs.push(b); }
+  }
+  const lo = Math.floor(Math.min(0, ...as) / 3) * 3, hi = Math.ceil(Math.max(24, ...bs) / 3) * 3;
+  // Края подписаны всегда; отметка ближе 4,5 ч к краю — убирается (подписи слиплись бы).
+  const ticks = [lo];
+  for (let t = Math.ceil(lo / 6) * 6; t < hi; t += 6) if (t - lo >= 4.5 && hi - t >= 4.5) ticks.push(t);
+  ticks.push(hi);
+  return { lo, hi, ticks };
+}
 // Место под время ночи у каждого края шкалы: «18:00» (≈26 px при 9,5 px в ящике, ≈23 px при 8,5 px в панели) и зазор до полосы.
 const LP_TIME_PAD = 27, LP_TIME_PAD_MINI = 31;
 function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
@@ -169,13 +183,14 @@ function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
   const pts = ch.points;
   // По краям шкалы — место под время ночи (LP_TIME_PAD): полоса у самого края не загоняет «16:00» на себя.
   const left = 24, right = 4, head = 13, row = 16, pad = LP_TIME_PAD;
-  const x = (t) => left + pad + (t / 24) * (w - left - right - 2 * pad);
+  const ax = lpNightAxis(pts);
+  const x = (t) => left + pad + ((t - ax.lo) / (ax.hi - ax.lo)) * (w - left - right - 2 * pad);
   const H = head + pts.length * row + 2;
   const record = ch.todayFrom != null;
   const out = [`<svg class="lp-chart lp-nights" viewBox="0 0 ${w} ${H}" role="img">`];
-  for (const t of LP_DAY_TICKS) {
+  for (const t of ax.ticks) {
     const tx = x(t).toFixed(1);
-    const anchor = t === 0 ? "start" : t === 24 ? "end" : "middle";
+    const anchor = t === ax.lo ? "start" : t === ax.hi ? "end" : "middle";
     out.push(`<line class="lp-grid" x1="${tx}" x2="${tx}" y1="${head}" y2="${H - 1}"/><text class="lp-tick" x="${tx}" y="9" text-anchor="${anchor}">${lpClock(t + LP_NIGHT0)}</text>`);
   }
   pts.forEach((p, i) => {
@@ -210,7 +225,8 @@ function lpNightMini(ch, { w, h }) {
   if (!t) return "";
   // Дорожка — между местами под время (02.12.2026: ночь 7:00–16:00 упиралась в край, и «16:00» ложилась на полосу).
   const pad = LP_TIME_PAD_MINI;
-  const x = (v) => pad + (v / 24) * (w - 2 * pad);
+  const ax = lpNightAxis([{ a: t.a, b: t.b }]);
+  const x = (v) => pad + ((v - ax.lo) / (ax.hi - ax.lo)) * (w - 2 * pad);
   const bh = 10, by = Math.round((h - bh) / 2);
   const out = [`<svg class="lp-chart lp-nights lp-mini" viewBox="0 0 ${w} ${h}" role="img">`];
   out.push(`<rect class="lp-track" x="${pad}" y="${by + bh / 2 - 1}" width="${w - 2 * pad}" height="2" rx="1"/>`);

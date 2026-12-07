@@ -19,7 +19,7 @@ const head = panel.slice(0, panel.indexOf("// --- вид ---"));
 const ctx = { matchMedia: () => ({ matches: false }), performance, requestAnimationFrame: () => 0 };
 vm.createContext(ctx);
 try {
-  vm.runInContext(`${pick(common, /\nconst esc = .*/, "esc")}\n${charts}\n${head}\nthis.api = { lpFmt, lpPeriod, lpClock, lpNightsSvg, lpChartSvg, lpBarsSvg, lpLineSvg, lpDotsSvg, lpChartLabel, lpStepMs, lpHoldMs, lpFinalMs, lpStepsOf, LP_MODES, LP_QUEUE, LP_SHOWN };`, ctx);
+  vm.runInContext(`${pick(common, /\nconst esc = .*/, "esc")}\n${charts}\n${head}\nthis.api = { lpFmt, lpPeriod, lpClock, lpNightsSvg, lpNightAxis, lpChartSvg, lpBarsSvg, lpLineSvg, lpDotsSvg, lpChartLabel, lpStepMs, lpHoldMs, lpFinalMs, lpStepsOf, LP_MODES, LP_QUEUE, LP_SHOWN };`, ctx);
 } catch (e) {
   check(false, `код не разобрался: ${e?.message ?? e}`);
 }
@@ -119,6 +119,13 @@ const nn = a.lpChartSvg(naps);
 check((nn.match(/class="lp-night lp-nap today/g) ?? []).length === 1 && /ещё сон 14:00–16:00/.test(nn), "дневной сон — отдельная полоса с подсказкой");
 check((nn.match(/class="lp-ntime/g) ?? []).length === 2, "время цифрами — только у основной полосы");
 check(/\.lp-night\.lp-nap \{/.test(css), "стиль полосы дневного сна");
+// Сон за краем шкалы (08.12.2026: дневной 17:00–20:30 обрезался на 18:00) — шкала дотягивается до 21:00, полоса целиком внутри.
+const late = a.lpChartSvg({ ...nights, points: [{ day: "2026-11-30", v: 630, a: 7.5, b: 14.5, more: [[23, 26.5]] }] });
+const nap = late.match(/class="lp-night lp-nap[^"]*" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/);
+check(nap && +nap[1] + +nap[2] <= 254 && /ещё сон 17:00–20:30/.test(late) && /text-anchor="end">21:00</.test(late), "сон за 18:00 — шкала до 21:00, полоса не обрезана");
+const lateMini = a.lpNightsSvg({ ...nights, points: [{ day: "2026-11-30", v: 600, a: 10, b: 26 }] }, { w: 160, mini: true });
+noOverlap(lateMini, 160, 9.5, "ящик 4:00–20:00");
+check(a.lpNightAxis([{ a: 7, b: 15 }]).hi === 24 && a.lpNightAxis([{ a: 7, b: 15, more: [[23, 26.5]] }]).hi === 27, "шкала: обычная — до 18:00, сон за краем — до ближайших 3 ч");
 check(!/lp-times|Ложусь|usual/.test(panel + charts), "строк «Ложусь / Встаю» и «обычно» нет");
 
 // Разметка и подключение.

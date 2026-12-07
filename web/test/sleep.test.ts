@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DRAG_PX, LONG_PRESS_MS, mainSeg, pressOutcome, rowAt, segRef, segText, dayShareText, hoursHead, shareHead, sharePoints, shareScale, sleepAverages, sleepDraft, sleepMoveText, sleepShare, TOUCH_SLOP_PX, type SleepDay } from "../src/sleep.tsx";
+import { DRAG_PX, LONG_PRESS_MS, mainSeg, pressOutcome, rowAt, segRef, segText, segLabel, scaleLabels, sleepAxis, dayShareText, hoursHead, shareHead, sharePoints, shareScale, sleepAverages, sleepDraft, sleepMoveText, sleepShare, TOUCH_SLOP_PX, type SleepDay } from "../src/sleep.tsx";
 
 // Правка сна на шкале (web/src/sleep.tsx: SleepEditor, sleepDraft): форма открывается со временем, которое уже видно на полосе;
 // у пустого дня — 23:00 и 7:00. 18.11.2026.
@@ -43,6 +43,24 @@ test("часы сна за период: доля суток — среднее 
   assert.equal(dayShareText({ avg: 9, pct: 38 }), "Сон за день — 9 ч, это 38 % суток.");
   assert.equal(sleepShare([]), null);
   assert.equal(sleepShare([{ day: "a", hours: 0, segs: [] }]), null);
+});
+
+test("шкала сна: сон за 18:00 не обрезается — шкала дотягивается; подпись полосы — по ширине на экране", () => {
+  const night = { id: 1, text: "", hours: 7, a: 7.5, b: 14.5 };
+  assert.deepEqual(sleepAxis([{ day: "x", hours: 7, segs: [night] }]), { lo: 0, hi: 24, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24] });
+  // 08.12.2026: «вздремнул с 17 до 20:30» — 23..26,5 от 18:00 накануне; раньше полоса обрезалась на 18:00 и подписи не было.
+  const nap = { id: 2, text: "", hours: 3.5, a: 23, b: 26.5 };
+  const ax = sleepAxis([{ day: "x", hours: 10.5, segs: [night, nap] }]);
+  assert.deepEqual([ax.lo, ax.hi, ax.ticks.at(-1)], [0, 27, 27]);
+  assert.equal(segLabel(nap, 120), "17:00 – 20:30");
+  assert.equal(segLabel(nap, 70), "17–20:30");
+  assert.equal(segLabel(nap, 30), "", "узкая — без подписи, время в подсказке строки");
+  assert.equal(segLabel({ id: 4, text: "", hours: 2, a: 20, b: 22 }, 48), "14–16", "короткая подпись влезает и в узкую полосу");
+  // Подписи шкалы: широкая — через 3 ч, телефон — реже, края всегда, близкая к краю убирается.
+  assert.deepEqual(scaleLabels({ lo: 0, hi: 24 }, 900), [0, 3, 6, 9, 12, 15, 18, 21, 24]);
+  assert.deepEqual(scaleLabels({ lo: 0, hi: 27 }, 210), [0, 12, 18, 27], "телефон: «0:00» у края «18:00» и «18:00» у края «21:00» убраны");
+  assert.deepEqual(scaleLabels({ lo: 0, hi: 24 }, 120), [0, 12, 24]);
+  assert.equal(segLabel({ id: 3, text: "", hours: 2 }, 300), "", "без времени — не полоса");
 });
 
 test("«Доля суток на сон»: точка на столбик периода, без записи и будущее — разрыв; шкала по размаху точек", () => {
