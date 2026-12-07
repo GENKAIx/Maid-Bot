@@ -1,0 +1,290 @@
+// Привычка в левой панели виджета (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html, решение владельца
+// 07.12.2026). Щелчок по названию привычки или по серой строке «не её день» — слева её панель «руками» (без таймера; ✕, Esc или
+// повторный щелчок закрывают): две недели точками, «Рекорд», «За 30 дней», ряд «Сегодня» и строки «Напоминания», «Дни и срок» —
+// щелчок по строке открывает окошко рядом с панелью, как «Время» и «Повторять…» у плана. Вид панели — leftpanel.js lpHabitHtml,
+// данные — GET /api/habits/:id/panel (server/src/panel.ts habitPanel calm). Левые панели выключены («Часы планов: выкл») —
+// щелчок ведёт на сайт, как раньше.
+// Одна запись — много копий (каталог 01): панель перечитывается, когда меняются данные виджета (снимок дня или версия /api/sync) —
+// отметили с телефона, переименовали на сайте, наступила полночь; привычки нет в списке (удалили, закончили) — панель уходит
+// молча. Кнопки шлют seen — что было видно у дня: отметили в другом месте — сервер отказывает, панель показывает как сейчас.
+// Файл грузится последним из частей виджета: всё, что он зовёт, уже объявлено (renderer-backrefs.cjs — новых обратных нет).
+
+let hsOpenSeq = 0; // номер щелчка: ответ на старый щелчок (быстро щёлкнули по двум привычкам) отбрасывается
+let hsReadSeq = 0; // номер перечитывания открытой панели: новое перечитывание или щелчок отменяют старое, но не наоборот
+let hsSeenJson = null; // снимок дня (lastJson) и версия данных (daySyncSeen), по которым панель уже перечитана
+let hsSeenV = null;
+
+/** Щелчок по привычке: та же открыта — закрыть; иначе открыть её слева (левые панели выключены или свёрнуто — сайт). */
+function hsOpen(id) {
+  if (lpHabitOpenId() === id) return lpClose({ user: true });
+  if (cfg.clock === "off" || collapsed || napping) return maid.openSection(`/habits?h=${id}`);
+  hsFetch(id, true);
+}
+
+/** Панель с сервера. open — открыть (щелчок); иначе перечитать открытую на месте, если что-то поменялось. */
+async function hsFetch(id, open) {
+  const seq = open ? ++hsOpenSeq : ++hsReadSeq;
+  if (open) hsReadSeq++;
+  const stale = () => (open ? seq !== hsOpenSeq : seq !== hsReadSeq);
+  const j = lastJson, v = daySyncSeen; // по какому снимку будет панель (новый пришёл, пока шёл запрос, — опрос перечитает)
+  try {
+    const r = await maid.api("GET", `/api/habits/${id}/panel`);
+    if (stale() || !r?.panel) return;
+    hsSeenJson = j;
+    hsSeenV = v;
+    if (open) {
+      if (!lpOpen(r, { manual: true })) maid.openSection(`/habits?h=${id}`);
+      return;
+    }
+    if (lpHabitOpenId() !== id) return;
+    const was = lp.steps[0];
+    if (!was.busy && JSON.stringify(was) === JSON.stringify(r.panel)) return;
+    lp.steps[0] = r.panel;
+    lpDraw(0);
+  } catch (err) {
+    if (stale()) return;
+    // Перечитать не вышло: привычки больше нет — панель уходит молча; нет связи — остаётся как есть, а опрос через 5 с
+    // попробует снова (снимок «уже перечитано» сбрасывается).
+    if (!open) {
+      if (/нет привычки/.test(errText(err))) lpClose({ quiet: true });
+      else setTimeout(() => { hsSeenJson = {}; }, 5000);
+      return;
+    }
+    play("oops");
+    say(errText(err), { kind: "error", ms: 6000 });
+  }
+}
+
+// Сверка с базой: раз в секунду — не поменялись ли данные виджета (load пишет lastJson, опрос — daySyncSeen).
+setInterval(() => {
+  const id = lpHabitOpenId();
+  if (id == null || !data || lp.steps[0].busy) return;
+  if (lastJson === hsSeenJson && daySyncSeen === hsSeenV) return;
+  hsSeenJson = lastJson;
+  hsSeenV = daySyncSeen;
+  const here = (data.habits ?? []).some((h) => h.id === id) || (data.habits_later ?? []).some((h) => h.id === id);
+  if (!here) return lpClose({ quiet: true });
+  hsFetch(id, false);
+}, 1000);
+
+// Название привычки (не кружок, не уезжающая строка) и серая строка «не её день» — открыть привычку слева.
+$("#body").addEventListener("click", (e) => {
+  if (e.target.closest("[data-done], [data-habit], [data-undo]")) return;
+  const name = e.target.closest("li.habit:not(.leaving):not(.undo-row) .t");
+  const later = e.target.closest("li.habit.later");
+  const id = Number(later?.dataset.later ?? name?.closest("li").querySelector("[data-habit]")?.dataset.habit);
+  if (id) hsOpen(id);
+});
+
+// --- ряд «Сегодня» и строки панели ---
+$("#modePanel").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-hact]");
+  if (!b || b.disabled || lpHabitOpenId() == null) return;
+  const p = lp.steps[0];
+  const act = b.dataset.hact;
+  if (act === "rem") return hsRemind(p, b);
+  if (act === "days") return hsDays(p, b);
+  if (act === "plus" || act === "minus") return hsStep(p, act === "plus" ? 1 : -1);
+  hsMark(p, act, b);
+});
+
+/** Панель ждёт ответа: кнопки стоят (busy), «Сделано» не показывается, пока сервер не ответил и панель не перечитана
+ *  (иначе второй щелчок ушёл бы по старому виду). */
+function hsBusy(p, on) {
+  p.busy = on;
+  if (lp?.steps[0] === p) lpDraw(0);
+}
+
+/** «Сделано», «Пропустить», «Снять отметку» (×1): тем же путём, что кружок в списке — звук, опыт, Рина, закрытие вопроса
+ *  в облачке; день — тот, что показан в панели; seen — что на нём было видно (старая кнопка ничего не переписывает). */
+async function hsMark(p, act, btn) {
+  const hb = p.habit, id = hb.id, day = p.chart?.today ?? data.day;
+  const seen = { status: hb.status, count: hb.count };
+  let xpBack = null;
+  if (act === "done") { popTone(2); burst(btn); xpGain(btn, "habit"); xpBack = () => xpUndo("habit"); }
+  else if (act === "unmark" && hb.status === "done") { popTone(-5, { vol: 0.2, soft: true }); xpTake("habit"); xpBack = () => xpUndo("habit", 1); }
+  else popTone(-3, { vol: 0.15, soft: true });
+  hsBusy(p, true);
+  try {
+    if (act === "unmark") await maid.api("POST", `/api/habits/${id}/unmark`, { day, seen });
+    else await maid.api("POST", `/api/habits/${id}/mark`, { day, status: act === "done" ? "done" : "skipped", seen });
+    if (xpBack) xpSent();
+    if (act === "done") {
+      reactEv("habit_done");
+      habitDoneAt.set(id, Date.now());
+      answeredInList(`h:${id}`);
+    }
+    maid.changed();
+  } catch (err) {
+    xpBack?.();
+    play("oops");
+    say(errText(err), { kind: "error", ms: 6000 });
+  }
+  load();
+  await hsFetch(id, false); // свежая панель встаёт вместо p; не перечитали — вернуть кнопки старой
+  hsBusy(p, false);
+}
+
+/** ×N: «+» — ещё одна отметка, «−» — снять одну (как щелчок и правый щелчок по кольцу: stepHabit, кольцо в списке меняется сразу). */
+async function hsStep(p, step) {
+  const id = p.habit.id;
+  const h = (data?.habits ?? []).find((x) => x.id === id);
+  if (!h) return;
+  hsBusy(p, true);
+  try {
+    await stepHabit(h, step, $(`#body .mark[data-habit="${id}"]`));
+  } finally {
+    await hsFetch(id, false);
+    hsBusy(p, false);
+  }
+}
+
+// --- окошки рядом с панелью ---
+/** Окошко справа от панели, на высоте строки, по которой щёлкнули (showPlanMenu удержит его в окне). */
+function hsPop(box, row) {
+  box.classList.add("hs-pop");
+  const r = lpBox().getBoundingClientRect(), b = row.getBoundingClientRect();
+  showPlanMenu(box, r.right + 8, b.top - 60);
+}
+/** Сохранить правку привычки (POST /api/habits/:id, только изменённое): сохранено — облачко с «↩ Отменить», панель перечитана;
+ *  ошибка — словами сервера в окошке, без «Вы уверены?». */
+async function hsSave(p, body, box, done) {
+  const err = box.querySelector(".tm-err");
+  if (!Object.keys(body).length) return closePlanMenu();
+  box.querySelectorAll("button, input").forEach((x) => { x.disabled = true; });
+  try {
+    const r = await maid.api("POST", `/api/habits/${p.habit.id}`, body);
+    if (planMenu === box) closePlanMenu();
+    popTone(2);
+    say(done(r), { ms: 4000, undo: r?.undo ?? null });
+    maid.changed();
+  } catch (e) {
+    box.querySelectorAll("button, input").forEach((x) => { x.disabled = false; });
+    err.textContent = errText(e);
+    play("oops");
+    keepIn(box);
+  }
+  load();
+  await hsFetch(p.habit.id, false);
+}
+const hsIsTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+/** Что послать из «Напоминаний»: только изменённое; { error } — что не так. st: { on, times }. */
+function hsRemindBody(hb, st) {
+  const times = [...new Set(st.times.filter(Boolean))].sort();
+  if (st.on && times.some((t) => !hsIsTime(t))) return { error: "Время — ЧЧ:ММ" };
+  const body = {};
+  if (st.on === Boolean(hb.quiet)) body.quiet = !st.on;
+  if (st.on && JSON.stringify(times) !== JSON.stringify([...hb.times].sort())) body.times = times;
+  return { body, text: !st.on ? "выключены" : times.length ? times.join(", ") : `общее время, ${hb.ask}` };
+}
+/** Что послать из «Дней и срока» (как formBody сайта): расписание целиком, если поменялось, начало и срок — если другие.
+ *  st: { cycle, days, every, start, end }; { error } — что не так. */
+function hsDaysBody(hb, st) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(st.start)) return { error: "С какого дня начать?" };
+  if (st.end && st.end < st.start) return { error: "Срок раньше начала" };
+  if (!st.cycle && !/^[1-7]+$/.test(st.days)) return { error: "Выберите хотя бы один день" };
+  const every = st.cycle ? st.every : 1;
+  const body = {};
+  if (every !== hb.every || (every === 1 && st.days !== hb.days)) Object.assign(body, { every, ...(every === 1 ? { days: st.days } : {}) });
+  if (st.start !== hb.start_date) body.start_date = st.start;
+  if ((st.end || null) !== hb.end_date) body.end_date = st.end || null;
+  return { body, text: lpSchedText({ days: st.days, every, end_date: st.end || null }) };
+}
+
+/** «Напоминания»: напоминать или нет (quiet — ни напоминаний, ни вечерних вопросов) и до четырёх своих времён; пусто — общее
+ *  время из настроек. */
+function hsRemind(p, row) {
+  const hb = p.habit;
+  const st = { on: !hb.quiet, times: [...hb.times] };
+  const box = document.createElement("div");
+  box.className = "pl-menu rp-box tm-box";
+  const draw = () => {
+    const times = st.times.map((t, i) => `<div class="rp-row"><span>${i ? "" : "Время"}</span><span class="tm-endin"><input type="time" data-t="${i}" value="${esc(t)}" aria-label="Время ${i + 1}"><button type="button" class="rp-x" data-del="${i}" title="Убрать время">✕</button></span></div>`).join("");
+    box.innerHTML = `<div class="rp-top"><b>Напоминания</b><span class="rp-name">${esc(p.title)}</span><button type="button" class="rp-x" data-x title="Закрыть">✕</button></div>
+      <div class="rp-row"><span>Напоминать</span><span class="rp-seg"><button type="button" data-on="1"${st.on ? ` class="on"` : ""}>Да</button><button type="button" data-on="0"${st.on ? "" : ` class="on"`}>Нет</button></span></div>
+      ${st.on ? times : ""}
+      <div class="hs-hint">${st.on ? (st.times.length ? "" : `Своего времени нет — общее из настроек, ${esc(hb.ask)}.`) : "Без напоминаний и вечерних вопросов."}</div>
+      <div class="tm-err"></div>
+      <div class="tm-act">${st.on && st.times.length < 4 ? `<button type="button" class="tm-more" data-add>+ Время</button>` : "<span></span>"}<button type="button" class="tm-save" data-save>Сохранить</button></div>`;
+    keepIn(box);
+  };
+  draw();
+  hsPop(box, row);
+  const save = () => {
+    const r = hsRemindBody(hb, st);
+    if (r.error) return void (box.querySelector(".tm-err").textContent = r.error);
+    hsSave(p, r.body, box, () => `Напоминания «${p.title}»: ${r.text} ✓`);
+  };
+  box.addEventListener("input", (ev) => {
+    const i = ev.target.dataset.t;
+    if (i !== undefined) st.times[Number(i)] = ev.target.value;
+    box.querySelector(".tm-err").textContent = "";
+  });
+  box.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (!b || b.disabled) return;
+    const d = b.dataset;
+    if ("x" in d) return closePlanMenu();
+    if ("save" in d) return save();
+    if (d.on) st.on = d.on === "1";
+    if ("add" in d) st.times.push(st.times.length ? "" : hb.ask);
+    if (d.del !== undefined) st.times.splice(Number(d.del), 1);
+    draw();
+    if ("add" in d) box.querySelector(`[data-t="${st.times.length - 1}"]`)?.focus();
+  });
+  box.addEventListener("keydown", (ev) => { if (ev.key === "Enter") save(); });
+}
+
+/** «Дни и срок»: по дням недели (последний день не снять) или по циклу «через день», «каждые 3 дня»; начало и срок
+ *  (пусто — без срока). Правила — как у окна «Изменить привычку» на сайте (web/src/habitform.ts), сервер проверяет их сам. */
+function hsDays(p, row) {
+  const hb = p.habit;
+  const st = { cycle: hb.every > 1, days: hb.every > 1 ? "1234567" : hb.days, every: hb.every > 1 ? hb.every : 2, start: hb.start_date, end: hb.end_date ?? "" };
+  const box = document.createElement("div");
+  box.className = "pl-menu rp-box";
+  const draw = () => {
+    const days = LP_WEEK.map((n, i) => `<button type="button" data-day="${i + 1}"${st.days.includes(String(i + 1)) ? ` class="on"` : ""}>${n.toLowerCase()}</button>`).join("");
+    box.innerHTML = `<div class="rp-top"><b>Дни и срок</b><span class="rp-name">${esc(p.title)}</span><button type="button" class="rp-x" data-x title="Закрыть">✕</button></div>
+      <div class="rp-row"><span>Как часто</span><span class="rp-seg"><button type="button" data-mode="week"${st.cycle ? "" : ` class="on"`}>Дни недели</button><button type="button" data-mode="cycle"${st.cycle ? ` class="on"` : ""}>Цикл</button></span></div>
+      ${st.cycle
+        ? `<div class="rp-row"><span>Каждые</span><span class="rp-step"><button type="button" data-every="-1">−</button><b>${st.every}</b><button type="button" data-every="1">+</button> ${esc(lpEveryText(st.every))}</span></div>`
+        : `<div class="rp-row"><span>Дни</span><span class="rp-days">${days}</span></div>
+          <div class="rp-row rp-quick"><span></span><span><button type="button" data-preset="12345">будни</button><button type="button" data-preset="67">выходные</button><button type="button" data-preset="1234567">все</button></span></div>`}
+      <label class="rp-row"><span>Начало</span><span><input type="date" data-in="start" value="${esc(st.start)}"></span></label>
+      <div class="rp-row"><span>Срок</span><span class="tm-endin"><input type="date" data-in="end" value="${esc(st.end)}" aria-label="Срок"><button type="button" class="rp-x" data-noend title="Без срока">✕</button></span></div>
+      <div class="hs-hint">${st.end ? "" : "Без срока — пока не закончите сами."}</div>
+      <div class="tm-err"></div>
+      <div class="tm-act"><span></span><button type="button" class="tm-save" data-save>Сохранить</button></div>`;
+    keepIn(box);
+  };
+  draw();
+  hsPop(box, row);
+  const save = () => {
+    const r = hsDaysBody(hb, st);
+    if (r.error) return void (box.querySelector(".tm-err").textContent = r.error);
+    hsSave(p, r.body, box, () => `«${p.title}»: ${r.text} ✓`);
+  };
+  box.addEventListener("input", (ev) => {
+    const k = ev.target.dataset.in;
+    if (k) st[k] = ev.target.value;
+    box.querySelector(".tm-err").textContent = "";
+  });
+  box.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (!b || b.disabled) return;
+    const d = b.dataset;
+    if ("x" in d) return closePlanMenu();
+    if ("save" in d) return save();
+    if (d.mode) st.cycle = d.mode === "cycle";
+    if (d.every) st.every = Math.max(2, Math.min(30, st.every + Number(d.every)));
+    if (d.day) {
+      const has = st.days.includes(d.day);
+      if (!(has && st.days.length === 1)) st.days = [...(has ? st.days.replace(d.day, "") : st.days + d.day)].sort().join("");
+    }
+    if (d.preset) st.days = d.preset;
+    if ("noend" in d) st.end = "";
+    popTone(1, { vol: 0.06, soft: true });
+    draw();
+  });
+  box.addEventListener("keydown", (ev) => { if (ev.key === "Enter") save(); });
+}

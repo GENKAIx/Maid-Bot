@@ -1924,9 +1924,47 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-dot-c.done { fill: #199e70; }
 .lp-dot-c.miss { fill: rgba(255, 255, 255, .06); stroke: rgba(255, 255, 255, .22); }
 .lp-dot-c.rest { fill: rgba(255, 255, 255, .22); }
+.lp-dot-c.skip { fill: url(#lpHatch); stroke: rgba(255, 255, 255, .22); }
+.lp-hatch-bg { fill: rgba(255, 255, 255, .05); }
+.lp-hatch { stroke: rgba(255, 255, 255, .34); stroke-width: 1.4; }
+.lp-dot-c.part { fill: rgba(255, 255, 255, .06); stroke: rgba(255, 255, 255, .22); }
+.lp-dot-part { fill: none; stroke: #199e70; stroke-width: 3; pointer-events: none; }
+.lp-dot-c.todo { fill: transparent; stroke: rgba(255, 255, 255, .32); }
 .lp-dot-c.today { stroke: var(--text); stroke-width: 1.5; }
 .lp-dot-c.flash { animation: lpFlash .5s cubic-bezier(.3, 1.4, .5, 1) .45s both; }
 @keyframes lpFlash { from { transform: scale(.6); fill: rgba(255, 255, 255, .06); } 60% { transform: scale(1.15); } }
+/* Привычка, открытая щелчком (habitside.js, leftpanel.js lpHabitHtml): ряд «Сегодня», строки «Напоминания» и «Дни и срок».
+   Не помещается в высоту карточки — прокручивается внутри, а не обрезается. Главная кнопка — тёмный вариант акцента (ревью Д-09). */
+.lp-page.hab { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.lp-page.hab .lp-graph { flex: none; }
+.lp-today { display: flex; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); flex: none; }
+.lp-b { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 30px; padding: 0 10px; border: 0;
+  border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: background .15s; }
+.lp-b:hover:not(:disabled) { background: rgba(255, 255, 255, .14); }
+.lp-b.main { background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: #fff; }
+.lp-b.main:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 64%, #1d1830); }
+.lp-b:disabled { opacity: .45; cursor: default; }
+.lp-b:focus-visible, .lp-hrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lp-b svg, .lp-tstate svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lp-tstate { flex: 1; display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.lp-tstate + .lp-b { flex: none; }
+.lp-tstate.done { color: var(--accent-2); }
+.lp-tstep { flex: 1; display: flex; align-items: center; gap: 6px; }
+.lp-tstep .lp-b { flex: none; width: 30px; padding: 0; font-size: 16px; }
+.lp-tstep b { flex: 1; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.lp-tnote { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.lp-hrows { display: grid; flex: none; }
+.lp-hrow { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 2px; border: 0; border-top: 1px solid rgba(255, 255, 255, .06);
+  background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.lp-hrow:first-child { border-top: 0; }
+.lp-hrow:hover { background: rgba(255, 255, 255, .04); }
+.lp-hrow > svg { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.lp-hrow > span { flex: none; font-weight: 600; }
+.lp-hrow > em { flex: 1; min-width: 0; font-style: normal; color: var(--muted); text-align: right; line-height: 1.3; overflow-wrap: anywhere; text-wrap: balance; }
+.lp-hrow > .lp-chev { width: 12px; height: 12px; }
+.hs-hint { font-size: 11.5px; color: #a99fc4; }
+.hs-hint:empty { display: none; }
 .lp-flame { width: 18px; height: 18px; fill: var(--warn); flex: none; }
 .lp-streak { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .lp-streak b { font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }

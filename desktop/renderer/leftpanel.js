@@ -163,7 +163,66 @@ async function lpSummaryFetch(day) {
   }
 }
 
+// --- привычка, открытая щелчком (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html, 07.12.2026) ---
+// Щелчок по названию привычки или по серой строке «не её день» (habitside.js) открывает её здесь «руками»: две недели точками,
+// «Рекорд», «За 30 дней», ряд «Сегодня» (Сделано · Пропустить / Снять отметку / «− 2 из 3 +»), строки «Напоминания» и
+// «Дни и срок» — щелчок открывает окошко рядом (habitside.js). Строки расписания и «N подряд» нет (решение владельца 07.12.2026).
+// Данные — поле habit панели с сервера (panel.ts habitPanel calm). Кнопки — data-hact, их ловит habitside.js.
+const LP_ICON_BELL = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3l1-1ZM6.6 14a1.6 1.6 0 0 0 2.8 0"/></svg>`;
+const LP_ICON_CAL = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11v9h-11zM2.5 7.5h11M5.5 2.5v3M10.5 2.5v3"/></svg>`;
+const LP_ICON_CHEV = `<svg class="lp-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>`;
+const LP_ICON_TICK = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>`;
+const LP_WEEK = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const LP_MON_SHORT = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+/** «12 дек» — день коротко. */
+const lpShortDay = (day) => `${Number(day.slice(8))} ${LP_MON_SHORT[Number(day.slice(5, 7)) - 1]}`;
+/** «через день», «каждые 3 дня», «каждые 5 дней» — как everyText на сервере и сайте. */
+function lpEveryText(n) {
+  if (n === 2) return "через день";
+  const m10 = n % 10, m100 = n % 100;
+  return `каждые ${n} ${m10 === 1 && m100 !== 11 ? "день" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "дня" : "дней"}`;
+}
+/** Строка «Дни и срок»: «Каждый день», «Будни», «Пн, Ср, Пт», «Через день» и « · до 28 дек». */
+function lpSchedText(hb) {
+  const d = hb.days;
+  const days = hb.every > 1 ? lpEveryText(hb.every) : d === "1234567" ? "каждый день" : d === "12345" ? "будни" : d === "67" ? "выходные"
+    : d.split("").map((c) => LP_WEEK[Number(c) - 1]).join(", ");
+  return `${days.charAt(0).toUpperCase()}${days.slice(1)}${hb.end_date ? ` · до ${lpShortDay(hb.end_date)}` : ""}`;
+}
+/** Строка «Напоминания»: своё время, общее из настроек или «выключены». */
+function lpRemindText(hb) {
+  return hb.quiet ? "выключены" : hb.times.length ? hb.times.join(", ") : `${hb.ask} · общее`;
+}
+/** Ряд «Сегодня»: что можно сделать с сегодняшним днём. busy — запрос в пути: кнопки стоят, «Сделано» не показывается раньше ответа. */
+function lpHabitToday(hb, busy) {
+  const dis = busy ? " disabled" : "";
+  if (!hb.due) {
+    const wd = hb.next ? LP_WD[new Date(`${hb.next}T12:00:00Z`).getUTCDay()] : "";
+    return `<div class="lp-today lp-tnote">Сегодня не по расписанию${hb.next ? ` · следующий раз ${wd}, ${lpShortDay(hb.next)}` : ""}</div>`;
+  }
+  const unmark = (text) => `<button type="button" class="lp-b" data-hact="unmark"${dis}>${text}</button>`;
+  if (hb.status === "skipped") return `<div class="lp-today"><span class="lp-tstate">Пропущено</span>${unmark("Снять отметку")}</div>`;
+  if (hb.need > 1) {
+    const step = `<span class="lp-tstep"><button type="button" class="lp-b" data-hact="minus" aria-label="Снять одну отметку"${hb.count && !busy ? "" : " disabled"}>−</button>`
+      + `<b>${hb.count} из ${hb.need}</b><button type="button" class="lp-b" data-hact="plus" aria-label="Отметить ещё раз"${hb.status === "done" || busy ? " disabled" : ""}>+</button></span>`;
+    return `<div class="lp-today">${step}${hb.count ? "" : `<button type="button" class="lp-b" data-hact="skip"${dis}>Пропустить</button>`}</div>`;
+  }
+  if (hb.status === "done") return `<div class="lp-today"><span class="lp-tstate done">${LP_ICON_TICK}Сделано</span>${unmark("Снять отметку")}</div>`;
+  return `<div class="lp-today"><button type="button" class="lp-b main" data-hact="done"${dis}>${LP_ICON_TICK}Сделано</button><button type="button" class="lp-b" data-hact="skip"${dis}>Пропустить</button></div>`;
+}
+function lpHabitHtml(p) {
+  const hb = p.habit;
+  const row = (act, icon, label, value) => `<button type="button" class="lp-hrow" data-hact="${act}" title="${esc(`${label}: ${value}`)}">${icon}<span>${label}</span><em>${esc(value)}</em>${LP_ICON_CHEV}</button>`;
+  return `<div class="lp-period">${esc(lpPeriod(p.period.from, p.period.to))}</div>`
+    + `<div class="lp-graph" role="img" aria-label="${esc(lpChartLabel(p))}">${lpChartSvg(p.chart, { h: 44 })}</div>`
+    + lpNumsHtml(p) + lpHabitToday(hb, Boolean(p.busy))
+    + `<div class="lp-hrows">${row("rem", LP_ICON_BELL, "Напоминания", lpRemindText(hb))}${row("days", LP_ICON_CAL, "Дни и срок", lpSchedText(hb))}</div>`;
+}
+/** Открыта ли сейчас привычка «руками» (щелчком): её id, иначе null. */
+const lpHabitOpenId = () => (lp && !lp.folded && lp.steps.length === 1 && lp.steps[0].habit ? lp.steps[0].habit.id : null);
+
 function lpPageHtml(p, folded) {
+  if (p.habit && !folded) return lpHabitHtml(p);
   if (p.mode === "summary" && p.summary) return lpSummaryHtml(p);
   if (p.mode === "plans") {
     const day = p.plan?.day ?? data?.day;
@@ -203,7 +262,7 @@ function lpDraw(dir = 0) {
   box.setAttribute("aria-label", lp.steps.length > 1 ? `Шаг ${lp.i + 1} из ${lp.steps.length}: ${p.title}` : p.title);
   const old = box.querySelector(".lp-page");
   const page = document.createElement("div");
-  page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}`;
+  page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}${p.habit && !folded ? " hab" : ""}`;
   page.innerHTML = lpPageHtml(p, folded);
   const head = box.querySelector(".lp-head");
   const oldTitle = head?.querySelector(".lp-title")?.textContent;
@@ -302,6 +361,9 @@ function lpChips() {
 function lpOpen(r, { manual = false } = {}) {
   const steps = lpStepsOf(r);
   if (!steps.length || cfg.clock === "off" || napping) return false;
+  // Привычка, открытая щелчком, — ваша: запись словами или ответ её не вытесняет (вопрос 7 ревью 07.12.2026, «открытое руками
+  // остаётся»); она сама перечитается по новым данным (habitside.js).
+  if (!manual && lpHabitOpenId() != null) return false;
   // Итог — только руками, без ящика: свёрнут — кнопка в облачке; развёрнут — открыт «руками» (сам не закрывается).
   if (steps.length === 1 && steps[0].mode === "summary") {
     if (collapsed) return lpSummaryButton(steps[0]), false;
@@ -370,6 +432,7 @@ function lpClose({ auto = false, user = false, quiet = false } = {}) {
   lp = null;
   lpStop();
   lpHover = false;
+  if (planMenu?.classList.contains("hs-pop")) closePlanMenu(); // окошко «Напоминания» / «Дни и срок» уходит с панелью
   const box = lpBox();
   box.classList.add("hidden");
   for (const c of document.querySelectorAll("#bubbleCards .lp-chip-step")) c.classList.remove("lp-now", "lp-next");
@@ -406,9 +469,15 @@ function lpOnFold() {
   if (!lp || lpKeep) return;
   lpClose({ quiet: true });
 }
-/** Из showClock: пока открыт режим, «Планы» не выезжают — в шапке «Планы изменились», щелчок — к ним. */
-function lpBlocksPlans(day) {
+/** Из showClock: пока открыт режим, «Планы» не выезжают — в шапке «Планы изменились», щелчок — к ним. hand — открыли щелчком. */
+function lpBlocksPlans(day, hand = false) {
   if (!lp) return false;
+  // Щёлкнули по задаче, плану, строке «Дальше» — «Планы дня», а открытая руками панель уходит: побеждает последний щелчок
+  // (ревью 07.12.2026, «Кто кого вытесняет слева»).
+  if (hand && lp.manual && !lp.folded) {
+    lpClose({ quiet: true });
+    return false;
+  }
   lp.plansDay = day;
   lpBox().querySelector(".lp-plans")?.classList.remove("hidden");
   return true;

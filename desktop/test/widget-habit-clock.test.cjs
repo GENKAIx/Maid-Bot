@@ -59,8 +59,10 @@ check(/\.w \.list li \.h-tm \{ flex: none; width: 50px;/.test(css), "колон�
 check(/\.w \.list li\.habit\.later \.mark\.off \{ background: var\(--muted\)/.test(css), "кружок не своего дня не серый");
 check(!/at_time/.test(pick(/\nfunction habitTmHtml\([^]*?\n\}/)), "время отметки вернулось (убрано 27.11.2026)");
 
-// Щелчок по привычке не своего дня — та же страница «Привычки», что и у обычной (03.12.2026: «не кидает в полную версию»).
-check(/closest\("li\.habit\.later"\)[^]{0,200}laterRow\?\.dataset\.later[^]{0,200}maid\.openSection\(`\/habits\?h=/.test(widget), "строка не своего дня не открывает привычку на сайте");
+// Щелчок по привычке не своего дня — то же, что по названию обычной: с 07.12.2026 её панель слева в виджете (habitside.js,
+// widget-habit-side.test.cjs), раньше — страница «Привычки» на сайте.
+const side = require("fs").readFileSync(require("path").join(__dirname, "../renderer/habitside.js"), "utf8");
+check(/closest\("li\.habit\.later"\)[^]{0,200}later\?\.dataset\.later[^]{0,200}hsOpen\(id\)/.test(side), "строка не своего дня не открывает привычку слева");
 
 // «Изменить…» в меню привычки — окно на сайте (решение 61); main пропускает «&edit=1».
 check(/item\("edit", "⚙ Изменить…/.test(widget) && /act === "edit"\) return maid\.openSection\(`\/habits\?h=\$\{h\.id\}&edit=1`\)/.test(widget), "нет «Изменить…» в меню привычки");

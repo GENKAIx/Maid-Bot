@@ -125,7 +125,8 @@ check(/\$\("#planClock"\), \$\("#modePanel"\)/.test(widget), "панель — �
 check((widget.match(/lpOpen\(r\)/g) ?? []).length === 2, "ответ чата и быстрой записи открывают панель");
 check(/hideClock\(\);[^\n]*\n  lpOnFold\(\);/.test(widget), "свернули/развернули сами — панель уходит");
 check(/lpClose\(\{ quiet: true \}\); \/\/ отменили запись/.test(widget), "отменили запись — график уходит");
-check(/if \(lpBlocksPlans\(day\)\) return;/.test(clock), "пока открыт режим, «Планы» не выезжают");
+check(/if \(lpBlocksPlans\(day, hand\)\) return;/.test(clock), "пока открыт режим, «Планы» не выезжают");
+check(/showClock\(day, \{ hand: true \}\)/.test(clock) && /if \(hand && lp\.manual && !lp\.folded\) \{\s*lpClose\(\{ quiet: true \}\);\s*return false;/.test(panel), "щелчок по задаче или плану: открытая руками панель уступает «Планам»");
 check(/const mode = \$\("#modePanel"\);/.test(clock) && /--drawer/.test(clock), "ящик режима поднимает карточку, как «Планы»");
 // Решено 30.11: развернули щелчком по ящику — ✕ (у «Планов» — их уход) сворачивает обратно; настройка «свёрнут» не меняется.
 check(/lpFoldBack = true;\n  if \(day\) showClock\(day, \{ open: true \}\);/.test(widget) && /autoOpened = true; \/\/ свёрнутость в настройках не меняется/.test(widget), "ящик «Планов»: разворот с «Планами» и возврат");

@@ -116,17 +116,27 @@ function lpLineSvg(ch, { w = 254, h = 104, mini = false } = {}) {
 }
 
 // Точки привычки: две недели, v = 1 — сделано, 0 — нет, null — не по расписанию; сегодняшняя вспыхивает, если её только что отметили.
+// Не сделанная (v 0) — по k (server/src/panel.ts PanelPoint): skip — пропуск серой штриховкой (решение 13, красного нет),
+// part — «2 из 3»: дуга доли p по кругу, today — сегодня, ещё не отмечено (пустой круг, подпись не «нет»).
+const LP_DOT_TIP = { skip: "пропуск", today: "ещё не отмечено" };
 function lpDotsSvg(ch, { w = 254, h = 40, mini = false } = {}) {
   const n = ch.points.length;
   const step = w / n;
   const r = Math.min(mini ? 6 : 8, step / 2 - 2);
   const out = [`<svg class="lp-chart lp-dots${mini ? " lp-mini" : ""}" viewBox="0 0 ${w} ${h}" role="img">`];
+  if (ch.points.some((p) => p.k === "skip")) {
+    out.push(`<defs><pattern id="lpHatch" width="3.5" height="3.5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3.5" height="3.5" class="lp-hatch-bg"/><line x1="0" y1="0" x2="0" y2="3.5" class="lp-hatch"/></pattern></defs>`);
+  }
   ch.points.forEach((p, i) => {
     const cx = i * step + step / 2;
     const cy = mini ? h / 2 : h / 2 - 4;
     const today = p.day === ch.today;
-    const cls = p.v == null ? "rest" : p.v ? "done" : "miss";
-    out.push(`<circle class="lp-dot-c ${cls}${today ? " today" : ""}${today && p.v && ch.todayFrom != null ? " flash" : ""}" cx="${cx}" cy="${cy}" r="${p.v == null ? r / 3 : r}"><title>${esc(lpDayName(p.day))}: ${p.v == null ? "не по расписанию" : p.v ? "сделано" : "нет"}</title></circle>`);
+    const k = p.v === 0 && (p.k === "skip" || p.k === "part" || p.k === "today") ? p.k : "";
+    const cls = p.v == null ? "rest" : p.v ? "done" : k === "today" ? "todo" : k || "miss";
+    const tip = p.v == null ? "не по расписанию" : p.v ? "сделано" : k === "part" ? `отмечено ${Math.round((p.p ?? 0) * 100)} %` : LP_DOT_TIP[k] ?? "нет";
+    out.push(`<circle class="lp-dot-c ${cls}${today ? " today" : ""}${today && p.v && ch.todayFrom != null ? " flash" : ""}" cx="${cx}" cy="${cy}" r="${p.v == null ? r / 3 : r}"><title>${esc(lpDayName(p.day))}: ${tip}</title></circle>`);
+    // Доля «2 из 3» — дуга по кругу от верха по часовой (pathLength 1: длина дуги = доля).
+    if (k === "part") out.push(`<circle class="lp-dot-part" cx="${cx}" cy="${cy}" r="${(r - 1.5).toFixed(2)}" pathLength="1" stroke-dasharray="${Math.max(0, Math.min(1, p.p ?? 0)).toFixed(3)} 1" transform="rotate(-90 ${cx} ${cy})"/>`);
     if (!mini && (i % 7 === 0 || today)) out.push(`<text class="lp-wd${today ? " today" : ""}" x="${cx}" y="${h - 1}" text-anchor="middle">${today ? "сег" : lpWeekday(p.day)}</text>`);
   });
   out.push("</svg>");

@@ -173,6 +173,7 @@ export const FEATURES: FeatureDef[] = [
   common("habit.unmark", "Снять отметку привычки", "POST /api/habits/:id/unmark"),
   common("habit.edit", "Правка привычки мышью", "POST /api/habits/:id"),
   common("habit.stats", "Статистика привычки", "GET /api/habits/:id/stats"),
+  common("habit.panel", "Привычка в левой панели виджета", "GET /api/habits/:id/panel"),
   common("task.add", "Задача вручную", "POST /api/tasks"),
   common("task.edit", "Правка задачи мышью", "POST /api/tasks/:id"),
   common("task.plan", "Задачу — в план", "POST /api/tasks/:id/plan"),

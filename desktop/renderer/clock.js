@@ -727,11 +727,12 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
   });
 }
 
-function showClock(day, { fresh = [], gone = [], open = false } = {}) {
+function showClock(day, { fresh = [], gone = [], open = false, hand = false } = {}) {
   // Свёрнутый виджет — панель выдвигается из-под карточки, только когда запись легла на день или ушла с него (watchPlans).
   if (cfg.clock === "off" || (collapsed && !fresh.length && !gone.some(loudGone) && !open) || !data) return;
   // Открыт режим левой панели (leftpanel.js) — «Планы» не перебивают его: в шапке «Планы изменились», выедут после закрытия.
-  if (lpBlocksPlans(day)) return;
+  // Открыли щелчком (hand, togglePlansOn) — панель, открытая руками, уступает «Планам».
+  if (lpBlocksPlans(day, hand)) return;
   const box = $("#planClock");
   box.title = collapsed ? "Щелчок — развернуть панель" : "Планы дня · щелчок — спрятать";
   clockDay = day;
@@ -1716,7 +1717,7 @@ function togglePlansOn(day, spot, byHand = false) {
   const n = data ? daysFrom(data.day, day) : 0;
   if (n < stripFrom || n > stripFrom + DAYS_AHEAD) stripFrom = Math.floor(n / (DAYS_AHEAD + 1)) * (DAYS_AHEAD + 1);
   if (byHand) maid.track?.("widget.clock");
-  showClock(day);
+  showClock(day, { hand: true });
   loadFar();
   if (spot) setTimeout(() => spotCard(spot), 220); // после того как панель раскрылась — иначе вспышку не успеть заметить
 }
@@ -2611,4 +2612,10 @@ document.addEventListener("pointerdown", (ev) => {
   if (!planMenu || ev.target.closest(".pl-menu")) return;
   closePlanMenu();
 }, true);
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closePlanMenu(); });
+// Esc при открытом меню или окошке закрывает только его: панель слева (leftpanel.js) закроет второе нажатие (ревью 07.12.2026).
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  const had = Boolean(planMenu);
+  closePlanMenu();
+  if (had && lp && !lp.folded) ev.stopImmediatePropagation();
+});

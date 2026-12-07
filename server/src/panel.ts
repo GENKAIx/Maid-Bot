@@ -1,5 +1,5 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
-import { habitMonth, habitStats } from "./habits.ts";
+import { dayCount, dueOn, everyOf, habitMonth, habitStats, markClosed, perDayOf, timesOf } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
 import { NIGHT_START, nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
 import { addDays, dayKey } from "./time.ts";
@@ -12,8 +12,19 @@ import { addDays, dayKey } from "./time.ts";
 
 /** Формат числа на клиенте: hm — минуты «7 ч 20 мин», int — целое с пробелами, rub — «2 288 ₽», kg — «71,8 кг», x10 — «7/10», dec — «1,5 л». */
 export type PanelFmt = "hm" | "int" | "rub" | "kg" | "x10" | "dec";
-/** a, b — ночь сна (только «полосы ночей»): отбой и подъём в часах от 18:00 накануне (0..24). Нет — времени в записи нет. */
-export interface PanelPoint { day: string; v: number | null; a?: number; b?: number }
+/** a, b — ночь сна (только «полосы ночей»): отбой и подъём в часах от 18:00 накануне (0..24). Нет — времени в записи нет.
+ *  k, p — точка привычки, не сделанная (v 0): skip — пропуск (серая штриховка, решение 13), part — отмечено не всё (p — доля
+ *  0..1), today — сегодня, ещё не отмечено (не «нет»). Нет k — день прошёл без отметки. */
+export interface PanelPoint { day: string; v: number | null; a?: number; b?: number; k?: "skip" | "part" | "today"; p?: number }
+/** Привычка, открытая щелчком в виджете (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html): всё, что
+ *  нужно ряду «Сегодня» и строкам «Напоминания», «Дни и срок». due — сегодня её день; next — ближайший её день после
+ *  сегодня (null — в ближайшие 60 дней нет); status, count, need — сегодняшняя отметка (как в /api/today); days, every,
+ *  start_date, end_date, times, quiet — расписание и напоминания (как в окне «Изменить привычку»); ask — общее время вопросов
+ *  из настроек (у привычки без своего времени). */
+export interface PanelHabit {
+  id: number; due: boolean; next: string | null; status: "done" | "skipped" | null; count: number; need: number;
+  days: string; every: number; start_date: string; end_date: string | null; times: string[]; quiet: boolean; ask: string;
+}
 export interface PanelChart {
   /** bars — столбики по дням, line — линия (вес), dots — точки привычки (v: 1 сделано, 0 нет, null — не по расписанию),
    *  nights — полосы ночей сна от отбоя до подъёма на оси времени (решение владельца 01.12.2026). */
@@ -65,6 +76,8 @@ export interface Panel {
   sleepAsk?: { day: string; bed: string; wake: string; note: string };
   /** Итог (режим summary): строки за день, календарную неделю и месяц; tab — какая вкладка открыта сначала. */
   summary?: { tab: SummaryTab; day: SummaryView; week: SummaryView; month: SummaryView };
+  /** Привычка, открытая щелчком (habitPanel calm): спокойный вид без серии, ряд «Сегодня», напоминания и расписание. */
+  habit?: PanelHabit;
 }
 
 export type SummaryTab = "day" | "week" | "month";
@@ -243,27 +256,47 @@ export async function moneyPanel(s: Store, u: User, today: string, fresh: number
   };
 }
 
-/** Привычка отмечена: серия (было → стало), две недели точками, «N из M за 30 дней». */
-export async function habitPanel(s: Store, u: User, habitId: number, today: string): Promise<Panel | null> {
+/** Привычка отмечена: серия (было → стало), две недели точками, «N из M за 30 дней».
+ *  calm — открыли щелчком в виджете (GET /api/habits/:id/panel): ничего не «бежит» и не вспыхивает, серии нет (решение владельца
+ *  07.12.2026: в такой панели ни строки расписания, ни «N подряд»), зато поле habit — ряд «Сегодня», напоминания, расписание. */
+export async function habitPanel(s: Store, u: User, habitId: number, today: string, { calm = false } = {}): Promise<Panel | null> {
   const h = await s.habit(habitId);
   if (!h || h.user_id !== u.id) return null;
   const st = await habitStats(s, u, h, today);
-  const cells = new Map(st.year.map((c) => [c.day, c.s] as const));
+  const cells = new Map(st.year.map((c) => [c.day, c] as const));
   const from = addDays(today, -13);
-  const points = daysOf(today, 14).map((day) => {
+  const points = daysOf(today, 14).map((day): PanelPoint => {
     const c = cells.get(day);
-    return { day, v: c === "done" ? 1 : c === "rest" || c === "off" || c === "wait" ? null : 0 };
+    const s = c?.s;
+    if (s === "done") return { day, v: 1 };
+    if (!c || s === "rest" || s === "off" || s === "wait") return { day, v: null };
+    if (c.k === "skip") return { day, v: 0, k: "skip" };
+    if (c.k === "part") return { day, v: 0, k: "part", p: c.p ?? 0 };
+    return s === "today" ? { day, v: 0, k: "today" } : { day, v: 0 };
   });
-  const doneToday = cells.get(today) === "done";
-  return {
+  const doneToday = cells.get(today)?.s === "done";
+  const base: Panel = {
     mode: "habit", open: "self", key: `habit:${h.id}`, title: h.title, period: { from, to: today },
-    chart: { type: "dots", fmt: "int", points, today, todayFrom: doneToday ? 0 : null, better: "up" },
-    streak: { from: doneToday ? Math.max(0, st.streak - 1) : st.streak, to: st.streak, best: st.best },
+    chart: { type: "dots", fmt: "int", points, today, todayFrom: doneToday && !calm ? 0 : null, better: "up" },
     numbers: [
       { label: "Рекорд", v: st.best, fmt: "int" },
       { label: "За 30 дней", v: st.rate30.done, of: st.rate30.planned, fmt: "int" },
     ],
     full: { href: `/habits?h=${h.id}`, label: "Привычка на сайте" }, compact: { hold_ms: HOLD },
+  };
+  if (!calm) return { ...base, streak: { from: doneToday ? Math.max(0, st.streak - 1) : st.streak, to: st.streak, best: st.best } };
+  const need = perDayOf(h);
+  const mark = (await s.marksOf(u.id, today, today)).find((m) => m.habit_id === h.id);
+  const live = { ...h, status: "active" };
+  let next: string | null = null;
+  for (let i = 1; i <= 60 && !next; i++) if (dueOn(live, addDays(today, i))) next = addDays(today, i);
+  return {
+    ...base,
+    habit: {
+      id: h.id, due: dueOn(live, today), next, status: markClosed(mark) ? (mark!.status as "done" | "skipped") : null,
+      count: dayCount(mark, need), need, days: h.days, every: everyOf(h), start_date: h.start_date, end_date: h.end_date,
+      times: timesOf(h), quiet: Boolean(h.quiet), ask: u.habit_first,
+    },
   };
 }
 

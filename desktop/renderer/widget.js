@@ -564,12 +564,7 @@ $("#body").addEventListener("click", async (e) => {
     if (t) taskDayTimer = setTimeout(() => togglePlansOn(t.due_date && t.due_date > data.day ? t.due_date : data.day, `[data-task="${t.id}"]`), 280);
     return;
   }
-  // Название привычки — страница «Привычки» в главном окне: статистика этой привычки раскрыта, строка подсвечена (Habits.tsx, ?h=).
-  const habitName = !tick ? e.target.closest("li.habit:not(.leaving):not(.undo-row) .t") : null;
-  // Привычка не своего дня (серая, внизу): кнопки у неё нет — вся строка открывает её на «Привычках» (03.12.2026).
-  const laterRow = !tick ? e.target.closest("li.habit.later") : null;
-  const habitOpen = laterRow?.dataset.later ?? habitName?.closest("li").querySelector("[data-habit]")?.dataset.habit;
-  if (habitOpen) return maid.openSection(`/habits?h=${Number(habitOpen)}`);
+  // Название привычки и серая строка «не её день» — левая панель привычки (habitside.js, свой обработчик щелчка; 07.12.2026).
   const id = e.target.dataset?.done;
   const habit = e.target.dataset?.habit;
   let xpBack = null; // отметка не прошла — вернуть опыт в шапке, как было

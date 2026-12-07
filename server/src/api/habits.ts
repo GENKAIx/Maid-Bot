@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { HabitRow } from "../db.ts";
-import { dayCount, everyOf, finishedHabits, finishPatch, habitBefore, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch } from "../habits.ts";
+import { dayCount, everyOf, finishedHabits, finishPatch, habitBefore, habitFinished, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch } from "../habits.ts";
+import { habitPanel } from "../panel.ts";
 import { snoozeDayRefusal, snoozeOptions } from "../scheduler.ts";
 import { daysBetween, isDayKey, isTime } from "../time.ts";
 import { HttpError, readJson, parseBody, Day } from "./http.ts";
@@ -12,6 +13,12 @@ import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
   const { store, pipeline } = c;
+  /** Старая кнопка (каталог 01): день уже не такой, каким его видел человек, — 409 с текстом, отметка не переписывается. */
+  async function checkSeen(h: HabitRow, day: string, seen: z.infer<typeof Seen>) {
+    const now = (await store.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id);
+    const status = markClosed(now) ? now!.status : null;
+    if (status !== seen.status || dayCount(now, perDayOf(h)) !== seen.count) throw new HttpError(409, SEEN_TEXT);
+  }
   // Привычки: сетка месяца и отметка.
   // Сетка — месяц (month=YYYY-MM) или дни from..to (выбор «3 месяца · Год · Всё» на сайте): from=all — с начала самой ранней
   // идущей привычки (habits.ts rangeStart). Промежуток не длиннее RANGE_MAX_DAYS; month тогда — месяц to.
@@ -45,17 +52,28 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (!h || h.user_id !== u.id || gone(h)) throw new HttpError(404, "нет привычки");
     return habitStats(store, u, h, today);
   }
+  // Привычка, открытая щелчком в левой панели виджета (вариант В ревью 07.12.2026): спокойный вид habitPanel(calm) с рядом
+  // «Сегодня», напоминаниями и расписанием. Чужая, стёртая, в корзине и завершённая — 404: в виджете её нет, панель закрывается.
+  const panelAt = p.match(/^\/api\/habits\/(\d+)\/panel$/);
+  if (m === "GET" && panelAt) {
+    const h = await store.habit(Number(panelAt[1]));
+    if (!h || h.user_id !== u.id || h.status !== "active" || habitFinished(h, today)) throw new HttpError(404, "нет привычки");
+    return { panel: await habitPanel(store, u, h.id, today, { calm: true }) };
+  }
   const mark = p.match(/^\/api\/habits\/(\d+)\/mark$/);
   if (m === "POST" && mark) {
     // later — прежнее «Ещё нет» (виджеты до второго шага «Позже»): отметки нет, вопрос придёт снова (pipeline.habitLater).
     // step (шаг 42): 1 — ещё одна отметка, -1 — снять последнюю (или пропуск); вместо status. У ×N и status done — одна отметка.
+    // seen — что человек видел у дня, когда нажал (кнопки панели привычки в виджете): отметили в другом месте — 409, ничего не пишем.
     const b = parseBody(z.object({
       status: z.enum(["done", "skipped", "later"]).default("done"), day: Day.optional(), step: z.union([z.literal(1), z.literal(-1)]).optional(),
+      seen: Seen.optional(),
     }), await readJson(req));
     // Удалённую, завершённую (день после конца) и день до начала не отметить — сайту ошибка 409 с текстом (markRefusal), и «Ещё нет» тоже.
     const h = await store.habit(Number(mark[1]));
     const refused = h && h.user_id === u.id ? markRefusal(h, b.day ?? today) : null;
     if (refused) throw new HttpError(409, refused);
+    if (h && h.user_id === u.id && b.seen) await checkSeen(h, b.day ?? today, b.seen);
     if (b.step === undefined && b.status === "later") return { text: await pipeline.habitLater(u, Number(mark[1]), b.day ?? today) };
     const text = await pipeline.markHabit(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"), "web");
     // Что теперь у дня: count из need, status — закрыт ли день (null — не отмечен или отмечено не всё).
@@ -95,12 +113,13 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // Снять отметку дня («Сегодня» на сайте: галочку поставили по ошибке). Отменяется («↩ Отменить» вернёт отметку).
   const unmark = p.match(/^\/api\/habits\/(\d+)\/unmark$/);
   if (m === "POST" && unmark) {
-    const b = parseBody(z.object({ day: Day.optional() }), await readJson(req));
+    const b = parseBody(z.object({ day: Day.optional(), seen: Seen.optional() }), await readJson(req));
     const h = await store.habit(Number(unmark[1]));
     if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
     // Удалённую (и в корзине) не править: снятая отметка у неё — как отметка (markRefusal).
     if (h.status !== "active") throw new HttpError(409, markRefusal(h, b.day ?? today)!);
     const day = b.day ?? today;
+    if (b.seen) await checkSeen(h, day, b.seen);
     const was = (await store.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id);
     if (!was) return { undo: null };
     const undo = await pipeline.manual(u, `↩ ${h.title}: отметка снята`, async (log) => {
@@ -181,6 +200,10 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   }
   return NEXT;
 }
+
+/** Что человек видел у дня привычки, когда нажал: закрыт ли день (done, skipped или null) и сколько отметок. */
+const Seen = z.object({ status: z.enum(["done", "skipped"]).nullable(), count: z.number().int().min(0).max(12) });
+const SEEN_TEXT = "Эту привычку уже поменяли в другом месте — показываю, как сейчас.";
 
 /** Привычки больше нет: стёрта навсегда (purged) или отменено создание (deleted). Удалённая (stopped) — в корзине, её можно вернуть. */
 const gone = (h: HabitRow) => h.status === "purged" || h.status === "deleted";

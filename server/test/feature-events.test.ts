@@ -42,6 +42,7 @@ test("белый список: имена уникальны, у серверн�
   assert.equal(featureOfApi("POST", "/api/habits/12/mark"), "habit.mark");
   assert.equal(featureOfApi("POST", "/api/habits/12"), "habit.edit");
   assert.equal(featureOfApi("GET", "/api/habits/12/stats"), "habit.stats");
+  assert.equal(featureOfApi("GET", "/api/habits/12/panel"), "habit.panel");
   assert.equal(featureOfApi("POST", "/api/tasks"), "task.add");
   assert.equal(featureOfApi("POST", "/api/events/usage"), null, "сами счётчики — не фича");
   assert.equal(featureOfApi("GET", "/api/tasks"), null, "чтение экрана — не фича");

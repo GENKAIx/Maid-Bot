@@ -319,6 +319,7 @@ export const REGISTRY: Registry = {
       {"id":"habit.unmark","title":"Снять отметку привычки","group":"common","by":"server"},
       {"id":"habit.edit","title":"Правка привычки мышью","group":"common","by":"server"},
       {"id":"habit.stats","title":"Статистика привычки","group":"common","by":"server"},
+      {"id":"habit.panel","title":"Привычка в левой панели виджета","group":"common","by":"server"},
       {"id":"task.add","title":"Задача вручную","group":"common","by":"server"},
       {"id":"task.edit","title":"Правка задачи мышью","group":"common","by":"server"},
       {"id":"task.plan","title":"Задачу — в план","group":"common","by":"server"},
