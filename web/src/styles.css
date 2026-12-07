@@ -238,6 +238,8 @@ button.link.forever:hover { color: var(--bad-ink); text-decoration: none; }
 .chip.accent { background: var(--accent-soft); color: var(--accent-ink); }
 .chip.good { background: var(--good-bg); color: var(--good-ink); }
 .chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
+/* «отменено: …» у «Итога» дневника (решение 84): названия бывают длинными — переносится, а не вылезает из узкой колонки. */
+.chip.gone { white-space: normal; overflow-wrap: anywhere; }
 .chip.fire { background: var(--fire-bg); color: var(--fire-ink); }
 .activity { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
 

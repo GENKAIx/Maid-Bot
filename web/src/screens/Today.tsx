@@ -72,7 +72,7 @@ export function Today({ version, onChanged }: { version: number; onChanged: () =
                 {sections.map((s) => (
                   <div key={s} className="diary-section">
                     <b>{SECTIONS[s] ?? s}</b>
-                    <ul>{bySection.get(s)!.map((r) => <li key={r.id}>{r.text}</li>)}</ul>
+                    <ul>{bySection.get(s)!.map((r) => <li key={r.id}>{r.text}{r.gone && r.gone.length > 0 && <> <Chip tone="gone">отменено: {r.gone.join(", ")}</Chip></>}</li>)}</ul>
                   </div>
                 ))}
               </div>

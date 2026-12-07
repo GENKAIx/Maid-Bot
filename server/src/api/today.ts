@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sendBody } from "../compress.ts";
 import type { HabitRow, Store, User } from "../db.ts";
+import { settleDiary } from "../diaryfate.ts";
 import { habitsDue, habitsLater, habitsOfDay, perDayOf, seenOf } from "../habits.ts";
 import { noteCounts } from "../notes.ts";
 import { upcomingDates } from "../report.ts";
@@ -21,7 +22,8 @@ export async function dayJson(store: Store, u: User, day: string, rows?: HabitRo
   return {
     day,
     events: await store.eventsBetween(u.id, day, day),
-    diary: await store.diaryOf(u.id, day),
+    // Итог и теги сообщения, из которого всё удалили, не показываются; удалили не всё — у итога gone (решение 84, diaryfate.ts).
+    diary: await settleDiary(store, u.id, await store.diaryOf(u.id, day)),
     habits: (await habitsOfDay(store, u, day, undefined, rows)).map((d) => ({
       id: d.habit.id, title: d.habit.title, times: d.times, status: d.status, streak: d.streak, done: d.doneDays, planned: d.plannedDays,
       start: d.habit.start_date, end: d.habit.end_date, course: d.course, yesterday: d.yesterday, quiet: d.habit.quiet ?? 0,

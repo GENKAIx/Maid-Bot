@@ -61,6 +61,8 @@ export interface DiaryRow {
   topic: string;
   text: string;
   created_at: string;
+  /** Только у «Итога»: что из записей этого сообщения потом удалили (решение 84) — тихий чип «отменено: …». */
+  gone?: string[];
 }
 export interface HabitToday {
   id: number;

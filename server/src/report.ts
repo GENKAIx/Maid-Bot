@@ -1,4 +1,5 @@
 import type { ActivityRow, DateRow, DiaryRow, EventRow, MetricRow, MoneyRow, Store, TaskRow, User } from "./db.ts";
+import { settleDiary } from "./diaryfate.ts";
 import { esc } from "./format.ts";
 import { habitLine, habitsOfDay } from "./habits.ts";
 import { HEALTH_TOPICS, SECTIONS, TRACKER_SECTIONS, type Section } from "./parse.ts";
@@ -140,7 +141,7 @@ export async function todayText(store: Store, u: User, today: string): Promise<s
   if (tasks.length) parts.push(`\n<b>Задачи</b>\n${tasks.map((t) => "• " + taskLine(t, today)).join("\n")}`);
   const dates = upcomingDates(await store.activeDates(u.id), today, 7);
   if (dates.length) parts.push(`\n<b>Скоро</b>\n${dates.map((d) => "• " + dateLine(d)).join("\n")}`);
-  const diary = diaryBySection((await store.diaryOf(u.id, today)).filter((r) => r.section !== "summary"));
+  const diary = diaryBySection((await settleDiary(store, u.id, await store.diaryOf(u.id, today))).filter((r) => r.section !== "summary"));
   if (diary.size) {
     parts.push(
       `\n<b>Дневник</b>\n${[...diary].map(([s, l]) => `${sectionName(s)}: ${esc(l.join("; "))}`).join("\n")}`,
@@ -188,9 +189,12 @@ export async function memoryText(store: Store, u: User): Promise<string> {
   return "<b>Что я помню</b>\n" + list.map((m) => `• ${m.subject ? esc(m.subject) + ": " : ""}${esc(m.text)} <code>#${m.id}</code>`).join("\n");
 }
 
+/** Пометка удалённого из сообщения к строке «Итог» для модели (решение 84, diaryfate.ts). */
+export const goneNote = (gone?: string[]) => (gone?.length ? ` (отменено: ${gone.join(", ")})` : "");
+
 /** Дни дневника одним текстом — для ответа на вопрос о прошлом. */
 export async function diaryDigest(store: Store, u: User, from: string, to: string): Promise<string> {
-  const rows = await store.diaryRange(u.id, from, to);
+  const rows = await settleDiary(store, u.id, await store.diaryRange(u.id, from, to));
   const act = await store.activityRange(u.id, from, to);
   const days = new Map<string, string[]>();
   const add = (day: string, line: string) => {
@@ -198,7 +202,8 @@ export async function diaryDigest(store: Store, u: User, from: string, to: strin
     l.push(line);
     days.set(day, l);
   };
-  for (const r of rows) add(r.day_key, `${sectionName(r.section)}${r.topic ? " / " + topicName(r.topic) : ""}: ${r.text}`);
+  // Удалённое из сообщения (решение 84) модели видно: «(отменено: …)», чтобы она не напоминала о нём как о действующем.
+  for (const r of rows) add(r.day_key, `${sectionName(r.section)}${r.topic ? " / " + topicName(r.topic) : ""}: ${r.text}${goneNote(r.gone)}`);
   const metrics = await store.metricsRange(u.id, from, to);
   for (const day of new Set(metrics.map((m) => m.day_key))) add(day, "Показатели: " + metricLine(metrics.filter((m) => m.day_key === day)));
   for (const m of await store.moneyRange(u.id, from, to)) add(m.day_key, "Деньги: " + moneyLine(m));

@@ -324,6 +324,7 @@ export function Diary({ day, version, onChanged }: { day?: string; version: numb
                               <span className="grow">
                                 {r.section === "health" && r.topic && <Chip tone="accent">{HEALTH_TOPICS[r.topic] ?? r.topic}</Chip>}
                                 {r.text}
+                                {r.gone && r.gone.length > 0 && <> <Chip tone="gone">отменено: {r.gone.join(", ")}</Chip></>}
                               </span>
                               <button type="button" className="ghost tiny entry-del" onClick={() => void remove(r)} title="Удалить" aria-label={`Удалить запись: ${shortText(r.text, 40)}`}><Icon name="close" size={14} /></button>
                             </li>

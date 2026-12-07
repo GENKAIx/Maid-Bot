@@ -1966,6 +1966,94 @@ export class Store {
   async updateDiary(id: number, patch: Partial<Pick<DiaryRow, "text" | "section" | "topic" | "day_key">>) {
     await this.patchRow("diary", id, patch, ["text", "section", "topic", "day_key"]);
   }
+  /** Сообщения, из записей которых что-то удалили (решение 84, diaryfate.ts): номер сообщения → названия удалённого
+   *  (задачи deleted/cancelled/purged, планы deleted/purged и cancelled — кроме отменённого первого занятия серии, у которого
+   *  повтор остался: серия идёт дальше; заметки и даты deleted/purged, привычки stopped/deleted/purged, деньги deleted) и осталось
+   *  ли от сообщения что-то ещё: живая запись (не удалённая; задача, ставшая планом, и план, ставший задачей, не в счёт), запись
+   *  дневника другого раздела, число, или правка/отметка чужой записи этим сообщением (журнал, не отменённая; «помнить» — memory,
+   *  traits — не в счёт; правка своей же записи, в том числе своей строки дневника, — тоже). Удалённое, у которого от того же
+   *  сообщения есть живой «близнец» с тем же названием (план стал задачей и «↩ Вернуть», копия задачи, план стал привычкой), —
+   *  не удалённое. Сообщение, у которого после этого не осталось удалённого, в ответ не попадает.
+   *  ids — только эти сообщения; без ids — все сообщения человека с удалённым. */
+  async messageFates(userId: number, ids?: number[]): Promise<Map<number, { gone: string[]; alive: boolean }>> {
+    const out = new Map<number, { gone: string[]; alive: boolean }>();
+    if (ids && !ids.length) return out;
+    // Условие «удалено» по таблицам. Отменённое первое занятие серии с повтором — не удаление (так же его не стирает wipeOldTrash).
+    const KILLED: Record<string, string> = {
+      tasks: "status IN ('deleted', 'cancelled', 'purged')",
+      events: "(status IN ('deleted', 'purged') OR (status = 'cancelled' AND COALESCE(repeat, '') = ''))",
+      notes: "status IN ('deleted', 'purged')", dates: "status IN ('deleted', 'purged')", habits: "status IN ('stopped', 'deleted', 'purged')",
+    };
+    const NEUTRAL: Record<string, string> = { tasks: " AND status <> 'planned'", events: " AND status <> 'tasked'" };
+    const chunks = ids ? Array.from({ length: Math.ceil(ids.length / 400) }, (_, i) => ids.slice(i * 400, i * 400 + 400)) : [null];
+    const dead = new Map<number, { title: string; key: string }[]>();
+    for (const part of chunks) {
+      const inList = part ? ` AND message_id IN (${part.map(() => "?").join(", ")})` : "";
+      const args = part ?? [];
+      const push = (m: number, title: string, key: string) => {
+        const list = dead.get(m) ?? (dead.set(m, []), dead.get(m)!);
+        list.push({ title: (title ?? "").trim() || "стёрто", key });
+      };
+      for (const [tbl, cond] of Object.entries(KILLED)) {
+        for (const r of await this.all<{ message_id: number; id: number; title: string }>(
+          `SELECT message_id, id, title FROM ${tbl} WHERE user_id = ? AND message_id IS NOT NULL AND ${cond}${inList} ORDER BY id`, userId, ...args,
+        )) push(Number(r.message_id), r.title, `${tbl}:${Number(r.id)}`);
+      }
+      for (const r of await this.all<{ message_id: number; id: number; note: string; category: string }>(
+        `SELECT message_id, id, note, category FROM money WHERE user_id = ? AND message_id IS NOT NULL AND deleted = 1${inList} ORDER BY id`, userId, ...args,
+      )) push(Number(r.message_id), r.note || r.category, `money:${Number(r.id)}`);
+    }
+    const msgs = [...dead.keys()];
+    for (let i = 0; i < msgs.length; i += 400) {
+      const part = msgs.slice(i, i + 400);
+      const q = part.map(() => "?").join(", ");
+      const alive = new Set<number>();
+      const twins = new Set<string>(); // «сообщение|название» живых записей
+      for (const tbl of Object.keys(KILLED)) {
+        for (const r of await this.all<{ message_id: number; title: string }>(
+          `SELECT message_id, title FROM ${tbl} WHERE user_id = ? AND message_id IN (${q}) AND NOT ${KILLED[tbl]}${NEUTRAL[tbl] ?? ""}`, userId, ...part,
+        )) {
+          alive.add(Number(r.message_id));
+          twins.add(`${Number(r.message_id)}|${(r.title ?? "").trim()}`);
+        }
+      }
+      const live = (rows: { message_id: number }[]) => { for (const r of rows) alive.add(Number(r.message_id)); };
+      live(await this.all(`SELECT DISTINCT message_id FROM money WHERE user_id = ? AND message_id IN (${q}) AND deleted = 0`, userId, ...part));
+      live(await this.all(`SELECT DISTINCT message_id FROM metrics WHERE user_id = ? AND message_id IN (${q}) AND deleted = 0`, userId, ...part));
+      live(await this.all(
+        `SELECT DISTINCT message_id FROM diary WHERE user_id = ? AND message_id IN (${q}) AND deleted = 0 AND section NOT IN ('summary', 'tags')`, userId, ...part,
+      ));
+      // Свои записи сообщения: их правка или удаление этим же сообщением (поправка ответа) — не «сделало что-то ещё».
+      const own = new Set<string>();
+      for (const [m, list] of dead) if (part.includes(m)) for (const d of list) own.add(`${m}|${d.key}`);
+      for (const r of await this.all<{ message_id: number; id: number }>(
+        `SELECT message_id, id FROM diary WHERE user_id = ? AND message_id IN (${q})`, userId, ...part,
+      )) own.add(`${Number(r.message_id)}|diary:${Number(r.id)}`);
+      const acts = await this.all<{ message_id: number; tbl: string; row_id: number }>(
+        `SELECT message_id, tbl, row_id FROM actions WHERE user_id = ? AND message_id IN (${q}) AND undone = 0 AND kind <> 'add' AND tbl NOT IN ('memory', 'traits')`,
+        userId, ...part,
+      );
+      live(acts.filter((a) => !own.has(`${Number(a.message_id)}|${a.tbl}:${Number(a.row_id)}`)));
+      for (const m of part) {
+        const gone: string[] = [];
+        for (const d of dead.get(m)!) if (!twins.has(`${m}|${d.title}`) && !gone.includes(d.title)) gone.push(d.title);
+        if (gone.length) out.set(m, { gone, alive: alive.has(m) });
+      }
+    }
+    return out;
+  }
+  /** Итог и теги сообщений (решение 84): живые строки разделов summary и tags с этими message_id. */
+  async diaryNotesOf(userId: number, messageIds: number[]): Promise<DiaryRow[]> {
+    const rows: DiaryRow[] = [];
+    for (let i = 0; i < messageIds.length; i += 400) {
+      const part = messageIds.slice(i, i + 400);
+      rows.push(...await this.all<DiaryRow>(
+        `SELECT * FROM diary WHERE user_id = ? AND deleted = 0 AND section IN ('summary', 'tags') AND message_id IN (${part.map(() => "?").join(", ")}) ORDER BY id`,
+        userId, ...part,
+      ));
+    }
+    return rows;
+  }
 
   // --- планы ---
   addEvent(e: Omit<EventRow, "id" | "status"> & { status?: string }): Promise<number> {

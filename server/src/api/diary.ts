@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Store, User } from "../db.ts";
+import { settleDayCounts, settleDiary } from "../diaryfate.ts";
 import { HEALTH_TOPICS } from "../parse.ts";
 import { isDayKey, normalizeTime, shortDay } from "../time.ts";
 import { metricPanel } from "../panel.ts";
@@ -18,7 +19,7 @@ export async function searchDiary(store: Store, u: User, q: { section?: string; 
   if (q.topic) rows = rows.filter((r) => r.topic === q.topic);
   const words = (q.text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length) rows = rows.filter((r) => words.every((w) => r.text.toLowerCase().includes(w)));
-  return rows.reverse().slice(0, 500);
+  return (await settleDiary(store, u.id, rows)).reverse().slice(0, 500);
 }
 
 /** День, дни с записями, удаление записи, сон руками и перенос сна. */
@@ -30,7 +31,7 @@ export async function diaryRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (!isDayKey(day)) throw new HttpError(400, "day: YYYY-MM-DD");
     return dayJson(store, u, day);
   }
-  if (m === "GET" && p === "/api/diary/days") return store.diaryDayCounts(u.id);
+  if (m === "GET" && p === "/api/diary/days") return settleDayCounts(store, u.id, await store.diaryDayCounts(u.id));
   const diaryRow = p.match(/^\/api\/diary\/(\d+)$/);
   if (m === "DELETE" && diaryRow) {
     const r = await store.diaryRow(Number(diaryRow[1]));

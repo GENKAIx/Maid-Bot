@@ -409,7 +409,8 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     // Цикл «каждые N дней» — от первого занятия серии: те же дни, что были у плана.
     const t = seriesTemplate(head);
     const row = { title: t.title, days: sch.days, times: "[]", start_date: start, end_date: spec?.until ?? null, per_day: 1, every: sch.every, every_from: sch.every > 1 ? t.from : null };
-    const id = await store.addHabit({ user_id: u.id, ...row, message_id: null });
+    // Сообщение плана переходит к привычке: превращение, а не удаление — «Итог» сообщения в дневнике остаётся без «отменено» (решение 84).
+    const id = await store.addHabit({ user_id: u.id, ...row, message_id: head.message_id });
     // Прошедшие занятия серии остаются как были (история); с сегодняшнего — убираются, повтор снимается.
     let removed = 0;
     for (const x of await store.allEvents(u.id)) {

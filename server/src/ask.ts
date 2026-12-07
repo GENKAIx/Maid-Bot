@@ -1,6 +1,7 @@
 import type { DiaryRow, MetricRow, MoneyRow, Store, User } from "./db.ts";
+import { settleDiary } from "./diaryfate.ts";
 import { SECTIONS, HEALTH_TOPICS } from "./parse.ts";
-import { diaryDigest } from "./report.ts";
+import { diaryDigest, goneNote } from "./report.ts";
 import { addDays, daysBetween, humanDay } from "./time.ts";
 
 // Вопросы по своим записям: «когда болело сердце?», «сколько потратил на еду в октябре?».
@@ -15,7 +16,7 @@ const FOUND_MAX = 60;
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
 
 /** Записи дневника, где встречается хотя бы одно слово (корень). Новые — последними, не больше FOUND_MAX. */
-export function matchDiary(rows: DiaryRow[], words: string[]): DiaryRow[] {
+export function matchDiary<T extends DiaryRow>(rows: T[], words: string[]): T[] {
   const ws = words.map(norm).filter((w) => w.length >= 3);
   if (!ws.length) return [];
   const hit = rows.filter((r) => {
@@ -78,8 +79,8 @@ const fmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString("ru-RU");
 export async function answerData(store: Store, u: User, range: { from: string; to: string }, words: string[]): Promise<string> {
   const parts: string[] = [];
   if (words.length) {
-    const found = matchDiary(await store.diaryRange(u.id, range.from, range.to), words);
-    const lines = found.map((r) => `${r.day_key} ${SECTIONS[r.section as keyof typeof SECTIONS] ?? r.section}${r.topic ? " / " + (HEALTH_TOPICS[r.topic as keyof typeof HEALTH_TOPICS] ?? r.topic) : ""}: ${r.text}`);
+    const found = matchDiary(await settleDiary(store, u.id, await store.diaryRange(u.id, range.from, range.to)), words);
+    const lines = found.map((r) => `${r.day_key} ${SECTIONS[r.section as keyof typeof SECTIONS] ?? r.section}${r.topic ? " / " + (HEALTH_TOPICS[r.topic as keyof typeof HEALTH_TOPICS] ?? r.topic) : ""}: ${r.text}${goneNote(r.gone)}`);
     parts.push(`Записи со словами «${words.join("», «")}» (${found.length}):\n${lines.join("\n") || "не найдено"}`);
   }
   const money = moneyTotals(await store.moneyRange(u.id, range.from, range.to));
