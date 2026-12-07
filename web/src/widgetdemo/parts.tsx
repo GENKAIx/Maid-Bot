@@ -1,0 +1,48 @@
+// Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
+// отметка привычки, вторая строка свёрнутой карточки. Рисуются теми же классами .wv-* (web/src/styles.css), что и в «Настройки → Виджет».
+import { useLayoutEffect, useRef, useState } from "react";
+
+/** Вторая строка свёрнутой карточки — варианты от полного к короткому, как miniSubLines в desktop/renderer/mini.js (в копиях
+ *  просрочки нет): «через 2 мин · осталось 4 из 5» → «через 2 мин · 4 из 5» → «через 2 мин». Без плана счёта нет. */
+export function miniSubLines(rel: string, left: number, total: number): string[] {
+  const rest = rel && total > 0 ? (left > 0 ? `осталось ${left} из ${total}` : "всё сделано") : "";
+  const short = rel && total > 0 ? (left > 0 ? `${left} из ${total}` : "всё сделано") : "";
+  return [...new Set([[rel, rest], [rel, short], [rel]].map((w) => w.filter(Boolean).join(" · ")))].filter(Boolean);
+}
+/** Ставит первый вариант, что влезает в строку целиком, — как fitMiniSub в программе. Без DOM (тест, сервер) — полный. */
+export function MiniSub({ lines }: { lines: string[] }) {
+  const ref = useRef<HTMLElement>(null);
+  const all = lines.join(" | ");
+  const [at, setAt] = useState({ all, i: 0 });
+  const i = at.all === all ? at.i : 0;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && el.clientWidth && el.scrollWidth > el.clientWidth && i < lines.length - 1) setAt({ all, i: i + 1 });
+  });
+  return <small ref={ref}>{lines[i] ?? ""}</small>;
+}
+
+/** Залитая отметка привычки — как HABIT_TICK в desktop/renderer/habitmark.js. */
+export const HABIT_TICK = <svg viewBox="0 0 18 18" aria-hidden="true"><circle className="bg" cx="9" cy="9" r="8" /><path className="fg" d="M5.5 9.2l2.3 2.3 4.6-4.8" /></svg>;
+
+/** Привычка «несколько раз в день»: кольцо из need долей, отмеченные — зелёные (как HABIT_RING в widget.js). */
+export function HabitRing({ n, need }: { n: number; need: number }) {
+  const r = 8, c = 2 * Math.PI * r, seg = c / need;
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden="true" style={{ transform: "rotate(-90deg)" }}>
+      {Array.from({ length: need }, (_, i) => <circle key={i} cx="9" cy="9" r={r} className={i < n ? "on" : "off"} strokeDasharray={`${seg - 1.6} ${c - seg + 1.6}`} strokeDashoffset={-i * seg} />)}
+    </svg>
+  );
+}
+
+/** Две кнопки шапки панели: «свернуть» и «полная версия» (desktop/renderer/widget.html, .gear). */
+export const HEAD_GEARS = <>
+  <span className="wv-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6 12h12" /></svg></span>
+  <span className="wv-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></svg></span>
+</>;
+
+/** Значки строки ввода: «+» слева, история (часы) справа, микрофон и «отправить» на круглой кнопке. */
+export const ICON_PLUS = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>;
+export const ICON_HISTORY = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+export const ICON_MIC = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>;
+export const ICON_SEND = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" /></svg>;

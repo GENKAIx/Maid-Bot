@@ -36,8 +36,8 @@ test("справочник: после сборки текста глав нет
 
 test("справочник: ссылка в «Возможностях» — только админу; App передаёт признак из /api/me", () => {
   const fx = read("screens/Features.tsx"), app = read("App.tsx");
-  assert.match(fx, /\{admin && <p className="muted small fx-catalog">/);
-  assert.match(app, /tab === "features" \? <Features admin=\{admin\} \/>/);
+  assert.match(fx, /\{admin && <p className="muted small ft-catalog">/);
+  assert.match(app, /tab === "features" \? <Features admin=\{admin\} section=\{arg\} \/>/);
   const cat = read("screens/Catalog.tsx");
   assert.match(cat, /get<[^>]*>\("\/api\/admin\/catalog"\)/);
 });

@@ -2,6 +2,8 @@ import type { BarLook } from "../winframe";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
 import { refusedPrefs, shownChip } from "../widgetprefs";
+import { MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
+import { HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniSub, miniSubLines } from "../widgetdemo/parts";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
 // docs/review/ревью-настроек-виджета-2026-12-01.html, вариант А): группы карточками слева, в них каждая настройка — одна строка
@@ -229,12 +231,8 @@ function Swatches({ value, onPick, peek, onPeek }: { value: Accent; onPick: (v: 
 
 // Как выглядит настоящий виджет (desktop/renderer/widget.js и style.css) — «Так это выглядит» обязан совпадать с ним;
 // числа сверяет web/test/widget-settings.test.ts. Цвет: [акцент, цвет галочек]; горничная: ширина в px; текст: zoom списков.
-export const WIDGET_ACCENT: Record<Accent, [string, string]> = { violet: ["#b79cff", "#4fd09a"], blue: ["#8ab8ff", "#5ec8f0"], green: ["#7fd9a8", "#4fd09a"], pink: ["#ff9cc8", "#ff7eb3"], amber: ["#ffc46b", "#f2b84b"] };
-export const MAID_W = { s: 160, m: 196, l: 236 };
-export const TEXT_ZOOM = { s: 0.9, m: 1, l: 1.12 };
-
-// Как печатает виджет (desktop/renderer/widget.js, planType/runType): знаков в секунду, паузы после знаков, «бип» на каждую третью букву.
-const TYPE_CPS = { slow: 22, normal: 35, fast: 60 };
+// Сами числа — в widgetdemo/look.ts: они общие с копией виджета на экране «Возможности» (widgetdemo/WidgetDemo.tsx).
+export { MAID_W, TEXT_ZOOM, WIDGET_ACCENT };
 // Реплики облачка в «Так это выглядит»; «Ещё реплику» — следующая по кругу. {слово} — слово с характером («Эффекты»).
 const SAYS = [
   "Доброе утро! В 11:30 врач, а хлеб ещё не куплен.",
@@ -331,16 +329,7 @@ const EX_TASKS: { t: string; due?: string; near?: boolean; later?: boolean }[] =
   { t: "Записаться к стоматологу" }, { t: "Вернуть книгу в библиотеку" }, { t: "Помыть окна", due: "пт" }];
 const EX_DONE = "Пить Аевит";
 
-const HABIT_TICK = <svg viewBox="0 0 18 18" aria-hidden="true"><circle className="bg" cx="9" cy="9" r="8" /><path className="fg" d="M5.5 9.2l2.3 2.3 4.6-4.8" /></svg>;
-/** Привычка «несколько раз в день»: кольцо из need долей, отмеченные — зелёные (как HABIT_RING в widget.js). */
-function HabitRing({ n, need }: { n: number; need: number }) {
-  const r = 8, c = 2 * Math.PI * r, seg = c / need;
-  return (
-    <svg viewBox="0 0 18 18" aria-hidden="true" style={{ transform: "rotate(-90deg)" }}>
-      {Array.from({ length: need }, (_, i) => <circle key={i} cx="9" cy="9" r={r} className={i < n ? "on" : "off"} strokeDasharray={`${seg - 1.6} ${c - seg + 1.6}`} strokeDashoffset={-i * seg} />)}
-    </svg>
-  );
-}
+// Отметка привычки (HABIT_TICK, HabitRing), значки шапки и строки ввода — общие с копией на «Возможностях»: widgetdemo/parts.tsx.
 
 /** Облачко с репликой: печатает по буквам с выбранной скоростью («бип» на каждую третью) или сразу целиком; {слово} — эффект. */
 function SayBubble({ text, mode, speed, loud, onBeep }: { text: string; mode: "sound" | "quiet" | "off"; speed: "slow" | "normal" | "fast"; loud: boolean; onBeep: () => void }) {
@@ -531,6 +520,9 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const done = [...(st.ticked ? [EX_TASKS[0].t] : []), EX_DONE];
   const shownTasks = open.slice(0, p.taskCount), more = open.length - shownTasks.length;
   const hide = p.doneTasks === "hide";
+  // Свёрнутая карточка — как .mini программы (mini.js): ближайший план, под ним отсчёт и «осталось N из M», кольцо без цифр.
+  // Считает так же: осталось — несделанные привычки и задачи, всего — все дела дня.
+  const miniLeft = habits.length - hDone.length + open.length, miniAll = habits.length + open.length + done.length;
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - ((now.getDay() + 6) % 7) + i); return d; });
   const face = st.sleeping ? "sleep" : st.happy ? "happy" : "idle";
   return (
@@ -557,8 +549,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             <div className="wv-head">
               <span className="wv-clock">10:40</span>
               <span className="wv-date"><span className="wv-day">{day}</span><span className="wv-chips">{chip && <span className="wv-wx">🌧 +2°</span>}<span className={`wv-hol${holHot ? " hot" : ""}${st.arrive === "pins" ? " arrive" : ""}`}>🎂 {hol}</span></span></span>
-              <span className="wv-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6 12h12" /></svg></span>
-              <span className="wv-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></svg></span>
+              {HEAD_GEARS}
               <span className="wv-xp-tag">ур. 7</span><i className="wv-xp-bar"><b style={{ width: st.fly ? "68%" : "62%" }} /></i>
               {st.fly > 0 && <span className="wv-xp-fly" key={st.fly}>+10 ✦</span>}
             </div>
@@ -602,16 +593,20 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             <div className="wv-spacer" />
             <div className="wv-chat">
               <div className="wv-field">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                {ICON_PLUS}
                 <span>Скажи горничной…</span>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                {ICON_HISTORY}
               </div>
-              <span className="wv-mic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></span>
+              <span className="wv-mic">{ICON_MIC}</span>
             </div>
             {/* Ручка высоты панели, как #grip виджета (ревью Д-02): полоска 36×4 внизу по центру; в копии не тянется. */}
             <span className="wv-grip" aria-hidden="true" />
           </div>
-          <div className="wv-mini"><span className="mc">10:40</span><span className="mt">{open.length} задач<small>11:30 Врач · через 50 мин</small></span><span className="ring">{open.length}</span></div>
+          <div className="wv-mini">
+            <span className="mc">10:40</span>
+            <span className="mt"><span className="mp"><b>11:30</b> Врач</span><MiniSub lines={miniSubLines("через 50 мин", miniLeft, miniAll)} /></span>
+            <span className="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5" /><circle className="arc" cx="20" cy="20" r="16.5" strokeDasharray={`${(((miniAll - miniLeft) / miniAll) * 103.67).toFixed(2)} 103.67`} /></svg></span>
+          </div>
         </div>
       </div>
     </div>

@@ -175,6 +175,8 @@ export const REGISTRY: Registry = {
       {"id":"site.hotkey_search","title":"Поиск по Ctrl+K или «/»","group":"site","by":"client"},
       {"id":"site.theme","title":"Смена темы оформления","group":"site","by":"client"},
       {"id":"site.feature_demo","title":"Пример в «Возможностях»","group":"site","by":"client"},
+      {"id":"site.feature_say","title":"Фраза из «Возможностей» в строку ввода","group":"site","by":"client"},
+      {"id":"site.feature_open","title":"«Открыть» в «Возможностях»","group":"site","by":"client"},
       {"id":"widget.start","title":"Запуск программы на ПК","group":"widget","by":"client"},
       {"id":"widget.fold","title":"Свернуть или развернуть виджет","group":"widget","by":"client"},
       {"id":"widget.quick","title":"Окно быстрой записи","group":"widget","by":"client"},

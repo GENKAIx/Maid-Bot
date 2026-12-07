@@ -1,27 +1,31 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ApiError, post } from "../api";
-import { FEATURES as SCENES } from "../features";
+import { DEMO_ROWS } from "../features";
 import { REGISTRY } from "../registry.gen";
 import { recolorIsOwn, recolorPixels, SHOW_EYES, SHOW_HAIR, type RecolorOption } from "../recolor";
 import {
   bigViewKey, filterCards, frameStart, liveSet, runPlay, runRemain, runSpeed, runStarted, type ShowRun, PLAYER_SPEEDS, playerStep, cropOf, PREVIEW_CROPS, PREVIEW_H, PREVIEW_SLOW, PREVIEW_URL, PREVIEW_W, previewScale, secText, SHOW_FILTERS,
-  SHOW_GROUPS, showcaseCards, sizeText, usageIndex, usedCount, animWhen, posterOf, preloadAll, preloadText, PREVIEW_FILES_URL,
+  SHOW_GROUPS, sceneList, showcaseCards, sizeText, usageIndex, usedCount, animWhen, posterOf, preloadAll, preloadText, PREVIEW_FILES_URL,
   type AnimInfo, type PreloadState, type PreviewFile, type PreviewPlay, type ShowCard, type ShowFilter, type UsageNum,
 } from "../showcase";
 import { navigate } from "../router";
 import { AdminLost, Loading, useAdmin } from "./AdminSections";
 
 // «Витрина» админки (этап 4, 24.11.2026; живой показ — 25.11.2026) — свой кусок (lazy в Admin.tsx). Карточки по группам:
-// 41 анимация Рины, слова с характером, облачко, походка букв, погода, праздники привычек и 12 сценариев «Возможностей» —
-// в каждой настоящий виджет программы на ПК (desktop/renderer в iframe, server/src/preview.ts) с заглушкой window.maid
+// анимации Рины, слова с характером, облачко, походка букв, погода, праздники привычек — в каждой настоящий виджет программы на ПК (desktop/renderer в iframe, server/src/preview.ts) с заглушкой window.maid
 // и тестовыми данными: нажал — проигрывается, «ещё раз», «медленно», настроение реплики. Виджет запускается, только когда
 // по «играть» (не больше PREVIEW_LIVE_MAX сразу; остальные карточки — неподвижный первый кадр), играет одна карточка. Файлы
 // показа — с меткой версии, из кэша браузера; «Загрузить всё заранее» скачивает их разом (26.11.2026). Щелчок по названию — большой просмотр
 // (← → — соседние карточки, Esc — закрыть), у анимаций там же покадровый проигрыватель картинок сайта с перекраской.
 // Карточки — из реестра web/src/registry.gen.ts (tools/registry/make_registry.ts) и features.ts (showcase.ts showcaseCards).
+// Последняя группа — примеры «Возможностей» (07.12.2026): строки списка features.ts с ключом demo; их играет копия виджета
+// сайта (widgetdemo/WidgetDemo.tsx) прямо в карточке — без iframe, пропуска, звука и «медленно».
+
+// Копия виджета сайта — отдельным куском: нужна только после «играть» у примера «Возможностей» (со своими стилями и картинкой).
+const WidgetDemo = lazy(() => import("../widgetdemo/WidgetDemo").then((m) => ({ default: m.WidgetDemo })));
 
 type Tab = "live" | "map";
-const CARDS = showcaseCards(REGISTRY, SCENES);
+const CARDS = showcaseCards(REGISTRY, sceneList(DEMO_ROWS));
 const TABS: { id: Tab; title: string }[] = [
   { id: "live", title: `Живой показ ${CARDS.length}` },
   { id: "map", title: "Карта функций" },
@@ -90,7 +94,9 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
   const [recent, setRecent] = useState<string[]>([]);
   const [big, setBig] = useState<string | null>(null);
   const shown = useMemo(() => filterCards(cards, filter, q), [cards, filter, q]);
-  const live = pass === "ok" ? liveSet(visible, recent, playing, undefined, onScreen) : [];
+  // Настоящий виджет (iframe) — только с пропуском; пример «Возможностей» играет копия сайта, ей пропуск не нужен.
+  const liveKeys = liveSet(visible, recent, playing, undefined, onScreen);
+  const isLive = (c: ShowCard) => (Boolean(c.demo) || pass === "ok") && liveKeys.includes(c.key);
   const timer = useRef(0);
   // Идущий показ: сколько его своего времени уже прошло (done) и с какой скоростью идёт сейчас (k) — «медленно» тянет конец.
   // Отсчёт конца — с той минуты, когда виджет готов и команда play ушла (onStarted), а не с нажатия: первый запуск грузит виджет.
@@ -123,12 +129,8 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
     run.current = runSpeed(r, c.key, k, performance.now());
     arm();
   }, [arm]);
-  // Поза из сценария — карточка этой анимации в большом просмотре (её не видно за фильтром или поиском — они сбрасываются).
-  const openKey = (key: string) => {
-    setPlaying(null);
-    if (!shown.some((c) => c.key === key)) { setFilter("all"); setQ(""); }
-    setBig(key);
-  };
+  // Копия виджета доиграла пример (WidgetDemo onState "done") — карточка снова «стоит», итог остаётся на виду.
+  const onEnd = useCallback((c: ShowCard) => setPlaying((p) => (p === c.key ? null : p)), []);
   useEffect(() => () => clearTimeout(timer.current), []);
   const counts = (f: ShowFilter) => filterCards(cards, f, "").length;
   const bigList = big && !shown.some((c) => c.key === big) ? cards : shown;
@@ -153,6 +155,7 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
       <p className="adm-muted adm-small adm-note adm-live-why">
         В карточках — настоящий виджет программы на ПК (файлы <code>desktop/renderer</code>) с тестовыми данными: ничего не записывается и никуда не уходит.
         Виджет запускается кнопкой «играть» (до того — неподвижный первый кадр); играет одна. «Медленно» — вчетверо: буквы, облачко, эффекты и кадры фигурки.
+        Примеры «Возможностей» играет копия виджета сайта — та же, что на странице «Возможности».
       </p>
       {pass && pass !== "ok" && <p className="adm-err" role="alert">Живой показ недоступен: {pass}. Карточки — с картинками.</p>}
       {!shown.length && <p className="adm-muted">Ничего не нашлось.</p>}
@@ -166,8 +169,8 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
             </h2>
             <div className="adm-live-grid">
               {list.map((c) => (
-                <LiveCard key={c.key} card={c} poster={posterFor(c)} live={live.includes(c.key)} active={playing === c.key && !big} sound={sound}
-                  onVisible={onVisible} onPlay={onPlay} onStarted={onStarted} onSpeed={onSpeed} onBig={() => { setPlaying(null); setBig(c.key); }} onPose={(id) => openKey(`anim:${id}`)} />
+                <LiveCard key={c.key} card={c} poster={posterFor(c)} live={isLive(c)} active={playing === c.key && !big} sound={sound}
+                  onVisible={onVisible} onPlay={onPlay} onStarted={onStarted} onSpeed={onSpeed} onEnd={onEnd} onBig={() => { setPlaying(null); setBig(c.key); }} />
               ))}
             </div>
           </section>
@@ -230,11 +233,11 @@ function Preload({ files }: { files: PreviewFile[] }) {
 }
 
 /** Карточка: виджет (или картинка, пока он не запущен), название, описание и кнопки. */
-function LiveCard({ card, poster, live, active, sound, onVisible, onPlay, onStarted, onSpeed, onBig, onPose }: {
+function LiveCard({ card, poster, live, active, sound, onVisible, onPlay, onStarted, onSpeed, onEnd, onBig }: {
   card: ShowCard; poster?: string | null; live: boolean; active: boolean; sound: boolean;
   onVisible: (key: string, on: boolean, screen: boolean) => void; onPlay: (c: ShowCard, k: number) => void; onStarted: (c: ShowCard) => void;
-  onSpeed: (c: ShowCard, k: number) => void;
-  onBig: () => void; onPose: (id: string) => void;
+  onSpeed: (c: ShowCard, k: number) => void; onEnd: (c: ShowCard) => void;
+  onBig: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   const [slow, setSlow] = useState(false);
@@ -253,13 +256,15 @@ function LiveCard({ card, poster, live, active, sound, onVisible, onPlay, onStar
   const go = (m = mood) => { setOrder((o) => ({ n: (o?.n ?? 0) + 1, play: card.play(m || undefined) })); onPlay(card, slow ? PREVIEW_SLOW : 1); };
   return (
     <article ref={ref} className={`adm-live-card ${active ? "on" : ""}`}>
-      <PreviewBox card={card} poster={poster} live={live} order={active ? order : null} active={active} slow={slow} sound={sound} onStarted={() => onStarted(card)} />
+      {/* Пример «Возможностей» после показа остаётся на итоге: копии виджета приказ нужен и когда карточка уже не играет.
+          Не играющая карточка — сразу итог (hold): запустили другую — эта останавливается, вернулась на экран — сама не играет. */}
+      <PreviewBox card={card} poster={poster} live={live} order={active || card.demo ? order : null} active={active} slow={slow} sound={sound} onStarted={() => onStarted(card)} onEnd={() => onEnd(card)} />
       <div className="adm-live-meta">
         <button className="adm-live-title" onClick={onBig} title="Большой просмотр">
           <b>{card.title}</b> <span className="adm-muted adm-num">{card.sub}</span>
         </button>
         <p className="adm-muted adm-small">{card.text}</p>
-        <SceneMore card={card} onPose={onPose} />
+        <SceneMore card={card} />
       </div>
       <Controls card={card} active={active} slow={slow} mood={mood} onPlay={() => go()}
         onSlow={() => { setSlow(!slow); if (active) onSpeed(card, slow ? 1 : PREVIEW_SLOW); }}
@@ -268,18 +273,13 @@ function LiveCard({ card, poster, live, active, sound, onVisible, onPlay, onStar
   );
 }
 
-/** У сценария: второй пример (он — на странице «Возможности») и позы горничной — ссылки на карточки анимаций. */
-function SceneMore({ card, onPose }: { card: ShowCard; onPose: (id: string) => void }) {
-  if (!card.extra && !card.poses?.length) return null;
+/** У примера «Возможностей»: ссылка на страницу, где он стоит в списке. */
+function SceneMore({ card }: { card: ShowCard }) {
+  if (!card.demo) return null;
   return (
-    <>
-      {card.extra && <p className="adm-muted adm-small">{card.extra} — <a className="adm-link" href="/features" onClick={(e) => { e.preventDefault(); navigate("/features"); }}>на странице «Возможности»</a></p>}
-      {card.poses && card.poses.length > 0 && (
-        <div className="adm-row adm-live-poses" aria-label="Позы горничной">
-          {card.poses.map((id) => <button key={id} className="adm-chip" onClick={() => onPose(id)} title="Анимация в большом просмотре">{id}</button>)}
-        </div>
-      )}
-    </>
+    <p className="adm-muted adm-small">
+      Сценарий <span className="adm-num">{card.demo}</span> — <a className="adm-link" href="/features" onClick={(e) => { e.preventDefault(); navigate("/features"); }}>на странице «Возможности»</a>
+    </p>
   );
 }
 
@@ -289,7 +289,7 @@ function Controls({ card, active, slow, mood, onPlay, onSlow, onMood, onBig }: {
   return (
     <div className="adm-row adm-live-ctl">
       <button className="adm-btn small primary" onClick={onPlay}>{active ? "↻ ещё раз" : "▶ играть"}</button>
-      <button className={`adm-btn small ${slow ? "on" : ""}`} aria-pressed={slow} onClick={onSlow} title="Вчетверо медленнее">🐢 медленно</button>
+      {!card.demo && <button className={`adm-btn small ${slow ? "on" : ""}`} aria-pressed={slow} onClick={onSlow} title="Вчетверо медленнее">🐢 медленно</button>}
       {card.moods && (
         <select className="adm-live-mood" value={mood} onChange={(e) => onMood(e.target.value)} aria-label={card.group === "holiday" ? "Рубеж серии" : "Настроение реплики"}>
           {card.moods.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -301,9 +301,9 @@ function Controls({ card, active, slow, mood, onPlay, onSlow, onMood, onBig }: {
 }
 
 /** Окно виджета, уменьшенное под ширину карточки; пока не живой — картинка (poster: первый кадр; null — её ещё ждём) или пример текста. */
-function PreviewBox({ card, poster, live, order, active, slow, sound, big, onKey, onStarted }: {
+function PreviewBox({ card, poster, live, order, active, slow, sound, big, onKey, onStarted, onEnd }: {
   card: ShowCard; poster?: string | null; live: boolean; order: { n: number; play: PreviewPlay } | null; active: boolean; slow: boolean; sound: boolean; big?: boolean;
-  onKey?: (key: string) => void; onStarted?: () => void;
+  onKey?: (key: string) => void; onStarted?: () => void; onEnd?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // Карточка — нужная часть окна (PREVIEW_CROPS), большой просмотр — всё окно.
@@ -316,6 +316,14 @@ function PreviewBox({ card, poster, live, order, active, slow, sound, big, onKey
     ro.observe(el);
     return () => ro.disconnect();
   }, [crop.w, crop.h]);
+  // Пример «Возможностей»: копия виджета сайта сама держит свой размер; до «играть» — образец текстом.
+  if (card.demo) {
+    return (
+      <div className={`adm-live-box demo ${big ? "big" : ""}`}>
+        {live && order ? <DemoFrame demo={card.demo} n={order.n} hold={!active} onStarted={onStarted} onEnd={onEnd} /> : card.still ? <Still still={card.still} /> : null}
+      </div>
+    );
+  }
   return (
     <div ref={box} className={`adm-live-box ${big ? "big" : ""}`} style={big ? undefined : { aspectRatio: `${crop.w} / ${crop.h}` }}>
       {live ? (
@@ -342,6 +350,17 @@ function Still({ still }: { still: NonNullable<ShowCard["still"]> }) {
       {at < 0 ? still.text : <>{still.text.slice(0, at)}<mark>{still.word}</mark>{still.text.slice(at + still.word!.length)}</>}
     </span>
   );
+}
+
+/** Копия виджета сайта с примером «Возможностей»: новый номер приказа — пример с начала; доиграла — сообщает наверх.
+ *  hold — карточка не играющая: копия стоит на итоге и не играет (ни при остановке другой карточкой, ни при возврате на экран). */
+function DemoFrame({ demo, n, hold, onStarted, onEnd }: { demo: string; n: number; hold: boolean; onStarted?: () => void; onEnd?: () => void }) {
+  const startedTo = useRef(onStarted);
+  startedTo.current = onStarted;
+  const endTo = useRef(onEnd);
+  endTo.current = onEnd;
+  useEffect(() => { if (!hold) startedTo.current?.(); }, [n]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="adm-live-demo"><Suspense fallback={null}><WidgetDemo demo={demo} runKey={n} hold={hold} onState={(st) => { if (st === "done") endTo.current?.(); }} /></Suspense></div>;
 }
 
 /** Сам iframe: ждёт «готов» от control.js, потом шлёт скорость, звук и что проиграть; перестал быть играющим — «стоп». */
@@ -404,7 +423,7 @@ function BigView({ card, poster, live, sound, n, total, onClose, onStep }: {
     <div className="adm-live-shade" onClick={onClose}>
       <div ref={dialog} className="adm-live-big" role="dialog" aria-modal="true" aria-label={card.title} tabIndex={-1} onKeyDown={keys} onClick={(e) => e.stopPropagation()}>
         <div className="adm-live-big-view">
-          {frames && a ? <PlayerWithColors anim={a} /> : <PreviewBox card={card} poster={poster} live={live} order={order} active slow={slow} sound={sound} big onKey={(k) => act(bigViewKey(k))} />}
+          {frames && a ? <PlayerWithColors anim={a} /> : <PreviewBox card={card} poster={poster} live={live || Boolean(card.demo)} order={order} active slow={slow} sound={sound} big onKey={(k) => act(bigViewKey(k))} />}
         </div>
         <div className="adm-live-big-side">
           <div className="adm-row adm-live-big-nav">
@@ -430,8 +449,8 @@ function BigView({ card, poster, live, sound, n, total, onClose, onStep }: {
               {frames ? "← живой виджет" : "Покадрово и перекраска (картинка сайта)"}
             </button>
           )}
-          {!live && <p className="adm-muted adm-small">Живой виджет недоступен — только картинка.</p>}
-          <p className="adm-muted adm-small">Виджет можно трогать: щелчок по горничной, облачко, строка ввода. ← → — соседние карточки, Esc — закрыть.</p>
+          {!live && !card.demo && <p className="adm-muted adm-small">Живой виджет недоступен — только картинка.</p>}
+          <p className="adm-muted adm-small">{card.demo ? "Копия виджета сайта: пример идёт сам." : "Виджет можно трогать: щелчок по горничной, облачко, строка ввода."} ← → — соседние карточки, Esc — закрыть.</p>
         </div>
       </div>
     </div>

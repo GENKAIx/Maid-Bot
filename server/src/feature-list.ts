@@ -69,6 +69,8 @@ export const FEATURES: FeatureDef[] = [
   site("site.hotkey_search", "Поиск по Ctrl+K или «/»"),
   site("site.theme", "Смена темы оформления"),
   site("site.feature_demo", "Пример в «Возможностях»"),
+  site("site.feature_say", "Фраза из «Возможностей» в строку ввода"),
+  site("site.feature_open", "«Открыть» в «Возможностях»"),
   // Виджет на ПК (desktop/renderer): шлёт программа, клиент «desktop».
   widget("widget.start", "Запуск программы на ПК"),
   widget("widget.fold", "Свернуть или развернуть виджет"),

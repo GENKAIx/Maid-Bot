@@ -66,7 +66,13 @@ const PATHS: Record<string, string> = {
   "sort-up": "M12 19V5M6 11l6-6 6 6",
   "sort-down": "M12 5v14M6 13l6 6 6-6",
   catalog: "M12 6.5C10 5 7.5 4.5 4.5 4.5v13c3 0 5.5.5 7.5 2 2-1.5 4.5-2 7.5-2v-13c-3 0-5.5.5-7.5 2zM12 6.5v13",
+  // «Рина → Возможности» (решение владельца 07.12.2026): «Показать пример» и «Открыть» (перейти на экран).
+  play: "M8 5.5v13l10.5-6.5z",
+  "arrow-right": "M5 12h13M13 6l6 6-6 6",
 };
+
+/** Имена значков набора — для проверок (незнакомое имя рисует пустой значок без ошибки). */
+export const ICON_NAMES = Object.keys(PATHS);
 
 export function Icon({ name, size = 22 }: { name: string; size?: number }) {
   return (

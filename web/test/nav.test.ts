@@ -58,6 +58,8 @@ test("где я: раздел и вкладка по адресу", () => {
   assert.deepEqual(at("/health"), { hub: "diary", tab: "health" });
   assert.deepEqual(at("/persona"), { hub: "rina", tab: "persona" });
   assert.deepEqual(at("/features"), { hub: "rina", tab: "features" });
+  assert.deepEqual(at("/features/tasks"), { hub: "rina", tab: "features" }, "раздел «Возможностей» — отбор на том же экране, не вкладка");
+  assert.deepEqual(at("/features/непонятно"), { hub: "rina", tab: "features" });
   assert.deepEqual(at("/trash"), { hub: "settings", tab: "trash" });
   assert.deepEqual(at("/settings"), { hub: "settings", tab: "settings/app" });
   assert.deepEqual(at("/settings", true), { hub: "settings", tab: "settings/widget" });

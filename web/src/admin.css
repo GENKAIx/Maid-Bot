@@ -202,6 +202,10 @@ body.admin-body { background: #0f1114; }
 .adm-live-box { position: relative; width: 100%; aspect-ratio: 500 / 360; overflow: hidden; border-radius: 9px; display: grid; place-items: center;
   background: radial-gradient(120% 90% at 80% 100%, #3b4f7a 0%, #26324d 45%, #171c28 100%); }
 .adm-live-box.big { height: min(76vh, 760px); width: auto; max-width: 100%; aspect-ratio: 620 / 760; }
+/* Пример «Возможностей»: копия виджета сайта (widgetdemo) во всю ширину карточки, высоту задаёт она сама. */
+.adm-live-box.demo { aspect-ratio: auto; min-height: 180px; }
+.adm-live-box.demo.big { height: auto; width: 620px; max-width: 100%; }
+.adm-live-demo { width: 100%; min-width: 0; }
 .adm-live-frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .adm-live-frame iframe { display: block; width: 620px; height: 760px; border: 0; background: transparent; pointer-events: none; color-scheme: normal; }
 .adm-live-frame iframe.on { pointer-events: auto; }

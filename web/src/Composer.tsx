@@ -6,6 +6,7 @@ import { plainReply } from "./format";
 import { navigate } from "./router";
 import { imagesFrom, PICS_MAX, shrinkImage, type Picture } from "./picture";
 import { Icon } from "./icons";
+import { OFFER_GONE, offerLeft, offerPhrase, takeBackResult, type Back, type ComposeState, type Offer } from "./compose";
 import { canNote, draftFor, draftKey, holdsPlace, keepDraft, keepQuestion, openProposal, replyState, retryable, retryWay, stateLabel, stateLook, stillAsked, togglePick, type Draft, type Shown } from "./replyview";
 import type { Reply } from "./types";
 
@@ -16,9 +17,20 @@ import type { Reply } from "./types";
 const NOTE_MS = 6000;
 const ERROR_MS = 14000;
 
-/** Подставить заготовку в строку ввода (кнопки вроде «+ Привычка»): текст, фокус, курсор в конце. */
-export function prefill(text: string) {
-  window.dispatchEvent(new CustomEvent("maid:compose", { detail: text }));
+type Ask = { text: string; back?: boolean; result: Offer; took?: Back };
+/** Предложить фразу строке ввода («Возможности», щелчок по «Скажите Рине: …»): встаёт только в свободную строку, набранное,
+ *  картинки и запись голоса не трогает, сама не отправляется. Ответ — что вышло (compose.ts offerPhrase): экран говорит человеку. */
+export function offer(text: string): Offer {
+  const ask: Ask = { text, result: "away" };
+  window.dispatchEvent(new CustomEvent("maid:compose", { detail: ask }));
+  return ask.result;
+}
+/** «Отменить» после подстановки: строка очищается, если в ней всё ещё ровно эта фраза. Ответ — что вышло
+ *  (compose.ts takeBackResult): removed — убрана, changed — фразу правили, gone — её в строке уже нет. */
+export function takeBack(text: string): Back {
+  const ask: Ask = { text, back: true, result: "away" };
+  window.dispatchEvent(new CustomEvent("maid:compose", { detail: ask }));
+  return ask.took ?? "gone";
 }
 
 export function Composer({ onChanged }: { onChanged: () => void }) {
@@ -62,15 +74,43 @@ export function Composer({ onChanged }: { onChanged: () => void }) {
     }
   }
 
+  // Что в строке сейчас — для подстановки фразы (offer): обработчик события живёт с первого кадра и читает свежее отсюда.
+  const now = useRef<ComposeState>({ text: "", pictures: 0, recording: false, busy: false });
+  now.current = { text, pictures: pictures.length, recording, busy };
+  // Подставленная фраза, пока она стоит в строке нетронутой: ушла (отправили, стёрли, поправили) — экран узнаёт об этом.
+  const offered = useRef("");
+
   useEffect(() => {
     const put = (e: Event) => {
-      const t = String((e as CustomEvent).detail ?? "");
-      setText(t);
-      window.setTimeout(() => { const a = area.current; if (a) { a.focus(); a.setSelectionRange(t.length, t.length); } });
+      const d = (e as CustomEvent).detail as Ask | null;
+      if (!d || typeof d !== "object") return;
+      // «Отменить» подстановки: убрать фразу, если в строке всё ещё ровно она.
+      if (d.back) {
+        d.took = takeBackResult(now.current, d.text);
+        if (d.took !== "removed") return;
+        offered.current = "";
+        setText("");
+        return;
+      }
+      // Фраза из «Возможностей»: только в свободную строку. Занято — ничего не меняется, экран скажет об этом сам.
+      d.result = offerPhrase(now.current, d.text);
+      if (d.result !== "placed" && d.result !== "same") return;
+      if (d.result === "placed") offered.current = d.text;
+      setText(d.text);
+      // Фокус — только с мышью: на телефоне он поднял бы клавиатуру поверх списка.
+      const t = d.text;
+      if (matchMedia("(hover: hover) and (pointer: fine)").matches) window.setTimeout(() => { const a = area.current; if (a) { a.focus(); a.setSelectionRange(t.length, t.length); } });
     };
     window.addEventListener("maid:compose", put);
     return () => window.removeEventListener("maid:compose", put);
   }, []);
+
+  // Фразу отправили, стёрли или поправили: «Отменить» в плашке экрана больше нечего убирать — плашка снимается (OFFER_GONE).
+  useEffect(() => {
+    if (!offerLeft(now.current, offered.current)) return;
+    offered.current = "";
+    window.dispatchEvent(new Event(OFFER_GONE));
+  }, [text, busy]);
 
   useEffect(() => {
     if (!recording) return;

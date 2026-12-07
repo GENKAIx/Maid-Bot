@@ -1,0 +1,468 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DemoView, STAGE } from "../src/widgetdemo/DemoView.tsx";
+import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
+import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
+import { miniSubLines } from "../src/widgetdemo/parts.tsx";
+
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 37 сценариев играет движок шагов
+// без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
+
+const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6",
+  "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "habits0", "habits1", "habits2", "habits3", "habits4", "habits8",
+  "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0"];
+const dir = new URL("../src/widgetdemo/", import.meta.url);
+const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
+const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
+const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
+
+test("сценариев 37, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+  assert.deepEqual(DEMO_KEYS, KEYS);
+  assert.equal(Object.keys(DEMOS).length, 37);
+  for (const k of KEYS) {
+    const d = DEMOS[k];
+    if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
+    if (d.say) assert.ok(!/[A-ZА-ЯЁ]$/.test(d.say) && d.say.trim() === d.say, `${k}: фраза с пробелами по краям`);
+  }
+  assert.equal(DEMOS.tasks0.say, "купить хлеб");
+  assert.equal(DEMOS.words0.say, "завтра в 15 врач, купить хлеб, спал 7 часов");
+  assert.equal(DEMOS.stats8.say, "сколько я играл на этой неделе?");
+});
+
+test("каждый сценарий проигрывается до конца и рисуется на каждом шаге — в широком и узком виде", () => {
+  for (const k of KEYS) {
+    const sc = script(k);
+    assert.ok(sc.steps.length > 3 && sc.total > 1000, `${k}: сценарий пустой`);
+    let s = sc.start, prev = -1;
+    assert.ok(html(s).includes("wv-head"), k);
+    for (const [i, step] of sc.steps.entries()) {
+      assert.ok(step.at >= prev, `${k}: шаги не по времени`);
+      prev = step.at;
+      const next = applyStep(s, step);
+      assert.notEqual(next, s, `${k}: шаг правит прежнее состояние`);
+      s = next;
+      // Рисуем не каждый шаг печати (их сотни), а каждый пятый и последний — исключений быть не должно.
+      if (i % 5 === 0 || i === sc.steps.length - 1) { html(s); html(s, true); }
+    }
+    assert.equal(s.cur, null, `${k}: курсор остался на экране`);
+    assert.equal(s.xp.fly, null, `${k}: «+N ✦» не долетел`);
+    assert.equal(s.xp.tag, null, `${k}: метка уровня не вернулась к «ур. N»`);
+    assert.equal(s.input, "", `${k}: в строке ввода остался текст`);
+    assert.equal(s.menu, null, `${k}: меню осталось открытым`);
+    const end = finalState(k);
+    assert.deepEqual({ tasks: end.tasks, habits: end.habits, plans: end.plans, clock: end.clock }, { tasks: s.tasks, habits: s.habits, plans: s.plans, clock: s.clock });
+    assert.ok(html(end).length > 2000 && html(end, true).length > 2000);
+  }
+  // Спокойный вид: без шагов, с короткой репликой.
+  const idle = script(null);
+  assert.equal(idle.steps.length, 0);
+  assert.match(idle.start.bubble?.text ?? "", /Сегодня четыре плана/);
+  assert.ok(html(idle.start).includes("wd-bubble"));
+  assert.equal(script("нет такого").steps.length, 0);
+});
+
+test("итог ключевых сценариев: списки меняются как в примере", () => {
+  const base = baseState();
+  assert.deepEqual(base.tasks.map((t) => t.t), ["Оплатить свет", "Записаться к стоматологу", "Помыть окна"]);
+  // tasks0 — новая задача сверху; tasks1 — со сроком.
+  assert.deepEqual(finalState("tasks0").tasks.map((t) => t.t), ["Купить хлеб", ...base.tasks.map((t) => t.t)]);
+  assert.equal(finalState("tasks1").tasks[0].due, "пт");
+  // tasks2 — задача была в списке до примера, отмечена и ушла вниз; опыт вырос на 10.
+  assert.ok(task(script("tasks2").start, "Купить хлеб") && !task(script("tasks2").start, "Купить хлеб")?.done);
+  const t2 = finalState("tasks2");
+  assert.equal(t2.tasks.at(-1)?.t, "Купить хлеб");
+  assert.equal(t2.tasks.at(-1)?.done, true);
+  assert.ok(t2.xp.pct > base.xp.pct);
+  // tasks3 и tasks5 — новый срок.
+  assert.equal(task(finalState("tasks3"), "Сдать отчёт")?.due, "пн");
+  assert.equal(task(finalState("tasks5"), "Записаться к стоматологу")?.due, "завтра");
+  // words5 — «Отменить» убирает записанную задачу; words0 — задача из трёх записей.
+  assert.equal(task(finalState("words5"), "Купить хлеб"), undefined);
+  assert.equal(finalState("words5").bubble?.text, "Убрала, как будто и не было.");
+  assert.ok(task(finalState("words0"), "Купить хлеб"));
+  assert.equal(finalState("words0").bubble?.cards?.length, 3);
+  // words4 — поправка меняет час в карточке, а текст облачка — на ответ сервера.
+  assert.equal(finalState("words4").bubble?.cards?.[0].detail, "завтра в 17:00");
+  assert.equal(finalState("words4").bubble?.text, "Поправила.");
+  // plans4 — «Созвон» без конца, сдвиг — на час после него: «Стрижка» встала на 15:30.
+  const p4 = finalState("plans4").plans.map((p) => `${p.time} ${p.title}`);
+  assert.deepEqual(p4, ["11:30 Врач", "14:30 Созвон", "15:30 Стрижка", "16:00 Забрать посылку", "19:00 Йога"]);
+  assert.equal(finalState("plans4").bubble?.text, "Сдвинула «Стрижка» на 15:30.");
+  // plans5 — «Пора»: часы 11:30, облачко закрыто кнопкой «Иду».
+  assert.equal(finalState("plans5").clock, "11:30");
+  assert.equal(finalState("plans5").bubble, null);
+  // Привычки: новая сверху, отметка словами и кнопкой «Сделано» слева.
+  assert.deepEqual(finalState("habits1").habits[0], { t: "Пить воду", need: 8, n: 0, fresh: true });
+  assert.equal(finalState("habits3").habits.find((h) => h.t === "Зарядка")?.done, true);
+  assert.equal(finalState("habits4").habits.find((h) => h.t === "Чтение")?.done, true);
+  const h8 = finalState("habits8");
+  assert.equal(h8.habits.find((h) => h.t === "Чтение")?.done, true);
+  assert.deepEqual({ kind: h8.lp?.kind, done: h8.lp?.done }, { kind: "hside", done: true });
+  // Левая панель: график веса, «Планы дня» на субботу, на сегодня.
+  assert.equal(finalState("stats2").lp?.kind, "weight");
+  assert.equal(finalState("plans0").lp?.kind, "sat");
+  assert.equal(finalState("rina0").lp?.kind, "tod");
+  // rina8 — проспала два плана, часы ушли вперёд; channels0 — отметка щелчком и «Планы дня».
+  assert.equal(finalState("rina8").clock, "14:55");
+  assert.equal(finalState("rina8").plans.length, 2);
+  assert.equal(finalState("rina8").folded, false);
+  assert.equal(task(finalState("channels0"), "Записаться к стоматологу")?.done, true);
+  assert.equal(finalState("channels0").lp?.spot, true);
+});
+
+test("по ходу сценария: меню правой кнопки, окно «Повтор», запись голоса, свёрнутый вид", () => {
+  const seen = (k: string, f: (s: DemoState) => boolean) => { const sc = script(k); let s = sc.start; for (const st of sc.steps) { s = applyStep(s, st); if (f(s)) return true; } return false; };
+  assert.ok(seen("tasks5", (s) => s.menu?.kind === "list" && s.menu.items.some((i) => i !== "hr" && i.text === "↪ Перенести…") && s.click?.rc === true), "меню задачи открывается правой кнопкой");
+  assert.ok(seen("plans3", (s) => s.menu?.kind === "repeat" && s.menu.days.join() === "пн,ср"), "в окне «Повтор» выбирается среда");
+  assert.ok(seen("words1", (s) => s.rec), "голос: строка ввода пишет");
+  assert.ok(seen("rina8", (s) => s.folded && s.pose === "sleep"), "без человека виджет свёрнут, Рина спит");
+  assert.ok(seen("tasks6", (s) => s.inbox === 2 && s.lp === null), "у будильника два напоминания");
+  assert.ok(seen("tasks0", (s) => s.input === "купить хлеб"), "фраза печатается в строке ввода");
+  assert.ok(seen("channels0", (s) => s.xp.fly?.text === "+10 ✦" && s.burst !== null), "отметка: искры и «+10 ✦»");
+  assert.ok(typeMs({ text: "Записала.", cards: [{ kind: "task", title: "x" }] }) > typeMs({ text: "Записала." }));
+});
+
+// Решение 80: щелчок по ⏰ открывает панель дел слева (desktop/renderer/alarmside.js), а не облачко со списком.
+test("tasks6: ⏰ открывает панель дел слева — вкладки, ряд с итогом «сделано ↩», раскрытый ряд; облачка и реплик нет", () => {
+  const sc = script("tasks6");
+  let s = sc.start, opened = false;
+  for (const st of sc.steps) {
+    s = applyStep(s, st);
+    assert.equal(s.bubble, null, "пока панель дел открыта, Рина молчит");
+    assert.equal(s.pose, "idle", "и позу не меняет");
+    if (!opened && s.lp) {
+      opened = true;
+      assert.equal(s.lp.kind, "alarm");
+      // Хвосты лежат во «Вчера», старый срок выше (alBuild); оба ряда открыты.
+      assert.deepEqual(s.lp.al, { rows: [{ t: "Отнести обувь в ремонт", when: "срок позавчера" }, { t: "Продлить полис", when: "срок вчера" }], focus: null });
+      const out = html(s);
+      assert.match(out, /<div class="wd-al-tabs"><span class="on">Вчера <i>2<\/i><\/span><span>Сегодня <i class="z">0<\/i><\/span><\/div>/);
+      assert.match(out, /<span class="wd-al-ki" data-k="al:0:ki"><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-wh">срок позавчера<\/span>/);
+      assert.ok(!out.includes("wd-al-btns"), "ряд не раскрыт, пока по нему не щёлкнули");
+    }
+  }
+  assert.ok(opened, "панель дел открылась");
+  const end = finalState("tasks6");
+  assert.equal(end.lp?.kind, "alarm");
+  assert.deepEqual(end.lp?.al, { rows: [{ t: "Отнести обувь в ремонт", when: "срок позавчера", res: "сделано" }, { t: "Продлить полис", when: "срок вчера" }], focus: 1 });
+  assert.equal(end.inbox, 1, "под будильником осталось одно");
+  assert.ok(end.xp.pct > baseState().xp.pct, "за сделанную задачу — опыт");
+  for (const solo of [false, true]) {
+    const out = html(end, solo);
+    assert.match(out, /Вчера <i>1<\/i>/);
+    assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-rs">сделано<\/span><span class="wd-al-un">↩<\/span>/);
+    assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера<\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
+    // Панель дел — ручная: полоски возврата и кнопки «на весь экран» у неё нет.
+    assert.ok(!out.includes("wd-lp-timer"));
+  }
+  // Старого пути (облачко «Напоминания» со списком и «Хвосты · N») в копии больше нет — ни в движке, ни в разметке, ни в стилях.
+  for (const f of ["engine.ts", "DemoView.tsx", "demo.css"]) assert.ok(!/wd-tails|wd-tail\b|wd-ibtabs|wd-iblist|kind: "tails"|kind: "inbox"|Хвосты ·|Прочитать все/.test(read(f)), `${f}: остался старый список под будильником`);
+  // Подписи и слова — как в программе.
+  const al = readFileSync(new URL("../../desktop/renderer/alarmside.js", import.meta.url), "utf8");
+  const inboxJs = readFileSync(new URL("../../desktop/renderer/inbox.js", import.meta.url), "utf8");
+  assert.match(al, /r\.k === "t" \? b\("move", "Перенести"\) \+ b\("skip", "Пропустить"\) \+ del\("задачу"\)/);
+  assert.match(al, /\$\{tab\("y", "Вчера"\)\}\$\{tab\("t", "Сегодня"\)\}/);
+  assert.match(al, /when: `срок \$\{tailWhen\(t\.due_date\)\}`/);
+  assert.match(al, /return r\.k === "p" \? "состоялся" : "сделано";/);
+  assert.match(al, /Здесь всё разобрано/);
+  assert.match(inboxJs, /return n === 1 \? "вчера" : n === 2 \? "позавчера" :/);
+  assert.match(inboxJs, /if \(id === "alarm" && ibAlarmOpen && ibAlarmOpen\(\) !== false\) return;/);
+  // Числа панели дел — из desktop/renderer/style.css.
+  const prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8"), demo = read("demo.css");
+  const same = (a: string, b: string) => { assert.ok(prog.includes(a), `в программе нет правила: ${a}`); assert.ok(demo.includes(b), `в копии нет правила: ${b}`); };
+  same(".al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }",
+    ".wd .wd-al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }");
+  same(".al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }",
+    ".wd .wd-al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }");
+  same(".al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }",
+    ".wd .wd-al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }");
+  same(".al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }",
+    ".wd .wd-al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }");
+  same(".al-ki.al-t::before { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted); }", "width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted);");
+  same(".al-ki.al-d::before { background: #199e70; border-color: #199e70; }", ".wd .wd-al-ki.d::before { background: #199e70; border-color: #199e70;");
+  // Строка возможности говорит то же: панель дел, «пропустить», без «трёх значков».
+  const feats = readFileSync(new URL("../src/features.ts", import.meta.url), "utf8");
+  const row = feats.match(/\{ id: "task-overdue"[^\n]*/)?.[0] ?? "";
+  assert.match(row, /where: "Виджет, панель дел под будильником"/);
+  assert.match(row, /щелчок по значку — сделано, по строке — перенести, пропустить или удалить/);
+  assert.ok(!/три значка|не буду делать|список под будильником/.test(row));
+});
+
+// Реплики и кнопки облачка — как шлёт сервер и печатает программа (решение 81).
+test("реплики и кнопки облачка — дословно как в программе и на сервере", () => {
+  const srv = (f: string) => readFileSync(new URL(`../../server/src/${f}`, import.meta.url), "utf8");
+  const desk = (f: string) => readFileSync(new URL(`../../desktop/renderer/${f}`, import.meta.url), "utf8");
+  const engine = read("engine.ts");
+  const first = (k: string, f: (s: DemoState) => boolean) => { const sc = script(k); let s = sc.start; for (const st of sc.steps) { s = applyStep(s, st); if (f(s)) return s; } throw new Error(`${k}: кадр не найден`); };
+  // Вопрос о привычке: текст и кнопки (scheduler.ts habitQuestion, habitButtons); виджет печатает их как пришли.
+  const sched = srv("scheduler.ts");
+  assert.match(sched, /`🔁 \$\{esc\(title\)\} — сегодня сделали\?/);
+  for (const b of ["✅ Да", "⏰ Позже", "✖ Нет"]) { assert.ok(sched.includes(`text: "${b}"`), `сервер: нет кнопки «${b}»`); assert.ok(engine.includes(`"${b}"`), `копия: нет кнопки «${b}»`); }
+  const ask = first("habits4", (s) => Boolean(s.bubble?.acts));
+  assert.deepEqual({ label: ask.bubble?.label, text: ask.bubble?.text, acts: ask.bubble?.acts }, { label: "Привычка", text: "🔁 Чтение — сегодня сделали?", acts: ["✅ Да", "⏰ Позже", "✖ Нет"] });
+  assert.match(html(ask), /<span data-k="bub:act0" class="main">✅ Да<\/span><span data-k="bub:act1" class="">⏰ Позже<\/span><span data-k="bub:act2" class="">✖ Нет<\/span>/);
+  // Пересечение планов: вопрос — clash.ts clashLine, кнопки — chat.js clashButtons, итог — pipeline.ts. «Созвон» в копии без конца,
+  // поэтому программа предложит час после него (POINT_MINUTES = 60): 15:30, а не 15:00.
+  const clash = srv("clash.ts");
+  assert.match(clash, /export const POINT_MINUTES = 60;/);
+  assert.match(clash, /`⚠ В \$\{c\.span\} у тебя уже «\$\{esc\(c\.withTitle\)\}»\.\$\{c\.shiftTo \? ` Сдвинуть «\$\{esc\(c\.title\)\}» на \$\{c\.shiftTo\}\?` : ""\}`/);
+  assert.match(desk("chat.js"), /\{ text: `➜ Сдвинуть на \$\{c\.shiftTo\}`, run: \(\) => act\("shift"\) \}\] : \[\]\), \{ text: "Оставить"/);
+  assert.match(srv("pipeline.ts"), /text = `Сдвинула «\$\{esc\(e\.title\)\}» на \$\{to\.time\}/);
+  assert.equal(baseState().plans.find((p) => p.title === "Созвон")?.time, "14:30");
+  const cl = first("plans4", (s) => Boolean(s.bubble?.acts));
+  assert.equal(cl.bubble?.text, "Записала.\n⚠ В 14:30 у тебя уже «Созвон». Сдвинуть «Стрижка» на 15:30?");
+  assert.deepEqual(cl.bubble?.acts, ["➜ Сдвинуть на 15:30", "Оставить"]);
+  assert.ok(!/15:00/.test(JSON.stringify([cl.bubble, finalState("plans4").bubble, finalState("plans4").plans])), "15:00 в примере пересечения нет");
+  // «Отменить» и поправка: реплики характера по умолчанию и сервера.
+  assert.match(srv("personas.ts"), /undone: "Убрала, как будто и не было\.",/);
+  assert.match(srv("pipeline.ts"), /plans\.length \? "Поправила\." :/);
+  // Утро: в письмо идут только задачи со сроком сегодня или раньше (morning.ts) — у копии таких нет, значит и в облачке их нет;
+  // пилюля погоды — со значком (notices.js morningParse).
+  assert.match(srv("morning.ts"), /\.filter\(\(t\) => t\.due_date && t\.due_date <= today\)/);
+  assert.ok(baseState().tasks.every((t) => t.due !== "сегодня" && t.due !== "вчера"));
+  const morning = first("rina0", (s) => s.bubble?.extra?.kind === "morning");
+  assert.equal(morning.bubble?.text, "Доброе утро! Сегодня 4 плана.");
+  const ex = morning.bubble?.extra;
+  assert.deepEqual(ex?.kind === "morning" && ex.pills, ["☁ +4°"]);
+  assert.deepEqual(ex?.kind === "morning" && [ex.plans.length, ex.note], [3, "ещё 1 — в «Планах дня»"]);
+  assert.equal(baseState().plans.length, 4);
+});
+
+// Свёрнутая карточка — как .mini программы (desktop/renderer/mini.js, style.css): план первой строкой, кольцо без цифр.
+test("свёрнутый вид (rina8): первая строка — ближайший план, вторая — отсчёт и «осталось N из M», кольцо без числа", () => {
+  const sc = script("rina8");
+  let s = sc.start;
+  for (const st of sc.steps) { s = applyStep(s, st); if (s.folded) break; }
+  assert.ok(s.folded);
+  const out = html(s);
+  const mini = out.slice(out.indexOf('<div class="wv-mini">'), out.indexOf("</div>", out.indexOf('<div class="wv-mini">')));
+  assert.match(mini, /<span class="mc">14:28<\/span><span class="mt"><span class="mp"><b>14:30<\/b> Созвон<\/span><small>через 2 мин · осталось 4 из 5<\/small><\/span>/);
+  // Кольцо: одна сделанная привычка из пяти дел — дуга на пятую часть окружности (2π·16,5 = 103,67), цифр нет.
+  assert.match(mini, /<span class="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5"><\/circle><circle class="arc" cx="20" cy="20" r="16.5" stroke-dasharray="20.73 103.67"><\/circle><\/svg><\/span>$/);
+  // Плана нет — «Задачи · N», как miniView; всё сделано — «Всё на сегодня ✨».
+  assert.match(html({ ...s, plans: [] }), /<span class="mt">Задачи · 4<small><\/small><\/span>/);
+  assert.match(html({ ...s, plans: [], tasks: [], habits: [{ t: "Чтение", done: true }] }), /<span class="mt">Всё на сегодня ✨<small><\/small><\/span>/);
+  // Стили — общие с копией «Настройки → Виджет»; числа — как у программы.
+  const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
+  assert.ok(prog.includes(".mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }"));
+  assert.ok(site.includes(".wv-mini .mc { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }"));
+  assert.ok(prog.includes(".mini .mini-open { position: relative; width: 42px; height: 42px; border-radius: 50%;"));
+  assert.ok(site.includes(".wv-mini .ring { position: relative; flex: none; width: 42px; height: 42px; border-radius: 50%; }"));
+  assert.ok(prog.includes(".mini-ring circle { fill: none; stroke: #3f3852; stroke-width: 3.5; }"));
+  assert.ok(site.includes(".wv-mini .ring circle { fill: none; stroke: #3f3852; stroke-width: 3.5; }"));
+  assert.ok(prog.includes(".stage.folded .perch { --peek: calc(var(--maid-w, 196px) * .4); }"));
+  assert.ok(site.includes(".wv-win.folded .wv-perch { --peek: calc(var(--maid-w, 196px) * .4); bottom: calc(68px - var(--peek)); }"));
+  const mjs = readFileSync(new URL("../../desktop/renderer/mini.js", import.meta.url), "utf8");
+  assert.match(mjs, /\? `<span class="mini-plan\$\{plan\.soon \? " soon" : ""\}"><b>\$\{esc\(plan\.time\)\}<\/b> \$\{esc\(plan\.title\)\}<\/span>`\s*: left > 0 \? `Задачи · \$\{left\}` : "Всё на сегодня ✨",/);
+  assert.match(mjs, /left > 0 \? `осталось \$\{left\} из \$\{total\}` : "всё сделано"/);
+  // Копия «Настройки → Виджет» рисует карточку той же разметкой.
+  const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
+  assert.match(widget, /<span className="mt"><span className="mp"><b>11:30<\/b> Врач<\/span><MiniSub lines=\{miniSubLines\("через 50 мин", miniLeft, miniAll\)\} \/><\/span>/);
+  // Вторая строка — варианты от полного к короткому (mini.js miniSubLines); ставится первый, что влезает (fitMiniSub).
+  assert.deepEqual(miniSubLines("через 2 мин", 4, 5), ["через 2 мин · осталось 4 из 5", "через 2 мин · 4 из 5", "через 2 мин"]);
+  assert.deepEqual(miniSubLines("через 2 мин", 0, 5), ["через 2 мин · всё сделано", "через 2 мин"]);
+  assert.deepEqual(miniSubLines("", 4, 5), []);
+  assert.match(mjs, /const ways = \[\[rel, lateTxt, restTxt\], \[rel, lateTxt, restShort\], \[rel, lateTxt\], late \? \[lateTxt\] : \[rel\]\];/);
+  assert.match(mjs, /if \(!el\.clientWidth \|\| el\.scrollWidth <= el\.clientWidth\) return;/);
+  assert.match(read("parts.tsx"), /if \(el && el\.clientWidth && el\.scrollWidth > el\.clientWidth && i < lines\.length - 1\) setAt\(\{ all, i: i \+ 1 \}\);/);
+  assert.ok(!/<span className="ring">\{/.test(widget), "в кольце нет числа");
+});
+
+// Отметки и лента планов — как в программе: кружок привычки 16 px, линия между точками — цвета акцента.
+test("общие .wv-*: отметка привычки 16×16 с svg 18×18 на 1 px наружу; линия ленты планов — акцентом", () => {
+  const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
+  assert.match(site, /\.wv-mark \{ position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1\.5px solid var\(--muted\); flex: none; transform: translateY\(2px\); \}/);
+  assert.match(site, /\.wv-check \{ width: 16px; height: 16px; border: 1\.5px solid var\(--muted\); border-radius: 4px; flex: none; transform: translateY\(2px\);/);
+  assert.deepEqual(site.match(/^\.wv-mark svg \{[^}]*\}/gm), [".wv-mark svg { position: absolute; inset: -1px; width: 18px; height: 18px; overflow: visible; }"]);
+  assert.match(prog, /\.w \.mark svg\.mk \{ position: absolute; inset: -1px; width: calc\(100% \+ 2px\); height: calc\(100% \+ 2px\);/);
+  assert.ok(site.includes('.wv-row + .wv-row::before { content: ""; position: absolute; left: 7px; top: -7px; width: 2px; height: 14px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 35%, transparent); }'));
+  assert.ok((prog.match(/background: color-mix\(in srgb, var\(--accent\) 35%, transparent\)/g) ?? []).length >= 1, "в программе линия ленты — акцентом");
+});
+
+// Масштаб: узкая сцена на телефоне не мельче 0,8 — карточка примера под строкой идёт во всю ширину раздела.
+test("масштаб копии: экран 375 и 360 — узкая сцена не мельче 0,8; 496 px места — широкая при 0,8", async () => {
+  const { fitScale, MIN_SCALE } = await import("../src/widgetdemo/look.ts");
+  assert.equal(MIN_SCALE, 0.8);
+  const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  // Поля телефона: .content 14 px с каждой стороны; карточка примера выпущена на ширину раздела (без своих полей и рамок).
+  assert.match(site, /@media \(max-width: 760px\) \{[^@]*\.content \{ padding: 18px 14px 8px; \}/);
+  assert.match(site, /\.ft-sec \{ margin-top: 14px; padding: 12px 16px 4px;[^}]*border: 1px solid var\(--line\); \}/);
+  assert.match(site, /@media \(max-width: 760px\) \{[^@]*\.ft-pv\.in-row \{ margin-inline: -17px; padding-inline: 0; border-inline: 0; border-radius: 0; \}\s*\.ft-pv\.in-row > :not\(\.wd\) \{ padding-inline: 12px; \}/);
+  const place = (screen: number) => screen - 2 * 14;
+  for (const screen of [375, 360]) {
+    const f = fitScale(place(screen), 800, STAGE);
+    assert.equal(f.narrow, true, `${screen}: узкая сцена`);
+    assert.ok(f.scale >= MIN_SCALE && f.scale <= 1, `${screen}: масштаб ${f.scale}`);
+  }
+  assert.equal(Number(fitScale(place(375), 2000, STAGE).scale.toFixed(4)), 0.8675); // высокое окно: упор только в ширину
+  // Широкая сцена: место от 496 px (620 × 0,8); по высоте окна — не мельче 0,8, шире места не растёт.
+  assert.deepEqual(fitScale(496, 600, STAGE), { narrow: false, scale: 0.8 });
+  assert.deepEqual(fitScale(495, 2000, STAGE), { narrow: true, scale: 1 });
+  assert.deepEqual(fitScale(700, 2000, STAGE), { narrow: false, scale: 1 });
+  assert.deepEqual(fitScale(400, 500, STAGE), { narrow: true, scale: 0.8 });
+  const src = read("WidgetDemo.tsx");
+  assert.match(src, /\{ narrow, scale: sc \} = fitScale\(cw, innerHeight, STAGE\)/);
+});
+
+// «Повторить»: левая панель прошлого прогона не остаётся в разметке — её графики и полоска возврата играют заново.
+test("новый запуск примера: прежняя левая панель снимается на стартовом кадре", () => {
+  const src = read("DemoView.tsx");
+  assert.match(src, /if \(s\.lp\) lastLp\.current = s\.lp;\s*else if \(s\.seq === 1\) lastLp\.current = null;\s*const lp = s\.lp \?\? lastLp\.current;/);
+  assert.match(src, /\{lp && <LpBody key=\{lp\.n\} lp=\{lp\}/);
+  // Стартовый кадр любого сценария — seq 1 без панели; панель открывается только шагом, а шаг даёт seq больше 1.
+  for (const k of KEYS) {
+    const sc = script(k);
+    assert.deepEqual([sc.start.seq, sc.start.lp], [1, null], k);
+    let s = sc.start;
+    for (const st of sc.steps) { s = applyStep(s, st); if (s.lp) assert.ok(s.seq > 1 && s.lp.n > 1, `${k}: панель открыта на стартовом счётчике`); }
+  }
+  assert.equal(script(null).start.lp, null);
+  // На стартовом кадре содержимого панели в разметке нет; с открытой панелью — есть.
+  assert.match(html(script("stats4").start), /<div class="wd-lp hidden"><\/div>/);
+  assert.match(html(finalState("stats4")), /<div class="wd-lp">.*?Траты · 7 дней/);
+});
+
+// «В среднем» у графика сна считается из нарисованных ночей: новая запись меняет число.
+test("панель «Сон · 7 дней»: среднее сходится с полосами графика", async () => {
+  const { sleepAvg } = await import("../src/widgetdemo/DemoView.tsx");
+  assert.equal(sleepAvg([1, 8]), "7 ч 26 мин");
+  assert.equal(sleepAvg([1, 9]), "7 ч 34 мин");
+  assert.match(html(finalState("diary0")), /<small>В среднем<\/small><b>7 ч 26 мин<\/b>/);
+  assert.match(html(finalState("stats1")), /<small>В среднем<\/small><b>7 ч 34 мин<\/b>/);
+  assert.ok(!read("DemoView.tsx").includes("7 ч 30 мин"));
+});
+
+// WidgetDemo.tsx импортировать в тесте нельзя (картинка и стили) — выбор «что показать» сверяется по исходнику.
+test("меньше движения и «держать итог»: копия сразу на итоге; печать облачка — только при движении", () => {
+  const src = read("WidgetDemo.tsx");
+  assert.match(src, /const reduced = \(\) => typeof matchMedia === "function" && matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches;/);
+  assert.match(src, /const \[still, setStill\] = useState\(reduced\);/);
+  assert.match(src, /if \(!demo \|\| !sc\.steps\.length\) \{ setS\(sc\.start\); tell\.current\?\.\("idle"\); return; \}/);
+  assert.match(src, /if \(still \|\| hold\) \{ setS\(finalState\(demo\)\); tell\.current\?\.\("done"\); return; \}/);
+  assert.match(src, /setS\(sc\.start\);\s*tell\.current\?\.\("playing"\);\s*return play\(sc, \(step\) => setS\(\(prev\) => applyStep\(prev, step\)\), \(\) => tell\.current\?\.\("done"\)\);/);
+  assert.match(src, /\}, \[demo, runKey, still, hold\]\);/);
+  assert.ok(src.indexOf("if (still || hold)") < src.indexOf('tell.current?.("playing")'), "ветка итога стоит раньше запуска");
+  assert.match(src, /<DemoView s=\{s\} solo=\{solo\} still=\{still\} alarm=\{alarm\} winRef=\{win\} \/>/);
+  // Печать: при движении облачко с type рисуется классом typing, буквы ещё не видны; без движения — текст сразу.
+  const sc = script("tasks0");
+  let s = sc.start;
+  for (const st of sc.steps) { s = applyStep(s, st); if (s.bubble?.type && s.bubble.text.length > 3) break; }
+  assert.equal(s.bubble?.text, "Записала.");
+  const moving = html(s, false, false), calm = html(s, false, true);
+  assert.match(moving, /class="wv-bubble wd-bubble typing"/);
+  assert.match(moving, /<i class="tw">З<\/i>/);
+  assert.ok(!moving.includes('class="tw on"'));
+  assert.ok(!calm.includes("typing"));
+  assert.match(calm, /<i class="tw on">З<\/i>/);
+  assert.ok(!/<i class="tw">/.test(calm));
+});
+
+test("проигрывание отменяется: после отмены ни один шаг не срабатывает", () => {
+  const q: { f: () => void; ms: number; id: number }[] = [];
+  const cleared: number[] = [];
+  const timers = { set: (f: () => void, ms: number) => { q.push({ f, ms, id: q.length }); return q.length - 1; }, clear: (id: never) => { cleared.push(id as number); } };
+  const sc = script("tasks2");
+  let steps = 0, done = 0;
+  const stop = play(sc, () => { steps++; }, () => { done++; }, timers);
+  assert.equal(q.length, sc.steps.length + 1);
+  q[0].f(); q[1].f();
+  assert.equal(steps, 2);
+  stop();
+  assert.equal(cleared.length, q.length, "сняты все таймеры");
+  for (const t of q) t.f(); // даже если таймер уже сорвался — шаг не выполнится
+  assert.deepEqual([steps, done], [2, 0]);
+  // Без отмены доигрывает и сообщает конец один раз, после последнего шага.
+  const q2: { f: () => void; ms: number }[] = [];
+  let d2 = 0;
+  play(sc, () => {}, () => { d2++; }, { set: (f, ms) => { q2.push({ f, ms }); return 0; }, clear: () => {} });
+  assert.ok(q2.at(-1)!.ms > sc.total);
+  for (const t of q2) t.f();
+  assert.equal(d2, 1);
+});
+
+test("полоска опыта и «ур. N» — в шапке панели под часами, не под строкой ввода", () => {
+  const out = html(baseState());
+  const head = out.indexOf('class="wv-head"'), bar = out.indexOf('class="wv-xp-bar"'), tag = out.indexOf('class="wv-xp-tag"'), zoom = out.indexOf('class="wv-zoom"'), chat = out.indexOf('class="wv-chat"');
+  assert.ok(head > 0 && head < tag && tag < bar && bar < zoom && zoom < chat, "полоска и метка стоят в шапке, до списков");
+  assert.equal(out.slice(chat).includes("wv-xp"), false, "после строки ввода полоски нет");
+  assert.match(out, /<span class="wv-xp-tag">ур\. 7<\/span><i class="wv-xp-bar"><b style="width:62%"><\/b><\/i><\/div><div class="wv-zoom">/);
+  assert.match(out, /<span class="wv-clock">10:40<\/span>/);
+  // Место полоски задают общие правила копии (styles.css) — как .w .head.has-xp программы; demo.css её не двигает.
+  const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), demo = read("demo.css");
+  assert.match(site, /\.wv-xp-bar \{ position: absolute; left: 14px; right: 60px; bottom: 7px; height: 3px;/);
+  assert.match(site, /\.wv-xp-tag \{ position: absolute; right: 14px; bottom: 3px;/);
+  assert.match(site, /\.wv-w:not\(\.xp-off\) \.wv-head \{ padding-bottom: 19px; \}/);
+  for (const rule of demo.match(/[^{}]*wv-xp-(?:bar|tag)[^{}]*\{[^}]*\}/g) ?? []) assert.ok(!/\b(?:position|left|right|top|bottom)\s*:/.test(rule), `demo.css двигает полоску: ${rule}`);
+  // Прибавка: метка показывает «+10 ✦», полоска дорастает.
+  const gain = { ...baseState(), xp: { ...baseState().xp, tag: "+10 ✦", pct: 68, show: true } };
+  assert.match(html(gain), /<span class="wv-xp-tag gain">\+10 ✦<\/span><i class="wv-xp-bar"><b style="width:68%">/);
+});
+
+test("копия — как программа: подсказка строки ввода, знаки меню, карточки записи, ближайший план, узкий вид", () => {
+  const out = html(baseState());
+  assert.match(out, /Скажи горничной…/);
+  assert.ok(!out.includes("Скажите Рине"));
+  // Ближайший план: час, название и «через 50 мин» под названием — та же разметка, что в «Настройки → Виджет».
+  assert.match(out, /class="wv-row wv-hero"[^>]*><i><\/i><b>11:30<\/b><span><span[^>]*>Врач<\/span><em>через 50 мин<\/em><\/span>/);
+  // Карточка записи: значок вида, название вида, название записи и подробность второй строкой (bubble.js, bubbleCard).
+  const card = html(finalState("words0"));
+  assert.match(card, /<span class="wd-card-icon">📅<\/span><div class="wd-card-body"><b>План<\/b> Врач<em>завтра в 15:00<\/em><\/div>/);
+  assert.match(card, /↩ Отменить/);
+  assert.match(card, /поправить этот ответ…/);
+  assert.match(html(finalState("tasks2")), /<b>Отметка<\/b> Купить хлеб/);
+  // Знаки меню — текстом, как в desktop/renderer/clock.js.
+  const clock = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8"), engine = read("engine.ts");
+  for (const item of ["🔁 Повторять…", "🕒 Задать время", "↪ Перенести…", "⧉ Копия на завтра", "✎ Переименовать", "✓ Сделано", "× Удалить задачу", "🕒 Изменить время", "⌀ Убрать время", "✓ Состоялось", "× Убрать из планов"]) {
+    assert.ok(clock.includes(item), `в программе нет пункта «${item}»`);
+    assert.ok(engine.includes(`"${item}"`), `в копии нет пункта «${item}»`);
+  }
+  // Виды карточек — дословно KIND программы.
+  const widget = readFileSync(new URL("../../desktop/renderer/widget.js", import.meta.url), "utf8");
+  const kind = Function(`return (${widget.match(/const KIND = (\{[\s\S]*?\n\});/)?.[1]})`)() as Record<string, [string, string]>;
+  assert.deepEqual(CARD_KIND, kind);
+  // Подсказки строк ввода и «↩ Отменить» — те же, что в программе (widget.html, bubble.js).
+  const wHtml = readFileSync(new URL("../../desktop/renderer/widget.html", import.meta.url), "utf8");
+  assert.match(wHtml, /id="chatInput"[^>]*placeholder="Скажи горничной…"/);
+  assert.match(wHtml, /id="amendInput"[^>]*placeholder="поправить этот ответ…"/);
+  assert.ok(readFileSync(new URL("../../desktop/renderer/bubble.js", import.meta.url), "utf8").includes('<button data-i="undo">↩ Отменить</button>'));
+  // Числа demo.css — из desktop/renderer/style.css: карточка записи, цвета видов, левая панель, полоска опыта.
+  const prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8"), demo = read("demo.css");
+  const cardBox = "{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 9px; border-radius: 10px; background: #f3f1f8;";
+  assert.ok(prog.includes(`\n.card ${cardBox}`), "карточка записи в программе");
+  assert.ok(demo.includes(`.wd .wd-card ${cardBox}`), "карточка записи в копии");
+  assert.ok(prog.includes(".card-body { font-size: 12.5px; line-height: 1.3; min-width: 0; }"));
+  assert.ok(demo.includes(".wd .wd-card-body { font-size: 12.5px; line-height: 1.3; min-width: 0; }"));
+  assert.ok(prog.includes(".card-detail { display: block; color: #6b6680; font-size: 11.5px; }"));
+  assert.ok(demo.includes(".wd .wd-card-body em { display: block; font-style: normal; color: #6b6680; font-size: 11.5px; }"));
+  const colorOf = (css: string, sel: string) => css.match(new RegExp(`${sel.replace(/[.\\-]/g, "\\$&")}[^{}]*\\{ border-color: (#[0-9a-f]{6}); \\}`))?.[1];
+  for (const [k, c] of Object.entries({ event: "#3d8fe0", task: "#2fa86e", habit: "#2fa86e", mark: "#2fa86e", money: "#e98a2e", date: "#e0566a", memory: "#a29db2", edit: "#b4430b" })) {
+    assert.equal(colorOf(prog, `.card.k-${k}`), c, `программа: цвет карточки ${k}`);
+    assert.equal(colorOf(demo, `.wd-card.k-${k}`), c, `копия: цвет карточки ${k}`);
+  }
+  assert.match(prog, /\n\.lp \{[^}]*width: 270px;[^}]*border-radius: 22px;/);
+  assert.match(demo, /\.wd \.wd-lp \{[^}]*width: 270px;[^}]*border-radius: 22px;/);
+  assert.match(prog, /\.w \.xp-bar \{ position: absolute; left: 14px; right: 60px; bottom: 7px; height: 3px;/);
+  assert.match(prog, /\.w \.xp-tag \{ position: absolute; right: 14px; bottom: 3px;/);
+  // Узкий вид: сцена 400 px, Рина 160 px; широкая — 620 px, как окно виджета.
+  assert.deepEqual([STAGE.wide.w, STAGE.solo.w], [620, 400]);
+  assert.match(html(baseState(), true), /class="wv-win wd-win solo" style="--accent:#b79cff;--accent-2:#4fd09a;--maid-w:160px;--peek:21px"/);
+  assert.match(out, /--maid-w:196px;--peek:25px/);
+});
+
+test("отметок «Уже пробовали» в копии нет; стили копии не трогают чужие классы", () => {
+  for (const f of readdirSync(dir)) {
+    if (!/\.(tsx?|css)$/.test(f)) continue;
+    const src = read(f);
+    assert.ok(!/уже пробовали|ещё не пробовали/i.test(src), `${f}: отметка «Уже пробовали»`);
+  }
+  // Каждое правило demo.css начинается с .wd — экран «Настройки → Виджет» (те же .wv-*) остаётся как был.
+  const css = read("demo.css").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/g, "");
+  for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.wd(?:[ .]|$)/, `правило без .wd: ${one.trim()}`);
+  // Экран «Виджет» берёт общие части из widgetdemo, а не держит свою копию.
+  const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
+  assert.match(widget, /import \{ HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniSub, miniSubLines \} from "\.\.\/widgetdemo\/parts";/);
+  assert.ok(!widget.includes("const HABIT_TICK ="));
+});

@@ -3,6 +3,8 @@
 // docs/review/админка-2026-11-24.html, раздел «Витрина функций и анимаций».
 // Живой показ (25.11.2026): карточки (showcaseCards), примеры к эффектам, что проиграть в виджете (PreviewPlay — виды
 // server/preview/control.js), поиск, кадр окна и какие виджеты держать живыми (liveSet).
+// С 07.12.2026 группа «Примеры „Возможностей“» — сценарии копии виджета сайта (web/src/widgetdemo/demos.ts, строки списка
+// features.ts с ключом demo): их играет компонент WidgetDemo прямо в карточке, без iframe и без control.js.
 
 export type AnimGroup = "base" | "event" | "once";
 export interface AnimInfo {
@@ -97,7 +99,7 @@ export function usedCount(ids: (string | undefined)[], usage: (id: string | unde
 }
 
 // ——— Живой показ (25.11.2026): настоящий виджет в iframe (/admin-preview/renderer/widget.html, server/src/preview.ts) и что
-// в нём проиграть. Карточки — из реестра (анимации, эффекты) и features.ts (сценарии): новая анимация или эффект в коде
+// в нём проиграть. Карточки — из реестра (анимации, эффекты) и features.ts (примеры «Возможностей»): новая анимация или эффект в коде
 // попадает в витрину сама, а показ без своего примера (WORDFX_SAMPLES и др.) — ошибка теста web/test/showcase.test.ts.
 
 /** Что проиграть в виджете (server/preview/control.js, виды — PREVIEW_KINDS там же). */
@@ -106,7 +108,8 @@ export type PreviewPlay =
   | { kind: "say"; text: string; own?: boolean; emotion: string; heard?: string; mark?: string }
   | { kind: "weather"; sky: string; icon: string; temp: string; text: string; say: string; pose: string; emotion: string }
   | { kind: "holiday"; party: "flame" | "wave" | "salute"; tier?: number }
-  | { kind: "scene"; demo: unknown };
+  /** Пример «Возможностей»: играет копия виджета сайта (WidgetDemo) по ключу сценария; в iframe не уходит. */
+  | { kind: "demo"; key: string };
 
 export const PREVIEW_URL = "/admin-preview/renderer/widget.html";
 /** Окно виджета на ПК (desktop/src/main.js WIDGET_W × WIDGET_H): iframe такого размера, уменьшенный под карточку. */
@@ -151,13 +154,13 @@ export const SHOW_GROUPS: { id: ShowGroup; title: string; src: string }[] = [
   { id: "gait", title: "Походка букв", src: "style.css, widget.js TYPE_GAIT" },
   { id: "weather", title: "Погода над панелью", src: "weather.js" },
   { id: "holiday", title: "Праздники привычек", src: "habitparty.js" },
-  { id: "scene", title: "Сценарии «Возможностей»", src: "web/src/features.ts" },
+  { id: "scene", title: "Примеры «Возможностей»", src: "web/src/widgetdemo/demos.ts" },
 ];
 /** Кнопки фильтра: группы анимаций — одной кнопкой. */
 export type ShowFilter = "all" | "anim" | ShowGroup;
 export const SHOW_FILTERS: { id: ShowFilter; title: string }[] = [
   { id: "all", title: "Все" }, { id: "anim", title: "Анимации" }, { id: "wordfx", title: "Слова" }, { id: "bubble", title: "Облачко" },
-  { id: "gait", title: "Походка" }, { id: "weather", title: "Погода" }, { id: "holiday", title: "Праздники" }, { id: "scene", title: "Сценарии" },
+  { id: "gait", title: "Походка" }, { id: "weather", title: "Погода" }, { id: "holiday", title: "Праздники" }, { id: "scene", title: "Примеры" },
 ];
 
 /** Эмоции ответа сервера (server/src/personas.ts EMOTIONS) — выбор настроения у реплик. */
@@ -232,10 +235,10 @@ export interface ShowCard {
   poster?: string;
   /** Без картинки — образец: реплика (word — слово с эффектом) или подпись, как это выглядит в виджете. */
   still?: { text: string; word?: string; icon?: string };
-  /** Сценарий: второй пример («Вручную», «В Telegram», поиск, статистика) — в виджете его нет, он на странице «Возможности». */
-  extra?: string;
-  /** Сценарий: позы горничной по ходу — ссылки на карточки анимаций. */
-  poses?: string[];
+  /** Пример «Возможностей»: ключ сценария копии виджета (widgetdemo/demos.ts) — карточку играет WidgetDemo, не iframe. */
+  demo?: string;
+  /** Пример «Возможностей»: фраза, которую в нём говорят Рине. */
+  say?: string;
   /** Выбор настроения или варианта; первый — по умолчанию. */
   moods?: { id: string; label: string }[];
   play: (mood?: string) => PreviewPlay;
@@ -243,27 +246,15 @@ export interface ShowCard {
   anim?: AnimInfo;
 }
 
-/** Сценарий «Возможностей» — сколько полей нужно витрине (сам тип — web/src/features.ts). */
-type SceneFrame = { maid?: string; bubble?: string; msgs?: { me?: boolean; text: string }[] };
-type SceneDemo = { kind: string; start: SceneFrame; steps: { at: number; set: SceneFrame }[] };
-export type ShowScene = { id: string; title: string; text: string; ai: SceneDemo; manual?: SceneDemo; manualTitle?: string };
-const sceneLength = (d: { steps: { at: number }[] }) => (d.steps.at(-1)?.at ?? 0) + 1800;
-/** Виды второго примера по-человечески. */
-export const SCENE_KINDS: Record<string, string> = { widget: "виджет", panel: "панель дня", chat: "чат Telegram", search: "поиск Ctrl+K", stats: "статистика дня" };
-/** Позы горничной сценария по порядку, без повторов. */
-export const scenePoses = (d: SceneDemo) => [...new Set([d.start, ...d.steps.map((x) => x.set)].map((f) => f.maid).filter((m): m is string => Boolean(m)))];
-/** Итоговая реплика сценария — образец карточки: последнее облачко или последняя реплика горничной в чате. */
-export function sceneStill(d: SceneDemo): string {
-  let out = "";
-  for (const f of [d.start, ...d.steps.map((x) => x.set)]) {
-    if (f.bubble && f.bubble !== "…") out = f.bubble;
-    const m = f.msgs?.filter((x) => !x.me).at(-1);
-    if (m) out = m.text;
-  }
-  return out;
-}
+/** Пример «Возможностей» для витрины: ключ сценария и подписи строки списка (features.ts). */
+export type ShowScene = { key: string; title: string; text: string; say?: string; res?: string };
+/** Строки списка возможностей с примером → сцены витрины (по порядку списка). */
+export const sceneList = (rows: { demo?: string; title: string; text: string; say?: string; res?: string }[]): ShowScene[] =>
+  rows.flatMap((r) => (r.demo ? [{ key: r.demo, title: r.title, text: r.text, say: r.say, res: r.res }] : []));
+/** Сколько карточка примера считается играющей, если копия виджета сама не сообщила о конце (WidgetDemo onState "done"). */
+export const SCENE_MS = 40_000;
 
-/** Все карточки витрины по порядку групп; scenes — FEATURES из features.ts. */
+/** Все карточки витрины по порядку групп; scenes — sceneList(DEMO_ROWS) из features.ts. */
 export function showcaseCards(reg: Registry, scenes: ShowScene[]): ShowCard[] {
   const out: ShowCard[] = [];
   for (const a of reg.anims) {
@@ -300,14 +291,10 @@ export function showcaseCards(reg: Registry, scenes: ShowScene[]): ShowCard[] {
       still: { icon: party === "flame" ? "🔥" : party === "salute" ? "🎆" : "🌊", text: h.title },
       play: (mood) => ({ kind: "holiday", party, tier: party === "flame" ? Number(mood || 7) : undefined }) });
   });
-  const anims = new Set(reg.anims.map((a) => a.id));
   for (const f of scenes) {
-    const ms = sceneLength(f.ai);
-    out.push({ key: `scene:${f.id}`, group: "scene", id: f.id, title: f.title, sub: `${f.ai.kind === "chat" ? "реплики из чата Telegram" : "виджет"} · ${secText(ms)}`, text: f.text, ms,
-      still: { text: sceneStill(f.ai) || f.title },
-      extra: f.manual ? `Второй пример — «${f.manualTitle ?? "Вручную"}»: ${SCENE_KINDS[f.manual.kind] ?? f.manual.kind} · ${secText(sceneLength(f.manual))}` : undefined,
-      poses: scenePoses(f.ai).filter((m) => anims.has(m)),
-      play: () => ({ kind: "scene", demo: f.ai }) });
+    out.push({ key: `scene:${f.key}`, group: "scene", id: f.key, title: f.title, sub: f.say ? `«${f.say}»` : "без фразы: показ в виджете", text: f.text, ms: SCENE_MS,
+      still: { text: f.res ?? f.say ?? f.title }, demo: f.key, say: f.say,
+      play: () => ({ kind: "demo", key: f.key }) });
   }
   return out;
 }

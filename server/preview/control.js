@@ -1,8 +1,8 @@
 // Управление живым показом виджета в «Витрине» админки (server/src/preview.ts вставляет этот файл последним скриптом
 // в настоящий desktop/renderer/widget.html). Страница админки шлёт postMessage { maidPreview: 1, cmd, … } — здесь это
 // превращается в вызовы самого виджета: react() (анимация), say() (слова с характером, походка букв, превращения облачка),
-// bubblefxMark(), погода (wxNow + wxDraw, фраза и сцена — wxSay), праздники привычек (данные дня → load → hpSync, как настоящий опрос) и сценарии
-// «Возможностей» (шаги по времени). Код виджета не меняется: скрипты страницы делят одну область имён, и отсюда видны его
+// bubblefxMark(), погода (wxNow + wxDraw, фраза и сцена — wxSay), праздники привычек (данные дня → load → hpSync, как настоящий опрос).
+// Примеры «Возможностей» с 07.12.2026 сюда не приходят: их играет копия виджета сайта (web/src/widgetdemo). Код виджета не меняется: скрипты страницы делят одну область имён, и отсюда видны его
 // функции и переменные. Виды показа — PREVIEW_KINDS (сверяет web/test/showcase.test.ts с карточками витрины).
 // Медленно: window.__preview.speed (stub.js) тормозит таймеры и CSS-анимации, а кадры фигурки (WebP идёт со своей скоростью)
 // рисуются здесь на холсте поверх неё — по кадру, через ImageDecoder; сдвиг, поворот и фильтр самой фигурки (падение за
@@ -10,9 +10,7 @@
 // Клавиши Esc, ← и → (не в строке ввода) уходят странице админки: в большом просмотре они листают карточки и закрывают его.
 (() => {
   const P = window.__preview;
-  const PREVIEW_KINDS = ["anim", "say", "weather", "holiday", "scene"];
-  /** Поля кадра сценария (web/src/features.ts Frame), которые показ умеет; сверяет web/test/showcase.test.ts. */
-  const PREVIEW_FIELDS = ["maid", "input", "mic", "bubble", "buttons", "fill", "pressed", "rows", "msgs"];
+  const PREVIEW_KINDS = ["anim", "say", "weather", "holiday"];
   const post = (msg) => parent.postMessage({ maidPreview: 1, ...msg }, location.origin);
   let timers = [];
   const later = (ms, f) => timers.push(setTimeout(f, ms)); // setTimeout из stub.js — уже с замедлением
@@ -74,66 +72,7 @@
       P.data = { ...P.data, habits: after };
       await load();
     },
-    // Сценарий «Возможностей» (web/src/features.ts): начальный кадр и шаги «в такую-то мс поменять вот это».
-    scene: async (x, id) => {
-      const d = x.demo;
-      await frame(d.start, d.kind, id);
-      for (const s of d.steps) later(s.at, () => { if (id === run) void frame(s.set, d.kind, id); });
-    },
   };
-
-  // Строки примера → данные дня: время — план (с днём недели — на завтра), задача, привычка (огонёк из «🔥 5»).
-  function rowsToday(rows) {
-    const tasks = [], habits = [], events = [], upcoming = [];
-    rows.forEach((r, i) => {
-      const id = 700 + i;
-      if (r.habit) habits.push({ id, title: r.title, status: r.done ? "done" : null, streak: Number(String(r.note ?? "").match(/(\d+)/)?.[1]) || 0 });
-      else if (r.task || !r.time) tasks.push({ id, title: r.title, priority: "normal", due_date: r.late ? P.dayPlus(-3) : null });
-      else {
-        const m = String(r.time).match(/^(?:(\S+)\s+)?(\d{1,2}:\d{2})$/);
-        const ev = { id, title: r.title, time: m ? m[2].padStart(5, "0") : null, end_time: null, status: "active" };
-        (m?.[1] ? upcoming : events).push({ ...ev, date_iso: m?.[1] ? P.dayPlus(1) : P.dayKey() });
-      }
-    });
-    return { tasks, habits, events, upcoming };
-  }
-
-  let typed = 0;
-  async function frame(f, kind, id) {
-    if ("rows" in f && f.rows) {
-      P.data = { ...P.sample(), ...rowsToday(f.rows) };
-      await load();
-      if (id !== run) return;
-    }
-    if ("input" in f) {
-      const text = f.input ?? "", my = ++typed;
-      chatInput.value = "";
-      [...text].forEach((_, i) => later(i * 45, () => { if (my === typed) { chatInput.value = text.slice(0, i + 1); chatInput.dispatchEvent(new Event("input")); } }));
-    }
-    // Идёт запись голоса — строка ввода в виде записи (как micUi виджета).
-    if ("mic" in f) { try { chatBox.classList.toggle("recording", !!f.mic); } catch {} }
-    // Нажатая кнопка облачка — вспыхивает.
-    if (f.pressed != null) {
-      const btn = document.querySelector(`#bubble button[data-i="${Number(f.pressed)}"]`);
-      if (btn) { btn.classList.add("pressed"); btn.animate?.([{ transform: "scale(.94)", filter: "brightness(1.5)" }, { transform: "none", filter: "none" }], 380); }
-    }
-    // Чат Telegram — облачком (в виджете нет окна чата): последняя реплика горничной, над ней — реплика человека, на которую
-    // она отвечает (🎙 как у голосового); человек написал, а ответа ещё нет — «…» под его репликой.
-    const all = kind === "chat" && f.msgs ? f.msgs : [];
-    const msgs = all.filter((m) => !m.me);
-    const lastIdx = all.lastIndexOf(msgs.at(-1));
-    const heard = all.length && all.at(-1).me ? all.at(-1).text : all.slice(0, Math.max(0, lastIdx)).filter((m) => m.me).at(-1)?.text ?? "";
-    const bubble = "bubble" in f ? f.bubble : all.length && all.at(-1).me ? "…" : msgs.length ? msgs.at(-1).text : undefined;
-    const buttons = "bubble" in f ? f.buttons : msgs.at(-1)?.buttons;
-    if ("bubble" in f || all.length) {
-      if (!bubble) { hideBubble(); if (f.maid) react(f.maid, 60_000); return; }
-      if (bubble === "…") { say("…", { ms: 0, heard }); react(f.maid || "think", 60_000); return; }
-      // fill — кнопка с самонажатием (auto, как «Оставить» у пересечения планов): полоса заполняется сама.
-      say(bubble, { ms: 0, mood: f.maid || null, heard, buttons: (buttons ?? []).map((t, i) => ({ text: t, data: "preview", auto: f.fill === i ? 4 : undefined })) });
-      return;
-    }
-    if (f.maid && f.maid !== mood) react(f.maid, 60_000);
-  }
 
   // --- медленно: кадры фигурки на холсте поверх неё ---
   let faceRun = 0;
@@ -217,5 +156,4 @@
     P.realTimeout(ready, 100);
   })();
   P.kinds = PREVIEW_KINDS;
-  P.fields = PREVIEW_FIELDS;
 })();

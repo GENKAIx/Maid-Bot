@@ -111,6 +111,14 @@ export function App() {
     return () => removeEventListener("keydown", on);
   }, []);
 
+  // Лента вкладок узла (на телефоне она листается вбок): открытая вкладка встаёт на вид. На 375 px «Возможности» —
+  // четвёртая вкладка «Рины» — уходила за правый край.
+  useEffect(() => {
+    const on = document.querySelector<HTMLElement>(".top-tabs a.on"), box = on?.parentElement;
+    if (!on || !box || box.scrollWidth <= box.clientWidth) return;
+    box.scrollLeft += on.getBoundingClientRect().left - box.getBoundingClientRect().left - (box.clientWidth - on.offsetWidth) / 2;
+  }, [path, authed]);
+
   // Кнопки окна программы — в цвет и высоту того, что сейчас сверху (после каждой отрисовки; шлёт только перемены).
   useEffect(syncWinBar);
   const own = ownFrame();
@@ -143,7 +151,7 @@ export function App() {
     : tab === "settings" ? <SettingsTabs tab={arg} version={version} onLogout={logout} />
     : tab === "history" ? <History filter={arg} version={version} />
     : tab === "album" ? <Album version={version} />
-    : tab === "features" ? <Features admin={admin} />
+    : tab === "features" ? <Features admin={admin} section={arg} />
     : tab === "catalog" ? <Suspense fallback={null}><Catalog chapter={arg} /></Suspense>
     : <Today version={version} onChanged={onChanged} />;
 

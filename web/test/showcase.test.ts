@@ -9,10 +9,10 @@ import { ADMIN_LIVE_STAGE, ADMIN_SECTIONS } from "../src/admin.ts";
 import { NAV_TABS } from "../src/nav.ts";
 import { recolorIsOwn, recolorPixels, SHOW_EYES, SHOW_HAIR } from "../src/recolor.ts";
 import { REGISTRY } from "../src/registry.gen.ts";
-import { FEATURES } from "../src/features.ts";
+import { DEMO_ROWS } from "../src/features.ts";
 import {
   animWhen, bigViewKey, BUBBLE_SAMPLES, previewRemain, PREVIEW_SLOW, wordfxPlain, cropOf, filterCards, frameStart, HOLIDAY_PLAY, liveSet, playerStep, PREVIEW_CROPS, PREVIEW_H, PREVIEW_LIVE_MAX, PREVIEW_W,
-  previewScale, secText, SHOW_EMOTIONS, SHOW_GROUPS, showcaseCards, sizeText, usageIndex, usedCount, WEATHER_SAMPLES, WORDFX_SAMPLES,
+  previewScale, SCENE_MS, sceneList, secText, SHOW_EMOTIONS, SHOW_GROUPS, showcaseCards, sizeText, usageIndex, usedCount, WEATHER_SAMPLES, WORDFX_SAMPLES,
   runPlay, runRemain, runSpeed, runStarted, posterOf, preloadAll, preloadText, previewTagged, PRELOAD_PARALLEL, type PreloadState, type PreviewFile,
 } from "../src/showcase.ts";
 
@@ -132,7 +132,8 @@ test("карта функций: числа этапа 3 у пунктов, бе
 // который умеет server/preview/control.js; раздел рисуется.
 
 const DESK = (f: string) => readFileSync(new URL(`../../desktop/renderer/${f}`, import.meta.url), "utf8");
-const CARDS = showcaseCards(REGISTRY, FEATURES);
+const SCENES = sceneList(DEMO_ROWS);
+const CARDS = showcaseCards(REGISTRY, SCENES);
 const idsOf = (g: string) => CARDS.filter((c) => c.group === g || (g === "anim" && c.group.startsWith("anim-"))).map((c) => c.id);
 const keysIn = (src: string, name: string) => {
   const i = src.indexOf(`const ${name} = {`);
@@ -153,10 +154,11 @@ test("живой показ: карточки совпадают с анимац
   assert.deepEqual([...idsOf("gait")].sort(), gaits.sort(), "походка = style.css");
   assert.deepEqual([...idsOf("weather")].sort(), REGISTRY.effects.weather.map((w) => w.id).sort());
   assert.deepEqual(CARDS.filter((c) => c.group === "holiday").map((c) => c.title), REGISTRY.effects.holidays.map((h) => h.title));
-  assert.deepEqual(idsOf("scene"), FEATURES.map((f) => f.id));
-  assert.equal(idsOf("scene").length, 12);
+  // Примеры «Возможностей» (07.12.2026): строки списка features.ts с ключом сценария копии виджета.
+  assert.deepEqual(idsOf("scene"), DEMO_ROWS.map((r) => r.demo));
+  assert.equal(idsOf("scene").length, 37);
   const n = REGISTRY.anims.length + REGISTRY.effects.wordfx.length + REGISTRY.effects.bubble.length + REGISTRY.effects.gait.length
-    + REGISTRY.effects.weather.length + REGISTRY.effects.holidays.length + FEATURES.length;
+    + REGISTRY.effects.weather.length + REGISTRY.effects.holidays.length + SCENES.length;
   assert.equal(CARDS.length, n);
   assert.equal(new Set(CARDS.map((c) => c.key)).size, CARDS.length, "ключи карточек разные");
   for (const g of SHOW_GROUPS) assert.ok(CARDS.some((c) => c.group === g.id), `группа ${g.id} не пустая`);
@@ -189,9 +191,12 @@ test("живой показ: у каждого показа — свой при�
   const kinds = JSON.parse(control.match(/const PREVIEW_KINDS = (\[[^\]]*\]);/)![1]) as string[];
   for (const k of kinds) assert.match(control, new RegExp(`^ {4}${k}: `, "m"), `в control.js нет показа ${k}`);
   assert.match(control.slice(control.indexOf("    weather: (x) =>"), control.indexOf("    holiday:")), /wxSay\(wxNow\);/, "погода в показе — тем же путём, что фраза");
+  assert.ok(!kinds.includes("scene") && !/PREVIEW_FIELDS|rowsToday/.test(control), "прежних сценариев в control.js нет");
   for (const c of CARDS) {
     for (const m of [undefined, ...(c.moods ?? []).map((x) => x.id)]) {
       const p = c.play(m);
+      // Пример «Возможностей» играет копия виджета сайта (WidgetDemo), в iframe он не уходит.
+      if (c.demo) { assert.deepEqual(p, { kind: "demo", key: c.demo }, c.key); continue; }
       assert.ok(kinds.includes(p.kind), `${c.key}: вид ${p.kind} не умеет control.js`);
       if (p.kind === "say" && m) assert.equal(p.emotion, m, `${c.key}: настроение доходит до реплики`);
     }
@@ -233,7 +238,7 @@ test("живой показ: раздел рисуется — группы, к�
   assert.equal((html.match(/<article class="adm-live-card/g) ?? []).length, CARDS.length);
   for (const g of SHOW_GROUPS) assert.ok(html.includes(`aria-label="${g.title}"`), g.title);
   assert.equal((html.match(/▶ играть/g) ?? []).length, CARDS.length);
-  assert.equal((html.match(/🐢 медленно/g) ?? []).length, CARDS.length);
+  assert.equal((html.match(/🐢 медленно/g) ?? []).length, CARDS.length - SCENES.length, "у примеров «Возможностей» скорости нет: их играет копия сайта");
   const withMood = CARDS.filter((c) => c.moods && c.group !== "holiday").length;
   assert.equal((html.match(/aria-label="Настроение реплики"/g) ?? []).length, withMood, "настроение — у слов и походки");
   assert.equal((html.match(/aria-label="Рубеж серии"/g) ?? []).length, 1);
@@ -242,8 +247,8 @@ test("живой показ: раздел рисуется — группы, к�
   const still = CARDS.filter((c) => !c.poster).length;
   assert.equal((html.match(/<span class="adm-live-still">/g) ?? []).length, still, "у карточек без картинки — образец, а не голый id");
   assert.ok(html.includes("<mark>сегодня</mark>"), "слово с эффектом выделено");
-  assert.equal((html.match(/Второй пример — «/g) ?? []).length, FEATURES.filter((f) => f.manual).length);
-  assert.ok((html.match(/aria-label="Позы горничной"/g) ?? []).length >= FEATURES.length - 1, "позы сценариев");
+  assert.equal((html.match(/на странице «Возможности»<\/a>/g) ?? []).length, SCENES.length, "у примера — ссылка на страницу");
+  assert.ok(!html.includes("Второй пример") && !html.includes("Позы горничной"), "вторых примеров и поз прежних сцен больше нет");
   assert.match(html, /Живой показ недоступен: нет доступа/);
   assert.ok(html.includes('type="search"'));
 });
@@ -292,7 +297,7 @@ test("живой показ: кто живой — сначала карточк
   assert.deepEqual(liveSet(near, ["a", "b", "c", "d"], null, 3, ["d"]), ["d", "a", "b"], "не больше max: сначала на экране");
 });
 
-test("живой показ: образцы карточек без картинки, второй пример и позы сценариев", () => {
+test("живой показ: образцы карточек без картинки; примеры «Возможностей» — сценарии копии виджета", async () => {
   for (const c of CARDS) assert.ok(c.poster || c.still?.text, `${c.key}: ни картинки, ни образца`);
   assert.deepEqual(wordfxPlain("Сдадите [правка=никогда]завтра[/]."), { text: "Сдадите завтра.", word: "завтра" });
   assert.deepEqual(wordfxPlain("Без пометок."), { text: "Без пометок.", word: undefined });
@@ -300,45 +305,33 @@ test("живой показ: образцы карточек без картин
     const c = CARDS.find((x) => x.key === `wordfx:${w.id}`)!;
     assert.ok(c.still?.word && !/\[/.test(c.still.text) && c.still.text.includes(c.still.word), `${c.key}: ${JSON.stringify(c.still)}`);
   }
-  const anims = new Set(REGISTRY.anims.map((a) => a.id));
-  for (const f of FEATURES) {
-    const c = CARDS.find((x) => x.key === `scene:${f.id}`)!;
-    if (f.manual) assert.ok(c.extra?.includes(`«${f.manualTitle ?? "Вручную"}»`), `${f.id}: второй пример потерян`);
-    else assert.equal(c.extra, undefined);
-    assert.ok(c.poses!.every((m) => anims.has(m)), `${f.id}: позы — анимации из реестра`);
-    const used = new Set([f.ai.start, ...f.ai.steps.map((x) => x.set)].map((x) => x.maid).filter(Boolean));
-    assert.deepEqual(new Set(c.poses), new Set([...used].filter((m) => anims.has(m!))), `${f.id}: все позы`);
+  const { DEMO_KEYS } = await import("../src/widgetdemo/demos.ts");
+  for (const r of DEMO_ROWS) {
+    const c = CARDS.find((x) => x.key === `scene:${r.demo}`)!;
+    assert.ok(c, `${r.demo}: нет карточки`);
+    assert.equal(c.demo, r.demo);
+    assert.ok(DEMO_KEYS.includes(c.demo!), `${c.demo}: такого сценария нет в widgetdemo/demos.ts`);
+    assert.equal(c.title, r.title);
+    assert.equal(c.say, r.say);
+    assert.equal(c.still!.text, r.res ?? r.title, "образец — итог примера");
+    assert.equal(c.ms, SCENE_MS);
+    assert.equal(c.moods, undefined);
   }
-  assert.ok(FEATURES.filter((f) => f.manual).length >= 5);
-});
-
-test("живой показ: сценарии в виджете — запись голоса, самонажатие и вспышка кнопки, реплика человека в чате", async () => {
-  const control = readFileSync(new URL("../../server/preview/control.js", import.meta.url), "utf8");
-  const fields = JSON.parse(control.match(/const PREVIEW_FIELDS = (\[[^\]]*\]);/)![1]) as string[];
-  for (const f of FEATURES) {
-    for (const fr of [f.ai.start, ...f.ai.steps.map((x) => x.set)]) {
-      for (const k of Object.keys(fr)) assert.ok(fields.includes(k), `${f.id}: поле ${k} показ не умеет (control.js PREVIEW_FIELDS)`);
-    }
-  }
-  const scene = async (demo: unknown) => {
-    const w = runControl();
-    await w.handlers.message({ source: w.parent, origin: "o", data: { maidPreview: 1, cmd: "play", play: { kind: "scene", demo } } });
-    await w.flush();
-    return w;
-  };
-  const voice = await scene(FEATURES.find((f) => f.id === "voice")!.ai);
-  assert.deepEqual(voice.rec, [true, false], "волна записи включилась и выключилась");
-  const days = await scene(FEATURES.find((f) => f.id === "days")!.ai);
-  const ask = days.said.find((x) => x.text === "В 15:00 у вас уже «Врач».")!;
-  assert.equal(ask.buttons[1].auto, 4, "«Оставить» заполняется сама");
-  assert.equal(ask.buttons[0].auto, undefined);
-  assert.deepEqual(days.pressed, ["0:pressed"], "нажатая кнопка вспыхнула");
-  const chat = await scene({ kind: "chat", start: { maid: "idle", msgs: [] }, steps: [
-    { at: 100, set: { msgs: [{ me: true, text: "🎙 Голосовое", time: "9:00" }] } },
-    { at: 900, set: { msgs: [{ me: true, text: "🎙 Голосовое", time: "9:00" }, { text: "Трата: 1 240 ₽ — продукты", time: "9:00" }] } },
-  ] });
-  assert.deepEqual(chat.said.map((x) => [x.text, x.heard]), [["…", "🎙 Голосовое"], ["Трата: 1 240 ₽ — продукты", "🎙 Голосовое"]], "видно, на что отвечает");
-  assert.deepEqual([...voice.errors, ...days.errors, ...chat.errors], []);
+  assert.deepEqual(sceneList([{ title: "а", text: "б" }, { demo: "words0", title: "в", text: "г", say: "д", res: "е" }]), [{ key: "words0", title: "в", text: "г", say: "д", res: "е" }]);
+  // Карточку примера рисует WidgetDemo (без iframe и пропуска); конец показа — её «done».
+  const src = readFileSync(new URL("../src/screens/AdminShowcase.tsx", import.meta.url), "utf8");
+  assert.match(src, /<WidgetDemo demo=\{demo\} runKey=\{n\} hold=\{hold\} onState=\{\(st\) => \{ if \(st === "done"\) endTo\.current\?\.\(\); \}\} \/>/);
+  // Играет одна: не играющая карточка примера держит итог (hold) — запуск другой карточки её останавливает, и она не играет
+  // сама, когда снова становится живой (вернулась на экран); о «начале показа» такая копия не сообщает.
+  assert.match(src, /<DemoFrame demo=\{card\.demo\} n=\{order\.n\} hold=\{!active\} onStarted=\{onStarted\} onEnd=\{onEnd\} \/>/);
+  assert.match(src, /useEffect\(\(\) => \{ if \(!hold\) startedTo\.current\?\.\(\); \}, \[n\]\);/);
+  const demoSrc = readFileSync(new URL("../src/widgetdemo/WidgetDemo.tsx", import.meta.url), "utf8");
+  assert.match(demoSrc, /if \(still \|\| hold\) \{ setS\(finalState\(demo\)\); tell\.current\?\.\("done"\); return; \}/);
+  assert.match(demoSrc, /\}, \[demo, runKey, still, hold\]\);/);
+  // Большой просмотр играет сам: его карточка всегда «играющая».
+  assert.match(src, /<PreviewBox card=\{card\} poster=\{poster\} live=\{live \|\| Boolean\(card\.demo\)\} order=\{order\} active slow=/);
+  assert.match(src, /const isLive = \(c: ShowCard\) => \(Boolean\(c\.demo\) \|\| pass === "ok"\) && liveKeys\.includes\(c\.key\);/);
+  assert.match(src, /const CARDS = showcaseCards\(REGISTRY, sceneList\(DEMO_ROWS\)\);/);
 });
 
 /** server/preview/control.js в песочнице: функции виджета — записывающие заглушки, таймеры — по очереди вручную. */

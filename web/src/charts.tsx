@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scoreNum } from "./dayscore";
 import { shortDay } from "./format";
-import { barLabels, DAY_SEC, dayParts } from "./pcday";
+import { barLabels } from "./pcday";
 import { hoursAxis, sleepHoursText, sleepScorePoints, sleepScoreSummary, sleepScoreTip, type SleepScorePair } from "./sleepscore";
 import { barTip, tipLeft, tipTop } from "./timechart";
 
@@ -128,25 +128,6 @@ export function StackedBars({ bars, format, height = 150, avg, highlight }: {
         ))}
       </div>
     </div>
-  );
-}
-
-/** Круг суток: целый круг — 24 ч; красное — игры, серое — остальное время за ПК, пустое — не за компьютером.
- *  Отсчёт от верха по часовой; текста внутри нет — числа в подписях рядом. */
-export function DayPie({ pc, games, format, size = 84 }: { pc: number; games: number; format: (v: number) => string; size?: number }) {
-  const p = dayParts(pc, games);
-  const r = 15.9155; // длина окружности 100: доли — прямо проценты
-  const pct = (v: number) => (v / DAY_SEC) * 100;
-  const arc = (from: number, len: number, color: string) =>
-    len > 0 && <circle className="pie-arc" cx="21" cy="21" r={r} fill="none" stroke={color} strokeWidth="6"
-      strokeDasharray={`${pct(len)} ${100 - pct(len)}`} strokeDashoffset={25 - pct(from)} />;
-  return (
-    <svg className="day-pie" width={size} height={size} viewBox="0 0 42 42" role="img"
-      aria-label={`За компьютером ${format(p.pc)} из 24 часов, из них игры ${format(p.games)}`}>
-      <circle cx="21" cy="21" r={r} fill="none" stroke="var(--ring-bg)" strokeWidth="6" />
-      {arc(0, p.games, "var(--red)")}
-      {arc(p.games, p.pcRest, "var(--grey)")}
-    </svg>
   );
 }
 
