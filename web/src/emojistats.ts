@@ -11,10 +11,12 @@ export const EMOJI_MONTHS = 12;
 export const yearMonths = (month: string): string[] =>
   Array.from({ length: EMOJI_MONTHS }, (_, i) => addMonths(month, i - EMOJI_MONTHS + 1));
 
-/** Дни со значком emoji по месяцам months (emojis — значки дней, dayEmojis). */
-export function monthCounts(emojis: Map<string, DayEmoji[]>, emoji: string, months: string[]): { month: string; n: number }[] {
+/** Дни со значком emoji по месяцам months (emojis — значки дней, dayEmojis). today — дни после него (запланированное, решение 86)
+ *  не считаются: счёт — о прожитых днях. */
+export function monthCounts(emojis: Map<string, DayEmoji[]>, emoji: string, months: string[], today?: string): { month: string; n: number }[] {
   const c = new Map(months.map((m) => [m, 0]));
   for (const [d, list] of emojis) {
+    if (today && d > today) continue;
     const m = d.slice(0, 7);
     if (c.has(m) && list.some((e) => e.emoji === emoji)) c.set(m, c.get(m)! + 1);
   }

@@ -28,6 +28,12 @@ test("monthCounts: считает дни со значком по месяцам
   assert.equal(c[0].month, "2026-01");
 });
 
+test("monthCounts: с today дни впереди (запланированное, решение 86) не считаются", () => {
+  const map = new Map<string, DayEmoji[]>([["2026-12-02", [e("👨‍👩‍👧")]], ["2026-12-07", [e("👨‍👩‍👧")]], ["2026-12-14", [e("👨‍👩‍👧")]]]);
+  assert.equal(monthCounts(map, "👨‍👩‍👧", yearMonths("2026-12"), "2026-12-07").at(-1)!.n, 2);
+  assert.equal(monthCounts(map, "👨‍👩‍👧", yearMonths("2026-12")).at(-1)!.n, 3);
+});
+
 test("подписи: месяц с годом только у прошлого года, дни по-русски", () => {
   assert.equal(monthName("2026-03", "2026"), "Март");
   assert.equal(monthName("2025-11", "2026"), "Ноябрь 2025");

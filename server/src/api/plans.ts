@@ -3,6 +3,7 @@ import { TRASH_DAYS } from "../pipeline.ts";
 import { RepeatSpec, freezeTemplate, habitScheduleOf, hasTemplate, headSpec, seriesTemplate, setRepeat, withTemplate } from "../repeat.ts";
 import { REMIND_MAX_MIN, planEventReminders, remindText } from "../scheduler.ts";
 import type { EventRow, Store, User } from "../db.ts";
+import { diaryPlans } from "../diaryfate.ts";
 import { addDays, isTime } from "../time.ts";
 import { HttpError, readJson, parseBody, Day, norm } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
@@ -102,6 +103,12 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
   const { store, pipeline } = c;
   if (m === "GET" && p === "/api/events") return store.eventsBetween(u.id, q("from") ?? today, q("to") ?? addDays(today, 30));
+  // Планы и важные даты для эмодзи календаря «Дневника» (решение 86, diaryfate.ts diaryPlans): по умолчанию — этот месяц.
+  if (m === "GET" && p === "/api/diary/plans") {
+    const from = q("from") ?? `${today.slice(0, 7)}-01`, to = q("to") ?? `${today.slice(0, 7)}-31`;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new HttpError(400, "from и to — ГГГГ-ММ-ДД");
+    return diaryPlans(store, u.id, from, to);
+  }
   // Новая задача строкой «+ Новая задача» на «Сегодня» и в таблице «Все задачи» сайта: название как есть, без разбора моделью.
   // Лист задачи на сайте (06.12.2026) задаёт сразу и категорию, срок, важность, заметку. Отменяется («↩ Отменить»).
   if (m === "POST" && p === "/api/tasks") {

@@ -1214,6 +1214,8 @@ export interface DateRow {
   notes: string;
   yearly: number;
   status: string;
+  /** Сообщение, которым записали (null — руками). */
+  message_id?: number | null;
   /** Когда записали: год даты не раньше года записи — год неизвестен (report.ts yearKnown). */
   created_at?: string;
   closed_at?: string | null;
@@ -2054,6 +2056,42 @@ export class Store {
     }
     return rows;
   }
+  /** Дни записей, которые дали сообщения (решение 86, diaryfate.ts `ahead`): дни планов, дат и сроки задач — с любым статусом
+   *  (текст «Итога» говорит о них и после удаления). Номер сообщения → дни. Сообщение, которое словами правило план или важную дату
+   *  (перенос, отмена, «состоялось» — журнал actions, без отменённого), получает день «*»: его «Итог» тоже без эмодзи — эмодзи у плана
+   *  на его дне (у отменённого — нигде); поправленная словами задача со сроком — день срока. */
+  async messageDays(userId: number, messageIds: number[]): Promise<Map<number, Set<string>>> {
+    const out = new Map<number, Set<string>>();
+    for (let i = 0; i < messageIds.length; i += 400) {
+      const part = messageIds.slice(i, i + 400);
+      const q = part.map(() => "?").join(", ");
+      for (const sql of [
+        `SELECT message_id, date_iso AS day FROM events WHERE user_id = ? AND message_id IN (${q})`,
+        `SELECT message_id, date_iso AS day FROM dates WHERE user_id = ? AND message_id IN (${q})`,
+        `SELECT message_id, due_date AS day FROM tasks WHERE user_id = ? AND due_date IS NOT NULL AND message_id IN (${q})`,
+        `SELECT DISTINCT message_id, '*' AS day FROM actions WHERE user_id = ? AND tbl IN ('events', 'dates') AND kind IN ('update', 'status') AND undone = 0 AND message_id IN (${q})`,
+        `SELECT a.message_id, t.due_date AS day FROM actions a JOIN tasks t ON t.id = a.row_id
+           WHERE a.user_id = ? AND a.tbl = 'tasks' AND a.undone = 0 AND t.due_date IS NOT NULL AND a.message_id IN (${q})`,
+      ]) {
+        for (const r of await this.all<{ message_id: number; day: string }>(sql, userId, ...part)) {
+          const m = Number(r.message_id);
+          (out.get(m) ?? (out.set(m, new Set()), out.get(m)!)).add(r.day);
+        }
+      }
+    }
+    return out;
+  }
+  /** Текст и день сообщений (пояснение эмодзи плана в календаре дневника, решение 86): номер → { day, text }. */
+  async messageTexts(userId: number, ids: number[]): Promise<Map<number, { day: string; text: string }>> {
+    const out = new Map<number, { day: string; text: string }>();
+    for (let i = 0; i < ids.length; i += 400) {
+      const part = ids.slice(i, i + 400);
+      for (const r of await this.all<{ id: number; day_key: string; text: string }>(
+        `SELECT id, day_key, text FROM messages WHERE user_id = ? AND id IN (${part.map(() => "?").join(", ")})`, userId, ...part,
+      )) out.set(Number(r.id), { day: r.day_key, text: r.text });
+    }
+    return out;
+  }
 
   // --- планы ---
   addEvent(e: Omit<EventRow, "id" | "status"> & { status?: string }): Promise<number> {
@@ -2077,6 +2115,14 @@ export class Store {
       `SELECT * FROM events WHERE user_id = ? AND date_iso BETWEEN ? AND ? AND status = ?
        ORDER BY date_iso, COALESCE(time, '99:99'), id`,
       userId, from, to, status,
+    );
+  }
+  /** Планы дней from..to, что дают эмодзи дня календаря дневника (решение 86): впереди и состоявшиеся (active, done). */
+  eventsShown(userId: number, from: string, to: string): Promise<EventRow[]> {
+    return this.all<EventRow>(
+      `SELECT * FROM events WHERE user_id = ? AND date_iso BETWEEN ? AND ? AND status IN ('active', 'done')
+       ORDER BY date_iso, COALESCE(time, '99:99'), id`,
+      userId, from, to,
     );
   }
   /** Планы после дня after, добавленные или изменённые не раньше since (ISO) — виджет ПК замечает далёкие планы из Telegram. */

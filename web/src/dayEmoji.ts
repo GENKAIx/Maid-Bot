@@ -1,7 +1,10 @@
-import type { ActivityRow, DiaryRow, MetricRow } from "./types";
+import { shortDay } from "./format";
+import type { ActivityRow, DiaryPlan, DiaryRow, MetricRow } from "./types";
 
 // Эмодзи дня для календаря дневника: по словам записей (сериал, ресторан, бег…), подразделам здоровья,
 // играм за ПК и шагам. Больше совпадений — выше; день показывает до 3, подсказка — что за что.
+// Планы и важные даты (решение 86, 07.12.2026): эмодзи по названию — на день плана, а не на день, когда его записали;
+// «Итог» сообщения, давшего записи на другие дни (ahead), эмодзи своему дню не даёт.
 
 interface Rule { emoji: string; what: string; re: RegExp; weight?: number }
 
@@ -25,7 +28,7 @@ const RULES: Rule[] = [
   { emoji: "⚽", what: "футбол", re: /футбол/ },
   { emoji: "🚶", what: "прогулка", re: /гулял|прогулк|погулял|гуляли/ },
   { emoji: "❤️", what: "с девушкой", re: /девушк|свидани|любим/, weight: 0.9 },
-  { emoji: "👨‍👩‍👧", what: "семья", re: /мам[аыеуой]\b|пап[аыеуой]\b|родител|брат|сестр|бабушк|дедушк/, weight: 0.9 },
+  { emoji: "👨‍👩‍👧", what: "семья", re: /мам[аыеуой]\b|пап[аыеуой]\b|родител|брат|сестр|бабушк|дедушк|семь[еияю]|семейн/, weight: 0.9 },
   { emoji: "👥", what: "друзья", re: /друз|друг[аоу]?\b|с пацан|встретил\S* с/, weight: 0.9 },
   { emoji: "🐱", what: "кот", re: /\bкот(?:[аеуы]|ом|ик\S*)?\b|кошк|чумб/, weight: 0.9 },
   { emoji: "🐶", what: "собака", re: /собак|пс[аеу]\b|щен/, weight: 0.9 },
@@ -79,8 +82,8 @@ const ICONS: Record<string, string> = {
 const V = 2;
 export const emojiIcon = (emoji: string) => (ICONS[emoji] ? `/emoji/${ICONS[emoji]}.png?v=${V}` : undefined);
 
-/** Почему эмодзи у дня: запись (hit — слово, на которое он сработал) или факт («игры 2,5 ч»). */
-export interface Why { text: string; hit?: string }
+/** Почему эмодзи у дня: запись (hit — слово, на которое он сработал), факт («игры 2,5 ч») или план (plan — строка плана). */
+export interface Why { text: string; hit?: string; plan?: DiaryPlan }
 export interface DayEmoji { emoji: string; what: string; why: Why[] }
 
 const mins = (sec: number) => (sec >= 3600 ? `${Math.floor(sec / 3600)} ч ${Math.round((sec % 3600) / 60)} мин` : `${Math.round(sec / 60)} мин`);
@@ -93,8 +96,19 @@ function wordAt(text: string, from: number, to: number): string | undefined {
   return text.slice(from, to).trim() || undefined;
 }
 
-/** Эмодзи по дням: day_key → до max штук, самые заметные первыми; у каждого — почему он там. */
-export function dayEmojis(diary: DiaryRow[], activity: ActivityRow[], metrics: MetricRow[], max = 3): Map<string, DayEmoji[]> {
+/** Строка плана в пояснении: «Встреча с семьёй · 14 дек, 19:00». */
+export const planLine = (p: DiaryPlan) => `${p.title} · ${shortDay(p.day)}${p.time ? `, ${p.time}` : ""}`;
+
+/** Пометка плана в пояснении: «состоялся» (отмечен так), «запланировано» (день не прошёл), иначе ничего. У дат — ничего. */
+export function planState(p: DiaryPlan, today: string): "" | "состоялся" | "запланировано" {
+  if (p.kind !== "plan") return "";
+  if (p.status === "done") return "состоялся";
+  return p.day >= today ? "запланировано" : "";
+}
+
+/** Эмодзи по дням: day_key → до max штук, самые заметные первыми; у каждого — почему он там.
+ *  plans — планы и важные даты диапазона (GET /api/diary/plans): эмодзи по названию и подробностям — на их день. */
+export function dayEmojis(diary: DiaryRow[], activity: ActivityRow[], metrics: MetricRow[], max = 3, plans: DiaryPlan[] = []): Map<string, DayEmoji[]> {
   const score = new Map<string, Map<string, { what: string; s: number; order: number; why: Why[] }>>();
   const add = (day: string, emoji: string, what: string, s: number, order: number, why: Why) => {
     const m = score.get(day) ?? (score.set(day, new Map()), score.get(day)!);
@@ -105,15 +119,36 @@ export function dayEmojis(diary: DiaryRow[], activity: ActivityRow[], metrics: M
       if (!cur.why.some((w) => w.text === why.text)) cur.why.push(why);
     }
   };
+  const fromSummary = new Set<string>(); // «день|эмодзи» от строк «Итог»
   for (const r of diary) {
     if (r.section === "tags") continue; // теги повторяют итог
+    // Сообщение про другие дни или с удалённым/отменённым (gone, решение 84): эмодзи — у живого плана на его дне (ниже), отменённое — без эмодзи.
+    if (r.section === "summary" && (r.ahead || r.gone?.length)) continue;
     const t = r.text.toLowerCase().replace(/ё/g, "е"); // та же длина, что у r.text, — место совпадения общее
     RULES.forEach((rule, i) => {
       const m = TESTS[i].exec(t);
-      if (m) add(r.day_key, rule.emoji, rule.what, rule.weight ?? 1, i, { text: r.text, hit: wordAt(r.text, m.index, m.index + m[0].length) });
+      if (!m) return;
+      if (r.section === "summary") fromSummary.add(`${r.day_key}|${rule.emoji}`);
+      add(r.day_key, rule.emoji, rule.what, rule.weight ?? 1, i, { text: r.text, hit: wordAt(r.text, m.index, m.index + m[0].length) });
     });
     if (r.section === "health" && r.topic && HEALTH[r.topic]) add(r.day_key, HEALTH[r.topic], "здоровье", 1, 100, { text: r.text });
     if (r.section === "sport") add(r.day_key, "🏃", "спорт", 0.5, 101, { text: r.text });
+  }
+  for (const p of plans) {
+    const text = planLine(p);
+    const t = `${p.title}\n${p.details}`.toLowerCase().replace(/ё/g, "е"); // начало — название той же длины
+    let cake = false;
+    RULES.forEach((rule, i) => {
+      const m = TESTS[i].exec(t);
+      if (!m) return;
+      if (rule.emoji === "🎂") cake = true;
+      const hit = m.index < p.title.length ? wordAt(p.title, m.index, Math.min(p.title.length, m.index + m[0].length)) : undefined;
+      // План, записанный в свой же день: «Итог» того дня уже дал этот эмодзи — второй раз вес не прибавляется, только причина.
+      const twice = p.said?.day === p.day && fromSummary.has(`${p.day}|${rule.emoji}`);
+      add(p.day, rule.emoji, rule.what, twice ? 0 : rule.weight ?? 1, i, { text, hit, plan: p });
+    });
+    // День рождения, записанный датой («Мама», вид birthday) — 🎂 и без слова в названии.
+    if (p.kind === "date" && p.type === "birthday" && !cake) add(p.day, "🎂", "день рождения", 5, 0, { text, plan: p });
   }
   for (const a of activity) {
     const games = a.games.reduce((s, g) => s + g.sec, 0);

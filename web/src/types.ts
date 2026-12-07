@@ -63,6 +63,26 @@ export interface DiaryRow {
   created_at: string;
   /** Только у «Итога»: что из записей этого сообщения потом удалили (решение 84) — тихий чип «отменено: …». */
   gone?: string[];
+  /** Только у «Итога»: сообщение дало планы, даты или сроки задач на другие дни (решение 86) — эмодзи дню по нему не ставится. */
+  ahead?: boolean;
+}
+/** План или важная дата для эмодзи календаря дневника (GET /api/diary/plans, решение 86): эмодзи по названию — на day. */
+export interface DiaryPlan {
+  kind: "plan" | "date";
+  id: number;
+  title: string;
+  details: string;
+  /** День плана или наступление даты. */
+  day: string;
+  time: string | null;
+  end_time: string | null;
+  remind: string;
+  /** active, done (состоялся). */
+  status: string;
+  /** Вид даты (birthday…) — только у даты. */
+  type?: string;
+  /** Сообщение, которым записали: день и текст. Записанное руками — без него. */
+  said?: { day: string; text: string };
 }
 export interface HabitToday {
   id: number;
