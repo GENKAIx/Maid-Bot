@@ -6,6 +6,17 @@
 // (переносится), время или срок. Щелчок по значку — сделано (прошлый план — «состоялся», будущий — «понятно», кольцо — +1), и на
 // нераскрытом ряду. Щелчок по ряду раскрывает под ним [Перенести] [Пропустить] … [✕]: «Пропустить» везде (задаче — failed,
 // плану — только здесь: у плана нет статуса «пропущен», решение 44), ✕ «Удалить» — у задач (deleted) и планов (cancelled).
+// Раскрытие ведёт разбор сверху вниз (решение 82): панель и вкладка открываются с раскрытым первым неразобранным рядом; ряд
+// разобрали (здесь или с телефона) — раскрыт следующий неразобранный ниже, нет ниже — первый сверху (alFocusFrom, alFocusHeal,
+// alFocusAfter). Свернули щелчком (shut) — само не раскрывается, пока ряд не разобран своим нажатием или не сменили вкладку;
+// вкладка помнит свой ряд (kept). На вкладке было нечего разбирать и появился ряд (новое письмо, полночь) — раскрыт первый.
+// Внизу слева — тихая «Убрать все» (решение 83; на вкладке два и больше неразобранных ряда, день переноса не выбирается):
+// неразобранные ряды открытой вкладки уходят из панели, в базе ничего не отмечается — письма гаснут, хвост скрыт до смены срока
+// (inbox.js ibForget, ibHidden), число у ⏰ падает; 5 с (IB_UNDO_MS) на месте кнопки «Убрано: N · ↩ Вернуть» (alSweep, alSweepBack).
+// Убранное в итоге закрытия разобранным не считается, пока его не отметили, не удалили или не перенесли в другом месте
+// (alGoneSync — сверка убранного, как у рядов); за 5 с ряд отметили в другом месте — возвращается уже с итогом. Копия переноса
+// (срок сегодня) только уходит из панели: в ibHidden не пишется, завтра задача встанет хвостом; «↩» переноса у исходного ряда
+// снимает и убранную копию (alUndo).
 // Отмеченный ряд остаётся с итогом и «↩». Перенос — выбор дня в облачке (movepick.js moveAsk, решение 46): вчерашнее — на
 // сегодня, сегодняшнее — на завтра; перенесли вчерашнее на сегодня — во «Сегодня» встаёт копия.
 // Рина молчит, пока панель открыта: ни поз, ни реплик на нажатия, облачко — только для выбора дня. Одна реплика при закрытии
@@ -27,7 +38,9 @@ const AL_ORDER = { h: 0, n: 0, p: 1, f: 1, t: 2 };
 const AL_HOLD_MS = 8000; // ряд, который мы только что тронули (копия переноса, «↩»), сверка не трогает, пока данные не догнали
 const AL_RANGE_MS = 60_000; // вчерашние планы перечитываются не чаще раза в минуту
 
-/** Открытая панель: { day, rows, tab: "y"|"t", focus, pick, ses, seenJson, seenV, open }. Ряд: { key, k: h|n|t|p|f, tab, day, id,
+/** Открытая панель: { day, rows, tab: "y"|"t", focus, shut (раскрытый ряд свернули щелчком), kept: { y, t } (раскрытый ряд
+ *  вкладки, с которой ушли), pick, ses, seenJson, seenV, open, swept (последнее «Убрать все», пока его можно вернуть:
+ *  { tab, rows, order, notes, mail, hidden, focus, shut, timer }) }. Ряд: { key, k: h|n|t|p|f, tab, day, id,
  *  title, when, need, count, seen, noticeIds, due, ev, res: null | { s, to, undo, prev, seen, ext }, undo (шаг ×N), busy, err,
  *  clone, hold }. res.s: done | skipped | failed | seen | nothad | deleted | moved; ext — отметили в другом месте. */
 let al = null;
@@ -54,7 +67,7 @@ function alOpen() {
   const b = $("#bubble");
   if (b?.dataset?.ask) { b.dataset.ask = ""; hideBubble(); }
   maid.track?.("widget.inbox");
-  const s = { day: data.day, rows: [], tab: "t", focus: null, pick: null, ses: null, seenJson: lastJson, seenV: daySyncSeen, open: false };
+  const s = { day: data.day, rows: [], tab: "t", focus: null, shut: false, kept: {}, pick: null, ses: null, swept: null, seenJson: lastJson, seenV: daySyncSeen, open: false };
   al = s;
   rinaHush = true;
   alStart(s);
@@ -66,6 +79,7 @@ async function alStart(s) {
   alBuild();
   alSesStart();
   s.tab = alOpenRows("y").length ? "y" : "t";
+  s.focus = alFocusFrom(null);
   s.open = true;
   const panel = { key: "alarm", mode: "alarm", alarm: true, title: "Напоминания", numbers: [], period: { from: data.day, to: data.day }, head: alHeadHtml, html: alPageHtml, onClose: alClosed };
   if (!lpOpen({ panel }, { manual: true })) {
@@ -129,7 +143,11 @@ function alBuild() {
     rows.push(row);
     byKey.set(row.key, row);
     // Влилось, пока панель открыта (новое письмо): в итоге оно тоже «из M» (alSummary).
-    if (al.ses && !row.res) al.ses.ids.push(row.key);
+    // Убранный «Убрать все» ряд пришёл заново (новое письмо о том же) — он снова в панели и в «из M» один раз.
+    if (al.ses && !row.res) {
+      al.ses.gone.delete(row.key);
+      if (!al.ses.ids.includes(row.key)) al.ses.ids.push(row.key);
+    }
   };
   for (const it of groupItems("alarm")) {
     if (it.tail) {
@@ -164,17 +182,164 @@ function alBuild() {
       title, when: e ? e.time || "весь день" : want ? want.split(" — ")[0] : alTime(n), ev: e ?? null,
     }, n.id);
   }
-  // Внутри вкладки: привычки, планы по времени, задачи по сроку; порядок постоянный (сортировка устойчивая).
-  rows.sort((a, b) => (a.tab === b.tab ? 0 : a.tab === "y" ? -1 : 1) || AL_ORDER[a.k] - AL_ORDER[b.k]
+  alSort();
+}
+/** Внутри вкладки: привычки, планы по времени, задачи по сроку; порядок постоянный (сортировка устойчивая). */
+function alSort() {
+  al.rows.sort((a, b) => (a.tab === b.tab ? 0 : a.tab === "y" ? -1 : 1) || AL_ORDER[a.k] - AL_ORDER[b.k]
     || (a.k === "t" ? String(a.due).localeCompare(String(b.due)) : String(a.ev?.time ?? a.when ?? "").localeCompare(String(b.ev?.time ?? b.when ?? ""))));
 }
 /** Неразобранные ряды (вкладки или все); открытая копия переноса тоже считается. */
 function alOpenRows(tab) {
   return al ? al.rows.filter((r) => (!tab || r.tab === tab) && !r.res) : [];
 }
-/** Сессия — от открытия до закрытия: что было открыто, сколько нажатий, что перенесли и удалили. */
+/** Какой ряд открытой вкладки раскрыть, если раскрытым был key (решение 82): он сам, пока не разобран; разобран — следующий
+ *  неразобранный ниже, нет ниже — первый сверху; такого ряда на вкладке нет (или key пуст) — первый неразобранный. null — некого. */
+function alFocusFrom(key) {
+  const list = al.rows.filter((r) => r.tab === al.tab);
+  const i = list.findIndex((r) => r.key === key);
+  if (i >= 0 && !list[i].res) return key;
+  return (list.slice(i + 1).find((r) => !r.res) ?? list.find((r) => !r.res))?.key ?? null;
+}
+/** В облачке выбирают день переноса ряда открытой вкладки (выбор, начатый на другой вкладке, эту не держит). */
+function alPicking() {
+  return Boolean(al.pick) && al.rows.some((r) => r.key === al.pick && r.tab === al.tab);
+}
+/** Раскрытый ряд разобрали (здесь или в другом месте) или он ушёл — раскрытие переходит дальше. Ничего не раскрыто (свернули
+ *  щелчком, всё разобрано) — так и остаётся; пока в облачке выбирают день переноса ряда открытой вкладки — ничего не двигается. */
+function alFocusHeal() {
+  if (al.focus == null || alPicking()) return;
+  al.focus = alFocusFrom(al.focus);
+}
+/** Ряд разобран этим нажатием (alAct, alMoveGo зовут только тогда): свёртка щелчком снята; другого раскрытого неразобранного
+ *  нет (значок на нераскрытом ряду после свёртки) — раскрытие идёт от него; раскрыт другой неразобранный — остаётся как есть.
+ *  Пока запрос был в пути, ушли на другую вкладку — её раскрытие и свёртка не трогаются. */
+function alFocusAfter(row) {
+  if (row.res && row.tab === al.tab) {
+    al.shut = false;
+    if (!alOpenRows(al.tab).some((r) => r.key === al.focus)) al.focus = row.key;
+    alFocusHeal();
+    alSweptKeep();
+    return;
+  }
+  alFocusHeal();
+}
+/** Сессия — от открытия до закрытия: что было открыто, сколько нажатий, что перенесли и удалили; gone — что убрали «Убрать
+ *  все» и не вернули (ключ → { tab, k, day, row }): в итоге оно не разобрано, пока сверка (alGoneSync) не увидит, что его
+ *  отметили, удалили или перенесли в другом месте. */
 function alSesStart() {
-  al.ses = { ids: alOpenRows().map((r) => r.key), acts: 0, mv: new Set(), del: new Set() };
+  al.ses = { ids: alOpenRows().map((r) => r.key), acts: 0, mv: new Set(), del: new Set(), gone: new Map() };
+}
+
+// --- «Убрать все» (решение 83) ---
+/** Ряды, которые уберёт «Убрать все»: неразобранные ряды открытой вкладки, кроме занятых запросом. */
+function alSweepRows() {
+  return alOpenRows(al.tab).filter((r) => !r.busy);
+}
+/** Кнопка видна: на открытой вкладке два и больше неразобранных ряда (один проще нажать), день переноса ряда этой вкладки
+ *  не выбирается, а прошлое «Убрать все» этой вкладки уже нельзя вернуть (иначе на её месте — «Убрано: N · ↩ Вернуть»). */
+function alSweepOn() {
+  return alOpenRows(al.tab).length >= 2 && alSweepRows().length > 0 && !alPicking() && al.swept?.tab !== al.tab;
+}
+/** Прошлое «Убрать все» больше не вернуть (вышли 5 с, убрали другую вкладку, полночь, панель закрыли). */
+function alSweepEnd() {
+  if (!al?.swept) return;
+  clearTimeout(al.swept.timer);
+  al.swept = null;
+}
+/** «Убрать все»: неразобранные ряды открытой вкладки уходят из панели, в базе ничего не отмечается. Их письма уходят из ящика,
+ *  хвост скрыт до смены срока — как «Прочитать все» старого списка (inbox.js ibForget): убранное не всплывёт ни здесь, ни в
+ *  запасном списке, число у ⏰ падает. Копия переноса (срок сегодня — ещё не хвост) в ibHidden не пишется: иначе завтра, став
+ *  просроченной с тем же сроком, задача не показалась бы под ⏰ вовсе; в эту сессию её держит ses.gone.
+ *  Ряды с итогом остаются. IB_UNDO_MS — «↩ Вернуть». Рина молчит. */
+function alSweep() {
+  if (!al?.open || !alSweepOn()) return;
+  alSweepEnd();
+  const rows = alSweepRows();
+  const gone = new Set(rows);
+  const ids = new Set(rows.flatMap((r) => r.noticeIds));
+  const sw = {
+    tab: al.tab, rows, order: al.rows.map((r) => r.key), notes: inbox.filter((n) => ids.has(n.id)), mail: inbox.map((n) => n.id), hidden: [],
+    focus: al.focus, shut: al.shut, timer: 0,
+  };
+  for (const n of sw.notes) ibForget({ notice: n });
+  for (const r of rows) {
+    if (r.k === "t" && r.due < data.day) {
+      const key = ibTailKey({ id: r.id, due_date: r.due });
+      if (!ibHidden.includes(key)) { ibForget({ tail: { id: r.id, due_date: r.due } }); sw.hidden.push(key); }
+    }
+    al.ses.gone.set(r.key, { tab: r.tab, k: r.k, day: r.day, row: r });
+  }
+  saveInbox();
+  saveHidden();
+  al.rows = al.rows.filter((r) => !gone.has(r));
+  // Раскрывать некого (остался разве что ряд, занятый запросом); свёртка щелчком снята — новое письмо раскроет первый ряд.
+  if (!alOpenRows(al.tab).length) al.shut = false;
+  al.focus = al.shut ? null : alFocusFrom(al.focus);
+  al.swept = sw;
+  sw.timer = setTimeout(() => {
+    if (al?.swept !== sw) return;
+    al.swept = null;
+    alRedraw();
+  }, IB_UNDO_MS);
+  alRedraw();
+  drawInbox();
+}
+/** «↩ Вернуть»: ряды встают на прежние места, письма — в ящик, хвосты снова видны, число у ⏰ растёт. Одна запись — много
+ *  копий: каждый вернувшийся ряд сверяется с базой — отметили за эти секунды в другом месте — он возвращается уже с итогом
+ *  («с телефона») и не считается неразобранным; его письмо, как у любого ряда с итогом, прочитается при закрытии (alCommit).
+ *  Раскрыт тот же ряд, что до «Убрать все» (разобран за это время — следующий по правилу alFocusFrom; был свёрнут щелчком —
+ *  остаётся свёрнутым). За эти секунды сменили вкладку, раскрыли или свернули ряд щелчком, разобрали ряд своим нажатием —
+ *  в силе то, что сделано руками (alSweptKeep; смена вкладки снимает свёртку, решение 82). */
+function alSweepBack() {
+  const sw = al?.swept;
+  if (!sw || sw.tab !== al.tab) return;
+  alSweepEnd();
+  const have = new Map(al.rows.map((r) => [r.key, r]));
+  for (const r of sw.rows) {
+    al.ses.gone.delete(r.key);
+    const now = have.get(r.key);
+    // Ряд с этим ключом уже пришёл заново (новое письмо о том же) — второй не нужен, письма сливаются.
+    if (now) { for (const id of r.noticeIds) if (!now.noticeIds.includes(id)) now.noticeIds.push(id); continue; }
+    al.rows.push(r);
+  }
+  const at = (k) => { const i = sw.order.indexOf(k); return i < 0 ? sw.order.length : i; };
+  al.rows.sort((a, b) => at(a.key) - at(b.key));
+  alSort();
+  const got = new Set(inbox.map((n) => n.id));
+  inbox.push(...sw.notes.filter((n) => !got.has(n.id)));
+  const was = (id) => { const i = sw.mail.indexOf(id); return i < 0 ? sw.mail.length : i; };
+  inbox.sort((a, b) => was(a.id) - was(b.id));
+  ibHidden = ibHidden.filter((k) => !sw.hidden.includes(k));
+  saveInbox();
+  saveHidden();
+  for (const r of sw.rows) { r.hold = 0; alSyncRow(r); }
+  al.shut = sw.shut;
+  al.focus = alPicking() ? al.pick : sw.shut ? null : alFocusFrom(sw.focus);
+  if (al.focus == null && !alOpenRows(al.tab).length) al.shut = false;
+  alRedraw();
+  drawInbox();
+}
+
+/** За 5 секунд после «Убрать все» раскрытие на её вкладке поменяли руками (щелчок по ряду, выбор дня, своё нажатие) —
+ *  «Вернуть» оставит его таким, а не вернёт прежнее. */
+function alSweptKeep() {
+  if (al.swept?.tab !== al.tab) return;
+  al.swept.shut = al.shut;
+  al.swept.focus = al.focus;
+}
+/** Сверка убранного (одна запись — много копий): то, что убрали «Убрать все», а потом отметили, удалили или перенесли в
+ *  другом месте, больше не «неразобранное» — запись уходит из ses.gone (ключ остаётся в ses.ids: в итоге оно разобрано).
+ *  В панель ряд не возвращается; «↩ Вернуть» в свои 5 с вернёт его уже с итогом. */
+function alGoneSync(ses) {
+  if (!ses || !data) return;
+  const now = Date.now();
+  for (const [k, g] of ses.gone) {
+    const r = g.row;
+    if (!r || r.hold > now) continue;
+    if (!r.res) alSyncRow(r);
+    if (r.res) ses.gone.delete(k);
+  }
 }
 
 // --- вид ---
@@ -190,7 +355,20 @@ function alHeadHtml() {
 function alPageHtml() {
   if (!al) return "";
   const rows = al.rows.filter((r) => r.tab === al.tab).map(alRowHtml).join("");
-  return `<div class="al-list">${rows}${alOpenRows(al.tab).length ? "" : `<div class="lp-empty al-empty" role="status">Здесь всё разобрано</div>`}</div>`;
+  // Вкладку опустошили «Убрать все» — «разобрано» было бы неправдой: ничего не отмечено.
+  const bare = [...(al.ses?.gone.values() ?? [])].some((g) => g.tab === al.tab);
+  return `<div class="al-list">${rows}${alOpenRows(al.tab).length ? "" : `<div class="lp-empty al-empty" role="status">${bare ? "Здесь пусто" : "Здесь всё разобрано"}</div>`}</div>${alFootHtml()}`;
+}
+/** Низ панели, слева: тихая «Убрать все» или 5 с после неё — «Убрано: N · ↩ Вернуть»; иначе пусто. */
+function alFootHtml() {
+  const sw = al.swept;
+  if (sw?.tab === al.tab) {
+    return `<div class="al-foot" role="status"><span class="al-gone">Убрано: ${sw.rows.length}</span><span aria-hidden="true">·</span>`
+      + `<button type="button" class="al-all al-back" data-alback title="Вернуть убранное в панель">↩ Вернуть</button></div>`;
+  }
+  if (!alSweepOn()) return "";
+  const tip = "Убрать все из панели: ничего не будет отмечено";
+  return `<div class="al-foot"><button type="button" class="al-all" data-alall title="${tip}" aria-label="${tip}">Убрать все</button></div>`;
 }
 /** Итог ряда словами. */
 function alResText(r) {
@@ -251,6 +429,7 @@ async function alAct(row, act) {
   if (!al || !row || row.busy) return;
   if (act === "move") return alMove(row);
   const s = al;
+  const was = Boolean(row.res); // «↩» и её отказ ряд не разбирают — раскрытие за ними не идёт
   row.busy = true;
   row.err = false;
   alRedraw();
@@ -277,6 +456,10 @@ async function alAct(row, act) {
     }
   } finally {
     row.busy = false;
+    if (al === s) {
+      if (!was && row.res) alFocusAfter(row);
+      else alFocusHeal();
+    }
     alRedraw();
   }
 }
@@ -367,6 +550,16 @@ async function alUndo(row) {
   }
   popTone(-3, { vol: 0.15, soft: true });
   if (clone) al.rows = al.rows.filter((x) => x !== clone);
+  if (res.s === "moved") {
+    // Копию переноса успели убрать «Убрать все»: переноса больше нет — её нет ни в остатке итога, ни в том, что вернёт
+    // «↩ Вернуть» (иначе задача считалась бы дважды, а «Вернуть» поставила бы ряд-призрак).
+    al.ses.gone.delete(`${row.key}>`);
+    const sw = al.swept;
+    if (sw?.rows.some((x) => x.clone === row.key)) {
+      sw.rows = sw.rows.filter((x) => x.clone !== row.key);
+      if (!sw.rows.length) alSweepEnd();
+    }
+  }
   row.res = null;
 }
 
@@ -376,6 +569,8 @@ function alMove(row) {
   if (row.id == null) return;
   al.pick = row.key;
   al.focus = row.key;
+  al.shut = false;
+  alSweptKeep();
   alRedraw();
   moveAsk({
     title: row.title, label: "Перенос", from: row.k === "t" ? row.due : row.day, day: row.tab === "y" ? data.day : dayAfter(data.day, 1),
@@ -384,6 +579,7 @@ function alMove(row) {
       hideBubble();
       if (!al) return;
       al.pick = null;
+      alFocusHeal(); // пока выбирали, ряд могли разобрать с телефона
       alRedraw();
     },
     go: (day, time) => alMoveGo(row, day, time),
@@ -439,6 +635,10 @@ async function alMoveGo(row, day, time) {
     }
   } finally {
     row.busy = false;
+    if (al === s) {
+      if (row.res) alFocusAfter(row);
+      else alFocusHeal();
+    }
     alRedraw();
   }
 }
@@ -467,29 +667,44 @@ function alSyncRow(row) {
   if (row.day < data.day && !farPlans.has(row.day)) return;
   if (!plansOf(row.day).some((e) => e.id === row.id && (!e.status || e.status === "active"))) row.res = { s: "seen", ext: true };
 }
-/** Полночь: «Сегодня» становится «Вчера», старое «Вчера» уходит (хвосты остаются — они по-прежнему хвосты). */
+/** Полночь: «Сегодня» становится «Вчера», старое «Вчера» уходит (хвосты остаются — они по-прежнему хвосты). true — открыта
+ *  была «Вчера»: её содержимое сменилось, свёртка щелчком снята (с «Сегодня» те же ряды переезжают вместе со свёрткой). */
 function alMidnight() {
+  const wasY = al.tab === "y";
+  if (wasY) al.shut = false;
   const Y = ibPrevDay(data.day);
   const gone = new Set(al.rows.filter((r) => r.k !== "t" && r.day < Y).map((r) => r.key));
   al.rows = al.rows.filter((r) => !gone.has(r.key));
+  // Убранное «Убрать все»: вернуть уже нельзя (вкладки сменились); убранное со старого «Вчера» уходит из итога, как его ряды.
+  alSweepEnd();
+  for (const [k, g] of al.ses.gone) {
+    if (g.k !== "t" && g.day < Y) { al.ses.gone.delete(k); gone.add(k); } else g.tab = "y";
+  }
   al.ses.ids = al.ses.ids.filter((k) => !gone.has(k));
   for (const r of al.rows) {
     if (r.tab === "t") r.tab = "y";
     if (r.k === "f") r.k = "p";
     if (r.k === "t" && !r.res && r.due < data.day) r.when = `срок ${tailWhen(r.due)}`;
   }
-  if (al.focus && gone.has(al.focus)) al.focus = null;
-  al.tab = "y"; // «Сегодня» уехала во «Вчера» — вместе с ней
+  al.tab = "y"; // «Сегодня» уехала во «Вчера» — вместе с ней; раскрытый ряд, если он не ушёл, остаётся раскрытым (alFocusHeal)
+  al.kept = {};
   al.day = data.day;
   alRangeAt = 0;
+  return wasY;
 }
-/** Данные виджета поменялись: полночь, сверка рядов, новые письма — в панель. */
+/** Данные виджета поменялись: полночь, сверка рядов, новые письма — в панель. На открытой вкладке было нечего разбирать (или
+ *  полночь сменила «Вчера» целиком), ничего не раскрыто и не свёрнуто щелчком, а неразобранный ряд появился — раскрыт первый;
+ *  иначе раскрытие только переходит с разобранного ряда (alFocusHeal). «↩» сюда не попадает: её ряд неразобран ещё до сверки. */
 function alRefresh() {
   if (!al?.open || !data) return;
-  if (data.day !== al.day) alMidnight();
+  let idle = al.focus == null && !alOpenRows(al.tab).length;
+  if (data.day !== al.day && alMidnight()) idle = al.focus == null;
   const now = Date.now();
   for (const r of al.rows) if (!(r.hold > now)) alSyncRow(r);
+  alGoneSync(al.ses);
   alBuild();
+  if (idle && !al.shut && !alPicking()) al.focus = alFocusFrom(null);
+  else alFocusHeal();
   alRedraw();
   drawInbox();
 }
@@ -500,6 +715,7 @@ setInterval(() => {
   // Облачко выбора дня закрыли не кнопкой (✕, щелчок мимо) — ряд снова живой.
   if (al.pick && $("#bubble").classList.contains("hidden")) {
     al.pick = null;
+    alFocusHeal();
     alRedraw();
   }
   if (lastJson === al.seenJson && daySyncSeen === al.seenV) return;
@@ -513,11 +729,13 @@ setInterval(() => {
 // --- закрытие ---
 /** Одна реплика за открытие (решение 80): всё разобрано — «Отлично, всё разобрано ✓»; иначе «Разобрали N из M…» (если N > 0);
  *  строка «Перенесли N · Удалили N» — только ненулевые части. Ничего не нажимали или ничего не вышло — null (молчит).
- *  Перенос на сегодня оставляет открытую копию — она в остатке. */
+ *  Перенос на сегодня оставляет открытую копию — она в остатке. Убранное «Убрать все» (ses.gone) — тоже в остатке: не
+ *  разобрано, так что «всё разобрано» не говорится; отметили, удалили или перенесли его в другом месте — из остатка уходит
+ *  (alGoneSync). Нажимали только «Убрать все» (acts = 0) — молчит. */
 function alSummary(ses, rows) {
   if (!ses) return null;
   const M = ses.ids.length;
-  const left = rows.filter((r) => !r.res).length;
+  const left = rows.filter((r) => !r.res).length + (ses.gone?.size ?? 0);
   const N = Math.max(0, M - left);
   const facts = [ses.mv.size ? `Перенесли ${ses.mv.size}` : "", ses.del.size ? `Удалили ${ses.del.size}` : ""].filter(Boolean).join(" · ");
   if (!ses.acts || (!N && !facts)) return null;
@@ -535,7 +753,9 @@ function alClosed({ user = false } = {}) {
   al = null;
   rinaHush = false;
   if (s.pick) hideBubble();
+  if (s.swept) clearTimeout(s.swept.timer);
   alCommit(s);
+  if (data?.day === s.day) alGoneSync(s.ses); // убранное могли отметить в другом месте уже после последней сверки
   const txt = alSummary(s.ses, s.rows);
   drawInbox();
   if (s.ses?.acts) load(); // салют привычек ждал закрытия (habitparty.js hpAfterRender)
@@ -547,21 +767,32 @@ function alClosed({ user = false } = {}) {
   else sayIt();
 }
 
-// Щелчки в панели: вкладки, значок и кнопки ряда, раскрыть ряд (leftpanel.js ловит ✕ и «руками»).
+// Щелчки в панели: вкладки, «Убрать все» и «↩ Вернуть», значок и кнопки ряда, раскрыть или свернуть ряд (leftpanel.js ловит ✕ и «руками»).
 $("#modePanel").addEventListener("click", (e) => {
   if (!al || !lp?.steps[0]?.alarm || lp.folded) return;
   const tab = e.target.closest("[data-altab]");
   if (tab) {
-    al.tab = tab.dataset.altab === "y" ? "y" : "t";
-    al.focus = null;
+    const to = tab.dataset.altab === "y" ? "y" : "t";
+    if (to === al.tab) return;
+    // Вкладка помнит, что на ней раскрыли: вернулись — тот же ряд, если он ещё не разобран; иначе (и после свёртки щелчком) —
+    // по правилу alFocusFrom.
+    al.kept[al.tab] = al.focus;
+    al.tab = to;
+    al.shut = false;
+    if (al.swept) al.swept.shut = false; // смена вкладки снимает и свёртку, которую вернула бы «Вернуть»
+    al.focus = alFocusFrom(al.kept[to] ?? null);
     return alRedraw();
   }
+  if (e.target.closest("[data-alall]")) return alSweep();
+  if (e.target.closest("[data-alback]")) return alSweepBack();
   const el = e.target.closest("[data-alrow]");
   const row = el && al.rows.find((r) => r.key === el.dataset.alrow);
   if (!row) return;
   const b = e.target.closest("[data-al]");
   if (b) return b.disabled ? undefined : alAct(row, b.dataset.al);
-  if (row.res || row.busy || al.pick) return;
+  if (row.res || row.busy || alPicking()) return;
   al.focus = al.focus === row.key ? null : row.key;
+  al.shut = al.focus === null;
+  alSweptKeep();
   alRedraw();
 });

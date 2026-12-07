@@ -126,7 +126,8 @@ test("по ходу сценария: меню правой кнопки, окн
 });
 
 // Решение 80: щелчок по ⏰ открывает панель дел слева (desktop/renderer/alarmside.js), а не облачко со списком.
-test("tasks6: ⏰ открывает панель дел слева — вкладки, ряд с итогом «сделано ↩», раскрытый ряд; облачка и реплик нет", () => {
+// Решение 82: панель открывается с раскрытым первым рядом, после «сделано» раскрыт следующий — как alFocusFrom в программе.
+test("tasks6: ⏰ открывает панель дел слева — вкладки, первый ряд раскрыт, после «сделано ↩» раскрыт второй; облачка и реплик нет", () => {
   const sc = script("tasks6");
   let s = sc.start, opened = false;
   for (const st of sc.steps) {
@@ -137,12 +138,16 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
       opened = true;
       assert.equal(s.lp.kind, "alarm");
       // Хвосты лежат во «Вчера», старый срок выше (alBuild); оба ряда открыты.
-      assert.deepEqual(s.lp.al, { rows: [{ t: "Отнести обувь в ремонт", when: "срок позавчера" }, { t: "Продлить полис", when: "срок вчера" }], focus: null });
+      assert.deepEqual(s.lp.al, { rows: [{ t: "Отнести обувь в ремонт", when: "срок позавчера" }, { t: "Продлить полис", when: "срок вчера" }], focus: 0 });
       const out = html(s);
       assert.match(out, /<div class="wd-al-tabs"><span class="on">Вчера <i>2<\/i><\/span><span>Сегодня <i class="z">0<\/i><\/span><\/div>/);
-      assert.match(out, /<span class="wd-al-ki" data-k="al:0:ki"><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-wh">срок позавчера<\/span>/);
-      assert.ok(!out.includes("wd-al-btns"), "ряд не раскрыт, пока по нему не щёлкнули");
+      assert.match(out, /<div class="wd-al-row on"><div class="wd-al-top" data-k="al:0"><span class="wd-al-ki" data-k="al:0:ki"><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-wh">срок позавчера<\/span><\/div><div class="wd-al-btns">/, "первый ряд раскрыт сразу");
+      assert.equal(out.split("wd-al-btns").length - 1, 1, "раскрыт только один ряд");
+      // Решение 83: при двух неразобранных рядах внизу слева тихая «Убрать все» — под рядами, как в программе.
+      assert.match(out, /<\/div><\/div><div class="wd-al-foot"><span class="wd-al-all">Убрать все<\/span><\/div>/);
     }
+    // Раскрыт всегда первый неразобранный: до отметки — первый ряд, после — второй; по ряду никто не щёлкает.
+    if (s.lp?.al) assert.equal(s.lp.al.focus, s.lp.al.rows.findIndex((r) => !r.res));
   }
   assert.ok(opened, "панель дел открылась");
   const end = finalState("tasks6");
@@ -155,6 +160,8 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
     assert.match(out, /Вчера <i>1<\/i>/);
     assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-rs">сделано<\/span><span class="wd-al-un">↩<\/span>/);
     assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера<\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
+    // Остался один неразобранный ряд — «Убрать все» нет (alSweepOn в программе: два и больше).
+    assert.ok(!out.includes("wd-al-foot") && !out.includes("Убрать все"));
     // Панель дел — ручная: полоски возврата и кнопки «на весь экран» у неё нет.
     assert.ok(!out.includes("wd-lp-timer"));
   }
@@ -168,6 +175,10 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   assert.match(al, /when: `срок \$\{tailWhen\(t\.due_date\)\}`/);
   assert.match(al, /return r\.k === "p" \? "состоялся" : "сделано";/);
   assert.match(al, /Здесь всё разобрано/);
+  // Решение 83: «Убрать все» в программе — при двух и больше неразобранных рядах, та же подпись.
+  assert.ok(al.includes("return alOpenRows(al.tab).length >= 2 && "), "«Убрать все» в программе видна не при двух неразобранных рядах");
+  assert.ok(al.includes('<div class="al-foot"><button type="button" class="al-all" data-alall title="${tip}" aria-label="${tip}">Убрать все</button></div>'), "разметка «Убрать все» в программе другая");
+  assert.ok(read("DemoView.tsx").includes('{left >= 2 && <div className="wd-al-foot"><span className="wd-al-all">Убрать все</span></div>}'));
   assert.match(inboxJs, /return n === 1 \? "вчера" : n === 2 \? "позавчера" :/);
   assert.match(inboxJs, /if \(id === "alarm" && ibAlarmOpen && ibAlarmOpen\(\) !== false\) return;/);
   // Числа панели дел — из desktop/renderer/style.css.
@@ -175,12 +186,18 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   const same = (a: string, b: string) => { assert.ok(prog.includes(a), `в программе нет правила: ${a}`); assert.ok(demo.includes(b), `в копии нет правила: ${b}`); };
   same(".al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }",
     ".wd .wd-al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }");
+  // Кнопки раскрытого ряда встают перерисовкой, без анимации (решение 82: ряд раскрывается и сам).
+  same(".al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }", ".wd .wd-al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }");
   same(".al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }",
     ".wd .wd-al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }");
   same(".al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }",
     ".wd .wd-al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }");
   same(".al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }",
     ".wd .wd-al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }");
+  same(".al-foot { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }",
+    ".wd .wd-al-foot { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }");
+  same(".al-all { min-height: 24px; margin-left: -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }",
+    ".wd .wd-al-all { min-height: 24px; box-sizing: border-box; margin-left: -4px; padding: 2px 4px; border-radius: 6px; color: var(--muted); line-height: 20px; }");
   same(".al-ki.al-t::before { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted); }", "width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted);");
   same(".al-ki.al-d::before { background: #199e70; border-color: #199e70; }", ".wd .wd-al-ki.d::before { background: #199e70; border-color: #199e70;");
   // Строка возможности говорит то же: панель дел, «пропустить», без «трёх значков».

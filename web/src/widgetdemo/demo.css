@@ -254,9 +254,11 @@
 .wd .wd-al-ki::before { content: ""; box-sizing: border-box; grid-area: 1 / 1; width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted); transition: background-color .12s, border-color .12s; }
 .wd .wd-al-ki > svg { grid-area: 1 / 1; position: relative; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .wd .wd-al-ki.d::before { background: #199e70; border-color: #199e70; animation: wdPress .42s cubic-bezier(.3, 1.6, .4, 1) both; }
-.wd .wd-al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; animation: wdDropIn .16s ease-out; }
+.wd .wd-al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .wd .wd-al-lb { min-height: 28px; box-sizing: border-box; padding: 4px 10px; border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 20px; }
 .wd .wd-al-lb.del { margin-left: auto; width: 28px; padding: 4px 0; background: none; color: var(--muted); font-size: 13px; text-align: center; }
+.wd .wd-al-foot { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wd .wd-al-all { min-height: 24px; box-sizing: border-box; margin-left: -4px; padding: 2px 4px; border-radius: 6px; color: var(--muted); line-height: 20px; }
 .wd .wd-al-empty { padding: 12px 6px 4px; text-align: center; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
 /* «Планы дня»: заголовок с календариком, полоса дней, карточки (.pc-head, .pc-strip, .day-chip, .pl-card, .pl-check, .pl-add). */
 .wd .wd-pc-head { display: flex; align-items: baseline; gap: 8px; padding: 0 4px 4px; flex: none; min-width: 0; }

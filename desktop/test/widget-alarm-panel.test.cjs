@@ -3,6 +3,14 @@
 // moveAsk, load и данными дня. Проверяет: вкладки и счётчики, что лежит в рядах, значок = сделано с верным seen / if_status /
 // if_active, «Пропустить» и ✕, перенос с копией во «Сегодня», «↩», отметку в другом месте (тихо, «с телефона»), 409 и ошибку
 // связи, busy, полночь, итоговую реплику (alSummary), молчание Рины, пока панель открыта, значок ⏰ при нуле и «Позже» за вчера.
+// Решение 82 (блок 18): какой ряд раскрыт — при открытии, после действия, при смене вкладки, после свёртки щелчком, при сверке
+// (отметили в другом месте), новых письмах, полуночи, «↩» и выборе дня переноса (и когда выбор дня остался на другой вкладке);
+// неудавшаяся «↩» раскрытие не двигает; на вкладке было нечего разбирать и появился ряд — раскрыт первый, после свёртки — нет.
+// Решение 83 (блок 19): «Убрать все» — когда видна, что убирает (ничего не отмечая), число у ⏰, «Убрано: N · ↩ Вернуть» 5 с,
+// порядок и раскрытие после «Вернуть», сверка и новые письма убранное не возвращают, отметили в другом месте за 5 с — ряд
+// возвращается с итогом, итог при закрытии, полночь, вторая вкладка, занятый ряд, копия переноса, повторное открытие;
+// копия переноса не прячет завтрашний хвост; «↩» переноса снимает убранную копию (итог, «Вернуть»); убранное, отмеченное в
+// другом месте после 5 с, — разобрано (сверка и закрытие); свёртка щелчком и смена вкладки за 5 с до «Вернуть».
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -49,7 +57,8 @@ const button = () => {
   Object.defineProperty(b, "nextSibling", { get: () => box.kids[box.kids.indexOf(b) + 1] ?? null });
   return b;
 };
-const bubble = { dataset: {}, classList: { contains: () => true } };
+let bubbleHidden = true; // облачко выбора дня: false — ещё открыто (блок 18)
+const bubble = { dataset: {}, classList: { contains: () => bubbleHidden } };
 const s = {
   console, Math, JSON, Map, Set, Number, String, Date, Promise, Object, Array, Boolean, RegExp, Error,
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
@@ -84,7 +93,7 @@ vm.createContext(s);
 const startButtons = notices.match(/\nfunction startButtons\(n\) \{[^]*?\n\}/)[0];
 vm.runInContext(`${rinaSrc}\n${lines}\n${inboxSrc}\n${startButtons}\n${alarm}\n
 reactEv = () => { globalThis.__reactEv = (globalThis.__reactEv ?? 0) + 1; };
-globalThis.A = { open: () => ibAlarmOpen(), get al() { return al; }, alSummary, alAct, alRefresh, startButtons, drawInbox, inboxAdd, get inbox() { return inbox; } };`, s);
+globalThis.A = { open: () => ibAlarmOpen(), get al() { return al; }, alSummary, alAct, alRefresh, startButtons, drawInbox, inboxAdd, get inbox() { return inbox; }, get hidden() { return ibHidden; }, alarmN: () => groupItems("alarm").length, tails: () => tailsOf().map((t) => t.id).join() };`, s);
 const A = s.A;
 const flush = () => new Promise((r) => setImmediate(r));
 const at = (d, h) => new Date(`${d}T${String(h).padStart(2, "0")}:00:00`).getTime();
@@ -133,7 +142,7 @@ async function sim() {
 
   // 3. Значок на нераскрытом ряду — сделано: привычка с минусом полуночи шлёт seen { skipped, 0 }.
   s.reply = (_m, url) => (/habits\/1\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 101 } : /habits\/2\/mark/.test(url) ? { status: null, count: 2, need: 3, undo: 102 } : { undo: 201 });
-  check(A.al.focus === null, "ряд раскрыт сам");
+  check(A.al.focus === "h:3:2026-12-06", "при открытии не раскрыт первый неразобранный ряд");
   await tap("h:1:2026-12-06", "mark");
   const m1 = calls.find((c) => c[1] === "/api/habits/1/mark");
   check(m1 && m1[2].day === Y && m1[2].status === "done" && JSON.stringify(m1[2].seen) === JSON.stringify({ status: "skipped", count: 0 }), "значок привычки: не day вчера или seen минуса");
@@ -170,7 +179,7 @@ async function sim() {
   check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ status: "deleted", if_status: "open" }) && /удалено/.test(page) && /title="Вернуть"/.test(page), "✕ у задачи — не deleted или нет «удалено ↩»");
   await tap("t:10", "undo");
   check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ status: "open", if_status: "deleted" }), "«↩» удаления — не open с if_status deleted");
-  await tap("h:3:2026-12-06");
+  check(A.al.focus === "h:3:2026-12-06", `после ✕ у последнего ряда раскрыт не первый сверху: ${A.al.focus}`);
   check(/data-al="skip"/.test(page) && !/data-al="move"|al-del/.test(page.slice(page.indexOf('data-alrow="h:3')))?.valueOf(), "у привычки есть перенос или ✕");
 
   // 6. Перенос вчера → сегодня: «→ сегодня», копия во «Сегодня»; «↩» убирает копию.
@@ -369,6 +378,628 @@ async function sim() {
   check(delays.includes(1150) && said.length === 1 && said[0][1].stay === true, "итог при свёртке назад сказан до неё или не над карточкой");
   check(s.rinaHush === false, "панель закрыта, а rinaHush остался");
   s.collapsed = false;
+
+  // 18. Решение 82: раскрытие ведёт разбор сверху вниз. «Вчера»: h:3 (21:00), h:1 (22:00), p:21, t:10; «Сегодня»: h:2 (×N), p:20.
+  const H3 = "h:3:2026-12-06", H1 = "h:1:2026-12-06", H2 = "h:2:2026-12-07";
+  const onRow = () => /class="al-row on[^"]*" data-alrow="([^"]+)"/.exec(page)?.[1] ?? null;
+  const sync = async (j) => { s.lastJson = j; tick(); await flush(); await flush(); };
+  const habitY = (id, status) => { s.data = { ...s.data, habits_yesterday: s.data.habits_yesterday.map((h) => (h.id === id ? { ...h, status, count: status === "done" ? 1 : 0, auto: false } : h)) }; };
+  // 18.1. Открытие: раскрыт первый неразобранный ряд, под ним кнопки; остальные свёрнуты.
+  setup();
+  A.open(); await flush();
+  s.reply = (_m, url) => (/habits\/\d+\/mark/.test(url) ? { status: /habits\/3/.test(url) ? "skipped" : "done", count: 1, need: 1, undo: 901 } : { undo: 902 });
+  check(A.al.focus === H3 && onRow() === H3 && (page.match(/class="al-btns"/g) ?? []).length === 1 && /data-al="skip"/.test(page), `открытие: раскрыт ${onRow()}, а не первый ряд`);
+  // 18.2. Действие над раскрытым: нет ниже — первый сверху; есть ниже — он; значок на нераскрытом — раскрытый остаётся.
+  tap("t:10");
+  check(A.al.focus === "t:10" && onRow() === "t:10", "щелчок по ряду не раскрыл его");
+  await tap("t:10", "del");
+  check(A.al.focus === H3 && onRow() === H3, `✕ у нижнего ряда: раскрыт ${A.al.focus}, а не первый сверху`);
+  await tap(H3, "skip");
+  check(A.al.focus === H1 && onRow() === H1, `«Пропустить»: раскрыт ${A.al.focus}, а не следующий ниже`);
+  await tap("p:21", "mark");
+  check(A.al.focus === H1 && onRow() === H1, `значок на нераскрытом ряду увёл раскрытие: ${A.al.focus}`);
+  await tap(H1, "mark");
+  check(A.al.focus === null && onRow() === null && /Здесь всё разобрано/.test(page), `всё разобрано, а раскрыт ${A.al.focus}`);
+  // «↩» ничего не раскрывает и не перескакивает.
+  await tap(H1, "undo");
+  check(!row(H1).res && A.al.focus === null && onRow() === null, `«↩» раскрыла ряд: ${A.al.focus}`);
+  await sync("u1");
+  check(!row(H1).res && A.al.focus === null && onRow() === null, `сверка после «↩» раскрыла возвращённый ряд: ${A.al.focus}`);
+  check(cnt.say === 0 && !s.__reactEv, "раскрытие рядов — Рина заговорила");
+  s.lpClose({ quiet: true });
+  // Значок на нераскрытом ряду при нескольких неразобранных: раскрытый остаётся (иначе ушло бы на p:21).
+  setup();
+  A.open(); await flush();
+  s.reply = () => ({ status: "done", count: 1, need: 1, undo: 904 });
+  await tap(H1, "mark");
+  check(row(H1).res?.s === "done" && A.al.focus === H3 && onRow() === H3, `значок на нераскрытом ряду увёл раскрытие: ${A.al.focus}`);
+  // Свернули щелчком, «↩» не прошла (нет связи; отказ 409) — ряд этим нажатием не разобран, ничего само не раскрывается.
+  tap(H3);
+  check(A.al.focus === null && A.al.shut === true, "свёртка щелчком не запомнена");
+  s.reply = () => { throw new Error("нет связи с сервером"); };
+  await tap(H1, "undo");
+  check(row(H1).err && row(H1).res?.s === "done" && /Не получилось/.test(page) && /data-al="undo"/.test(page) && A.al.focus === null && onRow() === null, `«↩» с ошибкой связи раскрыла ряд: ${A.al.focus}`);
+  habitY(1, "skipped");
+  s.reply = () => { throw Object.assign(new Error("Эту привычку уже поменяли в другом месте — показываю, как сейчас."), { status: 409 }); };
+  await tap(H1, "undo");
+  check(row(H1).res?.ext && A.al.focus === null && onRow() === null, `отказ «↩» (409) раскрыл ряд: ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  // 18.3. Перенос состоялся — раскрыт следующий; пока выбирают день — ничего не двигается; отменили — ряд остаётся раскрытым.
+  setup();
+  A.open(); await flush();
+  s.reply = () => ({ undo: 903 });
+  bubbleHidden = false;
+  tap("p:21");
+  await tap("p:21", "move");
+  check(A.al.pick === "p:21" && A.al.focus === "p:21" && /День выбирается в облачке/.test(page), "выбор дня: ряд не раскрыт с подписью");
+  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] }; // другой ряд отметили с телефона
+  await sync("p1");
+  check(row("t:10").res?.ext && A.al.pick === "p:21" && A.al.focus === "p:21", "сверка во время выбора дня сдвинула раскрытие");
+  asked.back();
+  check(A.al.pick === null && A.al.focus === "p:21" && onRow() === "p:21" && /data-al="move"/.test(page), "отменили выбор дня — ряд не остался раскрытым");
+  await tap("p:21", "move");
+  bubbleHidden = true; // облачко закрыли не кнопкой
+  await sync("p2");
+  check(A.al.pick === null && A.al.focus === "p:21" && onRow() === "p:21", "облачко закрыли мимо — раскрытие ушло с ряда");
+  await tap("p:21", "move");
+  await asked.go(T, "12:00");
+  check(row("p:21").res?.s === "moved" && A.al.focus === H3 && onRow() === H3, `перенос состоялся: раскрыт ${A.al.focus}, а не следующий неразобранный`);
+  s.lpClose({ quiet: true });
+  // Раскрытый ряд отметили с телефона, пока выбирали день: раскрытие стоит, после «← Назад» — переходит дальше.
+  setup();
+  A.open(); await flush();
+  bubbleHidden = false;
+  tap(H1);
+  tap("t:10");
+  await tap("t:10", "move");
+  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
+  await sync("p3");
+  check(row("t:10").res?.ext && A.al.focus === "t:10", "раскрытие ушло с ряда, пока выбирали день");
+  asked.back();
+  check(A.al.focus === H3 && onRow() === H3, `после выбора дня раскрытие не перешло с разобранного ряда: ${A.al.focus}`);
+  bubbleHidden = true;
+  s.lpClose({ quiet: true });
+  // То же, но облачко закрыли мимо (✕, щелчок мимо), новых данных нет — раскрытие переводит секундный тик.
+  setup();
+  A.open(); await flush();
+  bubbleHidden = false;
+  tap(H1);
+  tap("t:10");
+  await tap("t:10", "move");
+  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
+  await sync("p4");
+  check(row("t:10").res?.ext && A.al.pick === "t:10" && A.al.focus === "t:10", "раскрытие ушло с ряда, пока выбирали день (закрытие мимо)");
+  bubbleHidden = true; // lastJson не меняем
+  tick(); await flush();
+  check(A.al.pick === null && A.al.focus === H3 && onRow() === H3, `облачко закрыли мимо, ряд разобран с телефона: раскрыт ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  // Выбор дня остался на «Вчера», перешли в «Сегодня»: там раскрытие живёт — после действия и отметки с телефона раскрыт
+  // следующий, ряд можно свернуть и раскрыть; вернулись — ряд выбора дня раскрыт с подписью.
+  setup();
+  s.data.habits.push({ id: 4, title: "Растяжка", status: null, count: 0, need: 1 });
+  addN(q(8, T, 4), at(T, 10));
+  A.open(); await flush();
+  bubbleHidden = false;
+  tap("p:21");
+  await tap("p:21", "move");
+  tab("t");
+  check(A.al.pick === "p:21" && A.al.focus === H2 && onRow() === H2, `выбор дня на «Вчера», «Сегодня»: раскрыт ${A.al.focus}`);
+  s.reply = () => ({ status: "skipped", count: 0, need: 3, undo: 906 });
+  await tap(H2, "skip");
+  check(row(H2).res?.s === "skipped" && A.al.pick === "p:21" && A.al.focus === "h:4:2026-12-07" && onRow() === "h:4:2026-12-07", `выбор дня на другой вкладке, действие: раскрыт ${A.al.focus}, а не следующий`);
+  s.data = { ...s.data, habits: s.data.habits.map((h) => (h.id === 4 ? { ...h, status: "done", count: 1 } : h)) };
+  await sync("p5");
+  check(row("h:4:2026-12-07").res?.ext && A.al.pick === "p:21" && A.al.focus === "p:20" && onRow() === "p:20", `выбор дня на другой вкладке, отметка с телефона: раскрыт ${A.al.focus}`);
+  tap("p:20");
+  check(A.al.focus === null && onRow() === null, "выбор дня на другой вкладке не дал свернуть ряд");
+  tap("p:20");
+  check(A.al.focus === "p:20", "выбор дня на другой вкладке не дал раскрыть ряд");
+  tab("y");
+  check(A.al.pick === "p:21" && A.al.focus === "p:21" && onRow() === "p:21" && /День выбирается в облачке/.test(page), `вернулись к выбору дня: раскрыт ${A.al.focus}`);
+  tap(H3);
+  check(A.al.focus === "p:21", "щелчок по ряду во время выбора дня на этой вкладке сдвинул раскрытие");
+  bubbleHidden = true;
+  s.lpClose({ quiet: true });
+  // 18.4. Вкладки: первый неразобранный; вкладка помнит свой ряд; свернули щелчком и ушли — по возвращении снова первый.
+  setup();
+  A.open(); await flush();
+  tap(H1);
+  tab("t");
+  check(A.al.tab === "t" && A.al.focus === H2 && onRow() === H2, `«Сегодня»: раскрыт ${A.al.focus}, а не первый ряд`);
+  tap("p:20");
+  tab("y");
+  check(A.al.focus === H1 && onRow() === H1, `вернулись во «Вчера»: раскрыт ${A.al.focus}, а не свой ряд`);
+  tab("y");
+  check(A.al.focus === H1, "щелчок по открытой вкладке сдвинул раскрытие");
+  tab("t");
+  check(A.al.focus === "p:20" && onRow() === "p:20", `вернулись в «Сегодня»: раскрыт ${A.al.focus}, а не свой ряд`);
+  tap("p:20");
+  check(A.al.focus === null && onRow() === null, "щелчок по раскрытому ряду не свернул его");
+  tab("t");
+  check(A.al.focus === null && onRow() === null, "щелчок по открытой вкладке раскрыл свёрнутый ряд");
+  // Пока на «Сегодня», запомненный ряд «Вчера» отметили с телефона — по возвращении раскрыт следующий ниже него.
+  habitY(1, "done");
+  await sync("v1");
+  check(A.al.focus === null, "сверка раскрыла ряд после свёртки щелчком");
+  tab("y");
+  check(row(H1).res?.ext && A.al.focus === "p:21" && onRow() === "p:21", `запомненный ряд разобран с телефона: раскрыт ${A.al.focus}`);
+  tab("t");
+  check(A.al.focus === H2 && onRow() === H2, `после свёртки щелчком и смены вкладки раскрыт ${A.al.focus}, а не первый`);
+  s.lpClose({ quiet: true });
+  // Ответ пришёл, когда уже ушли на другую вкладку и свернули там ряд: её раскрытие не трогается; вернулись — следующий ниже.
+  setup();
+  A.open(); await flush();
+  s.reply = () => ({ status: "skipped", count: 0, need: 1, undo: 905 });
+  const late = tap(H3, "skip"); // запрос в пути
+  tab("t");
+  check(A.al.focus === H2, "«Сегодня» во время запроса: раскрыт не первый ряд");
+  tap(H2); // свернули щелчком
+  await late; await flush();
+  check(row(H3).res && A.al.tab === "t" && A.al.focus === null && onRow() === null, `ответ после смены вкладки раскрыл ряд: ${A.al.focus}`);
+  tab("y");
+  check(A.al.focus === H1 && onRow() === H1, `вернулись во «Вчера» после действия: раскрыт ${A.al.focus}, а не следующий ниже`);
+  s.lpClose({ quiet: true });
+  // 18.5. Свернули щелчком: сверка, новое письмо и отметка с телефона не раскрывают; своё действие — раскрывает следующий.
+  setup();
+  s.yPlans.push({ id: 22, title: "Обед", time: "15:00", end_time: null, date_iso: Y, status: "active" });
+  A.open(); await flush();
+  s.reply = () => ({ status: "done", count: 1, need: 1, undo: 904 });
+  tap(H3);
+  check(A.al.focus === null && onRow() === null, "свёртка щелчком не сработала");
+  await sync("c1");
+  addN({ id: 7, text: "⏰ Пора: 15:00 — Обед", buttons: [], kind: "plan" }, at(Y, 15));
+  await sync("c2");
+  check(row("p:22") && A.al.focus === null, "новое письмо раскрыло ряд после свёртки щелчком");
+  habitY(3, "done");
+  await sync("c3");
+  check(row(H3).res?.ext && A.al.focus === null && onRow() === null, "отметка с телефона раскрыла ряд после свёртки щелчком");
+  await tap(H1, "mark");
+  check(A.al.focus === "p:21" && onRow() === "p:21", `действие после свёртки: раскрыт ${A.al.focus}, а не следующий ниже`);
+  s.lpClose({ quiet: true });
+  // 18.6. Отметили в другом месте: раскрытый ряд стал «с телефона» — раскрыт следующий ниже; чужой ряд и новое письмо — не двигают.
+  setup();
+  s.yPlans.push({ id: 22, title: "Обед", time: "09:00", end_time: null, date_iso: Y, status: "active" });
+  A.open(); await flush();
+  habitY(3, "done");
+  await sync("s1");
+  check(row(H3).res?.ext && A.al.focus === H1 && onRow() === H1 && /с телефона/.test(page), `раскрытый ряд отметили с телефона: раскрыт ${A.al.focus}`);
+  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
+  await sync("s2");
+  check(row("t:10").res?.ext && A.al.focus === H1, "отметка чужого ряда с телефона сдвинула раскрытие");
+  addN({ id: 7, text: "⏰ Пора: 09:00 — Обед", buttons: [], kind: "plan" }, at(Y, 9));
+  await sync("s3");
+  check(row("p:22") && A.al.focus === H1 && onRow() === H1, "новое письмо сдвинуло раскрытие");
+  await sync("s4");
+  check(A.al.focus === H1 && cnt.say === 0, "повторная сверка сдвинула раскрытие или Рина заговорила");
+  // 409: раскрытый ряд уже поменяли в другом месте — он перечитан, раскрыт следующий.
+  habitY(1, "skipped");
+  s.reply = () => { throw Object.assign(new Error("Эту привычку уже поменяли в другом месте — показываю, как сейчас."), { status: 409 }); };
+  await tap(H1, "mark");
+  check(row(H1).res?.ext && A.al.focus === "p:22" && onRow() === "p:22", `409 на раскрытом ряду: раскрыт ${A.al.focus}`);
+  // Нет связи — ряд остаётся раскрытым.
+  s.reply = () => { throw new Error("нет связи с сервером"); };
+  await tap("p:22", "mark");
+  check(row("p:22").err && A.al.focus === "p:22" && onRow() === "p:22", "ошибка связи увела раскрытие с ряда");
+  s.lpClose({ quiet: true });
+  // 18.7. Полночь: раскрытый ряд «Сегодня» уезжает во «Вчера» раскрытым; раскрытый ряд старого «Вчера» ушёл — первый неразобранный.
+  const midnight = async (j) => {
+    s.data = { ...s.data, day: "2026-12-08", habits: [], habits_yesterday: [{ id: 2, title: "Вода", need: 3, status: null, count: 1, auto: false }], events: [] };
+    s.yPlans = [{ id: 20, title: "Врач", time: "23:30", date_iso: T, status: "active" }];
+    await sync(j);
+  };
+  setup();
+  A.open(); await flush();
+  tab("t");
+  tap("p:20");
+  await midnight("n1");
+  check(A.al.tab === "y" && row("p:20")?.tab === "y" && A.al.focus === "p:20" && onRow() === "p:20", `полночь: раскрытие ушло с ряда (${A.al.focus})`);
+  s.lpClose({ quiet: true });
+  setup();
+  A.open(); await flush();
+  check(A.al.focus === H3, "перед полуночью раскрыт не первый ряд");
+  await midnight("n2");
+  check(!row(H3) && A.al.focus === H2 && onRow() === H2, `полночь: раскрытый ряд ушёл, раскрыт ${A.al.focus}, а не первый неразобранный`);
+  s.lpClose({ quiet: true });
+  setup();
+  A.open(); await flush();
+  tap("t:10");
+  await midnight("n3");
+  check(row("t:10")?.tab === "y" && A.al.focus === "t:10" && onRow() === "t:10", `полночь: раскрытый хвост свернулся (${A.al.focus})`);
+  s.lpClose({ quiet: true });
+  // 18.8. На вкладке было нечего разбирать, появился неразобранный ряд — раскрыт первый; после свёртки щелчком — нет.
+  const allY = async () => {
+    s.reply = (_m, url) => (/habits\/\d+\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 907 } : { undo: 908 });
+    for (const k of [H3, H1, "p:21", "t:10"]) await tap(k, "mark");
+  };
+  // Новое письмо.
+  setup();
+  s.yPlans.push({ id: 22, title: "Обед", time: "15:00", end_time: null, date_iso: Y, status: "active" });
+  A.open(); await flush();
+  await allY();
+  check(A.al.focus === null && A.al.shut === false && /Здесь всё разобрано/.test(page), "«Вчера» не разобрана целиком");
+  await sync("i0");
+  check(A.al.focus === null, "сверка без новых рядов что-то раскрыла");
+  addN({ id: 7, text: "⏰ Пора: 15:00 — Обед", buttons: [], kind: "plan" }, at(Y, 15));
+  await sync("i1");
+  check(row("p:22") && A.al.focus === "p:22" && onRow() === "p:22", `всё было разобрано, пришло письмо: раскрыт ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  // Полночь: на «Вчера» всё разобрано — раскрыт первый неразобранный из бывшего «Сегодня».
+  setup();
+  A.open(); await flush();
+  await allY();
+  await midnight("i2");
+  check(A.al.tab === "y" && A.al.focus === H2 && onRow() === H2, `полночь после полного разбора «Вчера»: раскрыт ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  setup();
+  // Свернули щелчком на «Вчера», полночь сменила её целиком — свёртка снята, раскрыт первый; на «Сегодня» те же ряды
+  // переезжают — свёртка остаётся.
+  A.open(); await flush();
+  tap(H3);
+  await midnight("i3");
+  check(A.al.shut === false && A.al.focus === H2 && onRow() === H2, `полночь после свёртки на «Вчера»: раскрыт ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  setup();
+  A.open(); await flush();
+  tab("t");
+  tap(H2);
+  await midnight("i4");
+  check(A.al.tab === "y" && A.al.shut === true && A.al.focus === null && onRow() === null, `полночь после свёртки на «Сегодня» раскрыла ряд: ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  setup();
+  // Свернули щелчком, всё отметили с телефона, пришло новое письмо — не раскрыто.
+  s.yPlans.push({ id: 22, title: "Обед", time: "15:00", end_time: null, date_iso: Y, status: "active" });
+  A.open(); await flush();
+  tap(H3);
+  habitY(3, "done"); habitY(1, "done");
+  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
+  s.yPlans[0].status = "done";
+  s.farPlans.clear();
+  await sync("i5");
+  check(!A.al.rows.some((r) => r.tab === "y" && !r.res) && A.al.focus === null, "с телефона разобрано не всё «Вчера»");
+  addN({ id: 7, text: "⏰ Пора: 15:00 — Обед", buttons: [], kind: "plan" }, at(Y, 15));
+  await sync("i6");
+  check(row("p:22") && !row("p:22").res && A.al.focus === null && onRow() === null, `после свёртки щелчком новое письмо раскрыло ряд: ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  setup(); // день снова 7 декабря
+
+  // 19. Решение 83: «Убрать все» внизу панели.
+  const timers = [];
+  const realSet = s.setTimeout, realClear = s.clearTimeout;
+  s.setTimeout = (fn, ms) => { timers.push({ fn, ms, off: false }); return timers.length; };
+  s.clearTimeout = (id) => { if (timers[id - 1]) timers[id - 1].off = true; };
+  const live = () => timers.filter((t) => !t.off);
+  const fire = () => { const t = live()[0]; t.off = true; t.fn(); };
+  const only = (sel) => click({ target: { closest: (q2) => (q2 === sel ? {} : null) } });
+  const sweep = () => only("[data-alall]"), back = () => only("[data-alback]");
+  const keysOf = (k) => A.al.rows.filter((r) => r.tab === k).map((r) => r.key).join(" ");
+  const mail = () => A.inbox.map((x) => x.id).join(",");
+  const badge = () => { A.drawInbox(); const b = box.kids.find((k) => k.dataset.group === "alarm"); return b ? b.badge.textContent : null; };
+  const hasAll = () => /data-alall/.test(page), hasBack = () => /data-alback/.test(page);
+  const alOpenAny = () => A.al.rows.some((r) => !r.res);
+  box.kids = [];
+  A.open(); await flush();
+  // Видна при двух и больше неразобранных; подсказка честная; на «Сегодня» с одним неразобранным — нет.
+  check(hasAll() && !hasBack() && /class="al-foot"><button type="button" class="al-all" data-alall title="Убрать все из панели: ничего не будет отмечено" aria-label="Убрать все из панели: ничего не будет отмечено">Убрать все<\/button>/.test(page), "«Убрать все» нет внизу панели или подсказка не та");
+  check(page.indexOf("al-foot") > page.lastIndexOf("data-alrow"), "«Убрать все» не под рядами");
+  tab("t");
+  check(hasAll(), "на «Сегодня» с двумя неразобранными нет «Убрать все»");
+  await tap("p:20", "mark");
+  check(!hasAll() && tabN("t") === 1, "при одном неразобранном ряде «Убрать все» видна");
+  tab("y");
+  // Пока выбирается день переноса ряда этой вкладки — кнопки нет, и щелчок по ней (старая разметка) ничего не убирает.
+  bubbleHidden = false;
+  await tap("t:10", "move");
+  check(!hasAll(), "при выборе дня переноса «Убрать все» видна");
+  sweep();
+  check(keysOf("y").split(" ").length === 4 && !A.al.swept, "при выборе дня переноса «Убрать все» сработала");
+  tab("t"); tab("y");
+  asked.back(); bubbleHidden = true;
+  check(hasAll(), "после «← Назад» «Убрать все» не вернулась");
+  // Ряд с итогом остаётся; убираются только неразобранные; в базу ничего не уходит.
+  s.reply = (_m, url) => (/habits\/1\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 901 } : { undo: 902 });
+  await tap(H1, "mark");
+  const order0 = keysOf("y"), mail0 = mail(), focus0 = A.al.focus, calls0 = calls.length, say0 = cnt.say;
+  check(A.alarmN() === 7 && badge() === 7, `до «Убрать все» под ⏰ не 7: ${A.alarmN()} / ${badge()}`);
+  check(focus0 === "t:10", `перед «Убрать все» раскрыт не ряд, у которого выбирали день: ${focus0}`);
+  sweep();
+  check(keysOf("y") === H1 && row(H1).res?.s === "done", `после «Убрать все» во «Вчера» не один ряд с итогом: ${keysOf("y")}`);
+  check(calls.length === calls0 && cnt.say === say0 && !s.__reactEv, "«Убрать все» что-то отметила в базе или Рина заговорила");
+  check(mail() === "1,2,4,6" && JSON.stringify(A.hidden) === '["10:2026-12-05"]', `письма или хвост не погашены: ${mail()} ${JSON.stringify(A.hidden)}`);
+  check(JSON.parse(store["maid.tailsHidden"]).length === 1 && JSON.parse(store["maid.inbox"]).length === 4, "погашенное не сохранено (после перезапуска всплывёт)");
+  check(A.alarmN() === 4 && badge() === 4 && tabN("y") === 0 && tabN("t") === 1, `число у ⏰ или счётчик вкладки не упали: ${A.alarmN()} / ${tabN("y")}`);
+  check(/<div class="al-foot" role="status"><span class="al-gone">Убрано: 3<\/span>/.test(page) && /data-alback[^>]*>↩ Вернуть</.test(page) && !hasAll(), "нет «Убрано: 3 · ↩ Вернуть» на месте кнопки");
+  check(/Здесь пусто/.test(page) && !/Здесь всё разобрано/.test(page), "после «Убрать все» вкладка говорит «всё разобрано»");
+  check(A.al.focus === null && onRow() === null, "после «Убрать все» что-то раскрыто");
+  check(live().length === 1 && live()[0].ms === 5000, "«Вернуть» живёт не 5 секунд");
+  check(A.al.ses.gone.size === 3 && A.al.ses.ids.length === 6, "убранное не записано в сессию как неразобранное");
+  // Сверка, отметка с телефона на другой вкладке и смена вкладки убранное не возвращают; на другой вкладке «Убрано» нет.
+  await sync("s1");
+  tab("t");
+  check(!hasBack() && !hasAll(), "на «Сегодня» (один ряд) видна чужая «Убрано» или «Убрать все»");
+  tab("y");
+  check(keysOf("y") === H1 && hasBack() && A.alarmN() === 4, "сверка или смена вкладки вернули убранное либо сломали «Вернуть»");
+  // «↩ Вернуть»: прежние места, письма в прежнем порядке, хвост снова виден, раскрыт прежний ряд, Рина молчит.
+  back();
+  check(keysOf("y") === order0 && mail() === mail0 && A.hidden.length === 0, `«Вернуть»: не те места: ${keysOf("y")} | ${mail()}`);
+  check(A.alarmN() === 7 && badge() === 7 && tabN("y") === 3, "«Вернуть» не вернула число у ⏰");
+  check(A.al.focus === focus0 && onRow() === focus0 && hasAll() && !hasBack() && !A.al.swept, `после «Вернуть» раскрыт не прежний ряд или кнопка не вернулась: ${A.al.focus}`);
+  check(A.al.ses.gone.size === 0 && live().length === 0 && cnt.say === say0 && calls.length === calls0, "«Вернуть»: убранное осталось в сессии, таймер жив или ушёл запрос");
+  check(JSON.parse(store["maid.tailsHidden"]).length === 0 && JSON.parse(store["maid.inbox"]).length === 6, "возвращённое не сохранено");
+  check(!/Здесь пусто/.test(page), "после «Вернуть» осталось «Здесь пусто»");
+  // 5 секунд вышли — «Убрано» уходит, старая «Вернуть» ничего не делает; новое письмо встаёт рядом и раскрыто первым.
+  sweep();
+  fire();
+  check(!A.al.swept && !hasBack() && !hasAll() && /Здесь пусто/.test(page), "через 5 с «Убрано · Вернуть» не ушла");
+  back();
+  check(keysOf("y") === H1 && A.alarmN() === 4, "«Вернуть» сработала после 5 секунд");
+  s.yPlans.push({ id: 22, title: "Обед", time: "15:00", end_time: null, date_iso: Y, status: "active" });
+  addN({ id: 7, text: "⏰ Пора: 15:00 — Обед", buttons: [], kind: "plan" }, at(Y, 15));
+  s.farPlans.clear();
+  await sync("s2");
+  check(keysOf("y") === `${H1} p:22` && A.al.focus === "p:22", `новое письмо после «Убрать все» не встало одно или не раскрыто: ${keysOf("y")} / ${A.al.focus}`);
+  // Итог: один ряд отметили, три убрали — «Разобрали 1 из 7», а не «всё разобрано» (и «с телефона» картину не меняет).
+  s.yPlans[1].status = "done"; s.farPlans.clear();
+  await sync("s3");
+  check(row("p:22").res?.ext, "новый план, отмеченный с телефона, не сверился");
+  tab("t");
+  s.reply = () => ({ status: "skipped", count: 0, need: 3, undo: 905 });
+  await tap(H2, "skip");
+  check(!alOpenAny(), "к закрытию остались неразобранные ряды");
+  said.length = 0; cnt.say = 0;
+  s.lpClose({ user: true });
+  check(cnt.say === 1 && said[0][0] === "Разобрали 4 из 7. Остальное подождёт под ⏰.", `убранное посчитано разобранным: ${said[0]?.[0]}`);
+  // Повторное открытие и запасной список: убранного нет.
+  A.open(); await flush();
+  check(!A.al.rows.some((r) => !r.res) && A.alarmN() === 0, `после повторного открытия убранное всплыло: ${A.al.rows.map((r) => r.key)}`);
+  s.lpClose({ quiet: true });
+  // Нажимали только «Убрать все» — Рина при закрытии молчит.
+  setup();
+  A.open(); await flush();
+  sweep(); tab("t"); sweep();
+  check(!alOpenAny() && A.al.ses.gone.size === 6 && A.al.swept?.tab === "t" && live().length === 1, "вторая вкладка: «Убрать все» не убрала или прежняя «Вернуть» жива");
+  tab("y");
+  check(!hasBack(), "после «Убрать все» на другой вкладке прежнюю ещё можно вернуть");
+  tab("t"); back();
+  check(keysOf("t") === `${H2} p:20` && keysOf("y") === "" && A.al.ses.gone.size === 4, "«Вернуть» вернула не свою вкладку");
+  sweep();
+  said.length = 0; cnt.say = 0;
+  s.lpClose({ user: true });
+  check(cnt.say === 0, `только «Убрать все» — Рина заговорила: ${said[0]?.[0]}`);
+  check(live().length === 0, "панель закрыли — таймер «Вернуть» жив");
+  // alSummary напрямую: всё на панели с итогом, но одно убрано — не «всё разобрано»; убрано всё, нажатий нет — молчит.
+  const sesG = (ids, acts, gone) => ({ ids, acts, mv: new Set(), del: new Set(), gone: new Map(gone.map((k) => [k, { tab: "y", k: "h", day: Y }])) });
+  check(A.alSummary(sesG(["a", "b"], 1, ["b"]), [{ key: "a", res: { s: "done" } }]) === "Разобрали 1 из 2. Остальное подождёт под ⏰.", "убранное: сказано «всё разобрано»");
+  check(A.alSummary(sesG(["a", "b"], 0, ["a", "b"]), []) === null, "убрали всё без нажатий — Рина говорит");
+  // Одна запись — много копий: за 5 секунд привычку и задачу отметили в другом месте — возвращаются с итогом «с телефона».
+  setup();
+  A.open(); await flush();
+  sweep();
+  habitY(3, "done");
+  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
+  await sync("s4");
+  check(keysOf("y") === "" && hasBack(), "отметка в другом месте вернула убранное или сняла «Вернуть»");
+  const callsX = calls.length;
+  back();
+  check(row(H3)?.res?.ext && row(H3).res.s === "done" && row("t:10")?.res?.ext && !row(H1).res && !row("p:21").res, "отмеченное в другом месте вернулось неразобранным");
+  check(/с телефона/.test(page) && tabN("y") === 2 && A.al.focus === H1 && calls.length === callsX, `после «Вернуть» счётчик, раскрытие или запросы не те: ${tabN("y")} / ${A.al.focus}`);
+  check(A.hidden.length === 0, "хвост, которого уже нет, остался скрытым");
+  s.lpClose({ quiet: true });
+  check(!A.inbox.some((x) => x.id === 3), "письмо привычки, отмеченной в другом месте, вернулось в ящик насовсем");
+  // За 5 секунд пришло новое письмо о той же привычке — после «Вернуть» ряд один.
+  setup();
+  A.open(); await flush();
+  sweep();
+  addN(q(8, Y, 3), at(Y, 23));
+  await sync("s5");
+  check(keysOf("y") === H3 && A.al.ses.gone.size === 3 && A.al.focus === H3, `новое письмо о убранной привычке не встало рядом: ${keysOf("y")}`);
+  back();
+  check(A.al.rows.filter((r) => r.key === H3).length === 1 && row(H3).noticeIds.join() === "8,3" && keysOf("y").split(" ").length === 4, `после «Вернуть» ряд привычки двоится: ${keysOf("y")}`);
+  check(A.al.ses.ids.filter((k) => k === H3).length === 1 && A.al.ses.gone.size === 0, "ряд посчитан в итоге дважды");
+  // Свернули щелчком — «Вернуть» возвращает свёрнутым; ряд, занятый запросом, не убирается.
+  tap(A.al.focus);
+  check(A.al.focus === null && A.al.shut === true, "ряд не свернулся");
+  sweep(); back();
+  check(A.al.focus === null && A.al.shut === true && onRow() === null, "«Вернуть» раскрыла свёрнутое щелчком");
+  let free;
+  s.reply = () => new Promise((ok) => { free = () => ok({ undo: 903 }); });
+  const slow = tap("t:10", "mark");
+  sweep();
+  check(keysOf("y") === "t:10" && A.al.swept.rows.length === 3 && /Убрано: 3/.test(page), "занятый запросом ряд убран");
+  free(); await slow;
+  check(row("t:10").res?.s === "done" && hasBack(), "ответ на запрос после «Убрать все» потерялся");
+  back();
+  check(keysOf("y").split(" ").length === 4 && tabN("y") === 3, "«Вернуть» после ответа запроса вернула не всё");
+  s.lpClose({ quiet: true });
+  // Полночь за 5 секунд: «Вернуть» уходит (вкладки сменились), убранное со старого «Вчера» — из итога, сегодняшнее — остаётся.
+  setup();
+  A.open(); await flush();
+  sweep(); tab("t"); sweep();
+  await midnight("s6");
+  check(!A.al.swept && !hasBack() && live().length === 0, "после полуночи «Вернуть» осталась");
+  check([...A.al.ses.gone.keys()].sort().join(" ") === `${H2} p:20 t:10` && [...A.al.ses.gone.values()].every((g) => g.tab === "y") && A.al.ses.ids.length === 4, `полночь: убранное в итоге не то: ${[...A.al.ses.gone.keys()]}`);
+  check(A.al.rows.map((r) => r.key).join() === "t:11", `полночь вернула убранное (должен быть один новый хвост): ${A.al.rows.map((r) => r.key)}`);
+  s.lpClose({ quiet: true });
+  setup();
+  // Копия переноса задачи (срок — сегодня): убрана — только из панели, в ibHidden не пишется; после «Вернуть» снова видна.
+  A.open(); await flush();
+  s.reply = () => ({ undo: 904 });
+  await tap("t:10", "move");
+  await asked.go(T);
+  s.data.tasks[0].due_date = T;
+  tab("t");
+  check(keysOf("t").includes("t:10>") && hasAll(), "копия переноса не встала во «Сегодня»");
+  sweep();
+  check(A.hidden.length === 0 && keysOf("t") === "" && row("t:10").res?.s === "moved" && A.al.ses.gone.has("t:10>"), `копия переноса скрыта по сроку (завтра не станет хвостом): ${A.hidden}`);
+  back();
+  check(A.hidden.length === 0 && keysOf("t").split(" ").length === 3 && row("t:10>")?.clone === "t:10", "«Вернуть» не вернула копию переноса");
+  // Убрали копию, 5 с вышли; сверка её не возвращает. Назавтра задача с тем же сроком — хвост: под ⏰ и в панели.
+  sweep(); fire();
+  await sync("s7");
+  check(keysOf("t") === "" && A.al.ses.gone.has("t:10>") && A.hidden.length === 0, "сверка вернула убранную копию переноса");
+  s.lpClose({ quiet: true });
+  s.data = { ...s.data, day: "2026-12-08", habits: [], habits_yesterday: [], events: [] };
+  check(A.tails() === "10,11", `назавтра убранная копия переноса не стала хвостом: ${A.tails()}`);
+  A.open(); await flush();
+  check(row("t:10") && !row("t:10").res && row("t:10").tab === "y", "назавтра задачи нет в панели");
+  s.lpClose({ quiet: true });
+  // Полночь при открытой панели: убранная копия в эту сессию заново не встаёт (ряд задачи один — исходный, с итогом).
+  setup();
+  A.open(); await flush();
+  await tap("t:10", "move");
+  await asked.go(T);
+  s.data.tasks[0].due_date = T;
+  tab("t"); sweep();
+  await midnight("s8");
+  check(A.al.rows.filter((r) => r.id === 10 && r.k === "t").length === 1 && row("t:10").res?.s === "moved" && A.al.ses.gone.has("t:10>"), "полночь: убранная копия переноса встала заново");
+  s.lpClose({ quiet: true });
+
+  // «↩» переноса у исходного ряда после «Убрать все» по копии: копии нет ни в остатке итога, ни в «Вернуть».
+  const moved10 = async () => {
+    setup();
+    A.open(); await flush();
+    s.reply = (_m, url) => (/habits\/\d+\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 901 } : { undo: 904 });
+    await tap("t:10", "move");
+    await asked.go(T);
+    s.data.tasks[0].due_date = T;
+    tab("t");
+  };
+  const undo10 = async () => {
+    tab("y");
+    await tap("t:10", "undo");
+    s.data.tasks[0].due_date = "2026-12-05";
+  };
+  // а) 5 с вышли: задача снова открыта во «Вчера», в остатке она один раз.
+  await moved10();
+  sweep();
+  check(A.al.ses.gone.size === 3 && /Убрано: 3/.test(page), "копия и два ряда «Сегодня» не убраны");
+  fire();
+  await undo10();
+  check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ due_date: "2026-12-05", if_status: "open" }) && !row("t:10").res, "«↩» переноса после «Убрать все» не сработала");
+  check(!A.al.ses.gone.has("t:10>") && A.al.ses.gone.size === 2 && A.hidden.length === 0, `убранная копия отменённого переноса осталась в остатке: ${[...A.al.ses.gone.keys()]}`);
+  await tap(H1, "mark"); await tap(H3, "mark"); await tap("p:21", "mark"); await tap("t:10", "mark");
+  check(!A.al.rows.some((r) => !r.res), "во «Вчера» остались неразобранные ряды");
+  said.length = 0; cnt.say = 0;
+  s.lpClose({ user: true });
+  check(said[0]?.[0] === "Разобрали 4 из 6. Остальное подождёт под ⏰.", `задача посчитана в остатке дважды: ${said[0]?.[0]}`);
+  // Убрана только копия (и ещё один ряд), всё остальное разобрано, перенос отменён и задача сделана — убранный ряд один.
+  await moved10();
+  await tap("p:20", "mark");
+  sweep(); fire();
+  await undo10();
+  await tap(H1, "mark"); await tap(H3, "mark"); await tap("p:21", "mark"); await tap("t:10", "mark");
+  said.length = 0; cnt.say = 0;
+  s.lpClose({ user: true });
+  check(said[0]?.[0] === "Разобрали 5 из 6. Остальное подождёт под ⏰.", `после «↩» переноса итог не тот: ${said[0]?.[0]}`);
+  // б) в пределах 5 с: «Убрано» на 1 меньше, «Вернуть» копию не возвращает.
+  await moved10();
+  sweep();
+  await undo10();
+  tab("t");
+  check(/Убрано: 2/.test(page) && hasBack(), "«Убрано» не уменьшилось после «↩» переноса");
+  back();
+  check(keysOf("t") === `${H2} p:20` && !row("t:10>") && A.al.ses.gone.size === 0 && tabN("t") === 2, `«Вернуть» поставила копию отменённого переноса: ${keysOf("t")}`);
+  await sync("s9");
+  check(keysOf("t") === `${H2} p:20` && !row("t:10").res && A.al.rows.filter((r) => r.id === 10).length === 1, "после сверки задача двоится");
+  s.lpClose({ quiet: true });
+  // Убрана одна копия (второй ряд был занят запросом): «↩» переноса снимает и «Убрано · Вернуть».
+  await moved10();
+  let free2;
+  const reply0 = s.reply;
+  s.reply = () => new Promise((ok) => { free2 = () => ok({ status: "done", count: 3, need: 3, undo: 907 }); });
+  const slow3 = tap(H2, "mark");
+  s.reply = () => new Promise((ok) => { const f = free2; free2 = () => { f(); ok({ undo: 908 }); }; });
+  const slow4 = tap("p:20", "mark");
+  sweep();
+  check(A.al.swept?.rows.length === 1 && A.al.swept.rows[0].key === "t:10>", `убрана не одна копия: ${A.al.swept?.rows.map((r) => r.key)}`);
+  free2(); await slow3; await slow4;
+  s.reply = reply0;
+  await undo10();
+  check(!A.al.swept && live().length === 0 && A.al.ses.gone.size === 0, "убранная копия отменённого переноса: «Вернуть» жива");
+  tab("t");
+  check(!hasBack() && !/Здесь пусто/.test(page), "после «↩» переноса на «Сегодня» осталось «Убрано» или «Здесь пусто»");
+  s.lpClose({ quiet: true });
+  // То же у плана: копия «p:21>».
+  setup();
+  A.open(); await flush();
+  s.reply = () => ({ undo: 909 });
+  await tap("p:21", "move");
+  await asked.go(T, "12:00");
+  s.data.events.push({ id: 21, title: "Встреча", time: "12:00", end_time: "13:30", date_iso: T, status: "active" });
+  tab("t"); sweep();
+  check(A.al.ses.gone.has("p:21>"), "копия плана не убрана");
+  fire();
+  tab("y");
+  await tap("p:21", "undo");
+  check(JSON.stringify(calls.at(-1)) === JSON.stringify(["POST", "/api/undo", { messageId: 909 }]) && !row("p:21").res && !A.al.ses.gone.has("p:21>") && A.al.ses.gone.size === 2, "«↩» переноса плана не сняла убранную копию");
+  s.lpClose({ quiet: true });
+
+  // Одна запись — много копий после 5 с: убранное отметили, удалили, перенесли в другом месте — в итоге оно разобрано.
+  setup();
+  A.open(); await flush();
+  s.reply = (_m, url) => (/habits\/1\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 901 } : /habits\/2/.test(url) ? { status: "skipped", count: 0, need: 3, undo: 905 } : { undo: 902 });
+  await tap(H1, "mark");
+  sweep(); fire();
+  check(A.al.ses.gone.size === 3 && /Здесь пусто/.test(page), "три ряда не убраны");
+  habitY(3, "done");
+  await sync("s10");
+  check(A.al.ses.gone.size === 2 && !A.al.ses.gone.has(H3) && keysOf("y") === H1 && /Здесь пусто/.test(page), "убранная привычка, отмеченная в другом месте, осталась неразобранной (или вернулась в панель)");
+  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
+  s.yPlans[0].status = "cancelled"; s.farPlans.clear();
+  await sync("s11");
+  check(A.al.ses.gone.size === 0 && keysOf("y") === H1 && A.al.ses.ids.length === 6, `убранные задача и план, закрытые в другом месте, остались в остатке: ${[...A.al.ses.gone.keys()]}`);
+  check(/Здесь всё разобрано/.test(page) && !/Здесь пусто/.test(page), "всё убранное отмечено, а вкладка говорит «Здесь пусто»");
+  tab("t");
+  await tap(H2, "skip"); await tap("p:20", "mark");
+  said.length = 0; cnt.say = 0;
+  s.lpClose({ user: true });
+  check(cnt.say === 1 && /^Отлично, всё разобрано/.test(said[0][0]), `убранное, отмеченное в другом месте, не посчитано разобранным: ${said[0]?.[0]}`);
+  // То же без сверки: отметили прямо перед закрытием (задачу перенесли, привычку отметили; план не трогали — он в остатке).
+  setup();
+  A.open(); await flush();
+  await tap(H1, "mark");
+  sweep(); fire();
+  habitY(3, "skipped");
+  s.data = { ...s.data, tasks: [{ ...s.data.tasks[0], due_date: "2026-12-20" }, s.data.tasks[1]] };
+  said.length = 0; cnt.say = 0;
+  s.lpClose({ user: true });
+  check(said[0]?.[0] === "Разобрали 3 из 6. Остальное подождёт под ⏰.", `закрытие не сверило убранное: ${said[0]?.[0]}`);
+
+  // Свёртка щелчком и «Вернуть» (решение 82): за 5 с сменили вкладку — свёртка снята, раскрыт первый неразобранный.
+  setup();
+  A.open(); await flush();
+  const firstY = keysOf("y").split(" ")[0];
+  tap(A.al.focus);
+  check(A.al.shut === true, "ряд не свернулся");
+  sweep(); tab("t"); tab("y"); back();
+  check(A.al.shut === false && A.al.focus === firstY && onRow() === firstY, `«Вернуть» после смены вкладки вернула свёртку: ${A.al.focus}`);
+  // За 5 с пришёл ряд, его свернули щелчком — «Вернуть» его не раскрывает; раскрыли руками другой — он и остаётся.
+  sweep();
+  addN(q(8, Y, 3), at(Y, 23));
+  await sync("s12");
+  check(A.al.focus === H3, "новое письмо после «Убрать все» не раскрыто");
+  tap(H3);
+  check(A.al.focus === null && A.al.shut === true, "пришедший ряд не свернулся");
+  back();
+  check(A.al.focus === null && A.al.shut === true && onRow() === null, `«Вернуть» раскрыла свёрнутое за 5 с щелчком: ${A.al.focus}`);
+  tap("t:10");
+  sweep();
+  addN(q(9, Y, 3), at(Y, 23));
+  await sync("s13");
+  tap(H3); tap(H3);
+  check(A.al.focus === H3 && A.al.shut === false, "ряд не раскрылся щелчком");
+  back();
+  check(A.al.focus === H3 && onRow() === H3, `«Вернуть» увела раскрытие с ряда, раскрытого руками: ${A.al.focus}`);
+  // Свернули, «Убрать все» при занятом ряду, ответ пришёл (ряд разобран своим нажатием) — «Вернуть» раскрывает первый.
+  tap(H3);
+  s.reply = () => new Promise((ok) => { free2 = () => ok({ undo: 910 }); });
+  const slow5 = tap("t:10", "mark");
+  sweep();
+  free2(); await slow5;
+  back();
+  check(A.al.shut === false && A.al.focus === keysOf("y").split(" ")[0] && onRow() === A.al.focus, `после своего нажатия «Вернуть» вернула свёртку: ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+  s.setTimeout = realSet; s.clearTimeout = realClear;
+  setup(); // день снова 7 декабря
 
   // 14. «⏰ Позже» у вопроса за прошлый день не показываем.
   const yb = A.startButtons(q(9, Y, 1)).map((b) => b.data);

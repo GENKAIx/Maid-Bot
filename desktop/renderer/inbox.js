@@ -40,7 +40,7 @@ try {
   inbox = [];
 }
 
-const IB_HIDDEN_KEY = "maid.tailsHidden"; // хвосты, закрытые ✕ или «Прочитать все»: «id:срок» — до смены срока
+const IB_HIDDEN_KEY = "maid.tailsHidden"; // хвосты, закрытые ✕, «Прочитать все» или «Убрать все» панели дел (alarmside.js): «id:срок» — до смены срока
 const IB_UNDO_MS = 5000;
 let ibHidden = [];
 try {
