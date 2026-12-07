@@ -4,6 +4,7 @@ import { esc } from "./format.ts";
 import { habitLine, habitsOfDay } from "./habits.ts";
 import { HEALTH_TOPICS, SECTIONS, TRACKER_SECTIONS, type Section } from "./parse.ts";
 import { addDays, daysBetween, durationHuman, humanDay, MONTHS_GEN, nextYearly, weekdayLong } from "./time.ts";
+import { metricsWithSleep } from "./sleepday.ts";
 
 // Готовые тексты для бота и приложения. Telegram — HTML.
 
@@ -147,7 +148,7 @@ export async function todayText(store: Store, u: User, today: string): Promise<s
       `\n<b>Дневник</b>\n${[...diary].map(([s, l]) => `${sectionName(s)}: ${esc(l.join("; "))}`).join("\n")}`,
     );
   }
-  const metrics = metricLine(await store.metricsRange(u.id, today, today));
+  const metrics = metricLine(await metricsWithSleep(store, u.id, today, today));
   if (metrics) parts.push(`\n📊 ${metrics}`);
   const money = await store.moneyRange(u.id, today, today);
   if (money.length) parts.push(`\n<b>Деньги</b>\n${money.map((m) => "• " + moneyLine(m)).join("\n")}`);
@@ -204,7 +205,7 @@ export async function diaryDigest(store: Store, u: User, from: string, to: strin
   };
   // Удалённое из сообщения (решение 84) модели видно: «(отменено: …)», чтобы она не напоминала о нём как о действующем.
   for (const r of rows) add(r.day_key, `${sectionName(r.section)}${r.topic ? " / " + topicName(r.topic) : ""}: ${r.text}${goneNote(r.gone)}`);
-  const metrics = await store.metricsRange(u.id, from, to);
+  const metrics = await metricsWithSleep(store, u.id, from, to);
   for (const day of new Set(metrics.map((m) => m.day_key))) add(day, "Показатели: " + metricLine(metrics.filter((m) => m.day_key === day)));
   for (const m of await store.moneyRange(u.id, from, to)) add(m.day_key, "Деньги: " + moneyLine(m));
   const habits = new Map((await store.activeHabits(u.id)).map((h) => [h.id, h.title]));

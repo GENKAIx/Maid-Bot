@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { Store } from "../src/db.ts";
+import { sleepRange } from "../src/sleepday.ts";
 import { Pipeline } from "../src/pipeline.ts";
 
 // Ручная правка сна (POST /api/sleep; щелчок по дню на шкале сна в «Статистике», 18.11.2026). Сон — записи дневника
@@ -25,7 +26,8 @@ test("сон: добавить, исправить, удалить; чужой �
     return { status: r.status, json: (await r.json().catch(() => ({}))) as any };
   };
   const sleepOf = async (uid: number, day: string) => (await store.diaryOf(uid, day)).filter((r) => r.section === "sleep").map((r) => r.text);
-  const hoursOf = async (uid: number, day: string) => (await store.metricsRange(uid, day, day, "sleep_hours")).map((m) => m.value);
+  // Сон за сутки — сумма отрезков (sleepday.ts): отдельной строкой часов ручная правка больше не пишет.
+  const hoursOf = async (uid: number, day: string) => (await sleepRange(store, uid, day, day)).map((d) => d.hours);
   try {
     const { json: { token } } = await call("/api/login", { login: "owner", password: "secret-pass-1" });
     const day = "2026-11-15";

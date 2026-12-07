@@ -4,83 +4,74 @@ import { post } from "./api";
 import { NoteBar, undoNote, useNote } from "./components";
 import { shortDay } from "./format";
 import { failNote } from "./notice";
-import type { DiaryRow, MetricRow } from "./types";
 
-// Сон по часам суток: из записей о сне («лёг в 5:00, проснулся в 14:00», «спал с 2 до 9») и часов сна (sleep_hours)
-// — полоса на шкале от 18:00 вечера накануне до 18:00 дня записи.
+// Сон по часам суток — с сервера (GET /api/sleep, server/src/sleeptime.ts daySleep): у дня отрезки (ночь, дневной сон…),
+// каждый — полоса на шкале от 18:00 вечера накануне до 18:00 дня записи; часы дня — сумма отрезков (07.12.2026).
 
-export interface SleepDay { day: string; bed?: number; wake?: number; hours?: number }
-
-const T = String.raw`(\d{1,2})(?:[:.](\d{2}))?`;
-const at = (h: string, m?: string) => {
-  const v = Number(h) + (m ? Number(m) / 60 : 0);
-  return v >= 0 && v <= 24 ? v % 24 : undefined;
-};
-
-/** Время отбоя, подъёма и часы сна из текста записи. */
-export function parseSleep(text: string): Omit<SleepDay, "day"> {
-  const t = text.toLowerCase().replace(/ё/g, "е");
-  const out: Omit<SleepDay, "day"> = {};
-  const range = t.match(new RegExp(String.raw`(?:^|\s)с\s*${T}\s*(?:ч\S*\s*)?(?:утра|ночи|вечера)?\s*до\s*${T}`)) ?? t.match(new RegExp(String.raw`${T}\s*[–—-]\s*${T}`));
-  if (range) {
-    out.bed = at(range[1], range[2]);
-    out.wake = at(range[3], range[4]);
-  }
-  const bed = t.match(new RegExp(String.raw`(?:лег\S*|уснул\S*|заснул\S*|отбой|в кровать|спать в)\D{0,14}?${T}`));
-  if (bed) out.bed = at(bed[1], bed[2]);
-  const wake = t.match(new RegExp(String.raw`(?:проснул\S*|встал\S*|подъем\S*|поднялс\S*)\D{0,14}?${T}`));
-  if (wake) out.wake = at(wake[1], wake[2]);
-  const hours = t.match(/(?:спал\S*|сон|поспал\S*)\D{0,12}?(\d{1,2}(?:[.,]\d)?)\s*(?:ч|час)/);
-  if (hours) out.hours = Number(hours[1].replace(",", "."));
-  return out;
-}
-
-/** День → сон: записи дня и часы сна вместе. */
-export function sleepDays(notes: DiaryRow[], metrics: MetricRow[]): Map<string, SleepDay> {
-  const map = new Map<string, SleepDay>();
-  const of = (day: string) => map.get(day) ?? (map.set(day, { day }), map.get(day)!);
-  for (const n of notes) {
-    const p = parseSleep(n.text);
-    const d = of(n.day_key);
-    d.bed ??= p.bed;
-    d.wake ??= p.wake;
-    d.hours ??= p.hours;
-  }
-  for (const m of metrics) if (m.key === "sleep_hours" && m.value > 0) of(m.day_key).hours ??= m.value;
-  for (const d of map.values()) if (d.bed !== undefined && d.wake !== undefined) d.hours = ((d.wake - d.bed + 24) % 24) || 24;
-  return map;
-}
+/** Отрезок сна: запись «сон» (id) или только часы (metric); a, b — место на шкале 0..24 от 18:00, если время известно. */
+export interface SleepSeg { id: number | null; metric?: number; text: string; hours: number; a?: number; b?: number }
+export interface SleepDay { day: string; hours: number; segs: SleepSeg[] }
 
 const START = 18; // шкала: 18:00 накануне → 18:00
 const off = (h: number) => (h - START + 24) % 24;
-/** Отрезок на шкале 0..24 или null, если времени нет. */
-export function span(d: SleepDay): [number, number] | null {
-  if (!d.hours) return null;
-  if (d.bed !== undefined) return [off(d.bed), Math.min(24, off(d.bed) + d.hours)];
-  if (d.wake !== undefined) return [Math.max(0, off(d.wake) - d.hours), off(d.wake) || 24];
-  return null;
+const timed = (s: SleepSeg): s is SleepSeg & { a: number; b: number } => s.a !== undefined && s.b !== undefined;
+/** Основная полоса дня — самая долгая со временем (по ней — среднее время отбоя и подъёма). */
+export function mainSeg(d: SleepDay): (SleepSeg & { a: number; b: number }) | null {
+  return d.segs.filter(timed).sort((x, y) => (y.b - y.a) - (x.b - x.a))[0] ?? null;
 }
 export const clock = (h: number) => {
   const v = ((h % 24) + 24) % 24;
   const m = Math.round((v % 1) * 60);
   return `${Math.floor(v) + (m === 60 ? 1 : 0)}:${String(m % 60).padStart(2, "0")}`;
 };
-const hoursText = (h: number) => `${h.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
+export const hoursText = (h: number) => `${h.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
+/** «1:00 – 9:00» отрезка или его часы, если времени нет. */
+export const segText = (s: SleepSeg) => (timed(s) ? `${clock(s.a + START)} – ${clock(s.b + START)}` : hoursText(s.hours));
 
-/** Среднее время отбоя и подъёма (по шкале от 18:00, чтобы 23:00 и 1:00 давали полночь). */
+/** Среднее время отбоя и подъёма по основной полосе дня (по шкале от 18:00, чтобы 23:00 и 1:00 давали полночь). */
 export function sleepAverages(days: SleepDay[]) {
-  const spans = days.map(span).filter((s): s is [number, number] => !!s);
+  const spans = days.map(mainSeg).filter((s): s is SleepSeg & { a: number; b: number } => !!s);
   const avg = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
-  return spans.length ? { bed: clock(avg(spans.map((s) => s[0])) + START), wake: clock(avg(spans.map((s) => s[1])) + START) } : null;
+  return spans.length ? { bed: clock(avg(spans.map((s) => s.a)) + START), wake: clock(avg(spans.map((s) => s.b)) + START) } : null;
+}
+
+/** Часы сна за период: среднее в сутки по дням с записью сна и какая это доля суток (24 ч), в процентах. */
+export function sleepShare(days: SleepDay[]): { avg: number; pct: number; days: number } | null {
+  const xs = days.filter((d) => d.hours > 0).map((d) => d.hours);
+  if (!xs.length) return null;
+  const avg = xs.reduce((s, x) => s + x, 0) / xs.length;
+  return { avg, pct: Math.round((avg / 24) * 100), days: xs.length };
+}
+
+/** Шапка карточки «Часы сна»: «в среднем 7,8 ч в сутки» (доля суток — в своей карточке ниже, без повтора). */
+export const hoursHead = (s: { avg: number }) => `в среднем ${hoursText(Math.round(s.avg * 10) / 10)} в сутки`;
+/** Шапка карточки «Доля суток на сон»: «в среднем 33 % суток · по 21 дню с записью» (дни без записи в среднее не входят). */
+export function shareHead(s: { pct: number; days: number }): string {
+  const n = s.days;
+  return `в среднем ${s.pct} % суток · по ${n} ${n % 10 === 1 && n % 100 !== 11 ? "дню" : "дням"} с записью`;
+}
+/** Один день: одна строка вместо графиков. */
+export const dayShareText = (s: { avg: number; pct: number }) => `Сон за день — ${hoursText(Math.round(s.avg * 10) / 10)}, это ${s.pct} % суток.`;
+/** Точки графика «Доля суток на сон»: на столбик периода (день, неделя, месяц) — % суток от среднего сна в нём;
+ *  нет записи или ещё не наступил — null (разрыв линии). */
+export const sharePoints = (bars: { value: number; future?: boolean }[]) =>
+  bars.map((b) => (b.future || !b.value ? null : Math.round((b.value / 24) * 1000) / 10));
+/** Шкала оси %: от ближайшего деления под наименьшей точкой (с запасом, не ниже 0) до ближайшего над наибольшей — чтобы разница
+ *  между днями была видна, а не сплющивалась у верха; шаг 10 (размах до 50 %) или 20. */
+export function shareScale(min: number, max: number) {
+  const step = max - min > 40 ? 20 : 10;
+  const bottom = Math.max(0, Math.floor((min - 2) / step) * step);
+  const top = Math.max(bottom + step, Math.ceil((max + 2) / step) * step);
+  return { bottom, top, ticks: Array.from({ length: (top - bottom) / step + 1 }, (_, i) => bottom + i * step) };
 }
 
 const TICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
 
 const hhmm = (h: number) => clock(h).padStart(5, "0");
-/** С чем открывается форма правки: время с полосы, у дня без времени — 23:00–07:00. */
-export function sleepDraft(d: SleepDay): { bed: string; wake: string } {
-  const s = span(d);
-  return s ? { bed: hhmm(s[0] + START), wake: hhmm(s[1] + START) } : { bed: "23:00", wake: "07:00" };
+/** С чем открывается форма: время с полосы; отрезок без времени и новый на пустом дне — 23:00–07:00, ещё один сон в день — 14:00–16:00. */
+export function sleepDraft(s: SleepSeg | null, more = false): { bed: string; wake: string } {
+  if (s && timed(s)) return { bed: hhmm(s.a + START), wake: hhmm(s.b + START) };
+  return more ? { bed: "14:00", wake: "16:00" } : { bed: "23:00", wake: "07:00" };
 }
 
 // Перетаскивание сна на другой день (POST /api/sleep/swap, 27.11.2026): мышью — сдвинуть больше чем на DRAG_PX, пальцем —
@@ -108,55 +99,94 @@ export function sleepMoveText(from: string, to: string, swapped: boolean): strin
   return swapped ? `Сон ${shortDay(from)} ⇄ ${shortDay(to)}` : `Сон перенесён на ${shortDay(to)}`;
 }
 
-/** Правка сна за день (POST /api/sleep): записи о сне за день заменяются одной «лёг в …, встал в …»; «Удалить» — убрать сон. */
-function SleepEditor({ day, notes, onDone }: { day: SleepDay; notes: string[]; onDone: (saved: boolean, undo?: number | null) => void }) {
-  const [draft, setDraft] = useState(() => ({ ...sleepDraft(day), note: "" }));
+/** Тело POST /api/sleep и /api/sleep/swap для одного отрезка: запись «сон» (id) или только часы (metric). */
+export const segRef = (s: SleepSeg) => (s.id !== null ? { id: s.id } : s.metric ? { metric: s.metric } : {});
+
+/** Форма одного отрезка: «Лёг», «Встал», заметка. seg — исправить его, null — ещё один сон за день (add). */
+function SegForm({ day, seg, more, onSaved, onCancel }: { day: string; seg: SleepSeg | null; more: boolean; onSaved: () => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState(() => ({ ...sleepDraft(seg, more), note: "" }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  async function send(body: object) {
+  async function send() {
     setBusy(true); setErr("");
     try {
-      await post("/api/sleep", { day: day.day, ...body });
-      onDone(true);
-    } catch (e) {
-      setErr((e as Error).message);
-      setBusy(false);
-    }
-  }
-  // «Удалить сон» — без вопроса: сервер отдаёт undo, шкала показывает плашку «Отменить» на 8 секунд. Не вышло — сон на месте, причина здесь же.
-  async function clear() {
-    setBusy(true); setErr("");
-    try {
-      const r = await post<{ undo?: number | null }>("/api/sleep", { day: day.day, clear: true });
-      onDone(true, r.undo ?? null);
+      await post("/api/sleep", { day, bed: draft.bed, wake: draft.wake, note: draft.note, ...(seg ? segRef(seg) : { add: true }) });
+      onSaved();
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
     }
   }
   return (
-    <form className="sleep-edit" onSubmit={(e) => { e.preventDefault(); void send({ bed: draft.bed, wake: draft.wake, note: draft.note }); }}>
-      {notes.length > 0 && <p className="muted small">Сейчас записано: {notes.map((n) => `«${n}»`).join(", ")} — заменится.</p>}
+    <form className="sleep-seg-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      {seg?.text ? <p className="muted small">Сейчас записано: «{seg.text}» — заменится.</p> : null}
       <div className="row">
         <label>Лёг <input type="time" required value={draft.bed} onChange={(e) => setDraft({ ...draft, bed: e.target.value })} /></label>
         <label>Встал <input type="time" required value={draft.wake} onChange={(e) => setDraft({ ...draft, wake: e.target.value })} /></label>
-        <input className="grow" placeholder="Заметка: просыпался ночью, снились кошмары…" maxLength={300} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+        <input className="grow" placeholder={more ? "Заметка: дневной сон…" : "Заметка: просыпался ночью, снились кошмары…"} maxLength={300} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
       </div>
       <div className="row">
         <button type="submit" className="primary" disabled={busy}>Сохранить</button>
-        {day.hours ? <button type="button" disabled={busy} onClick={() => void clear()}>Удалить сон</button> : null}
-        <button type="button" className="ghost" disabled={busy} onClick={() => onDone(false)}>Отмена</button>
+        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>Отмена</button>
         {err && <span className="small err" role="alert">{err}</span>}
       </div>
     </form>
   );
 }
 
-type Drag = { from: string; label: string; y: number; dy: number; left: number; width: number; height: number; over: string | null };
-type Press = { day: string; x: number; y: number; t: number; touch: boolean; id: number; timer: number };
-/** onChanged — после правки сна (без него шкала только для просмотра); notes — тексты записей о сне по дням.
- *  С onChanged полосу сна можно перетащить на другой день (перенос или обмен, «↩ Отменить»). */
-export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; notes?: Map<string, string[]>; onChanged?: () => void }) {
+/** Правка сна за день: отрезки списком — «Исправить» и «Удалить» у каждого, «+ Ещё сон» (дневной), «Удалить весь сон».
+ *  Удаление — без вопроса: сервер отдаёт undo, шкала показывает плашку «Отменить». Не вышло — сон на месте, причина здесь же. */
+function SleepEditor({ day, onDone }: { day: SleepDay; onDone: (saved: boolean, undo?: { id: number | null; text: string }) => void }) {
+  const [form, setForm] = useState<SleepSeg | "new" | null>(day.segs.length ? null : "new");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function clear(seg: SleepSeg | null) {
+    setBusy(true); setErr("");
+    try {
+      const r = await post<{ undo?: number | null }>("/api/sleep", { day: day.day, clear: true, ...(seg ? segRef(seg) : {}) });
+      onDone(true, { id: r.undo ?? null, text: seg ? `Сон ${segText(seg)} за ${shortDay(day.day)} убран` : `Сон за ${shortDay(day.day)} убран` });
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="sleep-edit">
+      {day.segs.length > 0 && (
+        <ul className="sleep-segs">
+          {day.segs.map((s, i) => (
+            <li key={s.id ?? `m${s.metric ?? i}`} className={form === s ? "on" : ""}>
+              <b>{segText(s)}</b>
+              {timed(s) && <span className="muted">{hoursText(s.hours)}</span>}
+              {!timed(s) && <span className="muted">время не записано</span>}
+              {s.text && <span className="muted small sleep-seg-text">«{s.text}»</span>}
+              <span className="spacer" />
+              <button type="button" className="ghost small" disabled={busy} onClick={() => setForm(form === s ? null : s)}>Исправить</button>
+              <button type="button" className="ghost small" disabled={busy} onClick={() => void clear(s)}>Удалить</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {form && <SegForm key={form === "new" ? "new" : form.id ?? form.metric} day={day.day} seg={form === "new" ? null : form} more={form === "new" && day.segs.length > 0}
+        onSaved={() => onDone(true)} onCancel={() => (day.segs.length ? setForm(null) : onDone(false))} />}
+      {!form && (
+        <div className="row">
+          <button type="button" disabled={busy} onClick={() => setForm("new")}>+ Ещё сон</button>
+          {day.segs.length > 1 && <button type="button" className="ghost" disabled={busy} onClick={() => void clear(null)}>Удалить весь сон</button>}
+          <button type="button" className="ghost" disabled={busy} onClick={() => onDone(false)}>Закрыть</button>
+          {err && <span className="small err" role="alert">{err}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Drag = { from: string; seg: SleepSeg | null; label: string; y: number; dy: number; left: number; width: number; height: number; over: string | null };
+type Press = { day: string; seg: SleepSeg | null; x: number; y: number; t: number; touch: boolean; id: number; timer: number };
+/** onChanged — после правки сна (без него шкала только для просмотра). У дня может быть несколько полос (ночь и дневной сон).
+ *  С onChanged полосу сна можно перетащить на другой день: схваченная полоса — только этот отрезок (добавится к сну того дня),
+ *  строка без полосы — весь сон дня (перенос или обмен); «↩ Отменить». */
+export function SleepTimeline({ days, onChanged }: { days: SleepDay[]; onChanged?: () => void }) {
   const [hover, setHover] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -173,14 +203,15 @@ export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; no
   }
   function start(p: Press, y: number) {
     const el = rowEls.current.get(p.day);
-    const bar = el?.querySelector<HTMLElement>(".sleep-bar, .sleep-unknown") ?? el?.querySelector<HTMLElement>(".sleep-track");
+    const sd = days.find((d) => d.day === p.day);
+    const idx = p.seg && sd ? sd.segs.indexOf(p.seg) : -1;
+    const bar = (idx >= 0 ? el?.querySelector<HTMLElement>(`[data-seg="${idx}"]`) : null)
+      ?? el?.querySelector<HTMLElement>(".sleep-bar, .sleep-unknown") ?? el?.querySelector<HTMLElement>(".sleep-track");
     if (!bar) return;
     const r = bar.getBoundingClientRect();
-    const sd = days.find((d) => d.day === p.day);
-    const s = sd && span(sd);
-    const label = s ? `${clock(s[0] + START)} – ${clock(s[1] + START)}` : sd?.hours ? hoursText(sd.hours) : shortDay(p.day);
+    const label = p.seg ? segText(p.seg) : sd?.hours ? hoursText(sd.hours) : shortDay(p.day);
     setHover(null);
-    setDrag({ from: p.day, label, y, dy: p.y - r.top, left: r.left, width: Math.max(r.width, 40), height: r.height, over: p.day });
+    setDrag({ from: p.day, seg: p.seg, label, y, dy: p.y - r.top, left: r.left, width: Math.max(r.width, 40), height: r.height, over: p.day });
   }
   function stopPress() {
     if (press.current) clearTimeout(press.current.timer);
@@ -197,7 +228,7 @@ export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; no
     cancel();
     if (!d || !d.over || d.over === d.from) return;
     try {
-      const r = await post<{ swapped: boolean; undo: number }>("/api/sleep/swap", { from: d.from, to: d.over });
+      const r = await post<{ swapped: boolean; undo: number }>("/api/sleep/swap", { from: d.from, to: d.over, ...(d.seg ? segRef(d.seg) : {}) });
       say({ text: sleepMoveText(d.from, d.over, r.swapped), undo: r.undo });
       onChanged?.();
     } catch (e) {
@@ -256,12 +287,14 @@ export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; no
         <span />
       </div>
       {days.map((d, i) => {
-        const s = span(d);
-        const tip = s
-          ? `${shortDay(d.day)}: лёг ${clock(s[0] + START)}, встал ${clock(s[1] + START)} · ${hoursText(d.hours!)}`
-          : d.hours ? `${shortDay(d.day)}: ${hoursText(d.hours)}, время не записано` : `${shortDay(d.day)}: нет записи`;
+        const bars = d.segs.filter(timed);
+        const loose = d.segs.filter((s) => !timed(s) && s.hours > 0);
+        const looseH = loose.reduce((t, s) => t + s.hours, 0);
+        const tip = d.hours
+          ? `${shortDay(d.day)}: ${d.segs.filter((s) => s.hours).map((s) => (timed(s) ? segText(s) : `${hoursText(s.hours)} без времени`)).join(", ")} · всего ${hoursText(d.hours)}`
+          : `${shortDay(d.day)}: нет записи`;
         const toggle = () => setOpen(open === d.day ? null : d.day);
-        const movable = !!onChanged && (!!d.hours || !!notes?.get(d.day)?.length);
+        const movable = !!onChanged && d.segs.length > 0;
         const edit = onChanged ? {
           role: "button", tabIndex: 0,
           onClick: () => { if (!dragged.current) toggle(); },
@@ -271,7 +304,10 @@ export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; no
           onPointerDown: (e: React.PointerEvent) => {
             if (dragRef.current || (e.pointerType === "mouse" && e.button !== 0)) return;
             stopPress();
-            const p: Press = { day: d.day, x: e.clientX, y: e.clientY, t: Date.now(), touch: e.pointerType === "touch", id: e.pointerId, timer: 0 };
+            // Схватили полосу — переносится этот отрезок; строку мимо полос — весь сон дня (если отрезок один — он и есть весь сон).
+            const at = (e.target as HTMLElement).closest<HTMLElement>("[data-seg]")?.dataset.seg;
+            const seg = at !== undefined ? d.segs[Number(at)] ?? null : null;
+            const p: Press = { day: d.day, seg: d.segs.length > 1 ? seg : null, x: e.clientX, y: e.clientY, t: Date.now(), touch: e.pointerType === "touch", id: e.pointerId, timer: 0 };
             if (p.touch) p.timer = window.setTimeout(() => { if (press.current === p && !dragRef.current) live.current.start(p, p.y); }, LONG_PRESS_MS);
             press.current = p;
           },
@@ -282,7 +318,7 @@ export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; no
           !drag && (hover === d.day || open === d.day) ? "on" : "",
           onChanged ? "editable" : "",
           movable ? "movable" : "",
-          drag?.from === d.day ? "drag-from" : "",
+          drag?.from === d.day && !drag.seg ? "drag-from" : "",
           drag && drag.over === d.day && drag.from !== d.day ? "drop" : "",
         ].filter(Boolean).join(" ");
         return (
@@ -290,25 +326,28 @@ export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; no
           <div
             ref={(el) => { if (el) rowEls.current.set(d.day, el); else rowEls.current.delete(d.day); }}
             className={cls} onMouseEnter={() => setHover(d.day)} onMouseLeave={() => setHover(null)}
-            title={onChanged ? `${tip} · щёлкните, чтобы исправить${movable ? ", перетащите на другой день" : ""}` : tip} {...edit} {...grab}
+            title={onChanged ? `${tip} · щёлкните, чтобы исправить или добавить сон${movable ? ", перетащите полосу на другой день" : ""}` : tip} {...edit} {...grab}
           >
             <span className="sleep-day">{shortDay(d.day)}</span>
             <div className="sleep-track">
               <i className="sleep-night" style={{ left: `${(off(22) / 24) * 100}%`, width: `${(9 / 24) * 100}%` }} />
               {TICKS.slice(1, -1).map((t) => <i key={t} className="sleep-tick" style={{ left: `${(t / 24) * 100}%` }} />)}
-              {s && (
-                <div className="sleep-bar" style={{ left: `${(s[0] / 24) * 100}%`, width: `${((s[1] - s[0]) / 24) * 100}%`, animationDelay: `${i * 25}ms` }}>
-                  {s[1] - s[0] >= 4.5 && <span>{clock(s[0] + START)} – {clock(s[1] + START)}</span>}
+              {bars.map((s) => (
+                <div key={s.id ?? `m${s.metric}`} data-seg={d.segs.indexOf(s)}
+                  className={`sleep-bar${drag?.from === d.day && drag.seg === s ? " drag-seg" : ""}`}
+                  style={{ left: `${(s.a / 24) * 100}%`, width: `${((s.b - s.a) / 24) * 100}%`, animationDelay: `${i * 25}ms` }}>
+                  {s.b - s.a >= 4.5 && <span>{segText(s)}</span>}
                 </div>
-              )}
-              {!s && d.hours ? <div className="sleep-unknown">{hoursText(d.hours)} — время не записано</div> : null}
+              ))}
+              {!bars.length && d.hours ? <div className="sleep-unknown" data-seg={d.segs.indexOf(loose[0])}>{hoursText(d.hours)} — время не записано</div> : null}
+              {bars.length > 0 && looseH > 0 ? <div className="sleep-extra" data-seg={d.segs.indexOf(loose[0])}>+{hoursText(looseH)}<span> без времени</span></div> : null}
             </div>
             <span className="sleep-hours">{d.hours ? hoursText(d.hours) : "—"}</span>
           </div>
-          {open === d.day && onChanged && <SleepEditor day={d} notes={notes?.get(d.day) ?? []} onDone={(saved, undone) => {
+          {open === d.day && onChanged && <SleepEditor day={d} onDone={(saved, undone) => {
             setOpen(null);
             if (!saved) return;
-            if (undone !== undefined) say({ text: `Сон за ${shortDay(d.day)} убран`, undo: undone ?? undefined });
+            if (undone) say({ text: undone.text, undo: undone.id ?? undefined });
             onChanged();
           }} />}
           </Fragment>
@@ -323,7 +362,7 @@ export function SleepTimeline({ days, notes, onChanged }: { days: SleepDay[]; no
       )}
       {/* Плашка — под строками и прилипает к низу экрана: после переноса нижнего дня «↩ Отменить» видно и на телефоне. */}
       {note && <NoteBar note={note} className="sleep-note" onUndo={undo} onClose={() => say(null)} />}
-      <p className="muted small sleep-legend"><i className="sleep-night-dot" /> 22:00–7:00 — ночное время{onChanged ? " · щёлкните по дню, чтобы записать или исправить сон, перетащите полосу на другой день — перенести" : ""}</p>
+      <p className="muted small sleep-legend"><i className="sleep-night-dot" /> 22:00–7:00 — ночное время{onChanged ? " · щёлкните по дню, чтобы записать, исправить или добавить ещё сон (днём), перетащите полосу на другой день — перенести" : ""}</p>
     </div>
   );
 }

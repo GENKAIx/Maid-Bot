@@ -1907,6 +1907,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-ntime { fill: var(--muted); font-size: 8.5px !important; }
 .lp-ntime.today { fill: var(--text); font-weight: 700; }
 .lp-night.today { fill: var(--accent); }
+.lp-night.lp-nap { opacity: .75; } /* дневной сон того же дня (PanelPoint.more) */
 .lp-night:focus-visible { stroke: var(--text); stroke-width: 1.5; }
 .lp-night.rise { animation: lpRiseX .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.4s + var(--i) * 45ms); }
 .lp-night.grow { animation: lpRiseX .7s cubic-bezier(.3, 1.2, .5, 1) .45s both; }

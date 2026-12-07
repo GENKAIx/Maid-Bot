@@ -16,7 +16,8 @@ test("сводка дня: оценка, компьютер, сон, запис�
     activity: [act("2026-11-17", 9 * 3600, 3600), act("2026-11-17", 600, 0)],
     metrics: [metric("2026-11-17", "rating_day", 8), metric("2026-11-17", "steps", 8200), metric("2026-11-17", "sport_min", 30),
       metric("2026-11-15", "rating_day", 3)],
-    sleep: new Map([["2026-11-17", { day: "2026-11-17", bed: 1.5, wake: 9, hours: 7.5 }]]),
+    // Ночь 1:30–9:00 и дневной сон 14:00–16:00 (шкала от 18:00 накануне): часы — сумма, время — ночи, «+ ещё 1».
+    sleep: new Map([["2026-11-17", { day: "2026-11-17", hours: 9.5, segs: [{ id: 1, text: "", hours: 7.5, a: 7.5, b: 15 }, { id: 2, text: "", hours: 2, a: 20, b: 22 }] }]]),
     notes: [{ day: "2026-11-17", n: 4 }, { day: "2026-11-01", n: 9 }],
   });
   assert.deepEqual(rows.map((r) => r.day), ["2026-11-17", "2026-11-15"]);
@@ -25,7 +26,7 @@ test("сводка дня: оценка, компьютер, сон, запис�
   assert.equal(d.pcSec, 9 * 3600 + 600);
   assert.equal(d.gameSec, 3600);
   assert.equal(d.notes, 4);
-  assert.deepEqual(factChips(d), ["🖥 9 ч 10 мин (игры 1 ч)", "😴 7,5 ч, 1:30–9:00", "📝 4 записи", `👣 ${(8200).toLocaleString("ru-RU")}`, "🏃 30 мин"]);
+  assert.deepEqual(factChips(d), ["🖥 9 ч 10 мин (игры 1 ч)", "😴 9,5 ч, 1:30–9:00 + ещё 1", "📝 4 записи", `👣 ${(8200).toLocaleString("ru-RU")}`, "🏃 30 мин"]);
   // Только оценка — строка без пунктов.
   assert.equal(rows[1].rating, 3);
   assert.deepEqual(factChips(rows[1]), []);
@@ -35,7 +36,7 @@ test("сводка дня: нет игр, сон без времени, одна
   const [d] = dayFacts(["2026-11-10"], {
     activity: [act("2026-11-10", 1800, 0)],
     metrics: [metric("2026-11-10", "sleep_hours", 6)],
-    sleep: new Map([["2026-11-10", { day: "2026-11-10", hours: 6 }]]),
+    sleep: new Map([["2026-11-10", { day: "2026-11-10", hours: 6, segs: [{ id: null, metric: 5, text: "", hours: 6 }] }]]),
     notes: [{ day: "2026-11-10", n: 1 }],
   });
   assert.equal(d.rating, undefined);

@@ -1,19 +1,68 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DRAG_PX, LONG_PRESS_MS, pressOutcome, rowAt, sleepDraft, sleepMoveText, TOUCH_SLOP_PX } from "../src/sleep.tsx";
+import { DRAG_PX, LONG_PRESS_MS, mainSeg, pressOutcome, rowAt, segRef, segText, dayShareText, hoursHead, shareHead, sharePoints, shareScale, sleepAverages, sleepDraft, sleepMoveText, sleepShare, TOUCH_SLOP_PX, type SleepDay } from "../src/sleep.tsx";
 
 // Правка сна на шкале (web/src/sleep.tsx: SleepEditor, sleepDraft): форма открывается со временем, которое уже видно на полосе;
 // у пустого дня — 23:00 и 7:00. 18.11.2026.
 
-test("форма сна: время с полосы, у пустого дня — 23:00–07:00", () => {
-  assert.deepEqual(sleepDraft({ day: "2026-11-15", bed: 1.5, wake: 10, hours: 8.5 }), { bed: "01:30", wake: "10:00" });
-  assert.deepEqual(sleepDraft({ day: "2026-11-15", bed: 23.25, wake: 7, hours: 7.75 }), { bed: "23:15", wake: "07:00" });
-  // Известны только часы и подъём — отбой считается назад.
-  assert.deepEqual(sleepDraft({ day: "2026-11-15", wake: 9, hours: 8 }), { bed: "01:00", wake: "09:00" });
-  assert.deepEqual(sleepDraft({ day: "2026-11-15" }), { bed: "23:00", wake: "07:00" });
-  // Только часы, без времени — тоже по умолчанию.
-  assert.deepEqual(sleepDraft({ day: "2026-11-15", hours: 6 }), { bed: "23:00", wake: "07:00" });
+test("форма сна: время с полосы, у пустого дня — 23:00–07:00, ещё один сон — 14:00–16:00", () => {
+  // Шкала — часы от 18:00 накануне: 7,5 — это 1:30, 16 — 10:00.
+  assert.deepEqual(sleepDraft({ id: 1, text: "", hours: 8.5, a: 7.5, b: 16 }), { bed: "01:30", wake: "10:00" });
+  assert.deepEqual(sleepDraft({ id: 1, text: "", hours: 7.75, a: 5.25, b: 13 }), { bed: "23:15", wake: "07:00" });
+  // Отрезок без времени и новый на пустом дне — 23:00–07:00; ещё один сон к уже записанному — дневной, 14:00–16:00.
+  assert.deepEqual(sleepDraft({ id: null, metric: 3, text: "", hours: 6 }), { bed: "23:00", wake: "07:00" });
+  assert.deepEqual(sleepDraft(null), { bed: "23:00", wake: "07:00" });
+  assert.deepEqual(sleepDraft(null, true), { bed: "14:00", wake: "16:00" });
+});
+
+// Несколько отрезков сна за день (07.12.2026): основная полоса, подписи, ссылка на отрезок, доля суток.
+const night = { id: 1, text: "лёг в 1:00, встал в 9:00", hours: 8, a: 7, b: 15 };
+const nap = { id: 2, text: "поспал днём", hours: 2, a: 20, b: 22 };
+const bare = { id: null, metric: 9, text: "", hours: 1.5 };
+
+test("сон отрезками: основная полоса — самая долгая, подписи, тело запроса на один отрезок", () => {
+  const d: SleepDay = { day: "2026-12-05", hours: 11.5, segs: [nap, night, bare] };
+  assert.equal(mainSeg(d), night);
+  assert.equal(mainSeg({ day: "x", hours: 1.5, segs: [bare] }), null);
+  assert.equal(segText(night), "1:00 – 9:00");
+  assert.equal(segText(bare), "1,5 ч");
+  assert.deepEqual(segRef(night), { id: 1 });
+  assert.deepEqual(segRef(bare), { metric: 9 });
+  // Среднее время отбоя и подъёма — по основной полосе: дневной сон его не сдвигает.
+  assert.deepEqual(sleepAverages([d, { day: "y", hours: 8, segs: [{ ...night, a: 5, b: 13 }] }]), { bed: "0:00", wake: "8:00" });
+});
+
+test("часы сна за период: доля суток — среднее по дням с записью, делённое на 24", () => {
+  const days: SleepDay[] = [{ day: "a", hours: 8, segs: [] }, { day: "b", hours: 10, segs: [] }, { day: "c", hours: 0, segs: [] }];
+  const s = sleepShare(days)!;
+  assert.deepEqual(s, { avg: 9, pct: 38, days: 2 });
+  assert.equal(hoursHead(s), "в среднем 9 ч в сутки");
+  assert.equal(shareHead(s), "в среднем 38 % суток · по 2 дням с записью");
+  assert.equal(shareHead({ pct: 33, days: 21 }), "в среднем 33 % суток · по 21 дню с записью");
+  assert.equal(dayShareText({ avg: 9, pct: 38 }), "Сон за день — 9 ч, это 38 % суток.");
+  assert.equal(sleepShare([]), null);
+  assert.equal(sleepShare([{ day: "a", hours: 0, segs: [] }]), null);
+});
+
+test("«Доля суток на сон»: точка на столбик периода, без записи и будущее — разрыв; шкала по размаху точек", () => {
+  assert.deepEqual(sharePoints([{ value: 9 }, { value: 0 }, { value: 6 }, { value: 8, future: true }]), [37.5, null, 25, null]);
+  assert.deepEqual(shareScale(29, 38), { bottom: 20, top: 40, ticks: [20, 30, 40] }, "разница видна, а не сплющена у верха");
+  assert.deepEqual(shareScale(30, 40), { bottom: 20, top: 50, ticks: [20, 30, 40, 50] }, "точка на делении — с запасом");
+  assert.deepEqual(shareScale(5, 62), { bottom: 0, top: 80, ticks: [0, 20, 40, 60, 80] });
+  assert.deepEqual(shareScale(1, 1), { bottom: 0, top: 10, ticks: [0, 10] });
+});
+
+test("«Обзор → Сон»: сон с сервера (/api/sleep), вместо «Сон и оценка дня» — «Часы сна»", () => {
+  const stats = readFileSync(new URL("../src/screens/Stats.tsx", import.meta.url), "utf8");
+  assert.match(stats, /get<SleepDay\[\]>\(`\/api\/sleep\?from=\$\{from\}&to=\$\{to\}`\)/);
+  assert.match(stats, /<Card title="Часы сна"/);
+  assert.match(stats, /<Bars bars=\{sleepBars\} color="var\(--c-sleep\)"/);
+  assert.match(stats, /<Card title="Доля суток на сон"[\s\S]*<SleepShareChart bars=\{sleepBars\}/, "доля суток — отдельным графиком по тем же столбикам");
+  assert.doesNotMatch(stats, /Сон и оценка дня"|SleepScoreChart|sleepscore|shareText/);
+  const src = readFileSync(new URL("../src/sleep.tsx", import.meta.url), "utf8");
+  assert.match(src, /\{ add: true \}/, "«+ Ещё сон» — новый отрезок, а не замена дня");
+  assert.match(src, /data-seg=\{d\.segs\.indexOf\(s\)\}/, "у каждой полосы — свой отрезок");
 });
 
 // Перетаскивание сна на другой день (SleepTimeline, POST /api/sleep/swap), 27.11.2026.
@@ -46,7 +95,7 @@ test("перетаскивание сна: строка под указател�
 
 test("перетаскивание сна: шкала зовёт /api/sleep/swap, отмена — /api/undo, Esc отменяет", () => {
   const src = readFileSync(new URL("../src/sleep.tsx", import.meta.url), "utf8");
-  assert.match(src, /post<[^>]*>\("\/api\/sleep\/swap", \{ from: d\.from, to: d\.over \}\)/);
+  assert.match(src, /post<[^>]*>\("\/api\/sleep\/swap", \{ from: d\.from, to: d\.over, \.\.\.\(d\.seg \? segRef\(d\.seg\) : \{\}\) \}\)/);
   // Отмена и плашка — общие (components.tsx: undoNote, NoteBar), кнопка «Отменить» без значка-глифа (28.11.2026).
   const parts = readFileSync(new URL("../src/components.tsx", import.meta.url), "utf8");
   assert.match(src, /undoNote\(id, say, onChanged\)/);
@@ -55,7 +104,7 @@ test("перетаскивание сна: шкала зовёт /api/sleep/swap
   assert.match(parts, />Отменить<\/button>/);
   // «Удалить сон» — без системного окна, с отменой.
   assert.doesNotMatch(src, /confirm\(/);
-  assert.match(src, /Сон за \$\{shortDay\(d\.day\)\} убран/);
+  assert.match(src, /Сон за \$\{shortDay\(day\.day\)\} убран/);
   assert.match(src, /e\.key === "Escape" && dragRef\.current/);
   assert.match(src, /if \(!dragged\.current\) toggle\(\)/, "после перетаскивания щелчок не открывает правку");
   // Пальцем щелчок после короткого удержания приходит после pointerup отдельной задачей — сброс по таймеру его пропускал.

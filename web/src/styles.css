@@ -682,23 +682,11 @@ img.sticker { width: 22px; height: 22px; object-fit: contain; vertical-align: mi
   .hp-ywd { position: sticky; left: 0; z-index: 1; background: var(--panel); width: 22px; padding-right: 4px; box-sizing: border-box; }
   .hp-ym > div { grid-template-columns: repeat(var(--n), 9px); }
 }
-/* Графики «Сна и оценки дня» (charts.tsx SleepScoreChart): сетка, подписи, точки наведения и подсказка. */
-.hs-time { position: relative; width: 100%; min-width: 0; overflow: hidden; }
-.hs-time svg { display: block; }
-.hs-grid { stroke: var(--line); stroke-width: 1; }
-.hs-axis { font-size: 10px; fill: var(--muted); font-variant-numeric: tabular-nums; }
-.hs-hit { fill: transparent; cursor: pointer; outline: none; }
-.hs-hit:focus-visible { stroke: var(--accent); stroke-width: 1.5; }
-.chart-tip.hs-time-tip { transform: none; white-space: nowrap; }
-.hs-time-table summary { cursor: pointer; width: fit-content; }
-.hs-time-table table { border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
-.hs-time-table td { padding: 1px 12px 1px 0; }
-.hs-time-table th { padding: 1px 12px 1px 0; text-align: left; font-weight: 600; }
-/* «Сон и оценка дня» (Статистика → Сон, 27.11.2026): точки — SleepScoreChart в charts.tsx. */
-.ss-dot { pointer-events: none; transition: r .12s; }
-.ss-chart svg { touch-action: pan-y; }
-.ss-chart .chart-tip.hs-time-tip { white-space: normal; max-width: calc(100% - 8px); }
-.ss-takeaway { margin: 8px 0 0; }
+/* «Часы сна» (Обзор → Сон, 07.12.2026): вывод словами под столбиками — доля суток на сон. */
+.sleep-share { margin: 8px 0 0; }
+/* «Доля суток на сон» (SleepShareChart.tsx, классы .hp-chart): линия и точки цветом сна, пунктир — среднее за период. */
+.hp-chart.sleep-share-chart .ln { stroke: var(--c-sleep); }
+.hp-chart.sleep-share-chart .pt { fill: var(--c-sleep); stroke: var(--panel); }
 /* «Завершённые» (26.11.2026): отдельная карточка под сеткой — её не касается прокрутка сетки вбок; на узком экране строка переносится. */
 .hg-done { min-width: 0; }
 .hg-done summary { cursor: pointer; font-size: 15px; }
@@ -1123,6 +1111,17 @@ button.pc-bar:active { transform: none; } /* иначе на нажатии по
 .sleep-note { position: sticky; bottom: 8px; z-index: 5; }
 .sleep-ghost { position: fixed; z-index: 50; pointer-events: none; background: var(--blue); border-radius: 4px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); display: flex; align-items: center; justify-content: center; overflow: hidden; opacity: .9; }
 .sleep-ghost span { color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Ещё сон без времени рядом с полосами (дневной «поспал 2 часа», 07.12.2026) — подпись у правого края дорожки. */
+.sleep-extra { position: absolute; right: 2px; top: 2px; bottom: 2px; display: flex; align-items: center; padding: 0 4px; border-radius: 4px; background: var(--ring-bg); color: var(--muted); font-size: 11.5px; }
+.sleep-bar.drag-seg { opacity: .35; }
+/* Отрезки сна дня в правке (SleepEditor): строка — время, часы, текст записи, «Исправить», «Удалить». */
+.sleep-segs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sleep-segs li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 2px 4px; border-radius: 6px; }
+.sleep-segs li.on { background: var(--panel); }
+.sleep-segs .spacer { flex: 1; }
+.sleep-seg-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.sleep-seg-form { display: grid; gap: 8px; }
+.sleep-seg-form p { margin: 0; }
 /* Правка сна за день — под строкой дня (sleep.tsx, SleepEditor). */
 .sleep-edit { margin: 4px 0 10px 74px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); display: grid; gap: 8px; }
 .sleep-edit p { margin: 0; }
@@ -1151,6 +1150,7 @@ button.pc-bar:active { transform: none; } /* иначе на нажатии по
 .catalog { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 36px; align-items: start; }
 .cat-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cat-chapters { display: flex; flex-direction: column; gap: 1px; }
+  .sleep-extra span { display: none; } /* на телефоне — «+2 ч», без «без времени» (полное — в подсказке строки) */
 .cat-chapters a { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: 14.5px; }
 .cat-chapters a:hover { color: var(--text); background: var(--panel-2); }
 .cat-chapters a.on { color: var(--text); background: var(--panel); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }

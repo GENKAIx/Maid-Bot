@@ -86,7 +86,7 @@ export const SECTIONS: FeatureSection[] = [
   ] },
   { id: "stats", title: "Обзор", lead: "Сон, шаги, деньги и время за компьютером в числах.", rows: [
     { id: "pc-time", title: "Время за компьютером", text: "Сколько времени за ПК и на что оно ушло. Считается только с вашего согласия.", where: "Обзор → Компьютер", go: "/stats/pc", on: ["site", "widget"], pc: true },
-    { id: "sleep", title: "Сон", text: "Шкала ночей и связь сна с оценкой дня словами.", say: "лёг в 1:00, встал в 9:00", res: "Ночь на шкале сна: с 1:00 до 9:00, 8 часов", where: "Обзор → Сон", go: "/stats/sleep", on: ["site", "widget", "telegram"], demo: "stats1" },
+    { id: "sleep", title: "Сон", text: "Шкала ночей, часы сна за период и график, какая доля суток уходит на сон.", say: "лёг в 1:00, встал в 9:00", res: "Ночь на шкале сна: с 1:00 до 9:00, 8 часов", where: "Обзор → Сон", go: "/stats/sleep", on: ["site", "widget", "telegram"], demo: "stats1" },
     { id: "weight", title: "Вес", text: "Линия веса и цель.", say: "вес 74,5", res: "Вес за сегодня: 74,5 кг", where: "Обзор → Шаги и спорт", go: "/stats/body", on: ["site", "widget", "telegram"], demo: "stats2" },
     { id: "steps", title: "Шаги", text: "Шаги за день и цель.", say: "прошёл 9000 шагов", res: "Шаги за сегодня: 9000", where: "Обзор → Шаги и спорт", go: "/stats/body", on: ["site", "widget", "telegram"], demo: "stats3" },
     { id: "spend", title: "Трата словами", text: "Сумма и категория из одной фразы.", say: "такси 450", res: "Расход 450 ₽, категория «транспорт»", where: "Обзор → Деньги", go: "/stats/money", on: ["site", "widget", "telegram"], demo: "stats4" },
@@ -94,6 +94,7 @@ export const SECTIONS: FeatureSection[] = [
     { id: "day-rating", title: "Оценка дня от 1 до 10", text: "Вечером Рина спросит оценку. Средняя за период и список дней.", where: "Обзор → Оценка дня", go: "/stats/rating", on: ["site", "widget", "telegram"] },
     { id: "period", title: "Один период на все разделы", text: "День, неделя, месяц, три месяца, год.", where: "Обзор", go: "/stats", on: ["site"] },
     { id: "answer-chart", title: "Ответ с графиком", text: "На вопрос об играх, сне, шагах, весе или задачах Рина ответит и покажет график в виджете.", say: "сколько я играл на этой неделе?", res: "Ответ и столбики игр за 7 дней", on: ["widget"], pc: true, demo: "stats8" },
+    { id: "sleep-more", title: "Ещё сон за день", text: "Дневной сон отмечается отдельно и не затирает ночь: «поспал днём с 14 до 16». За сутки сон складывается.", where: "Обзор → Сон", go: "/stats/sleep", on: ["site", "widget", "telegram"] },
   ] },
   { id: "rina", title: "Рина", lead: "Характер, письма и распорядок.", rows: [
     { id: "letters", title: "Утро, «Что завтра» и итог дня", text: "До трёх писем в день в своё время: утром планы и задачи, вечером планы на завтра (если они есть), перед сном итог с оценкой дня.", on: ["site", "widget", "telegram"], demo: "rina0", top: 6 },

@@ -13,6 +13,7 @@ import { rinaPublic, rinaTag } from "../rina.ts";
 import { TASK_WAKE, rankTasks } from "../taskorder.ts";
 import { HttpError, readJson, parseBody } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
+import { metricsWithSleep } from "../sleepday.ts";
 
 // «Сегодня»: всё на день для сайта и виджета, набор Рины, погода утром.
 
@@ -32,7 +33,7 @@ export async function dayJson(store: Store, u: User, day: string, rows?: HabitRo
       // Когда отметили (сайт «Сегодня», виджет: «✓ 21:14»): «ЧЧ:ММ» в поясе человека; at_day — день отметки, если задним числом.
       at_time: d.at_time, at_day: d.at_day,
     })),
-    metrics: await store.metricsRange(u.id, day, day),
+    metrics: await metricsWithSleep(store, u.id, day, day),
     money: await store.moneyRange(u.id, day, day),
     activity: await store.activityOf(u.id, day),
   };

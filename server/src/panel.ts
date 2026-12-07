@@ -1,7 +1,8 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
 import { dayCount, dueOn, everyOf, habitMonth, habitStats, markClosed, perDayOf, seenOf, timesOf } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
-import { NIGHT_START, nightSpan, parseSleep, type SleepTime } from "./sleeptime.ts";
+import { NIGHT_START, type SleepDay } from "./sleeptime.ts";
+import { foldSleep, metricsWithSleep, sleepRange } from "./sleepday.ts";
 import { addDays, dayKey } from "./time.ts";
 
 // Контекстная левая панель виджета (ревью docs/review/ревью-левой-панели-v3-2026-11-30.html, решения владельца 30.11.2026):
@@ -15,7 +16,7 @@ export type PanelFmt = "hm" | "int" | "rub" | "kg" | "x10" | "dec";
 /** a, b — ночь сна (только «полосы ночей»): отбой и подъём в часах от 18:00 накануне (0..24). Нет — времени в записи нет.
  *  k, p — точка привычки, не сделанная (v 0): skip — пропуск (серая штриховка, решение 13), part — отмечено не всё (p — доля
  *  0..1), today — сегодня, ещё не отмечено (не «нет»). Нет k — день прошёл без отметки. */
-export interface PanelPoint { day: string; v: number | null; a?: number; b?: number; k?: "skip" | "part" | "today"; p?: number }
+export interface PanelPoint { day: string; v: number | null; a?: number; b?: number; more?: [number, number][]; k?: "skip" | "part" | "today"; p?: number }
 /** Привычка, открытая щелчком в виджете (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html): всё, что
  *  нужно ряду «Сегодня» и строкам «Напоминания», «Дни и срок». due — сегодня её день; next — ближайший её день после
  *  сегодня (null — в ближайшие 60 дней нет); status, count, need — сегодняшняя отметка (как в /api/today); days, every,
@@ -139,9 +140,12 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
   const line = key === "weight";
   const n = line ? 30 : DAYS;
   const from = addDays(today, -(n - 1));
-  const rows = await s.metricsRange(u.id, from, today, key);
+  const raw = await s.metricsRange(u.id, from, today, key);
+  // Сон за сутки — сумма отрезков (sleepday.ts): дневной сон складывается с ночным.
+  const sleep = key === "sleep_hours" ? await sleepRange(s, u.id, from, today) : [];
+  const rows = key === "sleep_hours" ? foldSleep(raw, sleep, u.id) : raw;
   const now = byDay(rows, key);
-  const before = byDay(rows, key, new Set(fresh));
+  const before = key === "sleep_hours" ? sleepBefore(now, raw, today, new Set(fresh)) : byDay(rows, key, new Set(fresh));
   const val = (v: number | undefined) => (v == null ? null : round(v * scale, view.fmt));
   const points = daysOf(today, n).map((day) => ({ day, v: val(now.get(day)) }));
   const have = points.filter((p) => p.v != null);
@@ -157,10 +161,10 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
   };
   // Сон: ночи недели со временем (полосы ночей ниже). Сегодня записаны только часы — облачко спросит время (Panel.sleepAsk,
   // решение владельца 01.12.2026); и когда данных ещё мало.
-  const sleepNightsOf = key === "sleep_hours" ? sleepNights(s, u, from, today, now) : Promise.resolve(new Map<string, [number, number]>());
+  const sleepNightsOf = Promise.resolve(sleepNights(sleep));
   const hours = now.get(today);
   if (key === "sleep_hours" && !answer && hours && !(await sleepNightsOf).has(today)) {
-    base.sleepAsk = await sleepAskOf(s, u, today, hours, [...(await sleepNightsOf).values()].map((x) => x[0]));
+    base.sleepAsk = await sleepAskOf(s, u, today, hours, [...(await sleepNightsOf).values()].map((x) => x[0][0]));
   }
   if (!have.length) return { ...base, empty: key === "steps" ? "Шагов за эти дни нет: телефон их не присылал." : "За эти дни записей нет." };
   const last = have.at(-1)!.v!;
@@ -193,7 +197,7 @@ export async function metricPanel(s: Store, u: User, key: string, today: string,
         ...base, numbers,
         chart: {
           type: "nights", fmt: view.fmt, today, better, ...(answer ? {} : { todayFrom: val(before.get(today)) ?? 0 }),
-          points: points.map((p) => { const x = nights.get(p.day); return x ? { ...p, a: x[0], b: x[1] } : p; }),
+          points: points.map((p) => { const x = nights.get(p.day); return x ? { ...p, a: x[0][0], b: x[0][1], ...(x.length > 1 ? { more: x.slice(1) } : {}) } : p; }),
         },
       };
     }
@@ -218,23 +222,22 @@ async function sleepAskOf(s: Store, u: User, day: string, hours: number, beds: n
   return { day, bed: clockOf(bed), wake: clockOf(bed + hours), note };
 }
 
-/** Ночи за дни from..today: день → [отбой, подъём] от 18:00 (sleeptime.ts). Время — из записей «сон» дневника, часы — из них же
- *  или из показателя sleep_hours (hours — день → часы); ночь без времени в записи в ряд не попадает. */
-async function sleepNights(s: Store, u: User, from: string, today: string, hours: Map<string, number>): Promise<Map<string, [number, number]>> {
-  const days = new Map<string, SleepTime>();
-  for (const r of await s.diaryRange(u.id, from, today)) {
-    if (r.section !== "sleep") continue;
-    const p = parseSleep(r.text);
-    const d = days.get(r.day_key) ?? {};
-    d.bed ??= p.bed;
-    d.wake ??= p.wake;
-    days.set(r.day_key, d);
+/** Ночи за дни: день → отрезки сна со временем [отбой, подъём] от 18:00 (sleeptime.ts daySleep), первым — самый долгий
+ *  (основная полоса ночи), за ним — остальные (дневной сон: PanelPoint.more). День без времени в записях в ряд не попадает. */
+function sleepNights(days: SleepDay[]): Map<string, [number, number][]> {
+  const out = new Map<string, [number, number][]>();
+  for (const d of days) {
+    const timed = d.segs.filter((x) => x.a !== undefined && x.b !== undefined).sort((x, y) => (y.b! - y.a!) - (x.b! - x.a!));
+    if (timed.length) out.set(d.day, timed.map((x) => [x.a!, x.b!]));
   }
-  const out = new Map<string, [number, number]>();
-  for (const [day, d] of days) {
-    const span = nightSpan({ ...d, hours: hours.get(day) });
-    if (span) out.set(day, [Math.round(span[0] * 100) / 100, Math.round(span[1] * 100) / 100]);
-  }
+  return out;
+}
+
+/** Сон до только что записанного: сегодняшняя сумма без свежих строк sleep_hours (рост полосы «было → стало»). */
+function sleepBefore(now: Map<string, number>, raw: MetricRow[], today: string, fresh: Set<number>): Map<string, number> {
+  const out = new Map(now);
+  const added = raw.filter((r) => r.day_key === today && fresh.has(r.id)).reduce((t, r) => t + r.value, 0);
+  if (added && now.has(today)) out.set(today, Math.max(0, now.get(today)! - added));
   return out;
 }
 
@@ -412,7 +415,7 @@ function span(from: string, to: string): string[] {
  *  «Неделя» (ревью: вечером воскресенья — неделя против прошлой вместо итога дня). */
 export async function summaryPanel(s: Store, u: User, today: string, at: Date, tab?: SummaryTab, answer = false): Promise<Panel> {
   const from = [monthStart(today), addDays(today, -(DAYS - 1)), weekStart(today)].sort()[0];
-  const metrics = await s.metricsRange(u.id, from, today);
+  const metrics = await metricsWithSleep(s, u.id, from, today);
   const sleep = byDay(metrics, "sleep_hours"), steps = byDay(metrics, "steps"), rating = byDay(metrics, "rating_day");
   const money = new Map<string, number>();
   for (const m of await s.moneyRange(u.id, from, today)) {

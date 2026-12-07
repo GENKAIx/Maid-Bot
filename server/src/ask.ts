@@ -3,6 +3,7 @@ import { settleDiary } from "./diaryfate.ts";
 import { SECTIONS, HEALTH_TOPICS } from "./parse.ts";
 import { diaryDigest, goneNote } from "./report.ts";
 import { addDays, daysBetween, humanDay } from "./time.ts";
+import { metricsWithSleep } from "./sleepday.ts";
 
 // Вопросы по своим записям: «когда болело сердце?», «сколько потратил на еду в октябре?».
 // Модель разбора даёт период и слова для поиска; здесь код находит записи и сам считает суммы —
@@ -84,10 +85,10 @@ export async function answerData(store: Store, u: User, range: { from: string; t
     parts.push(`Записи со словами «${words.join("», «")}» (${found.length}):\n${lines.join("\n") || "не найдено"}`);
   }
   const money = moneyTotals(await store.moneyRange(u.id, range.from, range.to));
-  const inRange = await store.metricsRange(u.id, range.from, range.to);
+  const inRange = await metricsWithSleep(store, u.id, range.from, range.to);
   const metrics = metricStats(inRange);
   if (money.length || metrics.length) parts.push(`Итоги за ${range.from}…${range.to} (посчитано точно, бери числа отсюда):\n${[...money, ...metrics].join("\n")}`);
-  const before = lastBefore(await store.metricsRange(u.id, addDays(range.from, -LAST_METRIC_DAYS), addDays(range.from, -1)), inRange);
+  const before = lastBefore(await metricsWithSleep(store, u.id, addDays(range.from, -LAST_METRIC_DAYS), addDays(range.from, -1)), inRange);
   if (before.length) parts.push(`Последнее записанное значение до ${range.from} (в периоде записей нет; называй его с датой):\n${before.join("\n")}`);
   // Дневник целиком — только за короткий период, иначе он не влезет; при поиске хватает найденного.
   if (!words.length || daysBetween(range.from, range.to) <= DIGEST_DAYS) {

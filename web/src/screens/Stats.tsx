@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { get } from "../api";
-import { Segment, SleepScoreChart } from "../charts";
+import { Bars, Segment } from "../charts";
 import { Card, Empty, Spinner } from "../components";
-import { dayScores } from "../dayscore";
 import { dayFacts } from "../dayrate";
 import { humanDay, monthTitle, shortDay, todayKey } from "../format";
 import { statSection } from "../nav";
 import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statStep, statSwitch, statWindow, type Range } from "../pcday";
 import { navigate } from "../router";
-import { SleepTimeline, sleepAverages, sleepDays } from "../sleep";
-import { sleepScorePairs, sleepScoreTakeaway } from "../sleepscore";
-import type { ActivityRow, DiaryRow, MetricRow } from "../types";
+import { dayShareText, hoursHead, hoursText, shareHead, SleepTimeline, sleepAverages, sleepShare, type SleepDay } from "../sleep";
+import { SleepShareChart } from "./SleepShareChart";
+import type { ActivityRow, MetricRow } from "../types";
 import { BodyCards } from "./BodyCards";
 import { DayRatings } from "./DayRatings";
 import { Money } from "./Money";
@@ -33,7 +32,7 @@ export function Stats({ section, version }: { section?: string; version: number 
   const [end, setEnd] = useState(today);
   const [activity, setActivity] = useState<ActivityRow[] | null>(null);
   const [metrics, setMetrics] = useState<MetricRow[]>([]);
-  const [sleepNotes, setSleepNotes] = useState<DiaryRow[]>([]);
+  const [sleep, setSleep] = useState<SleepDay[]>([]);
   const [noteDays, setNoteDays] = useState<{ day: string; n: number }[]>([]);
   const tab = statSection(section, savedTab());
   // Голый /stats (меню «Обзор») — на запомненный раздел, до отрисовки: вкладка в шапке подсвечивается по адресу. Без истории браузера.
@@ -56,10 +55,10 @@ export function Stats({ section, version }: { section?: string; version: number 
     Promise.all([
       get<ActivityRow[]>(`/api/activity?from=${from}&to=${to}`),
       get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`),
-      get<DiaryRow[]>(`/api/diary?section=sleep&from=${from}&to=${to}`),
+      get<SleepDay[]>(`/api/sleep?from=${from}&to=${to}`),
     ]).then(([a, m, s]) => {
       if (!alive) return;
-      setActivity(a); setMetrics(m.rows); setSleepNotes(s);
+      setActivity(a); setMetrics(m.rows); setSleep(s);
     }).catch((e) => alive && setError((e as Error).message));
     return () => { alive = false; };
   }, [from, to, version]);
@@ -68,8 +67,8 @@ export function Stats({ section, version }: { section?: string; version: number 
   // Сон исправили на шкале — перечитать только сон и показатели, без мигания всей страницы.
   const reloadSleep = () => Promise.all([
     get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`),
-    get<DiaryRow[]>(`/api/diary?section=sleep&from=${from}&to=${to}`),
-  ]).then(([m, s]) => { setMetrics(m.rows); setSleepNotes(s); }).catch((e) => setError((e as Error).message));
+    get<SleepDay[]>(`/api/sleep?from=${from}&to=${to}`),
+  ]).then(([m, s]) => { setMetrics(m.rows); setSleep(s); }).catch((e) => setError((e as Error).message));
   useEffect(() => {
     get<{ day: string; n: number }[]>("/api/diary/days").then(setNoteDays).catch(() => setNoteDays([]));
   }, [version]);
@@ -91,16 +90,17 @@ export function Stats({ section, version }: { section?: string; version: number 
   const metric = (key: string, how: "sum" | "avg") => byDay((d) => metrics.find((m) => m.key === key && m.day_key === d)?.value ?? null, how);
   const h = (v: number) => `${v.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
 
-  const sd = sleepDays(sleepNotes, metrics);
-  const sleepTexts = new Map<string, string[]>();
-  for (const n of sleepNotes) sleepTexts.set(n.day_key, [...(sleepTexts.get(n.day_key) ?? []), n.text]);
-  const sleepRows = (r.group === "day" ? allDays : allDays.filter((d) => sd.get(d)?.hours).slice(-31)).map((d) => sd.get(d) ?? { day: d });
+  // Сон с сервера (GET /api/sleep): у дня отрезки (ночь, дневной сон), часы дня — их сумма.
+  const sd = new Map(sleep.map((d) => [d.day, d]));
+  const sleepRows = (r.group === "day" ? allDays : allDays.filter((d) => sd.get(d)?.segs.length).slice(-31)).map((d) => sd.get(d) ?? { day: d, hours: 0, segs: [] });
   const slept = sleepRows.filter((d) => d.hours);
   const times = sleepAverages(slept);
   const rating = metric("rating_day", "avg");
-  // «Сон и оценка дня»: весь период вкладки (не только последние 31 строку шкалы), пара — сон и оценка одного дня.
-  const sleepScore = sleepScorePairs(allDays, sd, dayScores(metrics));
-  const sleepTakeaway = sleepScoreTakeaway(sleepScore);
+  // «Часы сна» (07.12.2026, вместо «Сон и оценка дня»): весь период вкладки — столбик на день (3 месяца — на неделю, год — на месяц,
+  // среднее в сутки); среднее в шапке — только у «3 месяцев» и «Года» (у дня, недели и месяца оно уже в шапке «Сна»).
+  // Ниже — «Доля суток на сон» точками по тем же столбикам (SleepShareChart), среднее % — в её шапке и пунктиром; текст не повторяется.
+  const sleepBars = byDay((d) => sd.get(d)?.hours || null, "avg");
+  const share = sleepShare(allDays.map((d) => sd.get(d)).filter((d): d is SleepDay => !!d));
   const facts = dayFacts(allDays, { activity, metrics, sleep: sd, notes: noteDays });
   const sleepHead = slept.length ? [`в среднем ${h(avg(slept.map((d) => d.hours!)))}`, times && `отбой ~${times.bed}, подъём ~${times.wake}`].filter(Boolean).join(" · ") : "";
 
@@ -127,13 +127,18 @@ export function Stats({ section, version }: { section?: string; version: number 
         {tab === "pc" && <PcCard activity={activity} bs={bs} last={last} oneDay={oneDay} icons={icons} periodWord={range === "month" ? monthTitle(from.slice(0, 7)).split(" ")[0] : r.title} />}
         {tab === "sleep" && (
         <Card title={`Сон`} className="reveal wide" action={<span className="muted small">{sleepHead}</span>}>
-          {sleepRows.length ? <SleepTimeline days={sleepRows} notes={sleepTexts} onChanged={reloadSleep} /> : <Empty>Сон не записан — скажите боту «лёг в 1:30, встал в 9:00»</Empty>}
+          {sleepRows.length ? <SleepTimeline days={sleepRows} onChanged={reloadSleep} /> : <Empty>Сон не записан — скажите боту «лёг в 1:30, встал в 9:00»</Empty>}
         </Card>
         )}
-        {tab === "sleep" && !oneDay && (
-        <Card title="Сон и оценка дня" className="reveal wide">
-          {sleepScore.length > 0 && <SleepScoreChart pairs={sleepScore} />}
-          <p className={`small ss-takeaway${sleepTakeaway ? "" : " muted"}`}>{sleepTakeaway ?? "Мало дней, где есть и сон, и оценка"}</p>
+        {tab === "sleep" && (
+        <Card title="Часы сна" className="reveal wide" action={share && r.group !== "day" ? <span className="muted small">{hoursHead(share)}</span> : undefined}>
+          {share && !oneDay && <Bars bars={sleepBars} color="var(--c-sleep)" format={hoursText} />}
+          {(!share || oneDay) && <p className={`small sleep-share${share ? "" : " muted"}`}>{share ? dayShareText(share) : "Сна за этот период нет"}</p>}
+        </Card>
+        )}
+        {tab === "sleep" && share && !oneDay && (
+        <Card title="Доля суток на сон" className="reveal wide" action={<span className="muted small">{shareHead(share)}</span>}>
+          <SleepShareChart bars={sleepBars} avg={(share.avg / 24) * 100} />
         </Card>
         )}
         {tab === "body" && <BodyCards metrics={metrics} bs={bs} last={last} range={range} onChanged={reloadMetrics} />}

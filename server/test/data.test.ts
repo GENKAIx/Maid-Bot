@@ -639,3 +639,35 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await store.close();
   });
 }
+
+// Несколько отрезков сна за день (07.12.2026): ночь и дневной сон — отдельными сообщениями, сон за сутки — сумма
+// (sleepday.ts: GET /api/sleep, metricsWithSleep для итогов и ответов). Отмена сообщения убирает его отрезок.
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: сон отрезками — ночь и дневной сон складываются, повтор ночи — нет, отмена убирает отрезок`, async () => {
+    const { store, u, pipe } = await setup(open, [
+      { diary: [{ section: "sleep", text: "Лёг в 1:00, встал в 9:00" }], metrics: [{ key: "sleep_hours", value: 8 }], summary: "s" },
+      { diary: [{ section: "sleep", text: "Поспал днём 2 часа" }], metrics: [{ key: "sleep_hours", value: 2 }], summary: "s" },
+      { diary: [{ section: "sleep", text: "Вздремнул с 14 до 15:30" }], summary: "s" },
+    ]);
+    const { sleepRange, metricsWithSleep } = await import("../src/sleepday.ts");
+    const day = "2026-11-08";
+    await pipe.handle({ user: u, ...msg("лёг в час, встал в 9", "1") });
+    const nap = await pipe.handle({ user: u, ...msg("поспал днём 2 часа", "2") });
+    await pipe.handle({ user: u, ...msg("вздремнул с 14 до 15:30", "3") });
+    let [d] = await sleepRange(store, u.id, day, day);
+    assert.equal(d.hours, 11.5, "8 + 2 + 1,5");
+    assert.deepEqual(d.segs.map((s) => s.hours).sort((a, b) => a - b), [1.5, 2, 8]);
+    const metric = await metricsWithSleep(store, u.id, day, day);
+    assert.deepEqual(metric.filter((m) => m.key === "sleep_hours").map((m) => m.value), [11.5], "итогам — одна строка дня, сумма");
+    // Ручной отрезок (POST /api/sleep add) и правка одного: другие не трогаются.
+    const night = d.segs.find((s) => s.hours === 8)!;
+    await store.setDiaryDeleted(night.id!, true);
+    await store.addDiary(u.id, day, "sleep", "лёг в 23:00, встал в 7:00", null);
+    [d] = await sleepRange(store, u.id, day, day);
+    assert.equal(d.hours, 11.5, "8 ч прежней ночи (показатель без записи) равны новой ночи — это она же, не складывается");
+    await pipe.undo(u, nap.messageId);
+    [d] = await sleepRange(store, u.id, day, day);
+    assert.equal(d.hours, 9.5, "дневной сон отменён — 8 + 1,5");
+    await store.close();
+  });
+}

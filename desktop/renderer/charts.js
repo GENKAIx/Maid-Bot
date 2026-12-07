@@ -192,6 +192,11 @@ function lpNightsSvg(ch, { w = 254, h = 0, mini = false } = {}) {
     const bed = lpClock(p.a + LP_NIGHT0), wake = lpClock(p.b + LP_NIGHT0);
     const cls = ["lp-night", today ? "today" : "", today && record ? "grow" : "", !record ? "rise" : ""].filter(Boolean).join(" ");
     out.push(`<rect class="${cls}" x="${x1.toFixed(1)}" y="${by}" width="${(x2 - x1).toFixed(1)}" height="${bh}" rx="${bh / 2}" data-i="${i}" tabindex="0"><title>${esc(lpDayName(p.day))}: ${bed}–${wake}${p.v != null ? `, ${esc(lpFmt(p.v, ch.fmt))}` : ""}</title></rect>`);
+    // Ещё сон за этот день (дневной, 07.12.2026: PanelPoint.more) — полосы потоньше, время — в подсказке, без подписей.
+    for (const [a, b] of p.more ?? []) {
+      const m1 = x(a), m2 = Math.max(m1 + 2, x(b));
+      out.push(`<rect class="lp-night lp-nap${today ? " today" : ""}${record ? "" : " rise"}" x="${m1.toFixed(1)}" y="${by + 2}" width="${(m2 - m1).toFixed(1)}" height="${bh - 4}" rx="${(bh - 4) / 2}" data-i="${i}"><title>${esc(lpDayName(p.day))}: ещё сон ${lpClock(a + LP_NIGHT0)}–${lpClock(b + LP_NIGHT0)}</title></rect>`);
+    }
     // Время по бокам полосы, всегда снаружи: отбой — слева, подъём — справа (место под него оставлено у краёв шкалы).
     out.push(`<text class="lp-ntime${today ? " today" : ""}" x="${(x1 - 3).toFixed(1)}" y="${ty}" text-anchor="end">${bed}</text><text class="lp-ntime${today ? " today" : ""}" x="${(x2 + 3).toFixed(1)}" y="${ty}" text-anchor="start">${wake}</text>`);
   });

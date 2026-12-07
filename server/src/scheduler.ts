@@ -22,6 +22,7 @@ import { TRASH_DAYS } from "./pipeline.ts";
 import { bumpSync } from "./sync.ts";
 import { addDays, dayKey, durationHuman, humanDay, timeOf, zonedToUtc } from "./time.ts";
 import { quietEnd, quietNow } from "./you.ts";
+import { metricsWithSleep } from "./sleepday.ts";
 
 /** Слова горничной в вечернем итоге — не длиннее (знаков); длиннее в полтора раза — обрезаем по слову. */
 export const EVENING_MAX = 300;
@@ -626,7 +627,7 @@ export class Scheduler {
     const done = (await s.allTasks(u.id)).filter((t) => t.done_at && dayKey(new Date(t.done_at), u.tz) === today);
     const plans = (await s.allEvents(u.id)).filter((e) => e.date_iso === today && e.status !== "deleted" && e.status !== "purged");
     const habits = await habitsOfDay(s, u, today);
-    const metrics = metricLine(await s.metricsRange(u.id, today, today));
+    const metrics = metricLine(await metricsWithSleep(s, u.id, today, today));
     const money = await s.moneyRange(u.id, today, today);
     const head = `<b>Итог дня, ${humanDay(today)}</b>`;
     const numbers = dayNumbers({

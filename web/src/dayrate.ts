@@ -1,5 +1,5 @@
 import { dur, plural } from "./format";
-import { clock, type SleepDay } from "./sleep";
+import { mainSeg, segText, type SleepDay } from "./sleep";
 import type { ActivityRow, MetricRow } from "./types";
 
 // «Статистика» → «Оценка дня»: по дню оценка (rating_day, из вечернего итога) и коротко, что было:
@@ -42,8 +42,10 @@ export function factChips(f: DayFacts): string[] {
   if (pc) out.push(`🖥 ${dur(pc)}${f.gameSec ? ` (игры ${dur(f.gameSec)})` : ""}`);
   if (f.sleep?.hours) {
     const s = f.sleep;
-    const h = `${s.hours!.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
-    out.push(`😴 ${h}${s.bed !== undefined && s.wake !== undefined ? `, ${clock(s.bed)}–${clock(s.wake)}` : ""}`);
+    const h = `${s.hours.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
+    // Часы — сумма отрезков дня; время — основной полосы (ночи), «+ ещё N» — дневной сон и другие отрезки.
+    const main = mainSeg(s), more = s.segs.filter((x) => x.hours > 0).length - (main ? 1 : 0);
+    out.push(`😴 ${h}${main ? `, ${segText(main).replace(" – ", "–")}` : ""}${main && more > 0 ? ` + ещё ${more}` : ""}`);
   }
   if (f.notes) out.push(`📝 ${f.notes} ${plural(f.notes, "запись", "записи", "записей")}`);
   if (f.steps) out.push(`👣 ${Math.round(f.steps).toLocaleString("ru-RU")}`);

@@ -4,6 +4,7 @@ import { extractJson } from "./llm.ts";
 import { plural } from "./format.ts";
 import { fill, prompt, setPromptPreview } from "./prompts.ts";
 import { addDays, humanDay } from "./time.ts";
+import { metricsWithSleep } from "./sleepday.ts";
 
 // Профиль в духе карточки персонажа: уровень (опыт за сделанное), характеристики (рост — сам, вес, сон, шаги — из записей),
 // дебафы и бафы. Активные дебафы горничная учитывает в ответах (traitPrompt → разбор, вопросы, разговор);
@@ -128,7 +129,7 @@ export async function profileView(store: Store, u: User, today: string) {
   const week = addDays(today, -6);
   const weights = await store.metricsRange(u.id, "2000-01-01", today, "weight");
   const weight = weights.at(-1);
-  const sleep = avg(await store.metricsRange(u.id, week, today, "sleep_hours"));
+  const sleep = avg(await metricsWithSleep(store, u.id, week, today, "sleep_hours"));
   const steps = avg(await store.metricsRange(u.id, week, today, "steps"));
   const water = avg(await store.metricsRange(u.id, week, today, "water_l"));
   const since = (u as User & { created_at?: string }).created_at;

@@ -190,6 +190,7 @@ export const FEATURES: FeatureDef[] = [
   common("date.add", "Важная дата вручную", "POST /api/dates"),
   common("date.edit", "Правка важной даты", "POST /api/dates/:id"),
   common("diary.delete", "Удаление записи дневника", "DELETE /api/diary/:id"),
+  common("sleep.list", "Сон за период отрезками", "GET /api/sleep"),
   common("sleep", "Сон вручную", "POST /api/sleep"),
   common("sleep.swap", "Сон: перетащить на другой день", "POST /api/sleep/swap"),
   common("steps", "Шаги с айфона", "POST /api/steps"),

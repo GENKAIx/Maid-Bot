@@ -113,6 +113,12 @@ for (const [a1, b1] of [[13, 22], [0.5, 23.8], [6, 14.5], [0, 24], [12, 12.1]]) 
 }
 check(/\.lp-cgraph\.wide \{ width: 160px; \}/.test(css) && /w: night \? 160 : 150/.test(panel) && /\.lp-cnum b \{[^}]*white-space: nowrap;/.test(css), "ящик сна: график шире, число не переносится (цифры не слипаются)");
 check((a.lpChartSvg({ ...nights, todayFrom: undefined }).match(/class="lp-night[^"]*rise/g) ?? []).length === 2, "ответ: полосы встают по очереди");
+// Несколько отрезков сна за день (07.12.2026, PanelPoint.more): дневной сон — ещё полоса в строке дня, потоньше, время — в подсказке.
+const naps = { ...nights, points: [{ day: "2026-11-30", v: 560, a: 7, b: 15, more: [[20, 22]] }] };
+const nn = a.lpChartSvg(naps);
+check((nn.match(/class="lp-night lp-nap today/g) ?? []).length === 1 && /ещё сон 14:00–16:00/.test(nn), "дневной сон — отдельная полоса с подсказкой");
+check((nn.match(/class="lp-ntime/g) ?? []).length === 2, "время цифрами — только у основной полосы");
+check(/\.lp-night\.lp-nap \{/.test(css), "стиль полосы дневного сна");
 check(!/lp-times|Ложусь|usual/.test(panel + charts), "строк «Ложусь / Встаю» и «обычно» нет");
 
 // Разметка и подключение.

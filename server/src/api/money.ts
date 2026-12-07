@@ -4,6 +4,7 @@ import { moneyTotals } from "../report.ts";
 import { addDays, isDayKey, shortDay } from "../time.ts";
 import { readJson, parseBody, Day } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
+import { metricsWithSleep } from "../sleepday.ts";
 
 // Деньги и показатели: деньги, показатели за период, вес и шаги за день, шаги с айфона.
 
@@ -20,7 +21,7 @@ export async function moneyRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     return {
       known: METRICS,
       keys: await store.metricKeys(u.id),
-      rows: await store.metricsRange(u.id, q("from") ?? addDays(today, -30), q("to") ?? today, q("key")),
+      rows: await metricsWithSleep(store, u.id, q("from") ?? addDays(today, -30), q("to") ?? today, q("key")),
     };
   }
   // Вес и шаги за день с сайта («+» в «Обзоре → Шаги и вес»): одно значение на день — прежние за этот день (с айфона, из сообщения)
