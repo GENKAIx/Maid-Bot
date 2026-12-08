@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DRAG_PX, LONG_PRESS_MS, mainSeg, pressOutcome, rowAt, segRef, segText, segLabel, scaleLabels, sleepAxis, dayShareText, hoursHead, shareHead, sharePoints, shareScale, sleepAverages, sleepDraft, sleepMoveText, sleepShare, TOUCH_SLOP_PX, type SleepDay } from "../src/sleep.tsx";
+import { DRAG_PX, LONG_PRESS_MS, mainSeg, pressOutcome, rowAt, segRef, segText, segLabel, scaleLabels, segPieces, SLEEP_AXIS, dayShareText, hoursHead, shareHead, sharePoints, shareScale, sleepAverages, sleepDraft, sleepMoveText, sleepShare, TOUCH_SLOP_PX, type SleepDay } from "../src/sleep.tsx";
 
 // Правка сна на шкале (web/src/sleep.tsx: SleepEditor, sleepDraft): форма открывается со временем, которое уже видно на полосе;
 // у пустого дня — 23:00 и 7:00. 18.11.2026.
@@ -38,29 +38,32 @@ test("часы сна за период: доля суток — среднее 
   const s = sleepShare(days)!;
   assert.deepEqual(s, { avg: 9, pct: 38, days: 2 });
   assert.equal(hoursHead(s), "в среднем 9 ч в сутки");
-  assert.equal(shareHead(s), "в среднем 38 % суток · по 2 дням с записью");
-  assert.equal(shareHead({ pct: 33, days: 21 }), "в среднем 33 % суток · по 21 дню с записью");
+  assert.equal(shareHead(s), "в среднем 38 % суток (9 ч) · по 2 дням с записью");
+  assert.equal(shareHead({ avg: 7.84, pct: 33, days: 21 }), "в среднем 33 % суток (7,8 ч) · по 21 дню с записью", "часы рядом с процентом");
   assert.equal(dayShareText({ avg: 9, pct: 38 }), "Сон за день — 9 ч, это 38 % суток.");
   assert.equal(sleepShare([]), null);
   assert.equal(sleepShare([{ day: "a", hours: 0, segs: [] }]), null);
 });
 
-test("шкала сна: сон за 18:00 не обрезается — шкала дотягивается; подпись полосы — по ширине на экране", () => {
-  const night = { id: 1, text: "", hours: 7, a: 7.5, b: 14.5 };
-  assert.deepEqual(sleepAxis([{ day: "x", hours: 7, segs: [night] }]), { lo: 0, hi: 24, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24] });
-  // 08.12.2026: «вздремнул с 17 до 20:30» — 23..26,5 от 18:00 накануне; раньше полоса обрезалась на 18:00 и подписи не было.
+test("шкала сна всегда 18:00 → 18:00: сон за краем продолжается слева той же строки; подпись — по ширине", () => {
+  assert.deepEqual(SLEEP_AXIS, { lo: 0, hi: 24, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24] }, "шкала не растягивается и не сжимается");
+  // 08.12.2026: «вздремнул с 17 до 20:30» — 23..26,5 от 18:00 накануне: кусок до правого края и кусок с левого.
   const nap = { id: 2, text: "", hours: 3.5, a: 23, b: 26.5 };
-  const ax = sleepAxis([{ day: "x", hours: 10.5, segs: [night, nap] }]);
-  assert.deepEqual([ax.lo, ax.hi, ax.ticks.at(-1)], [0, 27, 27]);
+  assert.deepEqual(segPieces(nap), [[23, 24], [0, 2.5]]);
+  assert.deepEqual(segPieces({ a: 7.5, b: 14.5 }), [[7.5, 14.5]], "обычная ночь — одним куском");
+  assert.deepEqual(segPieces({ a: 2, b: 24 }), [[2, 24]], "ровно до края — без переноса");
+  assert.deepEqual(segPieces({ a: 2, b: 30 }), [[2, 24], [0, 2]], "дольше суток — вся строка, не больше");
   assert.equal(segLabel(nap, 120), "17:00 – 20:30");
   assert.equal(segLabel(nap, 70), "17–20:30");
   assert.equal(segLabel(nap, 30), "", "узкая — без подписи, время в подсказке строки");
   assert.equal(segLabel({ id: 4, text: "", hours: 2, a: 20, b: 22 }, 48), "14–16", "короткая подпись влезает и в узкую полосу");
-  // Подписи шкалы: широкая — через 3 ч, телефон — реже, края всегда, близкая к краю убирается.
-  assert.deepEqual(scaleLabels({ lo: 0, hi: 24 }, 900), [0, 3, 6, 9, 12, 15, 18, 21, 24]);
-  assert.deepEqual(scaleLabels({ lo: 0, hi: 27 }, 210), [0, 12, 18, 27], "телефон: «0:00» у края «18:00» и «18:00» у края «21:00» убраны");
-  assert.deepEqual(scaleLabels({ lo: 0, hi: 24 }, 120), [0, 12, 24]);
+  // Подписи шкалы: широкая — через 3 ч, телефон — реже, края всегда.
+  assert.deepEqual(scaleLabels(SLEEP_AXIS, 900), [0, 3, 6, 9, 12, 15, 18, 21, 24]);
+  assert.deepEqual(scaleLabels(SLEEP_AXIS, 210), [0, 6, 12, 18, 24]);
+  assert.deepEqual(scaleLabels(SLEEP_AXIS, 120), [0, 12, 24]);
   assert.equal(segLabel({ id: 3, text: "", hours: 2 }, 300), "", "без времени — не полоса");
+  const src = readFileSync(new URL("../src/sleep.tsx", import.meta.url), "utf8");
+  assert.match(src, /segPieces\(s\)/, "полосы рисуются кусками");
 });
 
 test("«Доля суток на сон»: точка на столбик периода, без записи и будущее — разрыв; шкала по размаху точек", () => {

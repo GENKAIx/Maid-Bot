@@ -29,15 +29,15 @@ export const hoursText = (h: number) => `${h.toLocaleString("ru-RU", { maximumFr
 /** «1:00 – 9:00» отрезка или его часы, если времени нет. */
 export const segText = (s: SleepSeg) => (timed(s) ? `${clock(s.a + START)} – ${clock(s.b + START)}` : hoursText(s.hours));
 
-/** Шкала шкалы сна: обычно 18:00 накануне → 18:00 (0..24). Сон за краем (дневной 17:00–20:30, подъём после 18:00) — шкала
- *  дотягивается до него с шагом 3 ч, а не обрезает полосу (08.12.2026, владелец: «странно отображается и время не пишется»). */
-export function sleepAxis(days: SleepDay[]) {
-  const s = days.flatMap((d) => d.segs.filter(timed));
-  const lo = Math.floor(Math.min(0, ...s.map((x) => x.a)) / 3) * 3;
-  const hi = Math.ceil(Math.max(24, ...s.map((x) => x.b)) / 3) * 3;
-  const ticks: number[] = [];
-  for (let t = lo; t <= hi; t += 3) ticks.push(t);
-  return { lo, hi, ticks };
+/** Шкала сна всегда одна: 18:00 накануне → 18:00 (0..24), отметки через 3 ч. */
+export const SLEEP_AXIS = { lo: 0, hi: 24, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24] };
+/** Куски полосы на шкале 0..24: сон за правым краем (дневной 17:00–20:30, подъём после 18:00) продолжается с левого края той же
+ *  строки — шкала не растягивается и не сжимается (08.12.2026, владелец: «то ужимается, то растягивается… пусть переносится и
+ *  выходит слева»). Дольше суток — вся строка. */
+export function segPieces(s: { a: number; b: number }): [number, number][] {
+  const len = Math.min(24, s.b - s.a);
+  const a = ((s.a % 24) + 24) % 24, b = a + len;
+  return b <= 24 ? [[a, b]] : [[a, 24], [0, b - 24]];
 }
 /** Какие отметки шкалы подписать на дорожке шириной px: шаг 3 ч, если подписи помещаются, иначе 6 или 12 ч; края подписаны всегда,
  *  подпись ближе 52 px к краю убирается (крайние прижаты к краю и заходят внутрь) (на телефоне «18:00» и «0:00» слипались). Черты сетки — на всех отметках. */
@@ -74,10 +74,11 @@ export function sleepShare(days: SleepDay[]): { avg: number; pct: number; days: 
 
 /** Шапка карточки «Часы сна»: «в среднем 7,8 ч в сутки» (доля суток — в своей карточке ниже, без повтора). */
 export const hoursHead = (s: { avg: number }) => `в среднем ${hoursText(Math.round(s.avg * 10) / 10)} в сутки`;
-/** Шапка карточки «Доля суток на сон»: «в среднем 33 % суток · по 21 дню с записью» (дни без записи в среднее не входят). */
-export function shareHead(s: { pct: number; days: number }): string {
+/** Шапка карточки «Доля суток на сон»: «в среднем 33 % суток (7,8 ч) · по 21 дню с записью» (дни без записи в среднее не входят;
+ *  часы рядом с процентом — 08.12.2026, владелец). */
+export function shareHead(s: { avg: number; pct: number; days: number }): string {
   const n = s.days;
-  return `в среднем ${s.pct} % суток · по ${n} ${n % 10 === 1 && n % 100 !== 11 ? "дню" : "дням"} с записью`;
+  return `в среднем ${s.pct} % суток (${hoursText(Math.round(s.avg * 10) / 10)}) · по ${n} ${n % 10 === 1 && n % 100 !== 11 ? "дню" : "дням"} с записью`;
 }
 /** Один день: одна строка вместо графиков. */
 export const dayShareText = (s: { avg: number; pct: number }) => `Сон за день — ${hoursText(Math.round(s.avg * 10) / 10)}, это ${s.pct} % суток.`;
@@ -224,7 +225,7 @@ export function SleepTimeline({ days, onChanged }: { days: SleepDay[]; onChanged
   const dragged = useRef(false); // перетаскивание кончилось — щелчок за ним не открывает правку
   const rowEls = useRef(new Map<string, HTMLDivElement>());
   const [scaleBox, trackW] = useWidth(600);
-  const { lo, hi, ticks } = sleepAxis(days);
+  const { lo, hi, ticks } = SLEEP_AXIS;
   const pos = (h: number) => `${((h - lo) / (hi - lo)) * 100}%`;
   const len = (h: number) => `${(h / (hi - lo)) * 100}%`;
   const setDrag = (d: Drag | null) => { dragRef.current = d; setDragState(d); };
@@ -362,13 +363,18 @@ export function SleepTimeline({ days, onChanged }: { days: SleepDay[]; onChanged
             <div className="sleep-track">
               <i className="sleep-night" style={{ left: pos(off(22)), width: len(9) }} />
               {ticks.slice(1, -1).map((t) => <i key={t} className="sleep-tick" style={{ left: pos(t) }} />)}
-              {bars.map((s) => (
-                <div key={s.id ?? `m${s.metric}`} data-seg={d.segs.indexOf(s)}
-                  className={`sleep-bar${drag?.from === d.day && drag.seg === s ? " drag-seg" : ""}`}
-                  style={{ left: pos(s.a), width: len(s.b - s.a), animationDelay: `${i * 25}ms` }}>
-                  {((t) => t && <span>{t}</span>)(segLabel(s, ((s.b - s.a) / (hi - lo)) * trackW))}
-                </div>
-              ))}
+              {bars.flatMap((s) => {
+                // Сон за краем — два куска: до правого края и с левого; подпись — на более широком, срез у края — прямой.
+                const parts = segPieces(s);
+                const wide = parts.reduce((w, p, k) => (p[1] - p[0] > parts[w][1] - parts[w][0] ? k : w), 0);
+                return parts.map(([a, b], k) => (
+                  <div key={`${s.id ?? `m${s.metric}`}-${k}`} data-seg={d.segs.indexOf(s)}
+                    className={`sleep-bar${drag?.from === d.day && drag.seg === s ? " drag-seg" : ""}${parts.length > 1 ? (k === 0 ? " cut-r" : " cut-l") : ""}`}
+                    style={{ left: pos(a), width: len(b - a), animationDelay: `${i * 25}ms` }}>
+                    {k === wide && ((t) => t && <span>{t}</span>)(segLabel(s, ((b - a) / (hi - lo)) * trackW))}
+                  </div>
+                ));
+              })}
               {!bars.length && d.hours ? <div className="sleep-unknown" data-seg={d.segs.indexOf(loose[0])}>{hoursText(d.hours)} — время не записано</div> : null}
               {bars.length > 0 && looseH > 0 ? <div className="sleep-extra" data-seg={d.segs.indexOf(loose[0])}>+{hoursText(looseH)}<span> без времени</span></div> : null}
             </div>

@@ -1114,6 +1114,9 @@ button.pc-bar:active { transform: none; } /* иначе на нажатии по
 /* Ещё сон без времени рядом с полосами (дневной «поспал 2 часа», 07.12.2026) — подпись у правого края дорожки. */
 .sleep-extra { position: absolute; right: 2px; top: 2px; bottom: 2px; display: flex; align-items: center; padding: 0 4px; border-radius: 4px; background: var(--ring-bg); color: var(--muted); font-size: 11.5px; }
 .sleep-bar.drag-seg { opacity: .35; }
+/* Сон за правым краем шкалы продолжается с левого края той же строки (08.12.2026): у среза — прямой край. */
+.sleep-bar.cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.sleep-bar.cut-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 /* Отрезки сна дня в правке (SleepEditor): строка — время, часы, текст записи, «Исправить», «Удалить». */
 .sleep-segs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .sleep-segs li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 2px 4px; border-radius: 6px; }
