@@ -96,6 +96,8 @@
         <div class="outbox hidden" id="chatQueue" aria-live="polite"></div>
         <!-- Готовые фразы над пустой строкой в фокусе (hints.js): вопрос уходит сразу, заготовка встаёт в строку. -->
         <div class="hints hidden" id="chatHints" aria-label="Что можно сказать горничной"></div>
+        <!-- Команды через «/» (commands.js, решение 88): набрали «/» — список команд над строкой, ↑ ↓ Enter Tab Esc. -->
+        <div class="cmds hidden" id="chatCmds" role="listbox" aria-label="Команды"></div>
         <!-- Метки, пока пишешь (marks.js): какой день, время, сумма поняла строка — до Enter, без модели. -->
         <!-- Не та раскладка (layout.js): «[jxe» → «хочу…» — плашка с русским текстом, щелчок заменяет строку. Тогда меток нет. -->
         <div class="layout-fix hidden" id="chatLayout"></div>
@@ -185,6 +187,7 @@
   <script src="tour.js"></script>
   <!-- Уборка списка (решение 87): колода давних задач вместо списка; до tails.js и alarmside.js — они зовут её крючками из state.js. -->
   <script src="uborka.js"></script>
+  <script src="commands.js"></script>
   <script src="tails.js"></script>
   <script src="alarmside.js"></script>
 </body>

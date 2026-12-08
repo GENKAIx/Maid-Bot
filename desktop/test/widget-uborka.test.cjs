@@ -32,7 +32,8 @@ check(!/\breact(Ev)?\(/.test(src), "уборка зовёт react / reactEv");
 const body = widget.slice(widget.indexOf('$("#body").addEventListener("click"'));
 check(body.indexOf('closest("[data-ub]")') > 0 && body.indexOf('closest("[data-ub]")') < body.indexOf('closest("h4[data-fold]")'), "щелчок по «Разобрать» сворачивает «Задачи»");
 check(/e\.stopPropagation\(\); return ubOpen\("button"\);/.test(body), "кнопка «Разобрать» не открывает уборку");
-check(/staleN >= UB_ENTRY_MIN && !ubOn\(\)/.test(panel) && /^const UB_ENTRY_MIN = 5;$/m.test(state) && /\$\{counter\}\$\{ubEntry\}<\/h4>/.test(panel) && /"data-ub"\]/.test(panel), "кнопка «Разобрать» в panel.js");
+check(/staleN >= UB_ENTRY_MIN && ubListBig\(data\) && !ubOn\(\)/.test(panel) && /^const UB_ENTRY_MIN = 5;$/m.test(state)
+  && /^const UB_LIST_MIN = 15;$/m.test(state) && /const ubListBig = \(d\) => \(d\?\.tasks \?\? \[\]\)\.length > UB_LIST_MIN;/.test(state) && /\$\{counter\}\$\{ubEntry\}<\/h4>/.test(panel) && /"data-ub"\]/.test(panel), "кнопка «Разобрать» в panel.js");
 check(/#w\.ub-on > :not\(#uborka\)/.test(css) && /prefers-reduced-motion: reduce\) \{\n  \.uborka \*/.test(css), "нет стилей колоды или «меньше движения»");
 check(/if \(ubOn\(\)\) return;/.test(read("renderer/rowleave.js")) && /ubOnFold\(on\);/.test(read("renderer/fold.js")) && /ubOnFold\(true\);/.test(read("renderer/nap.js")), "fitPanel, свёртка или сон не знают про уборку");
 check(/if \(!manual && ubOn\(\)\) return false;/.test(read("renderer/leftpanel.js")) && /if \(ubOn\(\)\) return true;/.test(read("renderer/alarmside.js"))
@@ -90,7 +91,7 @@ const s = {
   setInterval: (fn, ms) => { intervals.push([fn, ms]); return intervals.length; },
   matchMedia: () => ({ matches: rm }),
   cfg: { fx: "normal" }, data: null, online: true, napping: false, touring: false, collapsed: false, lp: null, rinaHush: false, lastJson: "a", daySyncSeen: "1",
-  lpKeep: false, autoOpened: false, grabbed: false, UB_ENTRY_MIN: 5, ubOn: null, ubOpen: null, ubOnFold: null,
+  lpKeep: false, autoOpened: false, grabbed: false, UB_ENTRY_MIN: 5, UB_LIST_MIN: 15, ubListBig: (d) => (d?.tasks ?? []).length > 15, ubOn: null, ubOpen: null, ubOnFold: null,
   lpHabitOpenId: () => null, ibAlarmOn: () => false, groupItems: () => [], lpClose() { s.lp = null; },
   foldAnimated: (on) => { s.collapsed = on; }, draggable() {}, render: () => { cnt.render++; }, load: async () => { cnt.load++; },
   say: (t, o) => { said.push([t, o ?? {}]); if (t) bubbleHidden = false; }, react() { cnt.react++; }, hideBubble: () => { cnt.hide++; bubbleHidden = true; },
@@ -604,6 +605,11 @@ async function sim() {
   delete store["maid.modeOffer"];
   store["maid.uborka"] = "{}";
   const at14 = new Date(2026, 11, 8, 14, 0);
+  // Список короткий (15 задач и меньше) — уборку не предлагает (владелец 09.12.2026: «только если больше 15 задач»).
+  const pad = (n) => Array.from({ length: n }, (_, i) => ({ id: 900 + i, title: `з${i}`, due_date: null, kept_at: null }));
+  s.data.tasks = pad(15);
+  check(U.ubOfferTick(at14) === false && !said.length, "предложила при 15 задачах");
+  s.data.tasks = pad(16);
   check(U.ubOfferTick(at14) === true && said[0][1].label === "Уборка" && /11 давних задач/.test(said[0][0]), `предложение: ${said[0]?.[0]}`);
   check(RINA.phrases.uborkaOffer.some((p) => p.t.replace("{n}", "11 давних задач") === said[0][0]) && !/[—–]/.test(said[0][0]) && !/(^|\s)(ты|вы)(\s|[,.?!])/i.test(said[0][0]), "фраза предложения");
   check(U.ubStore().offerAt === at14.getTime() && store["maid.modeOffer"] === T, "предложение не запомнилось");

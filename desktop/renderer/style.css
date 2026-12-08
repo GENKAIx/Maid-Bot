@@ -462,6 +462,16 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .chat button.hint:hover { border-color: var(--accent); color: #fff; background: rgba(183, 156, 255, .24); }
 @keyframes hintsIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .chat .hints { animation: none; } }
+/* Команды через «/» (commands.js, решение 88): список над строкой, выбранная — подсветка акцентом; имя слева, что делает — справа. */
+.chat .cmds { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 3px; border-radius: 11px; background: var(--panel-2); border: 1px solid var(--line);
+  animation: hintsIn .16s ease-out both; }
+.chat .cmds.hidden, .recording > .cmds { display: none; }
+.chat .cmd { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 9px; border-radius: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.chat .cmd b { flex: none; color: var(--text); font-weight: 650; font-size: 12.5px; }
+.chat .cmd span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat .cmd:hover, .chat .cmd.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.chat .cmd.none, .chat .cmd.none:hover { background: none; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .chat .cmds { animation: none; } }
 /* Метки, пока пишешь (marks.js): день, время, сумма — до двух рядов над строкой (в быстрой записи — один, data-rows); что не влезло,
    marks.js убирает, сначала — «ок» (красные и янтарные — первыми); «переспросит» — янтарная, «опечатка» — красная.
    Подсказки (над пустой строкой) и метки (над непустой) вместе не бывают. */
@@ -834,7 +844,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 /* Заголовки «Привычки» и «Задачи» сворачивают свой список (решение 53, widget.js toggleFold): стрелка ▾ / ▸ после счёта. */
 .w h4.fold-h { cursor: pointer; user-select: none; }
-.w h4.fold-h:hover { color: var(--text); }
+/* Кнопки внутри заголовка («Разобрать · N», счёт сделанных) подсвечиваются сами: наведение на них заголовок не трогает (решение 88). */
+.w h4.fold-h:hover:not(:has(.ub-entry:hover, .done-count:hover)) { color: var(--text); }
 .w h4.fold-h::after { content: "▾"; display: inline-block; margin-left: 5px; font-size: 10px; opacity: .55; transition: transform .15s; }
 .w h4.fold-h.folded::after { transform: rotate(-90deg); }
 .w h4.folded + .list, .w h4.folded + p, .w h4.folded + .list + p { display: none; }
@@ -2137,6 +2148,11 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
 #w.ub-on #uborka { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #uborka, #uborka .ub-card, #uborka button { -webkit-app-region: no-drag; }
 .uborka .ub-view { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+/* Колода одной высоты (владелец 08.12.2026: «пусть будет какой-то оптимальный размер, но чтобы размер виджета не менялся от вопроса
+   к вопросу»): карточка 178 px (колода 200 px с нижними картами) при любой высоте панели; лишняя высота растянутого виджета — поровну над колодой и под кнопками
+   (шапка остаётся наверху). Сжимается колода, только если панели не хватает (крупный текст), — не ниже 150 px. */
+.uborka .ub-deck { margin-top: auto; }
+.uborka .ub-view > .ub-acts2:last-child { margin-bottom: auto; }
 .ub-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ub-head { display: flex; align-items: center; gap: 7px; min-height: 28px; flex: none; cursor: grab; }
 .ub-head.dragging { cursor: grabbing; }
@@ -2150,7 +2166,7 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
 .ub-hb:disabled { opacity: .35; cursor: default; }
 .ub-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; flex: none; }
 .ub-bar i { display: block; width: 0; height: 100%; background: var(--accent); border-radius: 2px; transition: width .3s ease; }
-.ub-deck { position: relative; flex: 1; min-height: 150px; }
+.ub-deck { position: relative; flex: 0 1 200px; min-height: 150px; }
 .ub-card { position: absolute; left: 0; right: 0; top: 0; bottom: 22px; border-radius: 16px; background: var(--panel-2); border: 1px solid var(--line); padding: 13px 14px 11px;
   display: flex; flex-direction: column; gap: 8px; box-shadow: 0 12px 24px -14px rgba(0, 0, 0, .7); touch-action: none; user-select: none; }
 .ub-card.top { cursor: grab; z-index: 2; }
@@ -2179,16 +2195,22 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
 .ub-stamp svg { width: 15px; height: 15px; stroke-width: 2.2; }
 .ub-stamp.l { right: 12px; color: var(--bad); border-color: var(--bad); transform: rotate(7deg); }
 .ub-stamp.r { left: 12px; color: var(--accent-2); border-color: var(--accent-2); transform: rotate(-7deg); }
-.ub-title { font-size: 19px; line-height: 1.25; font-weight: 650; color: var(--text); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* Название — по центру свободного места карточки (margin-block: auto), до четырёх строк; строка возраста — внизу по центру. */
+.ub-title { margin-block: auto; flex: 0 1 auto; min-height: 0; text-align: center; font-size: 19px; line-height: 1.25; font-weight: 650; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .ub-mid { display: flex; flex-direction: column; gap: 6px; }
-.ub-age { margin-top: auto; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--muted); border-top: 1px solid rgba(255, 255, 255, .08); padding-top: 9px; font-variant-numeric: tabular-nums; }
+/* Карточка постоянной высоты: со строкой «Нет связи» / «Перенести» / «Не получилось» название короче на строку, с двумя — на две, с тремя — в одну,
+   иначе оно сожмётся и последняя строка обрежется посередине. */
+.ub-card:has(.ub-mid) .ub-title { -webkit-line-clamp: 3; }
+.ub-card:has(.ub-mid > :nth-child(2)) .ub-title { -webkit-line-clamp: 2; }
+.ub-card:has(.ub-mid > :nth-child(3)) .ub-title { -webkit-line-clamp: 1; }
+.ub-age { flex: none; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--muted); border-top: 1px solid rgba(255, 255, 255, .08); padding-top: 9px; font-variant-numeric: tabular-nums; }
 .ub-age.mid { color: #f2c14e; border-top-color: rgba(242, 193, 78, .35); }
 .ub-age.old { color: var(--bad); border-top-color: color-mix(in srgb, var(--bad) 42%, transparent); }
 .ub-err { font-size: 11.5px; color: #ff9aa8; background: rgba(224, 86, 106, .16); border-radius: 8px; padding: 4px 8px; }
 .ub-net { font-size: 11.5px; color: var(--muted); background: rgba(255, 255, 255, .07); border-radius: 8px; padding: 4px 8px; }
 .ub-gone { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 20px; text-align: center; border-radius: 16px;
   background: rgba(38, 32, 56, .92); color: var(--muted); font-size: 13px; animation: pop .2s ease both; }
-.ub-tip { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 22px;
+.ub-tip { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 16px 22px;
   text-align: center; border-radius: 16px; background: rgba(29, 24, 48, .97); font-size: 13.5px; color: var(--text); cursor: default; }
 .ub-tip p { margin: 0; }
 .ub-tip .ub-b { flex: none; padding: 0 16px; }

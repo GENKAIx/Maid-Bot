@@ -450,7 +450,11 @@ $("#miniAsk").onsubmit = (e) => {
   e.preventDefault();
   const text = $("#miniInput").value.trim();
   if (!text) return;
+  // Команда «/уборка» и другие (commands.js): известная выполняется, незнакомая остаётся в строке и на сервер не уходит.
+  const cmd = cmdTry(text);
+  if (cmd === "bad") return void play("oops");
   $("#miniInput").value = "";
+  if (cmd === "run") return;
   enqueue("/api/input", { text, id: crypto.randomUUID() }, text, true);
 };
 $("#miniInput").addEventListener("keydown", (e) => {

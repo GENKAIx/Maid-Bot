@@ -148,6 +148,14 @@ function payButtons() {
 function sendChat() {
   const text = chatInput.value.trim();
   if (!text && !pictures.length) return;
+  // «/уборка» и другие команды (commands.js) на сервер не уходят: известная выполняется, незнакомая остаётся в строке.
+  const cmd = pictures.length ? "" : cmdTry(text);
+  if (cmd === "bad") return void play("oops");
+  if (cmd === "run") {
+    chatInput.value = "";
+    fitChat();
+    return void syncSend();
+  }
   const images = pictures.length ? pictures.map((p) => ({ data: p.data, mime: p.mime })) : undefined;
   chatInput.value = "";
   fitChat();
@@ -562,6 +570,11 @@ function heardMood(text, r) {
 // Прячутся при записи голоса и открытой истории (style.css). На свёрнутой карточке меток нет: там им нет места.
 // Строка набрана не в той раскладке (layout.js) — вместо меток плашка с русским текстом; щелчок заменяет строку (Ctrl+Z — назад).
 function syncMarks() {
+  if (cmdLike(chatInput.value)) { // над командой «/…» — её список (commands.js), не метки и не «не та раскладка»
+    for (const id of ["#chatLayout", "#chatMarks"]) $(id).classList.add("hidden");
+    $("#chatMarks").dataset.key = "";
+    return;
+  }
   if (typeof layoutShow === "function" && layoutShow($("#chatLayout"), chatInput, () => fitChat())) {
     $("#chatMarks").classList.add("hidden");
     $("#chatMarks").dataset.key = "";

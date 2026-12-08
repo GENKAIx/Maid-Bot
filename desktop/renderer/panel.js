@@ -425,7 +425,7 @@ function render() {
   // Уборка списка (решение 87): «Разобрать · N» справа в заголовке «Задач», когда давних задач UB_ENTRY_MIN и больше
   // (N — /api/today.stale_n; поля нет — старый сервер, кнопки нет). Щелчок — widget.js, до сворачивания «Задач».
   const staleN = data?.stale_n ?? 0;
-  const ubEntry = staleN >= UB_ENTRY_MIN && !ubOn()
+  const ubEntry = staleN >= UB_ENTRY_MIN && ubListBig(data) && !ubOn()
     ? `<button type="button" class="ub-entry" data-ub="1" title="Разобрать давние задачи по одной" aria-label="Разобрать давние задачи: ${staleN}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5l-7.2 7.2"/><path d="M12.8 11.2l-6 2.3a2.5 2.5 0 00-1.5 1.6L4 19.8l4.7-1.3a2.5 2.5 0 001.6-1.5l2.3-6"/><path d="M7.3 16.7l2-2"/></svg>Разобрать · ${staleN}</button>`
     : "";
   const habitWas = habitRects();

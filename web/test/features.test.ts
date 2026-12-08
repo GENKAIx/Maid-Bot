@@ -15,14 +15,14 @@ const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url)
 const css = read("styles.css");
 const tsx = read("screens/Features.tsx");
 
-test("список: восемь разделов по порядку, в каждом 4–10 строк, у строки название и польза, имена разные", () => {
-  assert.deepEqual(SECTIONS.map((s) => s.id), ["words", "tasks", "plans", "habits", "diary", "stats", "rina", "channels"]);
-  assert.deepEqual(SECTIONS.map((s) => s.title), ["Запись словами", "Задачи", "Планы и даты", "Привычки", "Дневник", "Обзор", "Рина", "Виджет и Telegram"]);
+test("список: девять разделов по порядку, в каждом 4–10 строк, у строки название и польза, имена разные", () => {
+  assert.deepEqual(SECTIONS.map((s) => s.id), ["words", "tasks", "plans", "habits", "diary", "stats", "rina", "modes", "channels"]);
+  assert.deepEqual(SECTIONS.map((s) => s.title), ["Запись словами", "Задачи", "Планы и даты", "Привычки", "Дневник", "Обзор", "Рина", "Режимы", "Виджет и Telegram"]);
   for (const s of SECTIONS) {
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= 10, `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 73);
+  assert.equal(FEATURE_ROWS.length, 75);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -34,6 +34,20 @@ test("список: восемь разделов по порядку, в каж
     if (r.pc) assert.ok(r.on.includes("widget"), `${r.id}: «в программе на компьютере» — значит, есть в виджете`);
     assert.ok(placesText(r).length > 0);
   }
+});
+
+test("раздел «Режимы» (решение 88): что такое режим, «Уборка списка» со всеми входами, предложение Рины и команды через «/»", () => {
+  const modes = SECTIONS.find((s) => s.id === "modes")!;
+  assert.deepEqual(modes.rows.map((r) => r.id), ["widget-modes", "uborka", "uborka-offer", "commands"]);
+  for (const r of modes.rows) assert.ok(r.on.includes("widget") && r.pc, `${r.id}: режимы — в программе на компьютере`);
+  const ub = modes.rows.find((r) => r.id === "uborka")!;
+  assert.match(ub.where!, /«Разобрать»/);
+  assert.match(ub.where!, /\/уборка/);
+  assert.match(modes.rows.find((r) => r.id === "commands")!.text, /«\/».*\/уборка/);
+  // Строки уборки и режимов — только здесь: из «Задач» и «Виджета и Telegram» они переехали.
+  for (const s of SECTIONS) if (s.id !== "modes") assert.ok(!s.rows.some((r) => ["uborka", "widget-modes", "commands"].includes(r.id)), s.id);
+  assert.deepEqual(shownSections(ALL, "/уборка").map((s) => s.id), ["modes"], "поиск по команде находит раздел");
+  assert.equal(featureSection("modes"), "modes");
 });
 
 test("«С чего начать»: семь строк с номерами 1..7 по порядку", () => {
@@ -112,8 +126,8 @@ test("раздел по адресу: /features/<раздел>, незнаком
 
 test("поиск: по названию, пользе, фразе и «Где»; без регистра и «ё»; пустой итог; счёт на кнопках разделов", () => {
   const by = (q: string) => FEATURE_ROWS.filter((r) => matchRow(r, q)).map((r) => r.id);
-  assert.equal(by("").length, 73);
-  assert.equal(by("   ").length, 73);
+  assert.equal(by("").length, 75);
+  assert.equal(by("   ").length, 75);
   assert.ok(by("ГОЛОС").includes("voice"), "название, без регистра");
   assert.ok(by("чек станет").includes("photo"), "польза");
   assert.ok(by("купить хлеб").includes("task-words"), "фраза");
@@ -121,14 +135,14 @@ test("поиск: по названию, пользе, фразе и «Где»;
   assert.deepEqual(by("еще").sort(), by("ещё").sort(), "ё = е");
   assert.equal(by("щщщ").length, 0);
   assert.deepEqual(shownSections(ALL, "").map((s) => s.id), SECTIONS.map((s) => s.id));
-  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [10]);
+  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [9]);
   assert.deepEqual(shownSections(ALL, "щщщ"), [], "ничего не нашлось — разделов нет");
   assert.deepEqual(shownSections("tasks", "альбом"), [], "в разделе нет — пусто, экран предложит искать во всех");
   assert.deepEqual(shownSections(ALL, "альбом").map((s) => s.id), ["rina"]);
   assert.equal(matchCount(ALL, "альбом"), 1);
   assert.equal(matchCount("rina", "альбом"), 1);
   assert.equal(matchCount("tasks", "альбом"), 0);
-  assert.equal(matchCount(ALL, ""), 73);
+  assert.equal(matchCount(ALL, ""), 75);
   assert.deepEqual(markParts("Купить хлеб", "ХЛЕБ"), ["Купить ", "хлеб", ""]);
   assert.deepEqual(markParts("Ещё раз", "еще"), ["", "Ещё", " раз"]);
   assert.deepEqual(markParts("Голос", "чек"), ["Голос", "", ""]);

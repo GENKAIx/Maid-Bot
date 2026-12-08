@@ -670,6 +670,7 @@ function ubOfferTick(now = new Date()) {
   let modeDay = null;
   try { modeDay = localStorage.getItem(UB_MODE_KEY); } catch {}
   if (!ubOfferOk({ n: data.stale_n ?? 0, hour: now.getHours(), now: now.getTime(), day: data.day, busy, modeDay, store: ubStore() })) return false;
+  if (!ubListBig(data)) return false; // список короткий — уборку не предлагаем (UB_LIST_MIN)
   const n = data.stale_n;
   say(line("uborkaOffer", { n: `${n} ${plural(n, "давняя задача", "давние задачи", "давних задач")}` }), {
     label: "Уборка", ms: 0, buttons: [
