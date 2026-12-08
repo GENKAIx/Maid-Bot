@@ -19,7 +19,7 @@ const REACT_MOODS = ["think", "sleep", "offline", "remind", "angry", "clean", "h
   "shy", "shh", "bedtime", "blush", "snooze"];
 const WIDGET_FEATURES = [
   "widget.start", "widget.fold", "widget.quick", "widget.tour", "widget.poke", "widget.hints", "widget.clock",
-  "widget.inbox", "widget.tails", "widget.main", "widget.section", "widget.settings", "widget.weather", "widget.drag",
+  "widget.inbox", "widget.tails", "widget.uborka", "widget.main", "widget.section", "widget.settings", "widget.weather", "widget.drag",
   "widget.update",
   "onboarding.tour.start", ...TOUR_STEP_IDS.map((id) => `onboarding.tour.step.${id}`), "onboarding.tour.done", "onboarding.tour.skip",
   ...REACT_MOODS.map((m) => `maid.react.${m}`), "maid.sulk",

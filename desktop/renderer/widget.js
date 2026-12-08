@@ -535,6 +535,8 @@ $("#body").addEventListener("click", async (e) => {
     }
     return togglePlansOn(e2.date_iso, `[data-id="${e2.id}"]`);
   }
+  // «Разобрать · N» в заголовке «Задач» (уборка списка, решение 87) — не сворачивает «Задачи».
+  if (e.target.closest("[data-ub]")) { e.stopPropagation(); return ubOpen("button"); }
   const foldH = e.target.closest("h4[data-fold]");
   if (foldH) return toggleFold(foldH.dataset.fold);
   if (e.target.closest("#moreTasks")) { tasksMore += TASKS_STEP; return render(); }

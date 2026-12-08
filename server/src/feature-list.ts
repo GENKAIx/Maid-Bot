@@ -81,6 +81,7 @@ export const FEATURES: FeatureDef[] = [
   widget("widget.clock", "Часы планов"),
   widget("widget.inbox", "Ящик оповещений"),
   widget("widget.tails", "Разбор хвоста"),
+  widget("widget.uborka", "Уборка списка"),
   widget("widget.main", "Главное окно из виджета"),
   widget("widget.section", "Раздел сайта из виджета"),
   widget("widget.settings", "Настройки виджета"),

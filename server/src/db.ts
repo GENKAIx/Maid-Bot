@@ -944,6 +944,11 @@ ALTER TABLE events ADD COLUMN remind TEXT NOT NULL DEFAULT '';
 ALTER TABLE habits ADD COLUMN deleted_at TEXT;
 UPDATE habits SET deleted_at = '${new Date().toISOString()}' WHERE status IN ('stopped', 'deleted');
 `,
+  // Шаг 59: «Оставить» в уборке списка (08.12.2026, решение 87). tasks.kept_at — когда оставили (UTC ISO); STALE.keptDays дней
+  // задача не попадает в отбор давних (taskstale.ts staleOf). null — не оставляли.
+  `
+ALTER TABLE tasks ADD COLUMN kept_at TEXT;
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1203,6 +1208,8 @@ export interface TaskRow {
   closed_at?: string | null;
   /** Место в своём порядке (перетащили в виджете), меньше — выше; null — не расставляли (новая — над расставленными). */
   pos?: number | null;
+  /** «Оставить» в уборке списка (шаг 59, решение 87): когда оставили; null — не оставляли. */
+  kept_at?: string | null;
 }
 export interface DateRow {
   id: number;
@@ -2167,9 +2174,9 @@ export class Store {
   // done_at и closed_at в patch — только вместе со status: прежние моменты отметки, которые возвращает «Отменить» (журнал правки
   // мышью помнит их, api/plans.ts POST /api/tasks/:id) — иначе отмена «Вернуть» сделанной задачи ставила бы ей отметку «сейчас»
   // и итоги задач (taskstats.ts) переносили бы её в сегодняшний день.
-  async updateTask(id: number, patch: Partial<Pick<TaskRow, "title" | "due_date" | "status" | "priority" | "notes" | "category" | "done_at" | "closed_at">>, at?: Date) {
+  async updateTask(id: number, patch: Partial<Pick<TaskRow, "title" | "due_date" | "status" | "priority" | "notes" | "category" | "done_at" | "closed_at" | "kept_at">>, at?: Date) {
     const { done_at: doneAt, closed_at: closedAt, ...rest } = patch;
-    await this.patchRow("tasks", id, rest, ["title", "due_date", "status", "priority", "notes", "category"]);
+    await this.patchRow("tasks", id, rest, ["title", "due_date", "status", "priority", "notes", "category", "kept_at"]);
     if (patch.status) {
       const when = at ? at.toISOString() : now();
       await this.run("UPDATE tasks SET done_at = ? WHERE id = ?", patch.status !== "done" ? null : doneAt !== undefined ? doneAt : when, id);

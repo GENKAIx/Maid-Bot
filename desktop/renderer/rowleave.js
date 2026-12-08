@@ -157,6 +157,7 @@ let fitSent = 0;
 function fitPanel() {
   const w = $("#w");
   if (!data || $("#stage").classList.contains("folded") || w.classList.contains("hidden") || w.classList.contains("hist-open")) return;
+  if (ubOn()) return; // уборка списка занимает панель той высоты, что была (решение 87)
   if (taskDrag?.on || $("#grip").classList.contains("on") || !w.offsetParent) return;
   const now = w.getBoundingClientRect().height;
   let want = now;

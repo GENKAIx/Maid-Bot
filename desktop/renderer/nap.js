@@ -76,6 +76,7 @@ function fallAsleep(idleSec) {
   if (napping || state === "think") return;
   napping = true;
   napSince = Date.now() - idleSec * 1000;
+  ubOnFold(true); // уснула — уборка списка закрывается молча, разобранное остаётся (uborka.js)
   hideBubble();
   wxFxStop(); // уснула — сцена погоды уходит сразу (weather.js)
   setState("sleep");

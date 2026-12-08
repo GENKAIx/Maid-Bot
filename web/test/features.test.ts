@@ -22,7 +22,7 @@ test("список: восемь разделов по порядку, в каж
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= 10, `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 71);
+  assert.equal(FEATURE_ROWS.length, 73);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -112,8 +112,8 @@ test("раздел по адресу: /features/<раздел>, незнаком
 
 test("поиск: по названию, пользе, фразе и «Где»; без регистра и «ё»; пустой итог; счёт на кнопках разделов", () => {
   const by = (q: string) => FEATURE_ROWS.filter((r) => matchRow(r, q)).map((r) => r.id);
-  assert.equal(by("").length, 71);
-  assert.equal(by("   ").length, 71);
+  assert.equal(by("").length, 73);
+  assert.equal(by("   ").length, 73);
   assert.ok(by("ГОЛОС").includes("voice"), "название, без регистра");
   assert.ok(by("чек станет").includes("photo"), "польза");
   assert.ok(by("купить хлеб").includes("task-words"), "фраза");
@@ -121,14 +121,14 @@ test("поиск: по названию, пользе, фразе и «Где»;
   assert.deepEqual(by("еще").sort(), by("ещё").sort(), "ё = е");
   assert.equal(by("щщщ").length, 0);
   assert.deepEqual(shownSections(ALL, "").map((s) => s.id), SECTIONS.map((s) => s.id));
-  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [9]);
+  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [10]);
   assert.deepEqual(shownSections(ALL, "щщщ"), [], "ничего не нашлось — разделов нет");
   assert.deepEqual(shownSections("tasks", "альбом"), [], "в разделе нет — пусто, экран предложит искать во всех");
   assert.deepEqual(shownSections(ALL, "альбом").map((s) => s.id), ["rina"]);
   assert.equal(matchCount(ALL, "альбом"), 1);
   assert.equal(matchCount("rina", "альбом"), 1);
   assert.equal(matchCount("tasks", "альбом"), 0);
-  assert.equal(matchCount(ALL, ""), 71);
+  assert.equal(matchCount(ALL, ""), 73);
   assert.deepEqual(markParts("Купить хлеб", "ХЛЕБ"), ["Купить ", "хлеб", ""]);
   assert.deepEqual(markParts("Ещё раз", "еще"), ["", "Ещё", " раз"]);
   assert.deepEqual(markParts("Голос", "чек"), ["Голос", "", ""]);

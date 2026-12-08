@@ -41,12 +41,13 @@ test("meta.poses = MOODS виджета (43), звуки — 5 файлов", ()
 });
 
 // С 30.11.2026 записи LINES в lines.js нет: LINES — это RINA.phrases (rinaset.js), без набора с сервера — ровно phrases отсюда.
-// Копию сверили с прежним lines.js при переносе (32 набора, 207 фраз); с 07.12.2026 (решение 80) ещё alarmAllDone и alarmLeft — 209.
+// Копию сверили с прежним lines.js при переносе (32 набора, 207 фраз); с 07.12.2026 (решение 80) ещё alarmAllDone и alarmLeft — 209;
+// с 08.12.2026 (решение 87) ещё uborkaOffer, uborkaDone, uborkaMoved, uborkaKept и uborkaEmpty (5 + 5 + 3 + 2 + 2) — 226.
 test("phrases — это LINES виджета (порядок, m, h, day)", () => {
   const ctx = vm.createContext({ localStorage: { getItem: () => null, setItem() {} } });
   vm.runInContext(require("./rina-env.cjs").rinaSrc + read("lines.js") + "\n;globalThis.__L = LINES;", ctx);
   assert.match(read("lines.js"), /\nconst LINES = RINA\.phrases;/);
-  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 209);
+  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 226);
   const lines = JSON.parse(JSON.stringify(ctx.__L));
   assert.deepEqual(Object.keys(D.phrases), Object.keys(lines));
   assert.deepEqual(D.phrases, lines);

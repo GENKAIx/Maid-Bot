@@ -1,11 +1,12 @@
 import { TASK_LIST_MAX, TASK_RANGE_MAX_DAYS, addedLabel, localDay, taskStats } from "../taskstats.ts";
 import { dueLabel } from "../taskorder.ts";
+import { AGE_LIM, staleOf } from "../taskstale.ts";
 import { dayKey, daysBetween, isDayKey } from "../time.ts";
 import { HttpError } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 
 // Страница «Задачи» сайта (решения владельца 06.12.2026): таблица «Все задачи» и итоги для неё и «Подробной статистики».
-// Только чтение — версию данных (sync.ts) не меняют. Новая задача и правка — POST /api/tasks и POST /api/tasks/:id (api/plans.ts).
+// Только чтение — версию данных (sync.ts) не меняют (и отбор уборки списка, GET /api/tasks/stale). Новая задача и правка — POST /api/tasks и POST /api/tasks/:id (api/plans.ts).
 
 /** Таблица «Все задачи» и итоги задач. */
 export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
@@ -37,6 +38,15 @@ export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       status, today, tasks, more: rows.length > TASK_LIST_MAX, limit: TASK_LIST_MAX,
       counts: await store.taskCounts(u.id), categories: await store.taskCategories(u.id),
     };
+  }
+  // Уборка списка (решение 87): давние открытые задачи в порядке колоды (taskstale.ts staleOf), limit — сколько за заход
+  // (1..50, по умолчанию 10); total — сколько давних всего; lim — пороги цвета строки возраста (её виджет собирает сам по today).
+  if (m === "GET" && p === "/api/tasks/stale") {
+    const raw = q("limit");
+    const limit = raw == null ? 10 : Number(raw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HttpError(400, "limit: от 1 до 50");
+    const all = staleOf(await store.openTasks(u.id), today, u.tz);
+    return { today, total: all.length, lim: AGE_LIM, tasks: all.slice(0, limit) };
   }
   // Итоги задач (taskstats.ts): to — по умолчанию сегодня; from — день или all (по умолчанию: с первой задачи). Дни — местные
   // (users.tz). from позже to, промежуток длиннее TASK_RANGE_MAX_DAYS — 400 (from=all сам обрезается до этой длины).

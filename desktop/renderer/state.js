@@ -7,6 +7,16 @@ let grabbed = false;
 let collapsed = false;
 /** Открыта панель дел ⏰ (alarmside.js, решение 80): Рина молчит — ни реплик дня (fun.js tickDayEvents), ни реакций списка. */
 let rinaHush = false;
+// Уборка списка (uborka.js, решение 87): крючки — значения ставит uborka.js (грузится позже), ранние файлы зовут через них.
+/** Идёт уборка (колода или её итог). */
+let ubOn = () => false;
+/** Открыть уборку: src — "button" (кнопка над задачами) или "offer" (предложение Рины). */
+let ubOpen = (_src) => {};
+/** Свернули виджет или Рина уснула — уборка закрывается молча (сделанное остаётся). */
+let ubOnFold = (_on) => {};
+/** С какого числа давних задач видна кнопка «Разобрать · N» и Рина предлагает уборку (одно на panel.js и uborka.js;
+ *  на сервере — STALE.entryMin в server/src/taskstale.ts). */
+const UB_ENTRY_MIN = 5;
 /** Идёт экскурсия (tour.js): облачко — её, прочие реплики молчат. */
 let touring = false;
 let state = "idle"; // idle | think | sleep

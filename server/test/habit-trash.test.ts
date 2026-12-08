@@ -207,7 +207,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
 
 test("шаг 58 базы: удалённые раньше привычки получают deleted_at «сейчас» — в корзине, а не стёрты первой же ночью", async () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "maid-ht-")), "maid.sqlite");
-  const old = await Store.open(file, { upTo: SCHEMA_VERSION - 1 });
+  const old = await Store.open(file, { upTo: SCHEMA_VERSION - 2 }); // база до шага 58 (шаг 59 — tasks.kept_at)
   const u = await old.ensureUser("1", "А", TZ);
   const gone = await old.addHabit({ user_id: u.id, title: "Старая удалённая", days: "1234567", times: "[]", start_date: "2026-01-01", end_date: null, message_id: null });
   const live = await old.addHabit({ user_id: u.id, title: "Живая", days: "1234567", times: "[]", start_date: "2026-01-01", end_date: null, message_id: null });

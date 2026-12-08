@@ -2124,3 +2124,136 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
   background: var(--panel-2); box-shadow: 0 0 0 4px var(--panel-2), 0 0 0 5px var(--line), 0 6px 18px rgba(0, 0, 0, .35); }
 .w .list.t-sorting, .w .list.t-sorting * { cursor: grabbing; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .w .list.t-sorting li[data-tid] { transition: none; } }
+
+/* Уборка списка (uborka.js, решение 87, вариант А ревью 08.12.2026): на время разбора окошко виджета — колода давних задач.
+   Всё остальное в #w прячется, панель той же высоты (fitPanel молчит). Цвета — токены виджета; жёлтый #f2c14e — как у «Все сделаны». */
+.w h4 .ub-entry { float: right; margin-top: -2px; height: 20px; border: 0; border-radius: 9px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.w h4 .ub-entry:hover, .w h4 .ub-entry:focus-visible { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--text); }
+.w h4 .ub-entry svg, .ub-head svg, .ub-b svg, .ub-stamp svg, .ub-rows svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.w h4 .ub-entry svg { width: 13px; height: 13px; }
+#w.ub-on { min-height: 360px; }
+#w.ub-on > :not(#uborka) { display: none !important; }
+#w.ub-on #uborka { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#uborka, #uborka .ub-card, #uborka button { -webkit-app-region: no-drag; }
+.uborka .ub-view { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.ub-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ub-head { display: flex; align-items: center; gap: 7px; min-height: 28px; flex: none; cursor: grab; }
+.ub-head.dragging { cursor: grabbing; }
+.ub-ico { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--accent); }
+.ub-ico svg { width: 18px; height: 18px; }
+.ub-t { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ub-cnt { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ub-hb { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.ub-hb svg { width: 16px; height: 16px; }
+.ub-hb:hover:not(:disabled), .ub-hb:focus-visible { background: var(--panel-2); color: var(--text); }
+.ub-hb:disabled { opacity: .35; cursor: default; }
+.ub-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; flex: none; }
+.ub-bar i { display: block; width: 0; height: 100%; background: var(--accent); border-radius: 2px; transition: width .3s ease; }
+.ub-deck { position: relative; flex: 1; min-height: 150px; }
+.ub-card { position: absolute; left: 0; right: 0; top: 0; bottom: 22px; border-radius: 16px; background: var(--panel-2); border: 1px solid var(--line); padding: 13px 14px 11px;
+  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 12px 24px -14px rgba(0, 0, 0, .7); touch-action: none; user-select: none; }
+.ub-card.top { cursor: grab; z-index: 2; }
+.ub-card.top:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ub-card.top.lv-mid { border-color: rgba(242, 193, 78, .34); }
+.ub-card.top.lv-old { border-color: color-mix(in srgb, var(--bad) 42%, transparent); }
+.ub-card.dragging { cursor: grabbing; transition: none !important; }
+.ub-card.b1 { transform: translateY(11px) scale(.955); opacity: .7; pointer-events: none; z-index: 1; }
+.ub-card.b2 { transform: translateY(22px) scale(.91); opacity: .4; pointer-events: none; }
+.ub-card.rise { animation: ubRise .22s ease; }
+@keyframes ubRise { from { transform: translateY(11px) scale(.955); opacity: .7; } }
+.ub-card.back-trash { animation: ubBackL .34s cubic-bezier(.3, 1.25, .5, 1); }
+.ub-card.back-keep { animation: ubBackR .34s cubic-bezier(.3, 1.25, .5, 1); }
+.ub-card.back-done { animation: ubBackD .3s ease; }
+.ub-card.back-move { animation: ubBackM .3s ease; }
+@keyframes ubBackL { from { transform: translateX(-320px) rotate(-14deg); opacity: 0; } }
+@keyframes ubBackR { from { transform: translateX(320px) rotate(14deg); opacity: 0; } }
+@keyframes ubBackD { from { transform: scale(.86); opacity: 0; } }
+@keyframes ubBackM { from { transform: translateY(80px); opacity: 0; } }
+.ub-card.doneflash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 70%, transparent), 0 12px 24px -14px rgba(0, 0, 0, .7); }
+.ub-card.err { box-shadow: inset 3px 0 0 #e0566a, 0 12px 24px -14px rgba(0, 0, 0, .7); }
+.ub-card.err.shake { animation: ubShake .4s ease; }
+@keyframes ubShake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+.ub-stamp { position: absolute; top: 14px; z-index: 2; display: flex; align-items: center; gap: 5px; padding: 3px 8px; border: 2px solid; border-radius: 8px;
+  font-size: 12.5px; font-weight: 700; background: color-mix(in srgb, var(--panel-2) 85%, transparent); opacity: 0; pointer-events: none; }
+.ub-stamp svg { width: 15px; height: 15px; stroke-width: 2.2; }
+.ub-stamp.l { right: 12px; color: var(--bad); border-color: var(--bad); transform: rotate(7deg); }
+.ub-stamp.r { left: 12px; color: var(--accent-2); border-color: var(--accent-2); transform: rotate(-7deg); }
+.ub-title { font-size: 19px; line-height: 1.25; font-weight: 650; color: var(--text); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ub-mid { display: flex; flex-direction: column; gap: 6px; }
+.ub-age { margin-top: auto; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--muted); border-top: 1px solid rgba(255, 255, 255, .08); padding-top: 9px; font-variant-numeric: tabular-nums; }
+.ub-age.mid { color: #f2c14e; border-top-color: rgba(242, 193, 78, .35); }
+.ub-age.old { color: var(--bad); border-top-color: color-mix(in srgb, var(--bad) 42%, transparent); }
+.ub-err { font-size: 11.5px; color: #ff9aa8; background: rgba(224, 86, 106, .16); border-radius: 8px; padding: 4px 8px; }
+.ub-net { font-size: 11.5px; color: var(--muted); background: rgba(255, 255, 255, .07); border-radius: 8px; padding: 4px 8px; }
+.ub-gone { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 20px; text-align: center; border-radius: 16px;
+  background: rgba(38, 32, 56, .92); color: var(--muted); font-size: 13px; animation: pop .2s ease both; }
+.ub-tip { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 22px;
+  text-align: center; border-radius: 16px; background: rgba(29, 24, 48, .97); font-size: 13.5px; color: var(--text); cursor: default; }
+.ub-tip p { margin: 0; }
+.ub-tip .ub-b { flex: none; padding: 0 16px; }
+.ub-arrows { display: flex; gap: 26px; font-size: 12px; font-weight: 700; }
+.ub-arrows span:first-child { color: var(--bad); }
+.ub-arrows span:last-child { color: var(--accent-2); }
+.ub-acts, .ub-acts2 { display: flex; gap: 6px; flex: none; }
+.ub-acts2 { margin-top: -2px; }
+.ub-b { height: 32px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; flex: 1 1 0; white-space: nowrap; cursor: pointer; }
+.ub-b svg { width: 15px; height: 15px; flex: none; }
+.ub-b:hover:not(:disabled), .ub-b:focus-visible { background: rgba(255, 255, 255, .14); }
+.ub-b:active:not(:disabled) { transform: scale(.97); }
+.ub-b.del:hover:not(:disabled) { background: rgba(224, 86, 106, .18); color: #ff9aa8; }
+.ub-b.main { background: color-mix(in srgb, var(--accent) 52%, var(--ink)); color: #fff; }
+.ub-b.main:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 44%, var(--ink)); }
+.ub-acts2 .ub-b { height: 28px; font-weight: 550; background: rgba(255, 255, 255, .05); color: var(--muted); }
+.ub-acts2 .ub-b.dn:hover:not(:disabled) { color: var(--accent-2); }
+.ub-b:disabled { opacity: .45; cursor: default; }
+.ub-quiet { margin: 0; font-size: 11.5px; color: var(--muted); }
+.ub-lnk { border: 0; background: none; padding: 0 2px; color: var(--accent); font: inherit; cursor: pointer; border-radius: 4px; }
+.ub-lnk:hover, .ub-lnk:focus-visible { text-decoration: underline; }
+.ub-sum { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.ub-sum h5 { font-size: 20px; font-weight: 750; margin: 4px 0 0; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.ub-rows { display: grid; }
+.ub-rows div { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 2px; border-top: 1px solid rgba(255, 255, 255, .06); }
+.ub-rows div:first-child { border-top: 0; }
+.ub-rows b { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text); }
+.ub-rows svg { width: 15px; height: 15px; }
+.ub-sum .ub-acts { margin-top: auto; }
+.ub-undoall button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 11.5px; padding: 2px 4px; border-radius: 6px; cursor: pointer; }
+.ub-undoall button:hover:not(:disabled) { background: rgba(255, 255, 255, .08); }
+.ub-timer { height: 2px; border-radius: 1px; background: var(--accent); transform-origin: 0 50%; animation: ubShrink 12s linear forwards; flex: none; }
+@keyframes ubShrink { to { transform: scaleX(0); } }
+/* Кивок Рины на каждое действие уборки (без реплик, решение 80). */
+.maid .face.ub-nod { animation: ubNod .35s ease; }
+@keyframes ubNod { 45% { transform: scale(1.04, .95); } }
+/* Вход — «раздача колоды» (uborka.js ubDraw: #uborka.ub-in только на первой отрисовке, снимается через 700 мс или первым нажатием —
+   ubCancelIn): шапка и полоса 0–200 мс, метла взмахивает с размахом 100–520, карточки падают сверху на 64 px с поворотом по очереди
+   (b2 20–320, b1 80–380, верхняя 140–460 с перелётом — на месте к ~400), нижние вздрагивают под верхней 340–520 (ubBump1/2), кнопки
+   200–400 и 240–440, подсказка первого захода 440–640; Рина кивает на 400 мс. Только transform и opacity, кадры без 100% и fill
+   backwards: без анимации и после неё всё стоит на своих местах (b1 и b2 — со своим сдвигом).
+   Выход — список возвращается снизу (#w.ub-back, 320 мс, ubBackIn). Высота панели при входе не меняется: flex-basis #w не меньше
+   380 px, min-height 360 — только страховка. */
+#uborka.ub-in :is(.ub-head, .ub-bar) { animation: ubInFade .2s cubic-bezier(.2, .8, .2, 1) backwards; }
+#uborka.ub-in .ub-ico { animation: ubSweep .42s cubic-bezier(.2, .8, .2, 1) .1s backwards; }
+#uborka.ub-in .ub-card { animation: ubDeal .3s cubic-bezier(.2, .8, .2, 1) backwards; }
+#uborka.ub-in .ub-card.b2 { --ub-r: -10deg; animation: ubDeal .3s cubic-bezier(.2, .8, .2, 1) 20ms backwards, ubBump2 .18s ease .34s; }
+#uborka.ub-in .ub-card.b1 { --ub-r: 8deg; animation: ubDeal .3s cubic-bezier(.2, .8, .2, 1) 80ms backwards, ubBump1 .18s ease .34s; }
+#uborka.ub-in .ub-card.top { --ub-r: -4deg; animation: ubDeal .32s cubic-bezier(.3, 1.3, .5, 1) .14s backwards; }
+#uborka.ub-in .ub-acts { animation: ubInUp .2s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
+#uborka.ub-in .ub-acts2 { animation: ubInUp .2s cubic-bezier(.2, .8, .2, 1) .24s backwards; }
+#uborka.ub-in .ub-tip { animation: ubInFade .2s cubic-bezier(.2, .8, .2, 1) .44s backwards; }
+@keyframes ubDeal { from { transform: translateY(-64px) rotate(var(--ub-r, 0deg)) scale(.88); opacity: 0; } }
+@keyframes ubBump1 { 45% { transform: translateY(15px) scale(.95); } }
+@keyframes ubBump2 { 45% { transform: translateY(25px) scale(.905); } }
+@keyframes ubInFade { from { transform: translateY(-6px); opacity: 0; } }
+@keyframes ubInUp { from { transform: translateY(8px); opacity: 0; } }
+@keyframes ubSweep { 0% { transform: rotate(-40deg) scale(.6); opacity: 0; } 45% { transform: rotate(16deg) scale(1.4); opacity: 1; } 75% { transform: rotate(-6deg) scale(1.1); } }
+#w.ub-back > :is(#head, #pins, #next, #body, #chat) { animation: ubInUp .22s cubic-bezier(.2, .8, .2, 1) backwards; }
+#w.ub-back > :is(#pins, #next) { animation-delay: 40ms; }
+#w.ub-back > :is(#body, #chat) { animation-delay: 80ms; }
+/* Меньше движения: без раздачи, поворота, улёта, пружины и кивка — карточка просто сменяется, список — сразу.
+   .rm — то же по настройке «Эффекты: тихо» (раздачу и возврат списка JS тогда и не включает — ubRM). */
+@media (prefers-reduced-motion: reduce) {
+  .uborka *, .maid .face.ub-nod, #w.ub-back > * { animation: none !important; transition: none !important; }
+}
+.uborka.rm * { animation: none !important; transition: none !important; }

@@ -171,11 +171,14 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       status: z.enum(["open", "done", "cancelled", "failed", "dodged", "deleted"]).optional(), due_date: Day.nullable().optional(),
       title: z.string().trim().min(1).max(200).optional(), category: TaskCategory.optional(), priority: TaskPriority.optional(),
       notes: z.string().trim().max(TASK_NOTES_MAX).optional(), if_status: z.string().max(20).optional(),
+      // Уборка списка (решение 87): «Оставить» — kept_at = сейчас (STALE.keptDays дней не попадает в отбор), false — снять.
+      kept: z.boolean().optional(),
     }), await readJson(req));
-    const { if_status: ifStatus, ...patch } = b;
+    const { if_status: ifStatus, kept, ...fields } = b;
+    const patch = { ...fields, ...(kept !== undefined ? { kept_at: kept ? new Date().toISOString() : null } : {}) };
     const t = await store.task(Number(task[1]));
     if (!t || t.user_id !== u.id || t.status === "purged") throw new HttpError(404, "нет задачи");
-    if (!Object.keys(patch).length) throw new HttpError(400, "нужно status, due_date, title, category, priority или notes");
+    if (!Object.keys(patch).length) throw new HttpError(400, "нужно status, due_date, title, category, priority, notes или kept");
     if (ifStatus !== undefined && ifStatus !== t.status) throw new HttpError(409, "задачу уже изменили в другом месте");
     // Старая кнопка или облачко (виджет, push) по задаче, которую уже убрали где-то ещё: закрыть её из корзины или из плана
     // нельзя — иначе она «воскресает» сделанной (01.12.2026, сверка синхронизации). Вернуть из корзины — status open.
@@ -185,11 +188,15 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     // В журнал отмены: «Отменить» (и «Вернуть» после удаления) откатывает правку мышью.
     // Журнал помнит только тронутые поля (и моменты отметки, если меняется статус): отмена переименования не возвращает статус —
     // задачу, отмеченную после переименования где-то ещё, старая «Отменить» не открывает; отмена «Вернуть» возвращает прежний done_at.
-    const what = b.status === "deleted" ? "🗑" : b.status === "done" ? "✓" : b.status || b.title || b.category !== undefined || b.priority || b.notes !== undefined ? "✎" : "↪";
+    const what = b.status === "deleted" ? "🗑" : b.status === "done" ? "✓" : b.status || b.title || b.category !== undefined || b.priority || b.notes !== undefined ? "✎"
+      : kept === true && b.due_date === undefined ? "📌" : kept === false && b.due_date === undefined ? "✎" : "↪"; // снять отметку — не «Оставлена»
+    // «📌 Оставлена в списке: …» — в журнале видно, что это «Оставить» уборки, а не перенос.
+    const label = what === "📌" ? `📌 Оставлена в списке: ${t.title}` : `${what} ${t.title}`;
     const before: Record<string, unknown> = {};
     for (const k of Object.keys(patch) as (keyof typeof patch)[]) before[k] = t[k];
+    if ("kept_at" in patch) before.kept_at = t.kept_at ?? null; // отмена «Оставить» снимает отметку (null), а не пропускает поле
     if (patch.status) Object.assign(before, { done_at: t.done_at, closed_at: t.closed_at ?? null });
-    const undo = await pipeline.manual(u, `${what} ${t.title}`, async (log) => {
+    const undo = await pipeline.manual(u, label, async (log) => {
       await log("tasks", t.id, before);
       await store.updateTask(t.id, patch);
     });

@@ -118,6 +118,8 @@
           <button type="submit" id="chatSend" title="Отправить (Enter)" aria-label="Отправить"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
         </span>
       </form>
+      <!-- Уборка списка (uborka.js, решение 87): на время разбора вместо всего, что выше, — колода давних задач (#w.ub-on). -->
+      <div class="uborka" id="uborka" hidden></div>
     </div>
   </div>
   <script src="common.js"></script>
@@ -181,6 +183,8 @@
   <script src="trackask.js"></script>
   <script src="hints.js"></script>
   <script src="tour.js"></script>
+  <!-- Уборка списка (решение 87): колода давних задач вместо списка; до tails.js и alarmside.js — они зовут её крючками из state.js. -->
+  <script src="uborka.js"></script>
   <script src="tails.js"></script>
   <script src="alarmside.js"></script>
 </body>

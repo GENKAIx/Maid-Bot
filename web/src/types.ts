@@ -22,6 +22,8 @@ export interface TaskRow {
   status: string;
   /** Свой порядок (перетащили в виджете, POST /api/tasks/order): меньше — выше; null — не расставляли. */
   pos?: number | null;
+  /** «Оставить» в уборке списка виджета (шаг 59, решение 87): когда оставили; 30 дней задача не попадает в отбор давних. */
+  kept_at?: string | null;
   /** Готовое с сервера (/api/today, К-05 шаг 2): место в списке (с 0), метка срока «вчера»/«пт»/«12 нояб», «через 7 дней».
    *  Нет (старый сервер, /api/tasks) — сайт считает сам по тем же правилам (taskorder.ts). */
   rank?: number;
@@ -170,6 +172,8 @@ export interface TodayData extends DayData {
   tasks: TaskRow[];
   /** «Просыпается за N дней» с сервера; нет (старый сервер) — TASK_WAKE сайта. */
   task_wake?: number;
+  /** Сколько давних задач ждёт уборки списка (решение 87, taskstale.ts); нет — старый сервер. */
+  stale_n?: number;
   dates: DateItem[];
 }
 

@@ -11,6 +11,7 @@ import { moveToTomorrow, weatherFor } from "../weather.ts";
 import { addressWord, askNext, askOf, wakeAt, wakeMinOf } from "../you.ts";
 import { rinaPublic, rinaTag } from "../rina.ts";
 import { TASK_WAKE, rankTasks } from "../taskorder.ts";
+import { staleOf } from "../taskstale.ts";
 import { HttpError, readJson, parseBody } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 import { metricsWithSleep } from "../sleepday.ts";
@@ -46,6 +47,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
   // Привычки читаются раз (ревью С-05): идущие сегодня (как habitsOn) — для списка дня, все действующие — для habits_later.
   const active = await store.activeHabits(u.id);
   const on = active.filter((h) => h.start_date <= today && (h.end_date == null || h.end_date >= today));
+  const open = await store.openTasks(u.id);
   return {
     ...(await dayJson(store, u, today, on)),
     persona: u.persona,
@@ -80,7 +82,10 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     done_fresh: await store.eventsClosedSince(u.id, today, new Date(now.getTime() - FAR_FRESH_MS).toISOString(), ["done"]),
     // Открытые задачи с готовым местом в списке (rank) и подписями (due_text «вчера»/«пт»/«12 нояб», wake_text «через 7 дней»),
     // посчитанными по дню человека (taskorder.ts, К-05 шаг 2): сайт и виджет ставят их так; свои правила — только без этих полей.
-    tasks: rankTasks(await store.openTasks(u.id), today),
+    tasks: rankTasks(open, today),
+    // Сколько давних задач ждёт уборки списка (решение 87, taskstale.ts — то же правило, что GET /api/tasks/stale): кнопка
+    // «Разобрать · N» над задачами виджета и предложение Рины. Поля нет (старый сервер) — кнопки нет.
+    stale_n: staleOf(open, today, u.tz, now).length,
     // «Просыпается за N дней» (решение 57): задача со сроком дальше — в списке не видна, пока срок не подойдёт.
     task_wake: TASK_WAKE,
     // Привычки не своего дня с ближайшим днём (решение 58): виджет ставит их внизу «Привычек» бледными.

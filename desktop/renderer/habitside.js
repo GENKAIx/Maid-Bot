@@ -19,6 +19,7 @@ let hsSeenV = null;
 
 /** Щелчок по привычке: та же открыта — закрыть; иначе открыть её слева (левые панели выключены или свёрнуто — сайт). */
 function hsOpen(id) {
+  if (ubOn()) return; // идёт уборка списка (решение 87): панель привычки не открывается, нажатие пропадает
   if (lpHabitOpenId() === id) return lpClose({ user: true });
   if (cfg.clock === "off" || collapsed || napping) return maid.openSection(`/habits?h=${id}`);
   hsFetch(id, true);

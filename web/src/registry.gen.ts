@@ -186,6 +186,7 @@ export const REGISTRY: Registry = {
       {"id":"widget.clock","title":"Часы планов","group":"widget","by":"client"},
       {"id":"widget.inbox","title":"Ящик оповещений","group":"widget","by":"client"},
       {"id":"widget.tails","title":"Разбор хвоста","group":"widget","by":"client"},
+      {"id":"widget.uborka","title":"Уборка списка","group":"widget","by":"client"},
       {"id":"widget.main","title":"Главное окно из виджета","group":"widget","by":"client"},
       {"id":"widget.section","title":"Раздел сайта из виджета","group":"widget","by":"client"},
       {"id":"widget.settings","title":"Настройки виджета","group":"widget","by":"client"},

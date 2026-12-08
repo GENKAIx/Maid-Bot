@@ -66,7 +66,7 @@ const s = {
   $: (q) => (q === "#inbox" ? box : q === "#bubble" ? bubble : q === "#modePanel" ? { addEventListener: (_e, fn) => { click = fn; } } : null),
   setInterval: (fn) => { tick = fn; return 1; }, setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
   matchMedia: () => ({ matches: false }),
-  cfg: { clock: "on" }, rinaHush: false, napping: false, collapsed: false, lpKeep: false, autoOpened: false, lpFoldBack: false, foldAnimated() {},
+  cfg: { clock: "on" }, rinaHush: false, ubOn: () => false, napping: false, collapsed: false, lpKeep: false, autoOpened: false, lpFoldBack: false, foldAnimated() {},
   lastJson: "a", daySyncSeen: "1", data: null,
   farPlans: new Map(), plansOf: (d) => (s.farPlans.has(d) ? s.farPlans.get(d) : [...(s.data.events ?? []), ...(s.data.upcoming ?? [])].filter((e) => e.date_iso === d)),
   loadRange: async (from) => { s.farPlans.set(from, s.yPlans.filter((e) => e.date_iso === from)); }, yPlans: [],

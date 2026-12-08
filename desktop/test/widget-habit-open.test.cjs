@@ -94,7 +94,7 @@ async function sim() {
   const el = () => ({ addEventListener() {}, getBoundingClientRect: () => ({ right: 280, top: 0 }), querySelector: () => null, querySelectorAll: () => [] });
   const s = {
     console, Math, JSON, Map, Set, Number, String, Promise,
-    lp: null, data: null, lastJson: "a", daySyncSeen: "1", cfg: { clock: "on" }, collapsed: false, napping: false, planMenu: null,
+    lp: null, data: null, lastJson: "a", daySyncSeen: "1", cfg: { clock: "on" }, collapsed: false, napping: false, planMenu: null, ubOn: () => false,
     $: () => el(), setInterval: (fn) => { tick = fn; return 1; }, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 1; },
     errText: (e) => String(e?.message ?? e), play() {}, say: (t, o) => said.push([t, o]), popTone() {}, burst() {}, reactEv() {}, answeredInList() {},
     xpGain() {}, xpSent() {}, xpUndo() {}, xpTake() {}, habitDoneAt: new Map(), load() {}, keepIn() {}, showPlanMenu() {}, closePlanMenu() {}, lpBox: el,

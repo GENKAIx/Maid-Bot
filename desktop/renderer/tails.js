@@ -15,6 +15,7 @@ function tailsSettled() {
   if (tailOpen.ids.some((id) => !have.has(id))) tailOpen.redraw();
 }
 function askTail(t) {
+  if (ubOn()) return; // идёт уборка списка (решение 87): Рина молчит до её конца
   const first = t;
   maid.track?.("widget.tails");
   let skip = new Set(); // разобранные в этом облачке — не показывать, даже пока данные не обновились

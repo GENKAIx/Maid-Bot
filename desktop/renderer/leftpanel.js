@@ -397,6 +397,7 @@ function lpOpen(r, { manual = false } = {}) {
   // остаётся»); она сама перечитается по новым данным (habitside.js).
   if (!manual && lpHabitOpenId() != null) return false;
   if (!manual && lp?.steps[0]?.alarm) return false; // панель дел ⏰ — тоже ваша (решение 80)
+  if (!manual && ubOn()) return false; // идёт уборка списка (решение 87): график ответа не встаёт рядом с колодой
   // Итог — только руками, без ящика: свёрнут — кнопка в облачке; развёрнут — открыт «руками» (сам не закрывается).
   if (steps.length === 1 && steps[0].mode === "summary") {
     if (collapsed) return lpSummaryButton(steps[0]), false;

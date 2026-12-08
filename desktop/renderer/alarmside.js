@@ -56,6 +56,7 @@ function alOpen() {
     return true; // ещё собирается — второй щелчок ничего не делает
   }
   if (cfg.clock === "off" || napping || !data) return false;
+  if (ubOn()) return true; // идёт уборка списка (решение 87): ⏰ не открывается (нажатие пропадает), старого списка в облачке тоже нет
   if (collapsed) {
     // Как lpSummaryShow: развернуть ради панели, ✕ свернёт обратно.
     lpKeep = true;
