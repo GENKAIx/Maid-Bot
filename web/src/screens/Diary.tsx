@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { del, get } from "../api";
 import { Card, Chip, Empty, LoadError, NoteBar, Spinner, undoNote, useNote } from "../components";
 import { Icon } from "../icons";
 import { failNote, shortText } from "../notice";
 import { HEALTH_TOPICS, SECTIONS, SECTION_ORDER, WEEKDAYS, addDays, addMonths, humanDay, metricText, money, monthGrid, monthTitle, shortDay, todayKey } from "../format";
+import { reloader } from "../reload";
 import { navigate } from "../router";
 import { dayEmojis, emojiIcon, planState, type DayEmoji, type Why } from "../dayEmoji";
 import { daysWord, monthCounts, yearMonths } from "../emojistats";
@@ -183,12 +184,15 @@ export function Diary({ day, version, onChanged }: { day?: string; version: numb
       .catch((e) => { if (alive) { setEmojis(new Map()); setScores(new Map()); setMonthError((e as Error).message); } });
     return () => { alive = false; };
   }, [month, version, again]);
+  // День: другой день — крутилка; перечитали тот же (version) — прежний на экране до ответа, без мигания (reload.ts).
+  const loadDay = useRef(reloader()).current;
   useEffect(() => {
-    let alive = true;
-    setData(null);
     setError(""); // ошибка прошлого дня не висит над новым
-    get<DayData>(`/api/day?day=${current}`).then((d) => { if (alive) { setData(d); setError(""); } }).catch((e) => alive && setError((e as Error).message));
-    return () => { alive = false; };
+    return loadDay(current, () => get<DayData>(`/api/day?day=${current}`), {
+      blank: () => setData(null),
+      done: (d) => { setData(d); setError(""); },
+      fail: (e) => setError(e.message),
+    });
   }, [current, version, again]);
   useEffect(() => setGone(new Set()), [data]);
 

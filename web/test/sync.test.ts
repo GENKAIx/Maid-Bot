@@ -39,11 +39,41 @@ test("sync: чужая правка — перечитать один раз, с
   flush();
   assert.equal(reloads, 1, "ответ без версии перечитал экран");
 
-  fromWidget?.(); // отметили в виджете
+  fromWidget?.(); // отметили в виджете (опрос версии ничего не принёс — перечитать самим)
+  await Promise.resolve(); await Promise.resolve();
   flush();
   assert.equal(reloads, 2, "сигнал виджета не перечитал экран");
   ownChange();
   assert.equal(woke, 1, "своя правка не разбудила виджет");
   off();
   assert.equal(fromWidget, null, "отписка не сняла сигнал виджета");
+});
+
+test("sync: запись из виджета ПК — экран перечитывается один раз, а не дважды (08.12.2026, «промигивает»)", async () => {
+  const { noteSync, onRemoteChange, resetSync } = await import("../src/sync.ts");
+  resetSync();
+  let reloads = 0;
+  // Опрос версии, как App.tsx get("/api/sync"): ответ сервера несёт уже новую версию — виджет записал до сигнала.
+  let server = "b.1";
+  const off = onRemoteChange(() => reloads++, async () => noteSync(server, false));
+  noteSync("b.1", false); // сайт открыт, версия запомнена
+  server = "b.2"; // виджет записал
+  fromWidget?.();
+  await Promise.resolve(); await Promise.resolve();
+  flush();
+  assert.equal(reloads, 1, "сигнал виджета не перечитал экран");
+  // Перечитывание экрана: ответы /api/activity, /api/metrics… несут ту же новую версию — второго перечитывания нет.
+  noteSync("b.2", false);
+  noteSync("b.2", false);
+  flush();
+  assert.equal(reloads, 1, "ответы перечитывания перечитали экран ещё раз — полная версия мигает дважды");
+  // Сервер не ответил на опрос — перечитать всё равно (один раз).
+  off();
+  reloads = 0;
+  const off2 = onRemoteChange(() => reloads++, async () => { throw new Error("нет связи"); });
+  fromWidget?.();
+  await Promise.resolve(); await Promise.resolve();
+  flush();
+  assert.equal(reloads, 1, "без ответа сервера сигнал виджета не перечитал экран");
+  off2();
 });

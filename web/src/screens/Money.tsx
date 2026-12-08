@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get } from "../api";
 import { Shares, StackedBars } from "../charts";
 import { Card, Chip, Empty, Spinner } from "../components";
 import { addDays, humanDay, money, todayKey } from "../format";
 import { catColor, dayGroups, moneyTotals, moneyWindow, signed, spendBars, spendTitle } from "../moneyview";
 import { STAT_RANGES, type Range } from "../pcday";
+import { reloader } from "../reload";
 import type { MoneyRow } from "../types";
 
 // «Обзор → Деньги» — раздел статистики (Stats.tsx), с 29.11.2026 с общим периодом и общими ‹ ›: доходы и расходы по валютам,
@@ -22,15 +23,16 @@ export function Money({ range, end, version }: { range: Range; end: string; vers
   const { from, to, last, month } = moneyWindow(range, end, today);
   const group = STAT_RANGES.find((r) => r.id === range)!.group;
 
-  useEffect(() => {
-    let alive = true;
-    setRows(null);
-    get<{ rows: MoneyRow[] }>(`/api/money?from=${from}&to=${to}`).then((r) => alive && setRows(r.rows)).catch((e) => alive && setError((e as Error).message));
-    return () => { alive = false; };
-  }, [from, to, version]);
+  // Другой период — крутилка; перечитали тот же (version) — прежние строки на экране до ответа, без мигания (reload.ts).
+  const load = useRef(reloader()).current;
+  useEffect(() => load(`${from}|${to}`, () => get<{ rows: MoneyRow[] }>(`/api/money?from=${from}&to=${to}`), {
+    blank: () => { setRows(null); setError(""); },
+    done: (r) => { setRows(r.rows); setError(""); },
+    fail: (e) => setError(e.message),
+  }), [from, to, version]);
 
-  if (error) return <Empty>Не загрузилось: {error}</Empty>;
-  if (!rows) return <Spinner />;
+  // Не перечиталось, а прежние строки есть — они и остаются (reload.ts уже повторил запрос один раз; пропала связь — App.tsx покажет «Нет связи»).
+  if (!rows) return error ? <Empty>Не загрузилось: {error}</Empty> : <Spinner />;
 
   const { currencies, c, mine, spent, income, expense, order, sel, shown, shownExpense, forecast } = moneyTotals(rows, { last, today, month, cur, pick });
   const fmt = (v: number) => money(v, c);

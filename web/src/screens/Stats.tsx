@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { get } from "../api";
 import { Bars, Segment } from "../charts";
 import { Card, Empty, Spinner } from "../components";
@@ -6,6 +6,7 @@ import { dayFacts } from "../dayrate";
 import { humanDay, monthTitle, shortDay, todayKey } from "../format";
 import { statSection } from "../nav";
 import { STAT_DEFAULT, STAT_RANGES as RANGES, statBuckets, statDays, statStep, statSwitch, statWindow, type Range } from "../pcday";
+import { reloader } from "../reload";
 import { navigate } from "../router";
 import { dayShareText, hoursHead, hoursText, shareHead, SleepTimeline, sleepAverages, sleepShare, type SleepDay } from "../sleep";
 import { SleepShareChart } from "./SleepShareChart";
@@ -49,19 +50,18 @@ export function Stats({ section, version }: { section?: string; version: number 
   const { from, to, last } = statWindow(range, end, today);
   const oneDay = range === "day";
 
-  useEffect(() => {
-    let alive = true;
-    setActivity(null);
-    Promise.all([
-      get<ActivityRow[]>(`/api/activity?from=${from}&to=${to}`),
-      get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`),
-      get<SleepDay[]>(`/api/sleep?from=${from}&to=${to}`),
-    ]).then(([a, m, s]) => {
-      if (!alive) return;
-      setActivity(a); setMetrics(m.rows); setSleep(s);
-    }).catch((e) => alive && setError((e as Error).message));
-    return () => { alive = false; };
-  }, [from, to, version]);
+  // Другой период — крутилка; перечитали тот же (version: запись в строке ввода, виджете ПК, Telegram) — прежние данные на экране
+  // до ответа и тихо заменяются: карточки не пересоздаются, .reveal не играет заново, выбранный столбик остаётся (reload.ts).
+  const load = useRef(reloader()).current;
+  useEffect(() => load(`${from}|${to}`, () => Promise.all([
+    get<ActivityRow[]>(`/api/activity?from=${from}&to=${to}`),
+    get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`),
+    get<SleepDay[]>(`/api/sleep?from=${from}&to=${to}`),
+  ]), {
+    blank: () => { setActivity(null); setError(""); },
+    done: ([a, m, s]) => { setActivity(a); setMetrics(m.rows); setSleep(s); setError(""); },
+    fail: (e) => setError(e.message),
+  }), [from, to, version]);
   // Вес или шаги записали «+» (или отменили) — перечитать только показатели.
   const reloadMetrics = () => get<{ rows: MetricRow[] }>(`/api/metrics?from=${from}&to=${to}`).then((m) => setMetrics(m.rows)).catch((e) => setError((e as Error).message));
   // Сон исправили на шкале — перечитать только сон и показатели, без мигания всей страницы.
@@ -76,8 +76,8 @@ export function Stats({ section, version }: { section?: string; version: number 
     get<Record<string, string>>("/api/icons").then(setIcons).catch(() => setIcons({}));
   }, [version]);
 
-  if (error) return <Empty>Не загрузилось: {error}</Empty>;
-  if (!activity) return <Spinner />;
+  // Не перечиталось, а прежние данные есть — они и остаются (reload.ts уже повторил запрос один раз; пропала связь — App.tsx покажет «Нет связи»).
+  if (!activity) return error ? <Empty>Не загрузилось: {error}</Empty> : <Spinner />;
 
   const bs = statBuckets(from, to, r.group, last);
   const allDays = statDays(bs, last);

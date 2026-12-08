@@ -36,7 +36,15 @@ export function onRemoteChange(fn: () => void, poll: () => Promise<unknown>): ()
   const id = window.setInterval(tick, SYNC_POLL_MS);
   const md = (window as { maidDesktop?: { onDataChanged?: (f: () => void) => (() => void) | void } }).maidDesktop;
   let off: (() => void) | void;
-  try { off = md?.onDataChanged?.(() => fire()); } catch { off = undefined; }
+  // Сигнал виджета — сначала узнать новую версию (poll → noteSync перечитает экран, если она другая), а не перечитывать вслепую:
+  // иначе ответы самого перечитывания приносили новую версию, которой сайт ещё не видел, и экран перечитывался второй раз
+  // (два «промигивания» на одну запись из виджета, 08.12.2026). Версия та же (или ответ без неё) — перечитать один раз самим;
+  // сервер не ответил — тоже.
+  const woke = () => {
+    const was = seen;
+    poll().then(() => { if (seen === was) fire(); }, () => fire());
+  };
+  try { off = md?.onDataChanged?.(woke); } catch { off = undefined; }
   return () => { listeners.delete(fn); clearInterval(id); if (typeof off === "function") off(); };
 }
 
