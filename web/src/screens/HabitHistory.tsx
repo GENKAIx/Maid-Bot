@@ -6,7 +6,8 @@ import { todayKey } from "../format";
 import { type HistoryBy, HISTORY_SORT_KEY, habitParam, historyDates, historyTally, readSort, sortHistory } from "../habithistory";
 import { failNote } from "../notice";
 import { navigate } from "../router";
-import type { HabitFinished, HabitMonth } from "../types";
+import { finishEffects } from "../habitview";
+import type { HabitFinished, HabitMonth, HabitUngrouped } from "../types";
 import { HabitStatsPanel } from "./HabitStats";
 
 // «История привычек» (05.12.2026, решение владельца): отдельная страница /habits/history вместо карточки «Завершённые» под сеткой;
@@ -55,9 +56,11 @@ export function HabitHistory({ version, onChanged }: { version: number; onChange
     setBusy(f.id);
     say(null);
     try {
-      const r = await post<{ undo: number | null }>(`/api/habits/${f.id}`, { reopen: true });
+      const r = await post<{ undo: number | null; ungrouped?: HabitUngrouped }>(`/api/habits/${f.id}`, { reopen: true });
       if (open === f.id) setOpen(null);
-      say({ text: `«${f.title}» снова идёт`, ...(r.undo ? { undo: r.undo } : {}) });
+      // Группа уже полна — привычка вернулась без группы: finishEffects допишет строку сервера (ungrouped.text).
+      const fx = finishEffects("reopen", f.title, r);
+      say({ text: fx.text, ...(fx.undo ? { undo: fx.undo } : {}) });
       onChanged();
     } catch (e) {
       say(failNote(`Не получилось вернуть «${f.title}»`, e));

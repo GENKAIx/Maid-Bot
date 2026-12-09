@@ -52,16 +52,27 @@ export function soonest<T extends { title: string; at: string | null }>(items: T
   return best;
 }
 
-export type TrashKind = "task" | "event" | "note" | "date" | "habit";
-export type Purge = { all: true } | { tasks: number[] } | { events: number[] } | { notes: number[] } | { dates: number[] } | { habits: number[] };
+export type TrashKind = "task" | "event" | "note" | "date" | "habit" | "habitGroup";
+export type Purge = { all: true } | { tasks: number[] } | { events: number[] } | { notes: number[] } | { dates: number[] } | { habits: number[] } | { habit_groups: number[] };
 /** Тело POST /api/trash/purge — «удалить навсегда» одну запись. */
 export function purgeBody(kind: TrashKind, id: number): Purge {
+  if (kind === "habitGroup") return { habit_groups: [id] };
   return kind === "task" ? { tasks: [id] } : kind === "note" ? { notes: [id] } : kind === "date" ? { dates: [id] } : kind === "habit" ? { habits: [id] } : { events: [id] };
 }
-/** «Вернуть»: куда и что слать. Задача и заметка — снова open, план, дата и привычка — снова active (привычка — со всеми отметками). */
+/** «Вернуть»: куда и что слать. Задача и заметка — снова open, план, дата и привычка — снова active (привычка — со всеми отметками).
+ *  Группа привычек (шаг 60) — POST /api/habit-groups/:id {status:"active"}: возвращаются состав (привычки, что живы и всё ещё
+ *  без группы), порядок и настройки. */
 export function restoreCall(kind: TrashKind, id: number): { url: string; body: { status: "open" | "active" } } {
+  if (kind === "habitGroup") return { url: `/api/habit-groups/${id}`, body: { status: "active" } };
   const base = kind === "task" ? "tasks" : kind === "note" ? "notes" : kind === "date" ? "dates" : kind === "habit" ? "habits" : "events";
   return { url: `/api/${base}/${id}`, body: { status: kind === "task" || kind === "note" ? "open" : "active" } };
+}
+
+/** Подпись удалённой группы привычек: «группа привычек · 4 привычки»; пустая — без числа. */
+export function trashGroupSub(habits: number): string {
+  const a = Math.abs(habits) % 100, b = a % 10;
+  const word = a >= 11 && a <= 14 ? "привычек" : b === 1 ? "привычка" : b >= 2 && b <= 4 ? "привычки" : "привычек";
+  return habits > 0 ? `группа привычек · ${habits} ${word}` : "группа привычек · пустая";
 }
 
 /** Строка Рины про самую срочную запись. */

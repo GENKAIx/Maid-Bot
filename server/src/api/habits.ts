@@ -1,11 +1,13 @@
 import { z } from "zod";
-import type { HabitRow } from "../db.ts";
-import { dayCount, dropStrayMinuses, everyOf, finishedHabits, finishPatch, habitBefore, habitFinished, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch, seenOf } from "../habits.ts";
+import type { HabitGroupRow, HabitRow } from "../db.ts";
+import { dayCount, depMarks, dropStrayMinuses, everyOf, ownOf, finishedHabits, finishPatch, habitBefore, habitFinished, habitMonth, habitRange, habitsOfDay, habitStats, markClosed, markRefusal, perDayOf, RANGE_MAX_DAYS, rangeStart, reopenPatch, seenOf } from "../habits.ts";
+import { fullGroupOf, groupFullLine, groupGrid, joinGroup, leaveGroup, afterNow, syncPause, ungroupPatch } from "../habitgroups.ts";
 import { habitPanel } from "../panel.ts";
 import { snoozeDayRefusal, snoozeOptions } from "../scheduler.ts";
-import { daysBetween, isDayKey, isTime } from "../time.ts";
+import { addDays, daysBetween, isDayKey, isTime } from "../time.ts";
 import { HttpError, readJson, parseBody, Day } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
+import { checkRoom, groupHttp, liveGroup } from "./habitgroups.ts";
 
 // Привычки: сетка месяца, статистика, отметка, «Позже», снять отметку, новая, правка.
 
@@ -26,7 +28,7 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // идущей привычки (habits.ts rangeStart). Промежуток не длиннее RANGE_MAX_DAYS; month тогда — месяц to.
   if (m === "GET" && p === "/api/habits") {
     const fromQ = q("from"), toQ = q("to");
-    let month: string, habits: Awaited<ReturnType<typeof habitMonth>>;
+    let month: string, habits: Awaited<ReturnType<typeof habitMonth>>, span: [string, string];
     if (fromQ !== undefined || toQ !== undefined) {
       if (!toQ || !isDayKey(toQ)) throw new HttpError(400, "to: дата ГГГГ-ММ-ДД");
       if (!fromQ || (fromQ !== "all" && !isDayKey(fromQ))) throw new HttpError(400, "from: дата ГГГГ-ММ-ДД или all");
@@ -35,16 +37,21 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       if (daysBetween(from, toQ) > RANGE_MAX_DAYS) throw new HttpError(400, `промежуток длиннее ${RANGE_MAX_DAYS} дней`);
       month = toQ.slice(0, 7);
       habits = await habitRange(store, u, from, toQ, today);
+      span = [from, toQ];
     } else {
       month = q("month") ?? today.slice(0, 7);
       if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpError(400, "month: YYYY-MM");
       habits = await habitMonth(store, u, month, today);
+      span = [habits[0]?.days[0]?.day ?? `${month}-01`, habits[0]?.days.at(-1)?.day ?? monthEnd(month)];
     }
     // ask — общее время вопросов из настроек: у привычки без своего времени — оно, и «ещё раз» в last, если не отмечена.
     // finished — «Завершённые» (habits.ts habitFinished): их нет в сетке, страница «История привычек» с итогом за весь срок.
     return {
       month, today: await habitsOfDay(store, u, today), habits, finished: await finishedHabits(store, u, today),
       ask: { first: u.habit_first, last: u.habit_last },
+      // Группы привычек (шаг 60): настройки, счёт сегодняшнего дня (GroupView) и клетки того же промежутка, что у сетки (cells).
+      // У строки привычки — group_id, group_pos, own_days, own_remind, own (свои дни и время, как в базе), in_letter.
+      groups: await groupGrid(store, u, span[0], span[1]),
     };
   }
   // Статистика одной привычки: год клетками, серии, процент за 30/90 дней и всё время, по дням недели и месяцам.
@@ -77,12 +84,14 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (refused) throw new HttpError(409, refused);
     if (h && h.user_id === u.id && b.seen) await checkSeen(h, b.day ?? today, b.seen);
     if (b.step === undefined && b.status === "later") return { text: await pipeline.habitLater(u, Number(mark[1]), b.day ?? today) };
-    const { text, undo } = await pipeline.markHabitWeb(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"));
+    const { text, undo, said } = await pipeline.markHabitWeb(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"));
     // Что теперь у дня: count из need, status — закрыт ли день (null — не отмечен или отмечено не всё). undo — номер сообщения
     // отметки (null — ничего не записано): «↩» панели дел и панели привычки шлёт его в /restore (решение 80).
     const now = h && h.user_id === u.id ? (await store.marksOf(u.id, b.day ?? today, b.day ?? today)).find((x) => x.habit_id === h.id) : undefined;
     const need = h ? perDayOf(h) : 1;
-    return { text, count: dayCount(now, need), need, status: markClosed(now) ? now!.status : null, undo };
+    // group_line — реплика «группа закрыта» («„Утро“: 4 из 4, всё сделано.»), если эта отметка закрыла группу привычки и сегодня
+    // её ещё не говорили (она же дописана к text); иначе поля нет.
+    return { text, count: dayCount(now, need), need, status: markClosed(now) ? now!.status : null, undo, ...(said ? { group_line: said } : {}) };
   }
   // «↩» своей отметки (решение 80: панель дел ⏰, ряд «Вчера» панели привычки): undo — номер, который вернул наш /mark, seen — что
   // /mark ответил о дне. День с тех пор поменяли в другом месте (телефон, Telegram) — 409, ничего не пишем (каталог 01). Иначе
@@ -165,6 +174,10 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // со всеми отметками; уже завершённую — не трогает, undo null), reopen — «↺ Вернуть» из «Завершённых» (reopenPatch),
   // status stopped — удалить (в корзину на TRASH_DAYS дней: deleted_at; status active — вернуть со всеми отметками); times — время напоминаний (пусто — общее из настроек:
   // habit_first и habit_last). Всё через журнал отмены.
+  // Привычка возвращается в строй (status active из корзины, reopen, срок продлили), а её группа с тех пор заполнилась
+  // (GROUP_MAX_HABITS живых без неё): «Вернуть» не отказывает — привычка возвращается без группы, со своими действующими днями
+  // и временем; в ответе ungrouped: { id, title, text } — из какой группы и что сказать человеку. «Отменить» вернёт её обратно в
+  // корзину (в «Завершённые») с прежней группой.
   // Новая привычка из окна «+ Привычка» (03.12.2026): всё задано руками, без разбора моделью. Отменяется («↩ Отменить»).
   if (m === "POST" && p === "/api/habits") {
     const b = parseBody(z.object({
@@ -172,6 +185,8 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "время ЧЧ:ММ")).max(4).optional(), quiet: z.boolean().optional(),
       per_day: z.number().int().min(1).max(12).optional(),
       ...HabitPlan,
+      // Сразу в группу (шаг 60): оба правила — «как у группы», пока в теле нет своих дней (не как у группы) или своего времени.
+      group_id: z.number().int().positive().optional(), ...Own,
     }), await readJson(req));
     const start = b.start_date ?? today;
     if (b.end_date && b.end_date < start) throw new HttpError(400, "срок раньше начала");
@@ -181,10 +196,24 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       title: b.title, days, every, every_from: every > 1 && b.every_from && b.every_from !== start ? b.every_from : null, start_date: start, end_date: b.end_date ?? null,
       times: JSON.stringify([...new Set(b.times ?? [])].sort()), quiet: b.quiet ? 1 : 0, per_day: b.per_day ?? 1,
     };
+    if (b.group_id === undefined && (b.own_days !== undefined || b.own_remind !== undefined)) throw new HttpError(400, OWN_NEEDS_GROUP);
+    const g = b.group_id === undefined ? null : await liveGroup(store, u, b.group_id);
+    let member = {};
+    if (g) {
+      await checkRoom(store, g, today);
+      // Правило то же, что у привычки, которую кладут в группу (habitgroups.ts joinGroup): дни «как у группы», если своих не
+      // задали или они те же; напоминания «как у группы», если своего времени нет и она не «без напоминаний».
+      const ownDays = b.own_days ?? (every > 1 || (b.days !== undefined && days !== g.days));
+      const ownRemind = b.own_remind ?? (row.times !== "[]" || row.quiet === 1);
+      const last = (await store.groupHabits(g.id, { all: true })).reduce((n, x) => Math.max(n, Number(x.group_pos ?? -1)), -1);
+      member = { group_id: g.id, group_pos: last + 1, own_days: ownDays ? 1 : 0, own_remind: ownRemind ? 1 : 0 };
+    }
     let id = 0;
     const undo = await pipeline.manual(u, `＋ ${b.title}`, async (log) => {
-      id = await store.addHabit({ user_id: u.id, ...row, message_id: null });
+      id = await store.addHabit({ user_id: u.id, ...row, ...member, message_id: null });
       await log("habits", id, { status: "deleted" });
+      // Группа на паузе — новая привычка тоже (строка паузы с сегодня).
+      if (g) await syncPause(store, u.id, id, today);
     });
     return { ...(await store.habit(id)), undo };
   }
@@ -199,6 +228,9 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       per_day: z.number().int().min(1).max(12).optional(),
       // Окно «Изменить привычку» (03.12.2026): расписание (дни недели или цикл every), начало и срок.
       ...HabitPlan,
+      // Группа (шаг 60): номер — положить или перенести (расписание не скачет, habitgroups.ts joinGroup), null — вынуть
+      // (действующие дни и время записываются как свои). own_days / own_remind — «Свои» (true) или «Как у группы» (false).
+      group_id: z.number().int().positive().nullable().optional(), ...Own,
     }), await readJson(req));
     const h = await store.habit(Number(habitEdit[1]));
     if (!h || h.user_id !== u.id) throw new HttpError(404, "нет привычки");
@@ -206,8 +238,26 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (gone(h)) throw new HttpError(409, GONE_TEXT);
     // «↺ Вернуть» из истории, а привычку уже удалили где-то ещё — не вынимать из корзины мимо неё.
     if (b.reopen && h.status !== "active") throw new HttpError(409, "Привычка в корзине — вернуть её можно из корзины.");
-    const plan = habitPlanPatch(h, b, today);
-    if (!b.title && b.quiet === undefined && !b.times && !b.finish && !b.reopen && !b.status && b.per_day === undefined && !Object.keys(plan).length && !planAsked(b)) throw new HttpError(400, "нужно title, quiet, times, finish, reopen, status, per_day, days, every, start_date или end_date");
+    // Членство: что сделать с группой — до журнала (отказ не оставляет пустой записи отмены).
+    const grpAsked = b.group_id !== undefined || b.own_days !== undefined || b.own_remind !== undefined;
+    if (b.own_days === false && (b.days !== undefined || b.every !== undefined || b.every_from !== undefined)) throw new HttpError(400, "days и every — только при своих днях (own_days true)");
+    if (b.own_remind === false && (b.times || b.quiet !== undefined)) throw new HttpError(400, "times и quiet — только при своих напоминаниях (own_remind true)");
+    let join: HabitGroupRow | null = null;
+    const leave = b.group_id === null && h.group_id != null;
+    if (b.group_id === null) {
+      if (b.own_days === false || b.own_remind === false) throw new HttpError(400, OWN_NEEDS_GROUP);
+    } else if (grpAsked) {
+      if (b.group_id === undefined && h.group_id == null) throw new HttpError(400, OWN_NEEDS_GROUP);
+      const g = await liveGroup(store, u, Number(b.group_id ?? h.group_id));
+      const same = Number(h.group_id ?? 0) === g.id;
+      if (!same) await checkRoom(store, g, today, h);
+      const flips = (v: boolean | undefined, now: number | undefined) => v !== undefined && (v ? 1 : 0) !== Number(now ?? 1);
+      if (!same || flips(b.own_days, h.own_days) || flips(b.own_remind, h.own_remind)) join = g;
+    }
+    // «Свои дни» вместе с днями в теле: сравнивать с её собственными (в h — дни группы), иначе те же, что у группы, не запишутся.
+    const own = ownOf(h);
+    const plan = habitPlanPatch(b.own_days === true ? { ...h, days: own.days, every: own.every, every_from: own.every_from } : h, b, today);
+    if (!grpAsked && !b.title && b.quiet === undefined && !b.times && !b.finish && !b.reopen && !b.status && b.per_day === undefined && !Object.keys(plan).length && !planAsked(b)) throw new HttpError(400, "нужно title, quiet, times, finish, reopen, status, per_day, days, every, start_date, end_date или group_id");
     const finish = b.finish ? await finishPatch(store, h, today) : null;
     const patch = {
       ...(b.title ? { title: b.title } : {}),
@@ -220,17 +270,38 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       ...plan,
     };
     // Завершить уже завершённую — ничего не делать (и не писать в журнал): повтор не продлевает срок.
-    if (!Object.keys(patch).length) return { ...h, undo: null };
+    if (!Object.keys(patch).length && !join && !leave) return { ...h, undo: null };
     const what = b.status === "stopped" ? "🗑" : finish ? "🏁" : b.reopen ? "↺" : b.times && !b.title ? "🔔" : "✎";
-    const undo = await pipeline.manual(u, `${what} ${h.title}`, async (log) => {
-      await log("habits", h.id, habitBefore(h, patch.status ?? h.status));
-      // Пересчитанные сменой per_day отметки — в журнал после привычки: отмена вернёт их как были (в любой день).
-      for (const r of await store.updateHabit(h.id, patch, today)) await log("habit_marks", r.id, r);
-      // Сменили дни, цикл, «считать от» или даты — минусы, поставленные в полночь по старому расписанию на дни, которые теперь
-      // не её, уходят (решение 79); отмена вернёт их.
-      if (Object.keys(plan).length) for (const r of await dropStrayMinuses(store, h.id, today)) await log("habit_marks", r.id, r);
-    });
-    return { ...(await store.habit(h.id)), undo };
+    let ungrouped: { id: number; title: string; text: string } | null = null;
+    const undo = await groupHttp(() => pipeline.manual(u, `${what} ${h.title}`, async (log) => {
+      // Сначала группа (в журнал — memberBefore, только членство: «Отменить» вернёт состав, место и оба правила), потом
+      // остальные поля — уже поверх новой строки (habitBefore).
+      let cur = h;
+      if (leave) await leaveGroup(store, u, h, today, log);
+      else if (join) await joinGroup(store, u, h, join, today, { own_days: b.own_days, own_remind: b.own_remind, log });
+      if (leave || join) cur = (await store.habit(h.id))!;
+      if (Object.keys(patch).length) {
+        const live = (x: Pick<HabitRow, "status" | "end_date" | "finished_at">) => x.status === "active" && !habitFinished(x, today);
+        const full = !live(cur) && live({ ...cur, ...patch }) ? await fullGroupOf(store, cur, today) : null;
+        // if_group null — правка оставляет её без группы: отмена вернёт и статус, и прежнюю группу. if_own, if_after — что в строке
+        // после правки (afterNow, поэтому запись — после updateHabit): поле с тех пор сменили — отмена его не трогает.
+        const marks = await store.updateHabit(h.id, full ? { ...ungroupPatch(cur), ...patch } : patch, today);
+        await log("habits", h.id, { ...habitBefore(cur, patch.status ?? cur.status), ...(full ? { if_group: null } : {}), ...(await afterNow(store, h.id)) });
+        // Пересчитанные сменой per_day отметки — в журнал после привычки, с пометкой dep и строкой после правки (depMarks): отмена
+        // вернёт их, если их с тех пор не трогали, — под ×N, который будет действовать (habits.ts fitMark).
+        for (const r of await depMarks(store, marks, "habits", h.id)) await log("habit_marks", r.id, r);
+        if (full) {
+          await syncPause(store, u.id, h.id, today);
+          ungrouped = { id: Number(full.id), title: full.title, text: groupFullLine(h.title, full.title) };
+        }
+      }
+      // Сменили дни, цикл, «считать от», даты или группу — минусы, поставленные в полночь по старому расписанию на дни, которые
+      // теперь не её, уходят (решение 79); отмена вернёт их, если день снова её по расписанию, что будет действовать (depMarks).
+      if (Object.keys(plan).length || leave || join) {
+        for (const r of await depMarks(store, await dropStrayMinuses(store, h.id, today), "habits", h.id)) await log("habit_marks", r.id, r);
+      }
+    }));
+    return { ...(await store.habit(h.id)), undo, ...(ungrouped ? { ungrouped } : {}) };
   }
   return NEXT;
 }
@@ -252,6 +323,15 @@ const HabitPlan = {
   every_from: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").optional(),
   start_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").optional(),
   end_date: z.string().refine(isDayKey, "дата ГГГГ-ММ-ДД").nullable().optional(),
+};
+/** «Свои» (true) или «Как у группы» (false): дни и время с напоминаниями привычки в группе. */
+const Own = { own_days: z.boolean().optional(), own_remind: z.boolean().optional() };
+const OWN_NEEDS_GROUP = "own_days и own_remind — только у привычки в группе";
+/** Последний день месяца «ГГГГ-ММ». */
+const monthEnd = (month: string) => {
+  let d = `${month}-01`;
+  while (addDays(d, 1).slice(0, 7) === month) d = addDays(d, 1);
+  return d;
 };
 type PlanBody = { days?: string; every?: number; every_from?: string; start_date?: string; end_date?: string | null };
 const planAsked = (b: PlanBody) =>

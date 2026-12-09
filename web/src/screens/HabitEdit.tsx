@@ -1,16 +1,24 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { post } from "../api";
-import { type HabitForm, type HabitSource, blankForm, everyHint, formBody, formOf, formProblem, moveStart, toggleDay } from "../habitform";
+import { type HabitForm, type HabitSource, blankForm, everyHint, formBody, formOf, formProblem, moveStart, pickGroup, toggleDay } from "../habitform";
+import { groupColor, groupDaysHint, groupRemindHint } from "../habitgroup";
+import { backText } from "../habitview";
+import type { HabitGroup, HabitUngrouped } from "../types";
 
 // Окно «Изменить привычку» и «+ Привычка» (03.12.2026, решение 61): лист справа (на телефоне — снизу), как AskSheet. Всё, что
 // раньше умела только горничная: название, дни недели или цикл «через день», начало, срок, напоминания, сколько раз в день.
 // Новая — POST /api/habits, правка — POST /api/habits/:id только с изменённым; ответ с undo — плашка «↩ Отменить» на «Привычках».
+// Группа (09.12.2026, шаг 60): поле «Группа» чипами, как «Категория» у задачи; у привычки в группе над «Когда» и «Напоминания» —
+// сегмент «Как у группы · Свои». При «Как у группы» значение группы показано серым, свои поля спрятаны, а на сервер уходит
+// только признак (own_days / own_remind) — значение группы привычке не записывается (habitform.ts formBody).
 
 const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
+export function HabitEditSheet({ habit, id, today, ask, groups = [], onSaved, onClose }: {
   /** Нет — новая привычка. */
   habit?: HabitSource; id?: number; today: string; ask: { first: string; last: string };
+  /** Живые группы привычек — чипы поля «Группа»; пусто — поля нет. */
+  groups?: HabitGroup[];
   onSaved: (text: string, undo: number | null) => void; onClose: () => void;
 }) {
   const start = useRef<HabitForm>(habit ? formOf(habit) : blankForm(today));
@@ -22,8 +30,22 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
   // «Считать от» не трогали — что выберет сервер: идущей привычке, ставшей циклом, — сегодня, новой — день начала.
   const defFrom = habit && f.start < today ? today : f.start;
   const problem = formProblem(f);
-  const body = habit ? formBody(f, start.current) : formBody(f);
+  const group = groups.find((g) => g.id === f.group) ?? null;
+  // Группа — третьим: у группы «по отдельности» поменянные напоминания уходят как «Свои» (habitform.ts formBody).
+  const body = formBody(f, habit ? start.current : undefined, group);
   const nothing = habit !== undefined && Object.keys(body).length === 0;
+  // «Как у группы»: свои поля спрятаны, вместо них — что действует у группы.
+  const ownDays = !group || f.ownDays, ownRemind = !group || f.ownRemind;
+  // Смена группы считается от привычки при открытии листа (start, её группа в базе — home), а не от щелчков по чипам:
+  // «в группу и обратно» ничего не меняет (habitform.ts pickGroup).
+  const home = groups.find((g) => g.id === start.current.group) ?? null;
+  const toGroup = (g: HabitGroup | null) => set(pickGroup(f, g, start.current, home, !habit));
+  const own = (label: string, value: boolean, pick: (v: boolean) => void) => (
+    <span className="segment he-own" role="group" aria-label={label}>
+      <button type="button" className={!value ? "on" : ""} aria-pressed={!value} onClick={() => pick(false)}>Как у группы</button>
+      <button type="button" className={value ? "on" : ""} aria-pressed={value} onClick={() => pick(true)}>Свои</button>
+    </span>
+  );
 
   useEffect(() => {
     const was = document.activeElement as HTMLElement | null;
@@ -45,8 +67,9 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
     setBusy(true);
     setFail("");
     try {
-      const r = await post<{ undo: number | null }>(habit ? `/api/habits/${id}` : "/api/habits", body);
-      onSaved(habit ? `«${f.title.trim()}» — изменено` : `Привычка «${f.title.trim()}» добавлена`, r.undo ?? null);
+      const r = await post<{ undo: number | null; ungrouped?: HabitUngrouped }>(habit ? `/api/habits/${id}` : "/api/habits", body);
+      // Продлили срок закончившейся привычке, а её группа уже полна — она вернулась без группы: строка сервера в плашке.
+      onSaved(backText(habit ? `«${f.title.trim()}» — изменено` : `Привычка «${f.title.trim()}» добавлена`, r), r.undo ?? null);
     } catch (e) {
       // Не записали — так и говорим, окно остаётся с введённым.
       setFail(`Не сохранилось: ${(e as Error).message}`);
@@ -64,8 +87,25 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
             <input value={f.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} placeholder="Например, «Зарядка»" />
           </label>
 
+          {groups.length > 0 && (
+            <div className="he-field">
+              <span className="he-l" id="he-grp">Группа</span>
+              <span className="he-days" role="group" aria-labelledby="he-grp">
+                <button type="button" className={`chip-btn ${!group ? "on" : ""}`} aria-pressed={!group} onClick={() => toGroup(null)}>Без группы</button>
+                {groups.map((g) => (
+                  <button key={g.id} type="button" className={`chip-btn tk-chip ${group?.id === g.id ? "on" : ""}`} aria-pressed={group?.id === g.id} onClick={() => toGroup(g)}>
+                    <i className="tk-dot" style={{ "--cc": groupColor(g.color) } as CSSProperties} />{g.title}
+                  </button>
+                ))}
+              </span>
+            </div>
+          )}
+
           <div className="he-field">
             <span className="he-l" id="he-when">Когда</span>
+            {group && own("Дни: как у группы или свои", f.ownDays, (v) => set({ ownDays: v }))}
+            {!ownDays && group && <span className="he-inh">{groupDaysHint(group)}</span>}
+            {ownDays && <>
             <span className="segment" role="group" aria-labelledby="he-when">
               <button type="button" className={f.mode === "week" ? "on" : ""} aria-pressed={f.mode === "week"} onClick={() => set({ mode: "week" })}>По дням недели</button>
               <button type="button" className={f.mode === "cycle" ? "on" : ""} aria-pressed={f.mode === "cycle"} onClick={() => set({ mode: "cycle" })}>По циклу</button>
@@ -91,6 +131,7 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
                 <span className="muted small">можно в прошлом — сетка перестроится, дни до него идут тем же циклом</span>
               </label>
             )}
+            </>}
           </div>
 
           <div className="he-row">
@@ -107,6 +148,9 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
 
           <div className="he-field">
             <span className="he-l">Напоминания</span>
+            {group && own("Напоминания: как у группы или свои", f.ownRemind, (v) => set({ ownRemind: v }))}
+            {!ownRemind && group && <span className="he-inh">{groupRemindHint(group, ask.first)}</span>}
+            {ownRemind && <>
             <label className="he-check small">
               <input type="checkbox" checked={f.remind} onChange={(e) => set({ remind: e.target.checked })} />
               Напоминать и спрашивать вечером
@@ -123,6 +167,8 @@ export function HabitEditSheet({ habit, id, today, ask, onSaved, onClose }: {
                 {!f.times.length && <span className="muted small">общее время — {ask.first}, не отметите — ещё раз в {ask.last}</span>}
               </span>
             )}
+            </>}
+            {ownRemind && group?.remind === "together" && <span className="muted small">Своё время — отдельный вопрос; в письмо группы привычка не входит, в счёт группы входит.</span>}
           </div>
 
           <label className="he-field he-per">

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { exportJson } from "../src/backup.ts";
-import { SCHEMA_VERSION, Store, WIPED_LABEL } from "../src/db.ts";
+import { Store, WIPED_LABEL } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { RANGE_MAX_DAYS } from "../src/habits.ts";
 import { Pipeline, TRASH_DAYS } from "../src/pipeline.ts";
@@ -110,7 +110,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal((await call("POST", "/api/trash/purge", {})).status, 400);
       const r = await call<Record<string, number>>("POST", "/api/trash/purge", { habits: [id] });
       assert.equal(r.status, 200);
-      assert.deepEqual(r.json, { tasks: 0, events: 0, notes: 0, dates: 0, habits: 1 });
+      assert.deepEqual(r.json, { tasks: 0, events: 0, notes: 0, dates: 0, habits: 1, habit_groups: 0 });
       const h = (await store.habit(id))!;
       assert.deepEqual([h.status, h.title], ["purged", ""]);
       assert.deepEqual((await call<{ habits: TrashHabit[] }>("GET", "/api/trash")).json.habits.map((x) => x.id), [keep], "в корзине — невыбранная");
@@ -207,10 +207,13 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
 
 test("шаг 58 базы: удалённые раньше привычки получают deleted_at «сейчас» — в корзине, а не стёрты первой же ночью", async () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "maid-ht-")), "maid.sqlite");
-  const old = await Store.open(file, { upTo: SCHEMA_VERSION - 2 }); // база до шага 58 (шаг 59 — tasks.kept_at)
+  const old = await Store.open(file, { upTo: 57 }); // база до шага 58 (шаг 59 — tasks.kept_at, шаг 60 — группы привычек)
   const u = await old.ensureUser("1", "А", TZ);
-  const gone = await old.addHabit({ user_id: u.id, title: "Старая удалённая", days: "1234567", times: "[]", start_date: "2026-01-01", end_date: null, message_id: null });
-  const live = await old.addHabit({ user_id: u.id, title: "Живая", days: "1234567", times: "[]", start_date: "2026-01-01", end_date: null, message_id: null });
+  // Строки — прямо в базу: addHabit нынешнего кода пишет столбцы шага 60, которых в старой базе ещё нет.
+  const put = async (title: string) => Number((await old.driver.all<{ id: number }>(
+    "INSERT INTO habits (user_id, title, days, times, start_date, status, created_at) VALUES (?, ?, '1234567', '[]', '2026-01-01', 'active', ?) RETURNING id", [u.id, title, new Date().toISOString()]))[0].id);
+  const gone = await put("Старая удалённая");
+  const live = await put("Живая");
   await old.driver.run("UPDATE habits SET status = 'stopped' WHERE id = ?", [gone]);
   await old.close();
   const store = await Store.open(file);

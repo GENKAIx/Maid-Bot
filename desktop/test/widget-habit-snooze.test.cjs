@@ -13,7 +13,9 @@ const widget = widgetSrc().replace(/\r\n/g, "\n");
 const fn = (name) => widget.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}\\n`))?.[0] ?? (check(false, `в widget.js нет ${name}`), "");
 const label = widget.match(/\nconst HABIT_SNOOZE_LABEL = [^\n]*\n/)?.[0] ?? (check(false, "нет HABIT_SNOOZE_LABEL"), "");
 const NAMES = ["habitSnoozeNow", "habitSnoozeSteps", "habitSnoozeHtml", "habitSnoozePickHtml", "habitSnoozeCheck", "habitSnoozeBody", "habitSnoozeAsk", "habitSnoozeStep"];
-const src = label + NAMES.map(fn).join("\n") + `\nthis.f = { ${NAMES.join(", ")} };`;
+// Отказы письма группы по словам (habitgroup.js): списки слов и две функции — нужны второму шагу «Позже» у группы.
+const hgRefusals = widget.match(/\nconst HG_TIME_REFUSALS = [^]*?\nconst HG_TIME_REFUSAL_RE = [^\n]*\n/)?.[0] ?? (check(false, "нет HG_REFUSALS"), "");
+const src = label + hgRefusals + [...NAMES, "hgStale", "hgSnoozeTimeBad"].map(fn).join("\n") + `\nthis.f = { ${NAMES.join(", ")} };`;
 const T = (h, m) => h * 60 + m;
 
 // --- поддельный ряд кнопок облачка: разбирает ровно ту разметку, что пишет виджет ---
@@ -243,6 +245,48 @@ vm.createContext(ctx);
     btn(acts, "Ок").onclick();
     await tick();
     check(said.length === 1 && /отмечено/.test(said[0].t), "отказ «уже отмечено» не сказан");
+
+    // --- «⏰ Позже» у письма группы: отказы приходят без кода (IPC), узнаются по словам целиком (habitgroup.js) ---
+    {
+      const GP = "/api/habit-groups/3/snooze";
+      const startG = async (opt, title = "Свободное время") => {
+        const a = makeActs(FIRST);
+        calls.length = said.length = read.length = 0;
+        tx.innerHTML = QUESTION;
+        reply = { [`GET ${GP}`]: opt, [`POST ${GP}`]: { text: "⏰ напомню" } };
+        await f.habitSnoozeStep(a, { id: 0, day: DAY, notice: 77, group: { id: 3, title } });
+        return a;
+      };
+      const changed = () => calls.filter((c) => c.changed).length;
+      const OPT = { steps: [15, 30, 60, 120], hours: ["23:00"], now: "22:50" };
+      // отказ по правилу, а в названии группы — «время»: это ответ, а не ошибка поля времени; данные перечитаны
+      let a = await startG(OPT);
+      check(calls[0]?.p === `${GP}?day=${DAY}`, `«Позже» группы спрашивает варианты по адресу группы: ${JSON.stringify(calls[0])}`);
+      reply[`POST ${GP}`] = new Error("В группе „Свободное время“ всё уже отмечено.");
+      btn(a, "15 мин").onclick();
+      await tick();
+      check(said.length === 1 && said[0].t === "В группе „Свободное время“ всё уже отмечено." && !a.querySelector(".snooze-time") && changed() === 1 && !read.length,
+        `отказ группы по правилу — ответом (слово «время» в названии не ведёт в поле времени), данные перечитаны: ${JSON.stringify({ said: said.map((x) => x.t), changed: changed() })}`);
+      // время не подошло — остаться в поле времени, без ответа и без перечитывания
+      a = await startG(OPT);
+      reply[`POST ${GP}`] = new Error("Это время уже прошло — выберите позже.");
+      btn(a, "Выбрать").onclick();
+      a.querySelector(".snooze-time").value = "22:55";
+      btn(a, "Ок").onclick();
+      await tick();
+      check(!said.length && /прошло/.test(errOf(a)) && changed() === 0, "группа: время не подошло — строкой в поле времени, не облачком");
+      // нет связи — ответом, данные не трогаем
+      a = await startG(OPT);
+      reply[`POST ${GP}`] = new Error("нет связи с сервером");
+      btn(a, "30 мин").onclick();
+      await tick();
+      check(said.length === 1 && changed() === 0, "группа: нет связи — сказано, данные не перечитываются");
+      // отказ уже на первом запросе (группу удалили в другом месте) — слова сервера и перечитать
+      await startG(new Error("Этой группы больше нет."));
+      check(said.length === 1 && said[0].t === "Этой группы больше нет." && changed() === 1 && !posts().length, `группы больше нет (GET): слова сервера, данные перечитаны: ${JSON.stringify(calls)}`);
+      await startG(new Error("нет связи с сервером"));
+      check(said.length === 1 && changed() === 0, "группа: нет связи на первом запросе — без перечитывания");
+    }
 
     // Старый сервер (нет /snooze) — прежний ответ «спрошу ещё раз».
     await start(new Error("нет такого адреса"));

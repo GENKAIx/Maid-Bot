@@ -126,7 +126,7 @@ function napRecapView(news, away) {
     rows.push(`<div class="b-recap"><span class="b-rwhat"><span>${what}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</span><button type="button" data-recap="${acts.length - 1}">${esc(btn)}</button></div>`);
   };
   const pora = news.filter((n) => /^⏰ Пора:/.test(n.text ?? ""));
-  const habits = news.filter((n) => (n.buttons ?? []).some((x) => /^habit:/.test(x.data ?? "")));
+  const habits = news.filter((n) => (n.buttons ?? []).some((x) => /^(?:habit|hgroup):/.test(x.data ?? ""))); // и письма групп привычек
   const stale = (n) => /^⏰ Через |^📅 Сегодня:/.test(n.text ?? ""); // напоминание «заранее» — его время уже прошло
   const letters = news.filter((n) => !pora.includes(n) && !habits.includes(n) && !stale(n));
   for (const n of pora.slice(-3)) {

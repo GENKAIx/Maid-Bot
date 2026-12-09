@@ -250,7 +250,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await store.driver.exec("ALTER TABLE users DROP COLUMN maid_hair; ALTER TABLE users DROP COLUMN maid_eyes;" +
       " ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at; ALTER TABLE habits DROP COLUMN group_id; ALTER TABLE habits DROP COLUMN group_pos; ALTER TABLE habits DROP COLUMN own_days; ALTER TABLE habits DROP COLUMN own_remind;");
     await store.kvSet("schema_version", "18");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -265,7 +265,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.deepEqual([u.address, u.city, u.wake, u.bed, u.ask], ["master", "", 7, "auto", ""]);
     await store.driver.exec("ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
-    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at;");
+    await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at; ALTER TABLE habits DROP COLUMN group_id; ALTER TABLE habits DROP COLUMN group_pos; ALTER TABLE habits DROP COLUMN own_days; ALTER TABLE habits DROP COLUMN own_remind;");
     await store.kvSet("schema_version", "19");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -676,7 +676,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
 for (const [kind, open] of Object.entries(BACKENDS)) {
   test(`${kind}: задача — kept_at (шаг 59) пишется, читается и снимается`, async () => {
     const { store, u } = await setup(open);
-    assert.equal(await store.kvGet("schema_version"), "59");
+    assert.equal(await store.kvGet("schema_version"), "60");
     const id = await store.addTask({ user_id: u.id, title: "Давняя", priority: "normal", category: "", due_date: null, notes: "", message_id: null });
     assert.equal((await store.task(id))!.kept_at ?? null, null);
     const at = "2026-12-08T11:20:00.000Z";
@@ -686,6 +686,60 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.equal((await store.task(id))!.status, "open", "«Оставить» задачу не закрывает");
     await store.updateTask(id, { kept_at: null });
     assert.equal((await store.task(id))!.kept_at ?? null, null);
+    await store.close();
+  });
+}
+
+// Журнал отмены (группы привычек, шаг 60): laterStatusAction — после сообщения статус строки меняла неотменённая правка (в её
+// журнале поле status); if_status — не status; отменённая и более ранняя правка не считаются.
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: laterStatusAction — только поздние неотменённые правки со статусом`, async () => {
+    const { store, u } = await setup(open);
+    const msg = async (n: number) => (await store.saveMessage({ userId: u.id, source: "panel", sourceId: `s${n}`, text: "x", dayKey: "2026-12-09", at: AT })).message.id;
+    const [m1, m2, m3] = [await msg(1), await msg(2), await msg(3)];
+    await store.logAction(u.id, m1, "edit", "habit_groups", 7, { if_status: "deleted", status: "active", members: null });
+    assert.equal(await store.laterStatusAction("habit_groups", 7, m1), false, "своя правка — не поздняя");
+    await store.logAction(u.id, m2, "edit", "habit_groups", 7, { if_status: "active", title: "Утро" });
+    assert.equal(await store.laterStatusAction("habit_groups", 7, m1), false, "if_status — не status");
+    await store.logAction(u.id, m3, "edit", "habit_groups", 8, { status: "deleted" });
+    assert.equal(await store.laterStatusAction("habit_groups", 7, m1), false, "другая строка");
+    await store.logAction(u.id, m3, "edit", "habit_groups", 7, { if_status: "active", status: "deleted", members: "[]" });
+    assert.equal(await store.laterStatusAction("habit_groups", 7, m1), true);
+    assert.equal(await store.laterStatusAction("habits", 7, m1), false, "другая таблица");
+    for (const a of await store.actionsOf(m3)) await store.markUndone(a.id);
+    assert.equal(await store.laterStatusAction("habit_groups", 7, m1), false, "отменённая правка не считается");
+    await store.close();
+  });
+}
+
+// Журнал отмены (отметки-следствия, каталог 08): laterMarkAction — после сообщения отметку этой привычки за этот день трогала
+// неотменённая правка, сверка по привычке и дню, не по номеру строки (снятая строка — по записи журнала); dayMark — строка дня.
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: laterMarkAction и dayMark — отметка дня по привычке и дню, не по номеру строки`, async () => {
+    const { store, u } = await setup(open);
+    const msg = async (n: number) => (await store.saveMessage({ userId: u.id, source: "panel", sourceId: `m${n}`, text: "x", dayKey: "2026-12-09", at: AT })).message.id;
+    const h = await store.addHabit({ user_id: u.id, title: "Вода", days: "1234567", times: "[]", start_date: "2026-12-01", end_date: null, message_id: null });
+    const h2 = await store.addHabit({ user_id: u.id, title: "Сок", days: "1234567", times: "[]", start_date: "2026-12-01", end_date: null, message_id: null });
+    const [m1, m2, m3] = [await msg(1), await msg(2), await msg(3)];
+    const day = "2026-12-08";
+    await store.markHabit(h, day, "done", m1);
+    const row = (await store.dayMark(h, day))!;
+    assert.equal(row.status, "done");
+    assert.equal(await store.dayMark(h, "2026-12-07"), undefined);
+    await store.logAction(u.id, m1, "mark", "habit_marks", row.id, null);
+    assert.equal(await store.laterMarkAction(h, day, m1), false, "своя правка — не поздняя");
+    // Позже: сняли (строки нет, журнал помнит её), поставили заново — новая строка.
+    await store.deleteMark(row.id);
+    await store.logAction(u.id, m2, "mark", "habit_marks", row.id, row);
+    assert.equal(await store.laterMarkAction(h, day, m1), true, "снятая строка — по записи журнала");
+    assert.equal(await store.laterMarkAction(h, "2026-12-07", m1), false, "другой день");
+    assert.equal(await store.laterMarkAction(h2, day, m1), false, "другая привычка");
+    for (const a of await store.actionsOf(m2)) await store.markUndone(a.id);
+    assert.equal(await store.laterMarkAction(h, day, m1), false, "отменённая правка не считается");
+    await store.markHabit(h, day, "skipped", m3);
+    await store.logAction(u.id, m3, "mark", "habit_marks", (await store.dayMark(h, day))!.id, null);
+    assert.equal(await store.laterMarkAction(h, day, m1), true, "новая строка дня");
+    assert.equal(await store.laterMarkAction(h, day, m3), false);
     await store.close();
   });
 }

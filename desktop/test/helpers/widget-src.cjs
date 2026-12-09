@@ -10,7 +10,7 @@ const fs = require("fs");
 const path = require("path");
 
 const RENDERER = path.join(__dirname, "..", "..", "renderer");
-const WIDGET_PARTS = ["state.js", "sound.js", "nap.js", "habitmark.js", "propose.js", "chat.js", "mic.js", "rowleave.js", "load.js", "notices.js", "failq.js", "bubbleview.js", "rowfx.js", "mini.js", "fold.js", "beside.js", "settings.js", "drag.js", "taskdrag.js", "bubble.js", "panel.js", "widget.js"];
+const WIDGET_PARTS = ["state.js", "habitgroup.js", "sound.js", "nap.js", "habitmark.js", "propose.js", "chat.js", "mic.js", "rowleave.js", "load.js", "notices.js", "failq.js", "bubbleview.js", "rowfx.js", "mini.js", "fold.js", "beside.js", "settings.js", "drag.js", "taskdrag.js", "bubble.js", "panel.js", "widget.js", "groupask.js"];
 
 /** Скрипты страницы renderer/<page> по порядку загрузки (свои файлы, без внешних адресов). */
 function widgetScripts(page = "widget.html") {

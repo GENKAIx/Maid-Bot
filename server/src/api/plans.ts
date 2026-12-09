@@ -7,6 +7,7 @@ import { diaryPlans } from "../diaryfate.ts";
 import { addDays, isTime } from "../time.ts";
 import { HttpError, readJson, parseBody, Day, norm } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
+import { trashGroup } from "./habitgroups.ts";
 
 // Планы и задачи: открытые задачи, корзина, поиск, новые и правка, превращения, копии, повтор.
 
@@ -22,9 +23,10 @@ export async function trashRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const habits = (await store.trashHabits(u.id, since)).map((h) => ({
       id: Number(h.id), title: h.title, start_date: h.start_date, end_date: h.end_date, finished_at: h.finished_at ?? null, deleted_at: h.deleted_at!,
     }));
+    // Группы привычек (шаг 60): вернуть — POST /api/habit-groups/:id {status:"active"}; habits — сколько привычек в ней было.
     return {
       days: TRASH_DAYS, tasks: await store.trashTasks(u.id, since), events: await store.trashEvents(u.id, since), notes: await store.trashNotes(u.id, since),
-      dates: await store.trashDates(u.id, since), habits,
+      dates: await store.trashDates(u.id, since), habits, habit_groups: (await store.trashHabitGroups(u.id, since)).map(trashGroup),
     };
   }
   // Поиск по задачам и планам (экран «Поиск»): все слова запроса — в названии, заметках или подробностях, без учёта регистра и «ё».
@@ -62,10 +64,11 @@ export async function trashRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const Ids = z.array(z.number().int().positive()).max(500);
     const b = parseBody(z.object({
       all: z.literal(true).optional(), tasks: Ids.optional(), events: Ids.optional(), notes: Ids.optional(), dates: Ids.optional(), habits: Ids.optional(),
+      habit_groups: Ids.optional(),
     }), await readJson(req));
-    if (!b.all && !b.tasks && !b.events && !b.notes && !b.dates && !b.habits) throw new HttpError(400, "нужно all, tasks, events, notes, dates или habits");
+    if (!b.all && !b.tasks && !b.events && !b.notes && !b.dates && !b.habits && !b.habit_groups) throw new HttpError(400, "нужно all, tasks, events, notes, dates, habits или habit_groups");
     const since = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString();
-    return store.purgeTrash(u.id, since, b.all ? undefined : { tasks: b.tasks ?? [], events: b.events ?? [], notes: b.notes ?? [], dates: b.dates ?? [], habits: b.habits ?? [] });
+    return store.purgeTrash(u.id, since, b.all ? undefined : { tasks: b.tasks ?? [], events: b.events ?? [], notes: b.notes ?? [], dates: b.dates ?? [], habits: b.habits ?? [], habit_groups: b.habit_groups ?? [] });
   }
   return NEXT;
 }

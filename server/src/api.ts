@@ -16,6 +16,7 @@ import { todayRoutes } from "./api/today.ts";
 import { diaryRoutes, diaryListRoutes } from "./api/diary.ts";
 import { accountRoutes } from "./api/account.ts";
 import { habitsRoutes } from "./api/habits.ts";
+import { habitGroupsRoutes } from "./api/habitgroups.ts";
 import { adminRoutes } from "./api/admin.ts";
 import { loginRoutes, logoutRoutes, sessionRoutes } from "./api/auth.ts";
 import { pushActRoutes, notifyRoutes } from "./api/notify.ts";
@@ -101,7 +102,7 @@ export function createApi(deps: ApiDeps) {
     r.today = dayKey(new Date(), u.tz);
     const out = await first(r, c, [
       accountRoutes, sessionRoutes, settingsRoutes, notifyRoutes, todayRoutes, profileRoutes, diaryRoutes, trashRoutes, tasksRoutes, notesRoutes,
-      datesRoutes, activityReadRoutes, plansRoutes, habitsRoutes, moneyRoutes, diaryListRoutes, inputRoutes, activityRoutes,
+      datesRoutes, activityReadRoutes, plansRoutes, habitsRoutes, habitGroupsRoutes, moneyRoutes, diaryListRoutes, inputRoutes, activityRoutes,
     ]);
     if (out !== NEXT) return out;
     throw new HttpError(404, "нет такого адреса");

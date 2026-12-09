@@ -45,6 +45,9 @@ export interface Lp { kind: LpKind; n: number; spot?: boolean; done?: boolean;
   /** Панель дел (kind "alarm"): ряды вкладки «Вчера» и номер раскрытого ряда. */
   al?: { rows: AlRow[]; focus: number | null } }
 
+/** Группа привычек в примере (сценарий hgroup): строка группы и её привычки. */
+export interface DemoGroup { t: string; color: number; at: string; open: boolean; rows: { t: string; done?: boolean }[] }
+
 export interface DemoState {
   /** Счётчик для ключей облачка, меню, курсора, искр. */
   seq: number;
@@ -54,6 +57,8 @@ export interface DemoState {
   now: boolean;
   plans: Plan[];
   habits: Habit[];
+  /** Группа привычек под списком привычек; null — групп нет (все сценарии, кроме hgroup). */
+  group: DemoGroup | null;
   tasks: Task[];
   pose: string;
   folded: boolean;
@@ -83,6 +88,7 @@ export function baseState(): DemoState {
     plans: [{ time: "11:30", title: "Врач", color: PLAN_COLORS[0] }, { time: "14:30", title: "Созвон", color: PLAN_COLORS[1] },
       { time: "16:00", title: "Забрать посылку", color: PLAN_COLORS[2] }, { time: "19:00", title: "Йога", color: PLAN_COLORS[3] }],
     habits: [{ t: "Чтение" }, { t: "Английский", done: true }],
+    group: null,
     tasks: [{ t: "Оплатить свет", due: "завтра" }, { t: "Записаться к стоматологу" }, { t: "Помыть окна", due: "пт" }],
     pose: "idle", folded: false, input: "", rec: false, bubble: null, inbox: 0, lp: null, menu: null,
     cur: null, click: null, hover: null, hit: null, pressed: null, burst: null, bump: null,
@@ -134,6 +140,8 @@ export function script(key: string | null): Script {
     return { steps, total: 0, start };
   }
   applyFx(start, r.pre, true);
+  // Группа привычек «Вечер»: одна строка по своему часу, одна привычка из трёх уже сделана.
+  if (r.sc === "hgroup") start.group = { t: "Вечер", color: 3, at: "21:30", open: false, rows: [{ t: "Растяжка", done: true }, { t: "Дневник" }, { t: "План на завтра" }] };
 
   let tm = 0;
   const at = (ms: number, fn: Fn) => { tm += ms; steps.push({ at: tm, fn }); };
@@ -289,6 +297,29 @@ export function script(key: string | null): Script {
     press("bub:act0", 1000);
     at(320, (d) => { d.bubble = null; d.hit = null; d.pose = "streak"; tick(d, "habit", "Чтение"); });
     xpLand(XP_HABIT);
+  } else if (sc === "hgroup") {
+    // Строка группы раскрывается щелчком; привычки отмечаются как обычно. Последняя отметка закрывает группу: кольцо становится
+    // галочкой, Рина говорит одну тихую строку (server/src/personas.ts groupDone) — отдельного уведомления нет.
+    const gtick = (d: DemoState, name: string) => {
+      const row = d.group?.rows.find((x) => x.t === name);
+      if (!row) return;
+      row.done = true;
+      const k = `gmem:${name}:mark`;
+      d.pressed = k;
+      d.burst = { k, n: ++d.seq };
+      d.bump = { which: "habits", n: ++d.seq };
+      xpGain(d, k, XP_HABIT);
+    };
+    const line: Omit<Bubble, "id" | "type"> = { text: "„Вечер“: 3 из 3, всё сделано.", close: true };
+    go("group:row", 700, 0.3);
+    hit((d) => { if (d.group) d.group.open = true; });
+    for (const name of ["Дневник", "План на завтра"]) {
+      go(`gmem:${name}:mark`, 900);
+      hit((d) => gtick(d, name));
+      xpLand(XP_HABIT);
+    }
+    at(500, (d) => { d.pose = "done"; say(d, line); });
+    hold(typeMs(line));
   } else if (sc === "hside") {
     go("habit:Чтение:t", 600, 0.2);
     hit((d) => lpOpen(d, "hside"));

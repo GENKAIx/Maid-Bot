@@ -4,6 +4,7 @@ import type { Store, User } from "./db.ts";
 import type { Emotion } from "./personas.ts";
 import { lessChoices, type LetterKind } from "./letters.ts";
 import { snoozeOptions, type Button } from "./scheduler.ts";
+import { groupOf } from "./groupletter.ts";
 import { copyKey } from "./settled.ts";
 import { switchOn } from "./switches.ts";
 
@@ -77,6 +78,17 @@ export class Push {
   buttons(u: Pick<User, "tz">, buttons: Button[] = [], now = new Date(), less: LetterKind | null = null): Button[] {
     const own = buttons.filter((b) => !b.url);
     if (!own.length || own.some((b) => b.data.startsWith("rate:"))) return less ? lessChoices(less) : [];
+    // Письмо группы привычек (groupletter.ts): в уведомление идут только «Всё сделано» и отложить — «⏰ Через 30 мин» (шаг s30
+    // группы; под полночь — s15 или без неё). Кнопки отдельных привычек — нет: их может быть до 12, а в уведомлении три места;
+    // отметить часть — открыв «Сегодня».
+    const grp = groupOf(own);
+    if (grp) {
+      const step = snoozeOptions(u, grp.day, now).steps.filter((x) => x <= SNOOZE_MIN).at(-1);
+      return [
+        ...own.filter((b) => b.data === `hgroup:${grp.gid}:${grp.day}:all`),
+        ...(step && own.some((b) => b.data.endsWith(":later")) ? [{ text: `⏰ Через ${step} мин`, data: `hgroup:${grp.gid}:${grp.day}:s${step}` }] : []),
+      ];
+    }
     if (!own.some((b) => b.data.startsWith("habit:"))) return [...own, { text: `⏰ Через ${SNOOZE_MIN} мин`, data: "snooze" }];
     return own.flatMap((b) => {
       const later = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):later$/.exec(b.data);
@@ -111,7 +123,8 @@ export class Push {
     let sent = 0;
     for (const s of subs) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: JSON.parse(s.keys_json) }, payload, { TTL: 6 * 3600, urgency: "high" });
+        // Письмо группы привычек — обычной срочности (решение 30: привычка не будит телефон), остальное — как было.
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: JSON.parse(s.keys_json) }, payload, { TTL: 6 * 3600, urgency: groupOf(buttons) ? "normal" : "high" });
         await this.store.touchPushSub(s.endpoint);
         sent++;
       } catch (e) {

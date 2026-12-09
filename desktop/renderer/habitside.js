@@ -121,7 +121,9 @@ function hsHush(id, day) {
     hideBubble();
   }
   const re = new RegExp(`^habit:${id}:${day}:`);
-  for (const n of inbox.filter((x) => x.buttons?.some((k) => re.test(k.data ?? "")))) inboxRead(n.id);
+  // Письмо группы привычек не трогаем: оно отвечено по правилу группы, а не по одной отметке (ящик уберёт его сам, ibSettled).
+  const grp = (x) => x.buttons?.some((k) => /^hgroup:/.test(k.data ?? ""));
+  for (const n of inbox.filter((x) => !grp(x) && x.buttons?.some((k) => re.test(k.data ?? "")))) inboxRead(n.id);
 }
 /** Отказ сервера «уже поменяли в другом месте» и подобные (409): не ошибка связи — перечитать и показать, как сейчас. */
 const hsStale = (e) => e?.status === 409 || /в другом месте|Нечего отменять|больше нет|уже заверш|ещё не началась/.test(errText(e));
@@ -231,9 +233,37 @@ async function hsSave(p, body, box, done) {
 function hsMoveStart(st, k, v) {
   return k === "start" && st.cycle && st.from && st.from === st.start ? { start: v, from: v } : { [k]: v };
 }
+/** Привычка в группе (habitgroup.js): чьи у неё дни и напоминания — { g, days, remind } (true — свои, false — как у группы);
+ *  не в группе — null. Флаги — из панели (own_days, own_remind), а пока сервер их там не отдаёт — из GET /api/habits. */
+async function hsOwnOf(hb) {
+  const g = hgOfHabit(hb.id);
+  if (!g) return null;
+  let src = hb;
+  if (src.own_days === undefined || src.own_remind === undefined) {
+    try {
+      const r = await maid.api("GET", "/api/habits");
+      src = (Array.isArray(r) ? r : r?.habits ?? []).find((x) => x.id === hb.id) ?? null;
+    } catch { src = null; }
+  }
+  if (!src || src.own_days === undefined || src.own_remind === undefined) return null;
+  return { g, days: Boolean(Number(src.own_days)), remind: Boolean(Number(src.own_remind)) };
+}
+/** Ряд «Как у группы · Свои» в окошках привычки из группы; own не известно (не в группе, флаги не пришли) — пусто. */
+function hsOwnRow(st, what) {
+  if (typeof st.own !== "boolean") return "";
+  return `<div class="rp-row"><span>${what}</span><span class="rp-seg"><button type="button" data-own="0"${st.own ? "" : ` class="on"`}>Как у группы</button><button type="button" data-own="1"${st.own ? ` class="on"` : ""}>Свои</button></span></div>`;
+}
 const hsIsTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
-/** Что послать из «Напоминаний»: только изменённое; { error } — что не так. st: { on, times }. */
+/** Что послать из «Напоминаний»: только изменённое; { error } — что не так. st: { on, times } и у привычки из группы
+ *  own (выбрано: true — свои, false — как у группы), ownWas (как было). «Как у группы» — только флаг own_remind: false
+ *  (сервер не примет его вместе с times / quiet); «Свои» после «как у группы» — флаг и свои значения целиком. */
 function hsRemindBody(hb, st) {
+  if (st.own === false) return { body: st.ownWas === false ? {} : { own_remind: false }, text: "как у группы" };
+  if (st.own === true && st.ownWas === false) {
+    const ts = [...new Set(st.times.filter(Boolean))].sort();
+    if (st.on && ts.some((t) => !hsIsTime(t))) return { error: "Время — ЧЧ:ММ" };
+    return { body: { own_remind: true, quiet: !st.on, ...(st.on ? { times: ts } : {}) }, text: !st.on ? "выключены" : ts.length ? ts.join(", ") : `общее время, ${hb.ask}` };
+  }
   const times = [...new Set(st.times.filter(Boolean))].sort();
   if (st.on && times.some((t) => !hsIsTime(t))) return { error: "Время — ЧЧ:ММ" };
   const body = {};
@@ -247,12 +277,21 @@ function hsRemindBody(hb, st) {
 function hsDaysBody(hb, st) {
   if (!/^\d{4}-\d\d-\d\d$/.test(st.start)) return { error: "С какого дня начать?" };
   if (st.end && st.end < st.start) return { error: "Срок раньше начала" };
-  if (!st.cycle && !/^[1-7]+$/.test(st.days)) return { error: "Выберите хотя бы один день" };
-  if (st.cycle && st.from && !/^\d{4}-\d\d-\d\d$/.test(st.from)) return { error: "С какого дня считать цикл?" };
+  if (st.own !== false && !st.cycle && !/^[1-7]+$/.test(st.days)) return { error: "Выберите хотя бы один день" };
+  if (st.own !== false && st.cycle && st.from && !/^\d{4}-\d\d-\d\d$/.test(st.from)) return { error: "С какого дня считать цикл?" };
   const every = st.cycle ? st.every : 1;
   const from = st.cycle && st.from ? st.from : null;
   const body = {};
-  if (every !== hb.every || (every === 1 && st.days !== hb.days) || (from && from !== hb.every_from)) {
+  // Привычка из группы: «Как у группы» — только флаг own_days: false (сервер не примет его вместе с days / every), начало и
+  // срок — свои в любом случае; «Свои» после «как у группы» — флаг и расписание целиком.
+  if (st.own === false) {
+    if (st.ownWas !== false) body.own_days = false;
+    if (st.start !== hb.start_date) body.start_date = st.start;
+    if ((st.end || null) !== hb.end_date) body.end_date = st.end || null;
+    return { body, text: "дни как у группы" };
+  }
+  if (st.own === true && st.ownWas === false) Object.assign(body, { own_days: true, every, ...(every === 1 ? { days: st.days } : {}), ...(from ? { every_from: from } : {}) });
+  else if (every !== hb.every || (every === 1 && st.days !== hb.days) || (from && from !== hb.every_from)) {
     Object.assign(body, { every, ...(every === 1 ? { days: st.days } : {}), ...(from ? { every_from: from } : {}) });
   }
   if (st.start !== hb.start_date) body.start_date = st.start;
@@ -270,15 +309,18 @@ function hsRemind(p, row) {
   const draw = () => {
     const times = st.times.map((t, i) => `<div class="rp-row"><span>${i ? "" : "Время"}</span><span class="tm-endin"><input type="time" data-t="${i}" value="${esc(t)}" aria-label="Время ${i + 1}"><button type="button" class="rp-x" data-del="${i}" title="Убрать время">✕</button></span></div>`).join("");
     box.innerHTML = `<div class="rp-top"><b>Напоминания</b><span class="rp-name">${esc(p.title)}</span><button type="button" class="rp-x" data-x title="Закрыть">✕</button></div>
-      <div class="rp-row"><span>Напоминать</span><span class="rp-seg"><button type="button" data-on="1"${st.on ? ` class="on"` : ""}>Да</button><button type="button" data-on="0"${st.on ? "" : ` class="on"`}>Нет</button></span></div>
-      ${st.on ? times : ""}
-      <div class="hs-hint">${st.on ? (st.times.length ? "" : `Своего времени нет — общее из настроек, ${esc(hb.ask)}.`) : "Без напоминаний и вечерних вопросов."}</div>
+      ${hsOwnRow(st, "Чьи")}
+      ${st.own === false ? "" : `<div class="rp-row"><span>Напоминать</span><span class="rp-seg"><button type="button" data-on="1"${st.on ? ` class="on"` : ""}>Да</button><button type="button" data-on="0"${st.on ? "" : ` class="on"`}>Нет</button></span></div>`}
+      ${st.own !== false && st.on ? times : ""}
+      <div class="hs-hint">${st.own === false ? `Напоминает группа «${esc(st.g?.title ?? "")}» — вместе со всеми её привычками.` : st.on ? (st.times.length ? "" : `Своего времени нет — общее из настроек, ${esc(hb.ask)}.`) : "Без напоминаний и вечерних вопросов."}</div>
       <div class="tm-err"></div>
-      <div class="tm-act">${st.on && st.times.length < 4 ? `<button type="button" class="tm-more" data-add>+ Время</button>` : "<span></span>"}<button type="button" class="tm-save" data-save>Сохранить</button></div>`;
+      <div class="tm-act">${st.own !== false && st.on && st.times.length < 4 ? `<button type="button" class="tm-more" data-add>+ Время</button>` : "<span></span>"}<button type="button" class="tm-save" data-save>Сохранить</button></div>`;
     keepIn(box);
   };
   draw();
   hsPop(box, row);
+  // Привычка из группы — ряд «Как у группы · Свои» (флаги приходят следом; окошко за это время могли закрыть).
+  hsOwnOf(hb).then((o) => { if (o && planMenu === box) { Object.assign(st, { own: o.remind, ownWas: o.remind, g: o.g }); draw(); } });
   const save = () => {
     const r = hsRemindBody(hb, st);
     if (r.error) return void (box.querySelector(".tm-err").textContent = r.error);
@@ -295,6 +337,7 @@ function hsRemind(p, row) {
     const d = b.dataset;
     if ("x" in d) return closePlanMenu();
     if ("save" in d) return save();
+    if (d.own) st.own = d.own === "1";
     if (d.on) st.on = d.on === "1";
     if ("add" in d) st.times.push(st.times.length ? "" : hb.ask);
     if (d.del !== undefined) st.times.splice(Number(d.del), 1);
@@ -317,8 +360,9 @@ function hsDays(p, row) {
   const draw = () => {
     const days = LP_WEEK.map((n, i) => `<button type="button" data-day="${i + 1}"${st.days.includes(String(i + 1)) ? ` class="on"` : ""}>${n.toLowerCase()}</button>`).join("");
     box.innerHTML = `<div class="rp-top"><b>Дни и срок</b><span class="rp-name">${esc(p.title)}</span><button type="button" class="rp-x" data-x title="Закрыть">✕</button></div>
-      <div class="rp-row"><span>Как часто</span><span class="rp-seg"><button type="button" data-mode="week"${st.cycle ? "" : ` class="on"`}>Дни недели</button><button type="button" data-mode="cycle"${st.cycle ? ` class="on"` : ""}>Цикл</button></span></div>
-      ${st.cycle
+      ${hsOwnRow(st, "Чьи дни")}
+      ${st.own === false ? `<div class="hs-hint">Дни — как у группы «${esc(st.g?.title ?? "")}».</div>` : `<div class="rp-row"><span>Как часто</span><span class="rp-seg"><button type="button" data-mode="week"${st.cycle ? "" : ` class="on"`}>Дни недели</button><button type="button" data-mode="cycle"${st.cycle ? ` class="on"` : ""}>Цикл</button></span></div>`}
+      ${st.own === false ? "" : st.cycle
         ? `<div class="rp-row"><span>Каждые</span><span class="rp-step"><button type="button" data-every="-1">−</button><b>${st.every}</b><button type="button" data-every="1">+</button> ${esc(lpEveryText(st.every))}</span></div>
           <label class="rp-row"><span>Считать от</span><span><input type="date" data-in="from" value="${esc(st.from || defFrom())}" aria-label="С какого дня считать цикл"></span></label>
           <div class="hs-hint">Можно в прошлом — дни до него идут тем же циклом.</div>`
@@ -333,6 +377,7 @@ function hsDays(p, row) {
   };
   draw();
   hsPop(box, row);
+  hsOwnOf(hb).then((o) => { if (o && planMenu === box) { Object.assign(st, { own: o.days, ownWas: o.days, g: o.g }); draw(); } });
   const save = () => {
     const r = hsDaysBody(hb, st);
     if (r.error) return void (box.querySelector(".tm-err").textContent = r.error);
@@ -352,6 +397,7 @@ function hsDays(p, row) {
     const d = b.dataset;
     if ("x" in d) return closePlanMenu();
     if ("save" in d) return save();
+    if (d.own) st.own = d.own === "1";
     if (d.mode) st.cycle = d.mode === "cycle";
     if (d.every) st.every = Math.max(2, Math.min(30, st.every + Number(d.every)));
     if (d.day) {

@@ -1,4 +1,4 @@
-import { stampsOf, type HabitRow, type MarkRow, type Store, type User } from "./db.ts";
+import { markFor, stampsOf, type HabitOwn, type HabitRow, type MarkRow, type Store, type User } from "./db.ts";
 import { esc, plural } from "./format.ts";
 import { addDays, dayKey, daysBetween, timeOf, weekdayOf } from "./time.ts";
 
@@ -10,8 +10,14 @@ export const isoWeekday = (day: string) => weekdayOf(day) || 7;
 /** Цикл (шаг 50): раз в сколько дней от начала; 1 — по дням недели. 2..30. */
 export const everyOf = (h: Pick<HabitRow, "every">) => Math.min(30, Math.max(1, Math.round(Number(h.every ?? 1)) || 1));
 
+/** День попадает в паузу привычки (шаг 60: пауза её группы, HabitRow.pauses) — такой день не по расписанию. */
+export const pausedOn = (h: Pick<HabitRow, "pauses">, day: string) => Boolean(h.pauses?.some(([from, to]) => day >= from && (to == null || day <= to)));
+
+/** «Сегодня день привычки» — единственное определение: идёт, в сроке, не на паузе, и день её (дни недели или цикл — действующие:
+ *  у привычки «как у группы» Store уже подставил дни группы). */
 export function dueOn(h: HabitRow, day: string): boolean {
   if (h.status !== "active" || day < h.start_date || (h.end_date && day > h.end_date)) return false;
+  if (pausedOn(h, day)) return false;
   const every = everyOf(h);
   // Цикл считается от дня начала (или от дня, когда его поставили): «через день» с 3 декабря — 3, 5, 7 …;
   // дни до every_from считаются тем же циклом назад.
@@ -144,14 +150,44 @@ export function seenOf(m: MarkRow | undefined, need: number): { status: "done" |
 /** Сменили расписание (дни, цикл, «считать от», даты) — минусы, которые планировщик поставил в полночь (isAutoMinus) по старому
  *  расписанию на прошлые дни, которые теперь не её, уходят: за такой день и спрашивать было не о чем (решение 79, 07.12.2026).
  *  Свои отметки и пропуски человека (с сообщением) остаются; минусов на днях, ставших её, не дописываем. Возвращает снятые строки —
- *  их пишут в журнал отмены (restoreMark вернёт). */
+ *  их пишут в журнал отмены (depMarks). */
 export async function dropStrayMinuses(store: Store, habitId: number, today: string): Promise<MarkRow[]> {
   const h = await store.habit(habitId);
-  if (!h || h.status !== "active") return [];
+  if (!h) return [];
   const gone = (await store.marksOf(h.user_id, "0000-01-01", addDays(today, -1)))
-    .filter((m) => m.habit_id === h.id && isAutoMinus(m) && !dueOn(h, m.day_key));
+    .filter((m) => m.habit_id === h.id && strayMinus(h, m));
   for (const m of gone) await store.deleteMark(m.id);
   return gone;
+}
+/** Минус полуночи на дне, который по действующему расписанию привычки не её, — одно правило для dropStrayMinuses и отмены
+ *  (fitMark). Статус не в счёт: у привычки в корзине расписание то же — сменили его, пока она там, и минусы на чужих днях не
+ *  всплывут, когда её вернут. */
+export const strayMinus = (h: HabitRow, m: Pick<MarkRow, "status" | "message_id" | "day_key">) =>
+  isAutoMinus(m) && !dueOn({ ...h, status: "active" }, m.day_key);
+
+/** Какой отметка дня m может быть при том, что действует у привычки h сейчас: минус полуночи на дне, который не её, — строки нет
+ *  (null, как dropStrayMinuses); статус — под действующий ×N, как пересчитал бы Store.updateHabit (db.ts markFor). Ничего не
+ *  мешает — m как есть. Отмена (Pipeline.undo) приводит так отметку-следствие, которую возвращает. */
+export function fitMark(h: HabitRow, m: MarkRow, today: string): MarkRow | null {
+  if (strayMinus(h, m)) return null;
+  const status = markFor(m, perDayOf(h), today);
+  return status === m.status ? m : { ...m, status };
+}
+/** Отметка дня одной строкой для сверки «та же или нет» (Pipeline.undo): статус, время, сообщение, количество, времена отметок.
+ *  Номер строки не в счёт: снятую и поставленную заново (в Postgres — с новым номером) сравнивает содержимое. Нет строки — "". */
+export const markKey = (m: MarkRow | null | undefined) =>
+  m ? JSON.stringify([m.status, String(m.at ?? ""), m.message_id == null ? null : Number(m.message_id), m.amount == null ? null : Number(m.amount), m.unit ?? "", stampsOf(m)]) : "";
+
+/** Отметки, которые правка поменяла не сама, а следствием строки-владельца (пересчёт под ×N, минусы полуночи после смены
+ *  расписания или дней группы), — для журнала отмены: строка до правки, dep — чья (привычка или группа этого же сообщения),
+ *  if_after — какой правка оставила строку дня (null — сняла). Вызывать сразу после правки. Старая «Отменить» возвращает такую
+ *  отметку, только если строка дня сейчас ровно if_after и позже её никто не трогал (Store.laterMarkAction), — и приводит её к
+ *  тому, что действует после отката владельца (fitMark); Pipeline.undo, каталог 08. */
+export type MarkDep = { tbl: "habits" | "habit_groups"; id: number };
+export async function depMarks(store: Store, rows: MarkRow[], tbl: MarkDep["tbl"], id: number): Promise<(MarkRow & { dep: MarkDep; if_after: MarkRow | null })[]> {
+  const out = [];
+  for (const m of rows) out.push({ ...m, dep: { tbl, id }, if_after: (await store.dayMark(m.habit_id, m.day_key)) ?? null });
+  return out;
 }
 
 /** Когда отметили, в поясе человека (26.11.2026): at_time — «ЧЧ:ММ»; at_day — день отметки, только если он не день клетки
@@ -171,14 +207,35 @@ export function habitFinished(h: Pick<HabitRow, "status" | "end_date" | "finishe
   return h.status === "active" && (Boolean(h.finished_at) || (h.end_date != null && h.end_date < today));
 }
 
-/** Как было — для журнала отмены: «Отменить» возвращает всё (статус, название, срок, «закончена», время напоминаний).
+/** Как было — для журнала отмены: «Отменить» возвращает статус, название, срок, «закончена», ×N, дни и время — каждое поле (пару),
+ *  только если его с тех пор не меняли: пометки if_own и if_after о строке после правки дописывает вызывающий (habitgroups.ts
+ *  afterNow — после updateHabit).
  *  if_status — статус, который оставила правка (left; по умолчанию прежний): удалили или вернули привычку где-то ещё — отмена
- *  статус не трогает (Pipeline.undo), старая «Отменить» не воскрешает удалённую. */
-export const habitBefore = (h: HabitRow, left: string = h.status) => ({
-  if_status: left, status: h.status, title: h.title, end_date: h.end_date, finished_at: h.finished_at ?? null, quiet: h.quiet ?? 0, times: h.times,
-  per_day: perDayOf(h),
-  days: h.days, every: everyOf(h), every_from: h.every_from ?? null, start_date: h.start_date,
-});
+ *  статус не трогает (Pipeline.undo), старая «Отменить» не воскрешает удалённую.
+ *  if_group — группа, в которой правка оставляет привычку (обычная правка группу не меняет — та же, что была; null — без группы;
+ *  привычку с тех пор положили, вынули или перенесли где-то ещё — отмена не трогает группу с местом и правилами; свои дни и
+ *  время возвращает, только если они и тогда, и сейчас действуют как свои и их не меняли (Pipeline.undo). Это журнал правки самой привычки. Правки состава (joinGroup,
+ *  leaveGroup, deleteGroup, restoreGroup) пишут не его, а habitgroups.ts memberBefore — только членство: их отмена название,
+ *  срок, статус и завершение не трогает. */
+export const habitBefore = (h: HabitRow, left: string = h.status) => {
+  // Свои значения, как в базе (шаг 60): у привычки «как у группы» в h лежат значения группы — в журнал они не идут, иначе
+  // «Отменить» записало бы их привычке. Группа, место и оба правила — тоже в журнале: отмена возвращает состав.
+  const own = ownOf(h);
+  return {
+    if_status: left, if_group: h.group_id ?? null, status: h.status, title: h.title, end_date: h.end_date, finished_at: h.finished_at ?? null, quiet: own.quiet, times: own.times,
+    per_day: perDayOf(h),
+    days: own.days, every: everyOf(own), every_from: own.every_from, start_date: h.start_date,
+    group_id: h.group_id ?? null, group_pos: h.group_pos ?? null, own_days: Number(h.own_days ?? 1), own_remind: Number(h.own_remind ?? 1),
+  };
+};
+/** Свои значения расписания и напоминаний привычки, как в базе (HabitRow.own; у строки не из Store — её же поля). */
+export const ownOf = (h: HabitRow): HabitOwn =>
+  h.own ?? { days: h.days, every: Number(h.every ?? 1), every_from: h.every_from ?? null, times: h.times, quiet: Number(h.quiet ?? 0) };
+/** Строка привычки как в базе — без значений группы и без дописанного Store (own, pauses, in_letter): для копии данных. */
+export function rawHabit(h: HabitRow): HabitRow {
+  const { own, pauses: _p, in_letter: _l, ...row } = h;
+  return own ? { ...row, days: own.days, every: own.every, every_from: own.every_from, times: own.times, quiet: own.quiet } : row;
+}
 
 /** Закончить вручную (сайт, виджет, чат — одна логика): конец — сегодня, если сегодня уже отмечена, иначе вчера; не раньше начала
  *  и не позже прежнего конца. Уже завершённая или удалённая — null (ничего не менять: повтор не продлевает прошедший срок). */

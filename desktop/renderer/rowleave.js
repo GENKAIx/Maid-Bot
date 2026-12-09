@@ -133,7 +133,7 @@ function scrollEdges() {
     const below = b.scrollTop + b.clientHeight < b.scrollHeight - 2;
     b.classList.toggle("more-above", b.scrollTop > 2);
     b.classList.toggle("more-below", below);
-    const n = below && b.offsetParent ? hiddenBelow(b, id === "#next" ? ".nx[data-id]" : ".list > li:not(.did, .more-tasks, .undo-row, .bin-out, .leaving)") : null;
+    const n = below && b.offsetParent ? hiddenBelow(b, id === "#next" ? ".nx[data-id]" : ".list > li:not(.did, .more-tasks, .undo-row, .bin-out, .leaving, .grow, .glater)") : null;
     const text = n ? moreHintText(id, n.habits, n.tasks) : "";
     hint.classList.toggle("hidden", !text);
     if (!text) continue;

@@ -92,7 +92,7 @@ test("API дат: добавить, поправить, удалить в кор
     await store.setDateStatus(ivan.id, "deleted");
     assert.equal((await call("GET", "/api/trash")).body.dates.length, 2);
     // Удалить навсегда.
-    assert.deepEqual((await call("POST", "/api/trash/purge", { dates: [ivan.id, alien] })).body, { tasks: 0, events: 0, notes: 0, dates: 1, habits: 0 });
+    assert.deepEqual((await call("POST", "/api/trash/purge", { dates: [ivan.id, alien] })).body, { tasks: 0, events: 0, notes: 0, dates: 1, habits: 0, habit_groups: 0 });
     assert.deepEqual((await call("GET", "/api/trash")).body.dates.map((d: any) => d.title), ["Високосный"]);
     assert.equal((await call("POST", `/api/dates/${ivan.id}`, { status: "active" })).status, 404);
 

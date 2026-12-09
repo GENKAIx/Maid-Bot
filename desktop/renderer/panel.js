@@ -1,7 +1,8 @@
 // Панель виджета — список дня (К-03, вынесено из widget.js как есть): лента «Дальше» (ближайший план, «горение» плана —
 // planHeat, quench, ackStarted; значок праздников — holChip, drawHolChip; дела дня без времени — dayLoose, daySep;
 // пропущенный план — missedPlan), галочка задачи дня (doneDayTask), сворачивание «Привычек» и «Задач» (folded, toggleFold),
-// фокус кнопок списка при пересборке (focusKeyIn, focusKeyBack) и сама перерисовка панели render. Грузится перед widget.js.
+// фокус кнопок списка при пересборке (focusKeyIn, focusKeyBack) и сама перерисовка панели render (строки групп привычек —
+// groupItem, memItem, groupLaterItem; правила — habitgroup.js). Грузится перед widget.js.
 
 // --- панель ---
 // Минут до начала плана — с его датой: в списке ближайших планов есть и планы следующего дня.
@@ -171,7 +172,7 @@ const foldBtn = (key, text) => `<button type="button" class="fold-t" data-fold-b
 // Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
 // в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
 // вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
-const FOCUS_KEYS = ["data-habit", "data-done", "data-reopen", "data-plan", "data-fold-btn", "data-undo", "data-ub"];
+const FOCUS_KEYS = ["data-habit", "data-done", "data-reopen", "data-plan", "data-fold-btn", "data-undo", "data-group", "data-ub"];
 const FOCUS_KBD_MS = 8000;
 let bodyFocus = null; // последняя кнопка списка в фокусе: { sel, at }
 let kbdAt = 0;
@@ -200,6 +201,15 @@ function toggleFold(key) {
   folded[key] = !folded[key];
   try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
   render();
+}
+/** Щелчок по строке группы привычек (groupask.js): свернуть или раскрыть её привычки; окно помнит (тот же «maid.folded», ключ
+ *  g<id>; правило — habitgroup.js hgToggle). «Всегда раскрыта» и неизвестная группа — ничего. */
+function toggleGroupFold(id) {
+  const g = hgOf(id);
+  if (!g || !hgToggle(g, folded)) return false;
+  try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
+  render();
+  return true;
 }
 
 function render() {
@@ -353,6 +363,33 @@ function render() {
     const lbl = h.status ? `Снять отметку: ${h.title}` : habitNeed(h) > 1 ? `Сделано: ${h.title}, ${habitCount(h)} из ${habitNeed(h)}` : `Сделано: ${h.title}`;
     return `<li class="habit${h.status ? " did" : ""}${i < 0 ? flameRowClass(h) : ""}${fresh}">${tickBtn(`mark ${habitMarkClass(h)}`, `data-habit="${h.id}"`, lbl, habitMarkHtml(h), tip)}${habitTmHtml(h)}${name}${i < 0 ? flameTagHtml(h) : ""}</li>`;
   };
+  // Группы привычек (habitgroup.js): группа «в расписании» — одной строкой li.grow по своему часу: кольцо долями в цвете группы
+  // (засчитана — галочка), час (решение 58: прошёл — бледнеет, за 30 мин — акцентом), название, «2/4», при пороге «достаточно N»,
+  // серия группы и шеврон. Щелчок сворачивает и раскрывает (groupask.js → toggleGroupFold); «Всегда раскрыта» — без шеврона
+  // и не кнопка. Кружка «отметить всю группу» в строке нет. Привычки группы — обычные строки dayItem с полосой её цвета (mem).
+  const groupItem = (g, open) => {
+    const fixed = g.show === "open";
+    const st = g.over ? "" : habitTimeState(g.at);
+    const tm = g.at ? `<b class="h-tm${st ? ` ${st}` : ""}">${esc(g.at)}</b>` : "";
+    const need = !g.closed && g.need_today < g.total ? `<span class="g-need">достаточно ${g.need_today}</span>` : "";
+    const fire = g.streak >= 2 ? ` <span class="flame a${hpAge(g.streak)}" title="Серия группы: ${g.streak} ${hpDays(g.streak)} подряд"><em>🔥</em><b>${g.streak}</b></span>` : "";
+    const tip = `${g.title}: сделано ${g.done} из ${g.total}${need ? `, достаточно ${g.need_today}` : ""}`;
+    return `<li class="grow${g.over ? " over" : ""}${open ? " open" : ""}${fixed ? " fixed" : ""}${hgColorClass(g)}" data-group="${g.id}"`
+      + `${fixed ? "" : ` role="button" tabindex="0" aria-expanded="${open ? "true" : "false"}"`} aria-label="${esc(`Группа ${tip}`)}">`
+      + `<span class="mark gring ${g.closed ? "done" : "multi"}" title="Сделано ${g.done} из ${g.total}">${g.closed ? HABIT_TICK : habitRing(Math.min(g.done, g.total), Math.max(1, g.total))}</span>`
+      + `${tm}<span class="t"><b>${esc(g.title)}</b></span><span class="gmeta"><span class="habit-n">${g.done}/${g.total}</span>${need}${fire}</span>`
+      + `${fixed ? "" : `<span class="chev" aria-hidden="true">▾</span>`}</li>`;
+  };
+  const memItem = (h, g) => dayItem(h).replace(/^<li class="/, `<li class="mem${hgColorClass(g)} `);
+  // Группа «не сегодня» или на паузе — одна бледная строка внизу вместо строк её привычек: «Зал · 3 привычки», справа «завтра» /
+  // «ср» / «пауза до 20 дек». В счёт «Привычки N/M» не входит, не нажимается; правый щелчок — «Изменить…».
+  const groupLaterItem = (g) => {
+    const k = g.members.length;
+    const when = hgLaterWhen(g, data.day, WD_SHORT, LP_MON_SHORT);
+    return `<li class="glater${hgColorClass(g)}" data-glater="${g.id}" title="${g.paused ? "Группа на паузе" : "Сегодня не её день"}"><span class="mark off"></span>`
+      + `<span class="t"><b>${esc(g.title)}</b><span class="g-sub"> · ${k} ${plural(k, "привычка", "привычки", "привычек")}</span></span>`
+      + `${when ? `<span class="due">${esc(when)}</span>` : ""}</li>`;
+  };
   const allTasks = taskRows();
   const later = allTasks.filter(asleep).sort((a, b) => a.due_date.localeCompare(b.due_date));
   const awake = allTasks.filter((t) => !asleep(t));
@@ -379,7 +416,18 @@ function render() {
   const todo = daily.filter((h) => !h.status).sort(habitTimeOrder); // решение 58: со временем — по часу сверху
   const hiding = cfg.doneTasks === "hide";
   // Привычки и курсы — своим списком под заголовком «Привычки · отмечено/всего» сразу под планами (отмеченные — бледным внизу или не видны, cfg.doneHabits); задачи — ниже, под «Задачи».
-  const habitItems = [
+  // С группами (habit_groups с сервера) порядок строк — hgLayout: привычки без группы и строки групп по часу, под раскрытой
+  // группой — её привычки; внизу бледные строки: привычки не своего дня (без тех, чья группа сегодня не в расписании) и
+  // такие группы. Счёт «Привычки N/M» — поштучный, как был: по всем привычкам дня, и в свёрнутых группах тоже.
+  const groups = sec.habits ? hgList() : [];
+  if (groups.length && hgFoldTidy(folded)) { try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {} }
+  const laterHid = groups.length ? hgLaterHidden() : null;
+  const habitItems = groups.length ? [
+    ...hgLayout(daily, groups, { hideDone: cfg.doneHabits === "hide", fold: folded, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0 })
+      .map((x) => (x.k === "g" ? groupItem(x.g, x.open) : x.k === "m" ? memItem(x.h, x.g) : dayItem(x.h))),
+    ...(data.habits_later ?? []).filter((h) => !laterHid.has(h.id)).map(habitLaterHtml),
+    ...hgLaterGroups().map(groupLaterItem),
+  ] : [
     ...todo.map(dayItem),
     // Отмеченные: только что отмеченная здесь — первой среди них, сразу под неотмеченными, чтобы строка сдвигалась как можно меньше.
     ...(cfg.doneHabits === "hide" ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
@@ -429,7 +477,9 @@ function render() {
     ? `<button type="button" class="ub-entry" data-ub="1" title="Разобрать давние задачи по одной" aria-label="Разобрать давние задачи: ${staleN}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5l-7.2 7.2"/><path d="M12.8 11.2l-6 2.3a2.5 2.5 0 00-1.5 1.6L4 19.8l4.7-1.3a2.5 2.5 0 001.6-1.5l2.3-6"/><path d="M7.3 16.7l2-2"/></svg>Разобрать · ${staleN}</button>`
     : "";
   const habitWas = habitRects();
-  const habitKey = (li) => li.querySelector("[data-habit]")?.dataset.habit ?? (li.dataset.later ? `l${li.dataset.later}` : undefined);
+  // Ключ строки: привычка — её номер, «не сегодня» — l<id>; строка группы — g<id>, бледная строка группы — gl<id> (не совпадают
+  // с номерами привычек: свёрнутая группа прячет свои строки без «призрака» — уходят только удалённые, habitsGone).
+  const habitKey = (li) => li.querySelector("[data-habit]")?.dataset.habit ?? (li.dataset.later ? `l${li.dataset.later}` : li.dataset.group ? `g${li.dataset.group}` : li.dataset.glater ? `gl${li.dataset.glater}` : undefined);
   const habitSnap = snapRows($("#body"), ".habit-list li", habitKey, "habits");
   const focusWas = focusKeyIn($("#body")); // фокус с клавиатуры — на ту же кнопку после пересборки (ревью Д-08)
   $("#body").innerHTML =
@@ -461,6 +511,7 @@ function render() {
   renderCourses();
   inboxTidy();
   askSettled();
+  hgBubbleSync(); // облачко письма группы привычек: остаток по свежим данным или закрыть (groupask.js, крючок из state.js)
   if (binTasks.size) flyTasksToBin();
   hpAfterRender(); // праздники привычек: дотянуть анимации огоньков и начать волну или салют (habitparty.js)
   requestAnimationFrame(fitPanel); // высота панели по содержимому (ревью Д-02)

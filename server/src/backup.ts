@@ -3,6 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { config } from "./config.ts";
 import { Store, type User } from "./db.ts";
+import { rawHabit } from "./habits.ts";
 import { dayKey, weekdayOf } from "./time.ts";
 
 // Резервная копия: все записи пользователя одним JSON. На сайте — «Скачать копию», из командной строки — npm run backup.
@@ -22,8 +23,12 @@ export async function exportJson(store: Store, userId: number) {
   const all = ["0000-01-01", "9999-12-31"] as const;
   const habits = await store.allHabits(userId);
   // Привычка в корзине (stopped) — удалённая, тоже не идёт (ревью 05.12.2026: раньше утекала в копию с отметками).
-  const kept = habits.filter((h) => live(h) && h.status !== "stopped");
+  // Строки — как в базе (rawHabit): свои дни и время, а не значения группы (шаг 60); правила «как у группы» — own_days, own_remind.
+  const kept = habits.filter((h) => live(h) && h.status !== "stopped").map(rawHabit);
   const liveHabits = new Set(kept.map((h) => Number(h.id)));
+  // Группы привычек: только живые (в корзине и стёртые — нет); состав на момент удаления (members) в копию не идёт.
+  const groups = (await store.allHabitGroups(userId)).filter((g) => g.status === "active").map(({ members: _m, ...g }) => g);
+  const liveGroups = new Set(groups.map((g) => Number(g.id)));
   return {
     format: "maid-backup-1",
     exported_at: new Date().toISOString(),
@@ -39,6 +44,10 @@ export async function exportJson(store: Store, userId: number) {
     habits: kept,
     // Отметки удалённых привычек — тоже нет.
     habit_marks: (await store.marksOf(userId, ...all)).filter((m) => liveHabits.has(Number(m.habit_id))),
+    habit_groups: groups,
+    // Паузы — живых привычек; итоги дней — живых групп.
+    habit_pauses: (await store.habitPauses(userId)).filter((p) => liveHabits.has(Number(p.habit_id))),
+    habit_group_days: (await store.groupDays(userId, ...all)).filter((d) => liveGroups.has(Number(d.group_id))),
     money: await store.moneyRange(userId, ...all),
     activity: await store.activityRange(userId, ...all),
   };

@@ -120,9 +120,71 @@ const DATASETS = {
     events: [],
     upcoming: [],
   }),
+  // Группы привычек (шаг 60 сервера): у привычки group_id и in_letter, в ответе — habit_groups. Здесь у группы только её
+  // настройки, расписание и состав; счёт дня (total, done, marked, need_today, closed, over, left) считает groupViews по
+  // привычкам дня при каждом ответе — как сервер. Набор: «Утро» — окно времени идёт сейчас (раскрыта сама), внутри ×3;
+  // «Вечер» — свёрнута, порог 2 из 3; «Зал» — сегодня не её день; «Чтение» — на паузе; «Дом» — всегда раскрыта, у одной
+  // привычки свои дни и время (in_letter: false). Рядом привычки без группы.
+  groups: (now) => {
+    const at = (min) => hm(new Date(Math.min(Math.max(now.getTime() + min * 60000, new Date(now).setHours(0, 0, 0, 0)), new Date(now).setHours(23, 59, 0, 0))));
+    return {
+      tasks: [{ id: 91, title: "Оплатить интернет", priority: "normal", due_date: dayKey(now) }],
+      habits: [
+        { id: 70, title: "Витамины", status: null, streak: 5, times: ["07:30"], group_id: null },
+        { id: 71, title: "Зарядка", status: null, streak: 4, group_id: 1, in_letter: true },
+        { id: 72, title: "Стакан воды", status: null, streak: 2, count: 1, need: 3, group_id: 1, in_letter: true },
+        { id: 73, title: "Заправить кровать", status: null, streak: 9, group_id: 1, in_letter: true },
+        { id: 74, title: "Контрастный душ", status: "done", streak: 3, at_time: "07:10", at_day: null, group_id: 1, in_letter: true },
+        { id: 75, title: "Дневник", status: null, streak: 1, group_id: 2, in_letter: true },
+        { id: 76, title: "Растяжка", status: null, streak: 0, group_id: 2, in_letter: true },
+        { id: 77, title: "Без экрана за час до сна", status: null, streak: 6, group_id: 2, in_letter: true },
+        { id: 83, title: "Полить цветы", status: null, streak: 2, group_id: 5, in_letter: true },
+        { id: 84, title: "Разобрать стол", status: null, streak: 0, times: ["19:00"], group_id: 5, in_letter: false },
+        { id: 85, title: "Английский", status: "done", streak: 21, at_time: "08:05", at_day: null, group_id: null },
+      ],
+      habits_later: [
+        { id: 78, title: "Присед", next: dayPlus(1, now) }, { id: 79, title: "Жим", next: dayPlus(1, now) }, { id: 80, title: "Планка", next: dayPlus(1, now) },
+        { id: 86, title: "Бассейн", next: dayPlus(2, now) },
+      ],
+      habit_groups: [
+        { id: 1, title: "Утро", color: 1, pos: 1, show: "row", remind: "together", time: at(-30), win_from: at(-60), win_to: at(60), late: null, days: "1234567", need: 0, streak_on: true, paused: false, paused_until: null, due: true, streak: 7, next: null, at: at(-30), members: [71, 72, 73, 74] },
+        { id: 2, title: "Вечер", color: 3, pos: 2, show: "row", remind: "together", time: "21:00", win_from: null, win_to: null, late: null, days: "1234567", need: 2, streak_on: true, paused: false, paused_until: null, due: true, streak: 3, next: null, at: "21:00", members: [75, 76, 77] },
+        { id: 3, title: "Зал", color: 5, pos: 3, show: "row", remind: "together", time: "18:00", win_from: null, win_to: null, late: null, days: "135", need: 0, streak_on: true, paused: false, paused_until: null, due: false, streak: 0, next: dayPlus(1, now), at: null, members: [78, 79, 80] },
+        { id: 4, title: "Чтение", color: 2, pos: 4, show: "row", remind: "each", time: null, win_from: null, win_to: null, late: null, days: "1234567", need: 0, streak_on: false, paused: true, paused_until: dayPlus(11, now), due: false, streak: 0, next: null, at: null, members: [81, 82] },
+        { id: 5, title: "Дом", color: 0, pos: 5, show: "open", remind: "each", time: null, win_from: null, win_to: null, late: null, days: "1234567", need: 0, streak_on: true, paused: false, paused_until: null, due: true, streak: 0, next: null, at: null, members: [83, 84] },
+      ],
+      events: [],
+      upcoming: [],
+    };
+  },
   // Данные «не той формы»: сервер другой версии или прокси подменил ответ.
   broken: () => ({ tasks: null, habits: "нет", events: [{ id: 1 }], upcoming: [{ id: 2, title: null, date_iso: null, time: "25:99" }] }),
 };
+
+// Счёт групп привычек за день по привычкам дня — как GroupView сервера (server/src/habits.ts): сделано — только «сделано»,
+// отмечено — и пропуск; порог need (0 — все); closed — набрано; over — closed или отмечено всё; left — кого ещё не отметили.
+function groupViews(state) {
+  if (!Array.isArray(state?.habit_groups) || !Array.isArray(state.habits)) return state?.habit_groups;
+  return state.habit_groups.map((g) => {
+    const due = Boolean(g.due) && !g.paused;
+    const rows = due ? g.members.map((id) => state.habits.find((h) => h.id === id)).filter(Boolean) : [];
+    const total = rows.length, done = rows.filter((h) => h.status === "done").length, marked = rows.filter((h) => h.status).length;
+    const need_today = g.need > 0 ? Math.min(g.need, total) : total;
+    const closed = due && total > 0 && done >= need_today;
+    const left = rows.filter((h) => !h.status).map((h) => h.id);
+    return { ...g, total, done, marked, need_today, closed, over: !due || closed || !left.length, left: due ? left : [], open_now: false };
+  });
+}
+/** Письмо группы привычек (как сервер: кнопка на каждую неотмеченную привычку, «Всё сделано», «⏰ Позже»). */
+function groupLetter(state, gid, day, id) {
+  const g = groupViews(state)?.find((x) => x.id === gid);
+  if (!g) return null;
+  const rows = g.left.map((hid) => state.habits.find((h) => h.id === hid)).filter((h) => h && h.in_letter !== false);
+  return {
+    id, kind: "habit", emotion: "neutral", text: `🔁 ${g.title} — ${g.total} привычки. Что уже сделали?`,
+    buttons: [...rows.map((h) => ({ text: `✅ ${h.title}`, data: `habit:${h.id}:${day}:done` })), { text: "Всё сделано", data: `hgroup:${gid}:${day}:all` }, { text: "⏰ Позже", data: `hgroup:${gid}:${day}:later` }],
+  };
+}
 
 // Уровень по опыту — копия levelOf из server/src/profile.ts.
 function xpLevel(xp) {
@@ -162,7 +224,15 @@ function create() {
     prefs: {}, // настройки виджета в учётной записи: номер человека → { rev, at, prefs, revs }
     xp: 740, // опыт для полосы в шапке (как server/src/profile.ts): 5-й уровень, 190 из 200 — две задачи до 6-го
     counts: () => srv.log.reduce((m, r) => ((m[`${r.method} ${r.path}`] = (m[`${r.method} ${r.path}`] ?? 0) + 1), m), {}),
-    reset(dataset = srv.dataset) { srv.dataset = dataset; srv.state = DATASETS[dataset](srv.now()); },
+    reset(dataset = srv.dataset) {
+      srv.dataset = dataset;
+      srv.state = DATASETS[dataset](srv.now());
+      // Набор «groups» — с письмом группы «Утро» в ящике (один раз на набор).
+      if (dataset === "groups" && !srv.notices.some((n) => n.buttons?.some((b) => /^hgroup:1:/.test(b.data ?? "")))) {
+        const n = groupLetter(srv.state, 1, dayKey(srv.now()), srv.notices.length + 1);
+        if (n) srv.notices.push(n);
+      }
+    },
   };
   srv.reset();
 
@@ -181,7 +251,7 @@ function create() {
   };
   const today = () => {
     const now = srv.now();
-    return { day: dayKey(now), dates: [], done_today: [], diary: [], activity: [], far_fresh: [], gone_fresh: [], done_fresh: [], xp: xpLevel(srv.xp), ...srv.state };
+    return { day: dayKey(now), dates: [], done_today: [], diary: [], activity: [], far_fresh: [], gone_fresh: [], done_fresh: [], xp: xpLevel(srv.xp), ...srv.state, ...(Array.isArray(srv.state?.habit_groups) ? { habit_groups: groupViews(srv.state) } : {}) };
   };
 
   // --- поправка к ответу (как server/src/pipeline.ts, correct): простые правила вместо модели ---
@@ -423,6 +493,44 @@ ${req.method} ${p}${url.search} ${rk}`;
       srv.snoozes = [...(srv.snoozes ?? []).filter((x) => !(x.id === hb.id && x.day === day)), { id: hb.id, day, in: body.in, at: body.at, due: at }];
       return finish(200, { text: `⏰ ${hb.title} — напомню в ${at}. Не отметите до 00:00 — поставлю минус.`, at });
     }
+    // Группа привычек (как server/src/api/habits.ts): «Всё сделано» — отметить все неотмеченные за день; «⏰ Позже» — те же шаги,
+    // что у привычки (srv.snoozes, запись { group }). Группы нет, не её день, пауза, уже отвечена — 409 словами.
+    if ((m = p.match(/^\/api\/habit-groups\/(\d+)\/(mark|snooze)$/)) && (req.method === "POST" || (req.method === "GET" && m[2] === "snooze"))) {
+      const g = groupViews(srv.state)?.find((x) => x.id === Number(m[1]));
+      const now = srv.now(), min = now.getHours() * 60 + now.getMinutes(), day = (req.method === "GET" ? url.searchParams.get("day") : body?.day) ?? dayKey(now);
+      if (!g) return finish(409, { error: "Нет такой группы." });
+      if (day !== dayKey(now)) return finish(409, { error: "Этот день уже закончился." });
+      if (g.paused) return finish(409, { error: `Группа «${g.title}» на паузе.` });
+      if (!g.total) return finish(409, { error: `Сегодня не день группы «${g.title}».` });
+      if (m[2] === "mark") {
+        const rows = g.left.map((id) => srv.state.habits.find((h) => h.id === id));
+        if (!rows.length) return finish(200, { ok: true, text: `В группе «${g.title}» всё уже отмечено.`, undo: null, marked: [], failed: [], group: g });
+        for (const hb of rows) {
+          hb.status = "done";
+          if (hb.need > 1) hb.count = hb.need;
+          hb.at_time = hm(now);
+          hb.at_day = null;
+          hb.streak = (hb.streak ?? 0) + 1;
+          srv.xp += 5;
+        }
+        srv.snoozes = (srv.snoozes ?? []).filter((x) => x.group !== g.id && !rows.some((h) => h.id === x.id));
+        return finish(200, { ok: true, text: `✅ ${g.title}: отметила все ${g.total}.`, undo: null, marked: rows.map((h) => h.id), failed: [], group: groupViews(srv.state).find((x) => x.id === g.id) });
+      }
+      if (g.over) return finish(409, { error: `${g.title} — уже отмечено.` });
+      if (req.method === "GET") {
+        const hours = [];
+        for (let h = Math.floor(min / 60) + 1; h <= 23; h++) hours.push(`${pad(h)}:00`);
+        return finish(200, { steps: [15, 30, 60, 120].filter((x) => min + x < 1440), hours, now: hm(now) });
+      }
+      const rel = Number.isInteger(body?.in) && body.in >= 1 && body.in <= 1440, abs = typeof body?.at === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.at);
+      if (rel === abs) return finish(400, { error: "нужно in (минут) или at (ЧЧ:ММ)" });
+      const due = rel ? min + body.in : Number(body.at.slice(0, 2)) * 60 + Number(body.at.slice(3));
+      if (due <= min) return finish(409, { error: "Это время уже прошло — выберите позже." });
+      if (due >= 1440) return finish(409, { error: "До 00:00 уже не успеть — выберите время раньше." });
+      const at = `${pad(Math.floor(due / 60))}:${pad(due % 60)}`;
+      srv.snoozes = [...(srv.snoozes ?? []).filter((x) => !(x.group === g.id && x.day === day)), { group: g.id, day, in: body.in, at: body.at, due: at }];
+      return finish(200, { text: `⏰ ${g.title} — напомню в ${at}.`, at });
+    }
     if (req.method === "POST" && (m = p.match(/^\/api\/habits\/(\d+)\/(mark|unmark)$/))) {
       const hb = srv.state.habits?.find?.((x) => x.id === Number(m[1]));
       // «Ещё нет» / прежнее «Позже» (status later) — как pipeline.habitLater: отметки нет, только ответ.
@@ -454,7 +562,11 @@ ${req.method} ${p}${url.search} ${rk}`;
         hb.streak = Math.max(0, (hb.streak ?? 0) + (hb.status === "done" ? 1 : 0) - (was ? 1 : 0));
       }
       if (m[2] === "unmark") return finish(200, { undo: null });
-      return finish(200, { text, count: hb ? (hb.status === "skipped" ? 0 : hb.status === "done" ? need : Math.min(need, Number(hb.count) || 0)) : 0, need, status: hb?.status ?? null });
+      // Отметка закрыла группу привычки — реплика группы: в text (с новой строки) и отдельно в group_line, как сервер.
+      const grp = hb?.group_id != null ? groupViews(srv.state)?.find((x) => x.id === hb.group_id) : null;
+      const group_line = grp?.closed && hb.status === "done" ? `${grp.title} — закрыто: ${grp.done} из ${grp.total} ✓` : undefined;
+      if (group_line) text += `\n${group_line}`;
+      return finish(200, { text, count: hb ? (hb.status === "skipped" ? 0 : hb.status === "done" ? need : Math.min(need, Number(hb.count) || 0)) : 0, need, status: hb?.status ?? null, ...(group_line ? { group_line } : {}) });
     }
     if (req.method === "POST" && (p === "/api/input" || p === "/api/voice")) {
       // Как настоящий: повтор с тем же id второй раз не записывается.

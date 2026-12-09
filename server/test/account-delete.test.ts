@@ -90,6 +90,7 @@ async function fill(store: Store, schema: Map<string, Col[]>, id: number) {
   const keys = [
     ...USER_KV_EXACT.map((p) => `${p}:${id}`), ...USER_KV_PREFIX.map((p) => `${p}:${id}:2026-11-24`),
     `owe:${await one("messages")}`, `retry:${await one("messages")}`, `series:${await one("events")}:laid`, `date:${await one("dates")}:2026-12-01:7`, `habit:${habit}:2026-11-24:09:00`,
+    `hgroup:${await one("habit_groups")}:2026-11-24:09:00`, // письмо группы привычек уже отправлено (шаг 60)
   ];
   for (const k of keys) await store.kvSet(k, "1");
   return { habit, keys };
@@ -145,7 +146,7 @@ test("ключи kv с номером человека: каждый префи�
     }
   }
   const user = new Set<string>([...USER_KV_EXACT, ...USER_KV_PREFIX]);
-  const byRow = new Set(["owe", "retry", "date", "habit", "series"]); // по сообщению, плану, дате, привычке — Store.deleteAccount
+  const byRow = new Set(["owe", "retry", "date", "habit", "hgroup", "series"]); // по сообщению, плану, дате, привычке — Store.deleteAccount
   const byTg = new Set(["paysupport"]); // по Telegram id — Store.deleteAccount (по users.tg_user_id и chat_id), и pruneOnce
   const global = new Set(["admin:code", "admin:pass", "billing", "digest", "invite", "prune", "release-start", "snapshot", "llm"]);
   const notKv = new Set(["clash"]); // данные кнопки Telegram (bot.ts), не ключ kv

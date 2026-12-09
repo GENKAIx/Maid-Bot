@@ -111,7 +111,7 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   check(/if \(k === "error" && retry && !\/\^Сервер ещё не умеет\/\.test\(text\)\) \{[^]*?buttons = \[\{ text: "Повторить", run: \(\) => failRetryNow\(retry\) \}, \.\.\.buttons\];\n\s*ms = 0;/.test(widget), "say: у ошибки с повтором нет «Повторить» или она не висит");
   check(/failFlush\(\); \/\/ связь есть/.test(widget), "pollNotices не повторяет отложенное");
   const clock = fs.readFileSync(path.join(dir, "clock.js"), "utf8").replace(/\r\n/g, "\n");
-  check((clock.match(/retry: \(\) => /g) ?? []).length === 8 && (widget.match(/retry: \(\) => /g) ?? []).length === 7, "повтор привязан не ко всем действиям");
+  check((clock.match(/retry: \(\) => /g) ?? []).length === 8 && (widget.match(/retry: \(\) => /g) ?? []).length === 8, "повтор привязан не ко всем действиям");
 }
 // Новый уровень — облачко-праздник без наград, не чаще раза в 10 мин, вопрос не перебивает.
 {

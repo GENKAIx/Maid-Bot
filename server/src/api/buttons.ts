@@ -2,6 +2,7 @@ import type { User } from "../db.ts";
 import { NOTICES_KEEP } from "../notices.ts";
 import { Push } from "../push.ts";
 import { decideTrait } from "../profile.ts";
+import { GROUP_DATA } from "../groupletter.ts";
 import { HABIT_DATA, RATE, rateDay, snooze, type Button } from "../scheduler.ts";
 import { isTime } from "../time.ts";
 import { youButton } from "../you.ts";
@@ -45,6 +46,20 @@ export async function runButton(c: ApiCtx, u: User, data: string, all: string[])
     const when = step[2][0] === "s" ? { in: Number(step[2].slice(1)) } : { at: `${step[2].slice(1, 3)}:${step[2].slice(3)}` };
     if ("at" in when && !isTime(when.at)) throw new HttpError(400, "неизвестная кнопка");
     return (await pipeline.habitSnooze(u, Number(step[0]), step[1], when)).text;
+  }
+  // Письмо группы привычек (groupletter.ts): «Всё сделано» — отметить все неотмеченные (pipeline.markGroup: чужую отметку не
+  // переписывает, удалённую группу не воскрешает); отложить — «⏰ Через 30 мин» (s30 / s15, push.ts buttons), later — те же 30 минут.
+  const grp = data.match(GROUP_DATA);
+  if (grp) {
+    const gid = Number(grp[1]), act = grp[3];
+    if (act === "all") return (await pipeline.markGroup(u, gid, grp[2], "push")).text;
+    if (act === "later") return (await pipeline.groupSnooze(u, gid, grp[2], { in: Push.snoozeMinutes })).text;
+    if (/^[st]\d+$/.test(act)) {
+      const when = act[0] === "s" ? { in: Number(act.slice(1)) } : { at: `${act.slice(1, 3)}:${act.slice(3)}` };
+      if ("at" in when && !isTime(when.at)) throw new HttpError(400, "неизвестная кнопка");
+      return (await pipeline.groupSnooze(u, gid, grp[2], when)).text;
+    }
+    throw new HttpError(400, "неизвестная кнопка");
   }
   const trait = data.match(/^trait:(\d+):(yes|no)$/);
   if (trait) return decideTrait(store, u, Number(trait[1]), trait[2] === "yes");

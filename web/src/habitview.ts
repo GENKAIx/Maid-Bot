@@ -1,5 +1,5 @@
 import { shortDay } from "./format";
-import type { HabitFinished, HabitMonth } from "./types";
+import type { HabitFinished, HabitMonth, HabitUngrouped } from "./types";
 
 // Чистые расчёты страницы «Привычки» (26.11.2026): время отметки в подсказке клетки, строка «Завершённых», куда ведёт «?h=».
 // Клетки ×N, отрезок графика и блоки раскрытой привычки — habitpanel.ts.
@@ -39,12 +39,23 @@ export function finishedSummary(f: Pick<HabitFinished, "start_date" | "end_date"
   return `${span} · ${f.done} из ${f.planned}${f.planned ? ` (${Math.round((f.done / f.planned) * 100)} %)` : ""}`;
 }
 
+/** Плашка после «Вернуть» и правки привычки: сервер вернул её без группы (группа полна, ответ с ungrouped) — его строка
+ *  дописывается к итогу, чтобы возврат «не в ту группу» не прошёл молча. Поля нет — текст как был.
+ *  «Вернуть» группу из корзины (POST /api/habit-groups/:id) отдаёт ungrouped МАССИВОМ — привычки, которым не хватило места
+ *  (предел 12): строки всех записей идут подряд. */
+type UngroupedText = Pick<HabitUngrouped, "text">;
+export function backText(text: string, reply: { ungrouped?: UngroupedText | UngroupedText[] | null } | null | undefined): string {
+  const u = reply?.ungrouped;
+  const more = (Array.isArray(u) ? u : u ? [u] : []).map((x) => (typeof x?.text === "string" ? x.text.trim() : "")).filter(Boolean).join(" ");
+  return more ? `${text}. ${more}` : text;
+}
+
 export type HabitAct = "finish" | "delete" | "reopen";
 /** Что показать после «🏁 Завершить», «Удалить», «Вернуть» (ответ сервера {undo}): салют — только завершение кнопкой, которое
- *  прошло (есть undo); текст плашки и номер для «Отменить» (нет — без кнопки). */
-export function finishEffects(kind: HabitAct, title: string, reply: { undo: number | null }): { salute: boolean; text: string; undo: number | null } {
+ *  прошло (есть undo); текст плашки и номер для «Отменить» (нет — без кнопки). Вернули без группы — со строкой сервера (backText). */
+export function finishEffects(kind: HabitAct, title: string, reply: { undo: number | null; ungrouped?: HabitUngrouped | null }): { salute: boolean; text: string; undo: number | null } {
   const text = kind === "finish" ? `«${title}» — в истории привычек` : kind === "delete" ? `«${title}» — в корзине` : `«${title}» снова идёт`;
-  return { salute: kind === "finish" && reply.undo != null, text, undo: reply.undo ?? null };
+  return { salute: kind === "finish" && reply.undo != null, text: backText(text, reply), undo: reply.undo ?? null };
 }
 
 /** Где на странице привычка из «?h=12»: в сетке месяца, в «Завершённых» или нигде (удалена, чужая). */

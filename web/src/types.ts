@@ -103,7 +103,50 @@ export interface HabitToday {
   /** ×N (27.11.2026): сколько раз отмечено сегодня и сколько нужно (per_day); отмечено не всё — status null и count < need. */
   count?: number;
   need?: number;
+  /** Группа привычки (шаг 60; null — без группы) и «её спрашивает письмо группы»; старый сервер — полей нет. */
+  group_id?: number | null;
+  in_letter?: boolean;
 }
+/** Группа привычек на день (server/src/habitgroups.ts GroupView; GET /api/today → habit_groups, GET /api/habits → groups):
+ *  настройки и счёт дня. time '' — общее время вопросов; win_from и win_to '' — окна нет; need 0 — «сделаны все».
+ *  total, done — привычки группы, у которых этот день по расписанию, и сколько из них сделано; need_today — сколько достаточно;
+ *  closed — группа засчитана; over — спрашивать больше не о чем; next — ближайший её день (когда не due); members — живые
+ *  привычки по порядку человека; left — неотмеченные сегодня. */
+export interface HabitGroup {
+  id: number;
+  title: string;
+  color: number;
+  pos: number | null;
+  show: "row" | "open";
+  remind: "together" | "each" | "off";
+  time: string;
+  win_from: string;
+  win_to: string;
+  late: boolean;
+  days: string;
+  need: number;
+  streak_on: boolean;
+  paused: boolean;
+  paused_until: string | null;
+  due: boolean;
+  total: number;
+  done: number;
+  marked: number;
+  need_today: number;
+  closed: boolean;
+  over: boolean;
+  streak: number;
+  next: string | null;
+  at: string | null;
+  open_now: boolean;
+  members: number[];
+  left: number[];
+}
+/** Клетка группы в сетке «Привычки»: done — группа засчитана, part — сделано не всё, none — ничего, rest — не её день. */
+export interface HabitGroupCell { day: string; state: "done" | "part" | "rest" | "none"; done: number; total: number }
+export type HabitGroupRow = HabitGroup & { cells: HabitGroupCell[] };
+/** Удалённая группа привычек в корзине (GET /api/trash → habit_groups): habits — сколько привычек в ней было. */
+export interface TrashHabitGroup { id: number; title: string; color: number; habits: number; deleted_at: string | null }
 /** «Завершённые» на странице «Привычки» (GET /api/habits → finished): done из planned — за весь срок, best — лучшая серия. */
 export interface HabitFinished {
   id: number;
@@ -118,6 +161,11 @@ export interface HabitFinished {
   planned: number;
   best: number;
 }
+/** Привычку вернули (корзина, «Завершённые», продлили срок), а её группа уже полна: она вернулась без группы. В ответе
+ *  POST /api/habits/:id — поле ungrouped: id и title — группа, text — строка для человека (сервер, groupFullLine).
+ *  «Вернуть» группу (POST /api/habit-groups/:id) отдаёт ungrouped массивом таких записей: id и title — привычка, которой не
+ *  хватило места, text — та же строка. Плашку собирает habitview.ts backText. */
+export interface HabitUngrouped { id: number; title: string; text: string }
 /** Удалённая привычка в корзине (GET /api/trash → habits, status 'stopped'): deleted_at — когда удалили (UTC ISO). */
 export interface TrashHabit {
   id: number;
@@ -172,6 +220,8 @@ export interface TodayData extends DayData {
   tasks: TaskRow[];
   /** «Просыпается за N дней» с сервера; нет (старый сервер) — TASK_WAKE сайта. */
   task_wake?: number;
+  /** Группы привычек (шаг 60): счёт сегодняшнего дня; нет — старый сервер. */
+  habit_groups?: HabitGroup[];
   /** Сколько давних задач ждёт уборки списка (решение 87, taskstale.ts); нет — старый сервер. */
   stale_n?: number;
   dates: DateItem[];
@@ -192,6 +242,14 @@ export interface HabitMonthRow {
   every_from?: string | null;
   /** Строка расписания «135» (в ответе месяца days — уже клетки). */
   week?: string;
+  /** Группа (шаг 60): номер или null; group_pos — место в группе; own_days / own_remind — 1 «Свои», 0 «Как у группы»;
+   *  own — свои дни и время, как в базе (times — JSON-строка); week, every, times, quiet выше — уже действующие. */
+  group_id?: number | null;
+  group_pos?: number | null;
+  own_days?: number;
+  own_remind?: number;
+  own?: { days: string; every: number; every_from: string | null; times: string; quiet: number };
+  in_letter?: boolean;
   days_: never;
 }
 export interface HabitMonth {
@@ -205,6 +263,8 @@ export interface HabitMonth {
   finished?: HabitFinished[];
   /** Общее время вопросов из настроек (habit_first, habit_last). */
   ask?: { first: string; last: string };
+  /** Группы привычек (шаг 60) с клетками того же промежутка; нет — старый сервер. */
+  groups?: HabitGroupRow[];
 }
 
 export interface Reply {
@@ -278,4 +338,6 @@ export interface HabitMarkReply {
   count: number;
   need: number;
   status: "done" | "skipped" | null;
+  /** Реплика «группа закрыта», если эта отметка закрыла группу привычки (она же дописана к text); иначе поля нет. */
+  group_line?: string;
 }

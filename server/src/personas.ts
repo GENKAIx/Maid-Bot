@@ -30,7 +30,16 @@ export interface Persona {
   rate: string;
   /** Первая строка облачка «Завтра» (report.ts, tomorrowText). */
   tomorrow: string;
+  /** Группа привычек закрыта этой отметкой, сделаны все привычки дня (groupletter.ts groupClosedLine; раз в день на группу,
+   *  дописывается к ответу на отметку). title — уже экранировано; streak — серия группы с сегодняшним днём (0 — серия выключена):
+   *  от 2 — «13-й день подряд». Без похвалы через силу и без слов о потерянной серии. */
+  groupDone: (title: string, done: number, total: number, streak: number) => string;
+  /** То же, но группа засчитана по порогу («достаточно N»), а сделаны не все. */
+  groupCounted: (title: string, done: number, total: number) => string;
 }
+
+/** «„Утро“: 4 из 4» — начало реплики о закрытой группе, общее для характеров. */
+const groupHead = (title: string, done: number, total: number) => `„${title}“: ${done} из ${total}`;
 
 /** Текст «как в коде» промпта id (prompts.ts). */
 const def = (id: string): string => promptSpec(id)!.def;
@@ -48,6 +57,8 @@ export const PERSONAS: Record<string, Persona> = {
     busy: "Это сообщение я уже разбираю. Ответ пришлю отдельно.",
     rate: "На сколько оцениваете этот день?",
     tomorrow: "Хозяин, вот ваши планы на завтра.",
+    groupDone: (t, d, n, s) => `${groupHead(t, d, n)}, всё сделано.${s >= 2 ? ` ${s}-й день подряд.` : ""}`,
+    groupCounted: (t, d, n) => `${groupHead(t, d, n)}, группа засчитана.`,
   },
   kind: {
     id: "kind",
@@ -61,6 +72,8 @@ export const PERSONAS: Record<string, Persona> = {
     busy: "Уже разбираю это сообщение! Ответ пришлю отдельно 🌸",
     rate: "А на сколько оценишь этот день?",
     tomorrow: "Хозяин, вот что у тебя завтра 🌸",
+    groupDone: (t, d, n, s) => `${groupHead(t, d, n)}, всё сделано 🌸${s >= 2 ? ` Уже ${s}-й день подряд.` : ""}`,
+    groupCounted: (t, d, n) => `${groupHead(t, d, n)}, группа засчитана 🌸`,
   },
   sassy: {
     id: "sassy",
@@ -74,6 +87,8 @@ export const PERSONAS: Record<string, Persona> = {
     busy: "Да разбираю уже. Ответ пришлю отдельно, не торопи.",
     rate: "Ну и на сколько тянет этот день?",
     tomorrow: "Хозяин, завтра у тебя вот что. Не проспи.",
+    groupDone: (t, d, n, s) => `${groupHead(t, d, n)}, всё сделано. Так и запишу.${s >= 2 ? ` ${s}-й день подряд, между прочим.` : ""}`,
+    groupCounted: (t, d, n) => `${groupHead(t, d, n)}, группа засчитана. Так и запишу.`,
   },
   chill: {
     id: "chill",
@@ -87,6 +102,8 @@ export const PERSONAS: Record<string, Persona> = {
     busy: "Уже разбираю, ответ кину отдельно.",
     rate: "На сколько оценишь этот день?",
     tomorrow: "Хозяин, глянь, что завтра:",
+    groupDone: (t, d, n, s) => `${groupHead(t, d, n)}, всё сделано, норм.${s >= 2 ? ` ${s}-й день подряд.` : ""}`,
+    groupCounted: (t, d, n) => `${groupHead(t, d, n)}, группа засчитана, норм.`,
   },
 };
 

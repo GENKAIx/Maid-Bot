@@ -27,6 +27,12 @@ const UB_ENTRY_MIN = 5;
 const UB_LIST_MIN = 15;
 /** Список задач длинный для уборки: открытых больше UB_LIST_MIN. */
 const ubListBig = (d) => (d?.tasks ?? []).length > UB_LIST_MIN;
+// Письмо группы привычек (groupask.js, шаг 60 сервера): крючки — значения ставит groupask.js (грузится позже), ранние файлы
+// (notices.js, inbox.js, bubble.js) зовут через них. Правила и данные групп — habitgroup.js (грузится рано).
+/** Показать письмо группы облачком со списком привычек; true — показано (или показывать уже нечего), false — не письмо группы. */
+let hgSay = (_n, _emotion, _extra) => false;
+/** Данные дня обновились: облачко письма группы перерисовать на месте или закрыть (группа отвечена). */
+let hgBubbleSync = () => {};
 /** Идёт экскурсия (tour.js): облачко — её, прочие реплики молчат. */
 let touring = false;
 let state = "idle"; // idle | think | sleep

@@ -48,6 +48,9 @@
   /* Категории задач (решение 77; tasksview.ts catColor): пять своих цветов — бирюза, олива, медь, орхидея, сталь; не статусные
      и не цвета других сущностей. Только точки и полосы категорий. */
   --tcat-1: #12808c; --tcat-2: #6b8a12; --tcat-3: #a8602e; --tcat-4: #a04bb5; --tcat-5: #5d7896;
+  /* Группы привычек (шаг 60, habitgroup.ts groupColor): пять своих цветов — золотой, бирюзовый, сиреневый, розовый, зелёный;
+     только для групп: точка у названия, линия слева у её строк, клетки группы. Не статусные: недобор — серое, красного нет. */
+  --hgrp-1: #8a6600; --hgrp-2: #12808c; --hgrp-3: #5a4fd0; --hgrp-4: #a04bb5; --hgrp-5: #3f7a20;
   color-scheme: light;
   font-family: "Onest Variable", "Segoe UI", -apple-system, system-ui, sans-serif;
 }
@@ -87,6 +90,7 @@
   --c-sleep: #9085e9;
   --c-work: #4c9df0; --c-other: #8a84a3; --c-fun: #f5b04a; --c-game: #ec4f74;
   --tcat-1: #3cc4cf; --tcat-2: #a9c95a; --tcat-3: #e0996a; --tcat-4: #cf8be0; --tcat-5: #9db4cf;
+  --hgrp-1: #e0b34a; --hgrp-2: #4fb7c9; --hgrp-3: #8f8cf0; --hgrp-4: #d98bc8; --hgrp-5: #7fc46b;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -536,6 +540,26 @@ button.link.why-open:hover { color: inherit; text-decoration: underline; text-de
 .hg-time { display: inline-flex; align-items: center; gap: 2px; }
 .hg-time input { width: auto; padding: 4px 6px; }
 .hg-time .ghost { padding: 2px 6px; }
+/* Группы привычек в сетке (шаг 60): строка группы — подложка, линия её цвета слева (--gc; без цвета — серая), стрелка
+   сворачивает её привычки, справа кнопка настройки; клетки группы залиты её цветом (засчитана) или долей снизу (сделано
+   не всё). Привычки группы — с отступом и той же линией. «Без группы» — короткая подпись капсом на всю ширину. */
+.hg-g { margin-top: 6px; padding: 0 4px 0 0; gap: 2px; border-top: 0; border-radius: 0 10px 10px 0; background: var(--panel-2); box-shadow: inset 3px 0 0 var(--gc, var(--grey)); }
+.hg-gbtn { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; border: 0; border-radius: 0; background: none; text-align: left; color: inherit; }
+.hg-gbtn:active { transform: none; }
+.hg-gbtn[aria-expanded="true"] .hg-ar { transform: rotate(90deg); }
+.hg-gdot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--gc, var(--grey)); }
+.hg-tune { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); }
+.hg-tune svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.hg-tune:hover, .hg-g.sel .hg-tune { background: var(--accent-soft); color: var(--accent); }
+.hg-title.hg-in { padding-left: 26px; box-shadow: inset 3px 0 0 var(--gc, var(--grey)); }
+.hg-g ~ .hg-cell.hg-gc, .hg-cell.hg-gc { margin-top: 6px; cursor: default; }
+.hg-cell.hg-gc + .hg-tot { margin-top: 6px; }
+.hg-cell.hg-gc[data-s="done"] { background: var(--gc, var(--habit-done)); }
+.hg-cell.hg-gc .hg-fill { background: color-mix(in srgb, var(--gc, var(--habit-done)) 60%, transparent); }
+.hg-cell.hg-gc .hg-ok { color: var(--panel); }
+.hg-gsub { grid-column: 1 / -1; justify-self: start; position: sticky; left: 0; margin: 0; padding: 14px 0 4px 12px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.hg-gempty { grid-column: 1 / -1; justify-self: start; position: sticky; left: 0; margin: 0; padding: 6px 0 6px 26px; font-size: 12.5px; color: var(--muted); }
+.hg-add2 { margin-left: 0; }
 @media (max-width: 720px) {
   .habit-grid { grid-template-columns: var(--hg-narrow); min-width: 0; width: max-content; }
   .hg-title { padding: 0 6px 0 8px; gap: 5px; }
@@ -1709,10 +1733,79 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .he-per .he-l { flex-basis: 100%; }
 .he-msg { margin: 0; color: var(--muted); }
 .he-msg.bad { color: var(--red); }
+/* Лист привычки, группа (шаг 60): сегмент «Как у группы · Свои» и значение группы серым. */
+.he-inh { font-size: 14px; color: var(--muted); }
+/* Лист «Группа» (HabitGroupEdit.tsx): блоки «Вид · Напоминания · Правила», строка — подпись с подсказкой слева, поле справа. */
+.hgs-name { color: var(--gc, inherit); }
+.hgs-sum { margin: -6px 0 0; font-size: 12.5px; color: var(--muted); }
+.hgs-note { margin: 0; }
+.hgs-form { gap: 0; }
+.hgs-blk { margin: 14px 0 0; padding-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.hgs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+.hgs-row.col { flex-direction: column; align-items: stretch; }
+.hgs-rt { flex: 1 1 120px; min-width: 0; }
+.hgs-row.col .hgs-rt { flex: none; }
+.hgs-rt b { display: block; font-size: 13.5px; font-weight: 600; }
+.hgs-rt span { display: block; margin-top: 1px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.hgs-rc { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; }
+.hgs-row.col .hgs-rc { margin-left: 0; justify-content: flex-start; flex-direction: column; align-items: stretch; }
+.hgs-row.col .hgs-rc > .segment, .hgs-row.col .hgs-rc > .hgs-step { align-self: flex-start; }
+.hgs-rc input[type="time"], .hgs-rc input[type="date"] { width: auto; padding: 5px 8px; }
+.hgs-rc .segment { flex-wrap: wrap; }
+.hgs-tog input { width: 18px; height: 18px; }
+.hgs-sws { display: inline-flex; align-items: center; gap: 8px; }
+.hgs-sws button { width: 24px; height: 24px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: var(--gc, transparent); }
+.hgs-sws button.none { border: 1.5px dashed var(--muted); }
+.hgs-sws button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+.hgs-list { display: grid; gap: 3px; }
+.hgs-empty { margin: 0; font-size: 13px; color: var(--muted); }
+.hgs-mem { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 3px 4px 3px 10px; border-radius: 9px; background: var(--panel-2); font-size: 13.5px; }
+.hgs-mn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hgs-own { padding: 0 6px; border-radius: 6px; font-size: 11px; white-space: nowrap; color: var(--accent); background: var(--accent-soft); }
+.hgs-mem button { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 14px; }
+.hgs-mem button:hover:not(:disabled) { background: var(--panel); color: var(--text); }
+.hgs-mem button:disabled { opacity: .3; }
+.hgs-add { display: flex; flex-wrap: wrap; gap: 5px; }
+.hgs-add button { min-height: 28px; padding: 2px 10px; border: 1px dashed var(--hover-line); border-radius: 99px; background: none; font-size: 12.5px; color: var(--muted); }
+.hgs-add button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.hgs-step { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.hgs-step button { width: 28px; height: 28px; padding: 0; border-radius: 8px; }
+.hgs-step b { min-width: 14px; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
+.hgs-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hgs-letter { margin: 8px 0 4px; padding: 9px 12px; border-radius: 12px 12px 12px 4px; background: var(--panel-2); font-size: 13px; }
+.hgs-letter small { display: block; margin-bottom: 2px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.hgs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.hgs .he-msg { margin-top: 10px; }
+/* «Сегодня → Каждый день»: группа — подзаголовок с точкой её цвета и счётом «2/4»; свёрнутая счёт не прячет. */
+.hgt { margin-top: 10px; }
+.hgt-head { width: 100%; display: flex; align-items: center; gap: 7px; padding: 4px 0; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; color: var(--text); }
+.hgt-head:active { transform: none; }
+.hgt-head b { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hgt-n, .hgt-s { flex: none; font-size: 12.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hgt.closed .hgt-n { color: var(--gc, var(--good-ink)); }
+.hgt-ln { flex: 1; min-width: 8px; height: 1px; background: var(--line); }
+.hgt-ar { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.hgt-head[aria-expanded="false"] .hgt-ar { transform: rotate(-90deg); }
+.hgt-list { margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--gc, var(--line)); }
+@media (prefers-reduced-motion: reduce) { .hgt-ar { transition: none; } }
 @media (max-width: 760px) {
   .sheet-scrim { align-items: flex-end; }
   .sheet { height: auto; max-height: 85vh; border-left: 0; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; padding-bottom: max(22px, env(safe-area-inset-bottom)); }
   .sheet-acts button { flex: 1; min-height: 44px; }
+  /* Лист «Группа» на телефоне: снизу, почти во весь экран; «выше / ниже / вынуть», шаг порога и чипы — зоны нажатия 44 px. */
+  .sheet.hgs { max-height: 92vh; }
+  .hgs-mem button { width: 44px; height: 44px; }
+  .hgs-step button { width: 44px; height: 44px; }
+  .hgs-add button, .hgs-rc .segment button, .hgs .he-days .chip-btn, .hgs-rc > button, .hgs-pause button, .hgs-foot button { min-height: 44px; }
+  .hgs-sws button { width: 36px; height: 36px; margin: 4px 0; }
+  .hgs-tog { min-width: 44px; min-height: 44px; justify-content: flex-end; }
+  .he-own button { min-height: 44px; }
+  .hgt-head { min-height: 44px; }
+}
+@media (max-width: 720px) {
+  .hg-gbtn { padding-left: 8px; gap: 5px; }
+  .hg-tune { width: 44px; height: 44px; }
+  .hg-title.hg-in { padding-left: 16px; }
 }
 @media (max-width: 900px) {
   .set { grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -1790,7 +1883,9 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
     radial-gradient(55% 50% at 60% 90%, rgba(220, 110, 150, .35), transparent 70%), linear-gradient(160deg, #2b2346, #151126); }
 .wv-off { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; text-align: center; color: #e6e1f5; font-size: 14px; }
 .wv-win { position: absolute; left: 0; top: 0; width: 620px; height: 600px; transform-origin: 0 0; font-family: "Onest", "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: normal;
-  color: #f1eef8; --muted: #a8a1bd; --peek: 26px; --ink: #1d1830; transition: opacity .3s; }
+  color: #f1eef8; --muted: #a8a1bd; --peek: 26px; --ink: #1d1830; transition: opacity .3s;
+  /* Виджет всегда тёмный: цвета групп привычек — тёмной пары, какая бы тема ни стояла на сайте. */
+  --hgrp-1: #e0b34a; --hgrp-2: #4fb7c9; --hgrp-3: #8f8cf0; --hgrp-4: #d98bc8; --hgrp-5: #7fc46b; }
 .wv-win.off { opacity: 0; }
 .wv-col { position: absolute; right: 8px; bottom: 8px; width: 324px; }
 .wv-perch { position: absolute; z-index: 1; right: -8px; bottom: calc(100% - var(--peek)); width: 612px; display: flex; justify-content: flex-end; align-items: flex-end;
@@ -1905,6 +2000,19 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-mark .off { fill: none; stroke: var(--muted); stroke-width: 1.3; }
 .wv-n { margin-left: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wv-list li.hdone { opacity: .45; }
+/* Группа привычек в копиях виджета (как li.grow и li.mem в desktop/renderer/style.css): кольцо долями и галочка — в цвете
+   группы (--gc), справа «2/4», «достаточно N», серия и шеврон; привычки группы — с полосой её цвета слева. */
+.wv-list li.wv-grow { cursor: default; }
+.wv-grow .wv-mark .on { stroke: var(--gc, var(--accent-2)); }
+.wv-grow .wv-mark .bg { fill: var(--gc, var(--accent-2)); }
+.wv-grow .t { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-grow .t b { font-weight: 650; }
+.wv-gtm { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
+.wv-gmeta { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wv-chev { flex: none; width: 10px; text-align: center; font-size: 10px; color: var(--muted); opacity: .7; transition: transform .15s; }
+.wv-grow:not(.open) .wv-chev { transform: rotate(-90deg); }
+.wv-list li.wv-mem::before { content: ""; position: absolute; left: -5px; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: var(--gc, var(--muted)); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .wv-chev { transition: none; } }
 .wv-due { margin-left: auto; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, .06); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
 .wv-due.near { color: #ffd76a; }
 .wv-list li.arrive, .wv-pin.arrive, .wv-hol.arrive { animation: wvArrive .7s cubic-bezier(.2, .9, .3, 1.25) both; }

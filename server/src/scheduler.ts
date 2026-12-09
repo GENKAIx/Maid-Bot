@@ -1,7 +1,9 @@
 import { BACKUP_AT, BACKUP_WINDOW_MIN } from "./backup.ts";
 import { letterAllowed, letterOf } from "./letters.ts";
-import type { EventRow, ReminderRow, Store, User } from "./db.ts";
+import type { EventRow, HabitRow, ReminderRow, Store, User } from "./db.ts";
 import { dueOn, habitLine, habitsDue, habitsOfDay, markClosed, markRefusal, timesOf } from "./habits.ts";
+import { groupViews, recordGroupDays } from "./habitgroups.ts";
+import { groupButtons, groupLetter, groupLetterText, groupOf, groupSettled } from "./groupletter.ts";
 import { asUser, errLine, type LlmCall } from "./llm.ts";
 import { persona, type Emotion } from "./personas.ts";
 import {
@@ -109,9 +111,9 @@ export function habitPickRows(habitId: number, day: string, hours: string[]): Bu
   });
   return [...rows, [{ text: "←", data: `habit:${habitId}:${day}:step` }]];
 }
-/** День вопроса про привычку из его кнопок (habit:ID:день:…) или undefined. */
+/** День вопроса про привычку из его кнопок (habit:ID:день:…; у письма группы — и hgroup:GID:день:…) или undefined. */
 export function habitDayOf(buttons: Button[] | undefined): string | undefined {
-  return buttons?.map((b) => /^habit:\d+:(\d{4}-\d{2}-\d{2}):/.exec(b.data)?.[1]).find(Boolean);
+  return buttons?.map((b) => /^(?:habit|hgroup):\d+:(\d{4}-\d{2}-\d{2}):/.exec(b.data)?.[1]).find(Boolean);
 }
 
 /** Оценка дня под вечерним итогом: от 1 до 10 → показатель «Оценка дня» (rating_day, /10), одна на день.
@@ -211,10 +213,19 @@ export async function snooze(store: Store, u: User, text: string, buttons: Butto
 /** У напоминания кнопки вопроса про привычку (habit:ID:день:…), а на этот день она уже отмечена, привычки больше нет,
  *  она завершена до этого дня (markRefusal), этот день у неё не запланирован или она стала тихой (quiet) — вопрос не нужен. */
 export async function habitAnswered(store: Store, buttons: Button[] | undefined): Promise<boolean> {
+  // Письмо группы (кнопка hgroup:GID:день:…, groupletter.ts): в нём несколько привычек — отвечено оно по правилу группы (засчитана,
+  // всё отмечено, пауза, не её день, удалена, уже не «одним письмом»), а не по первой отметке.
+  const grp = groupOf(buttons);
+  if (grp) {
+    const g = await store.habitGroup(grp.gid);
+    const owner = g ? await store.user(g.user_id) : undefined;
+    return !owner || (await groupSettled(store, owner, grp.gid, grp.day));
+  }
   const m = buttons?.map((b) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data)).find(Boolean);
   if (!m) return false;
   const h = await store.habit(Number(m[1]));
-  if (!h || markRefusal(h, m[2]) || !dueOn(h, m[2]) || h.quiet) return true;
+  // in_letter — привычку теперь спрашивает письмо её группы («одним письмом»): отдельный вопрос о ней больше не нужен.
+  if (!h || markRefusal(h, m[2]) || !dueOn(h, m[2]) || h.quiet || h.in_letter) return true;
   // Отмечено не всё (×N, part) — день не закрыт: вопрос ещё нужен.
   return (await store.marksOf(h.user_id, m[2], m[2])).some((x) => x.habit_id === h.id && markClosed(x));
 }
@@ -402,13 +413,20 @@ export class Scheduler {
     const day = habitDayOf(buttons);
     // Два «Позже» разом (виджет и Telegram) на Postgres могут оставить два ждущих — остаётся последнее (больший id):
     // этот не шлём, если есть новее, а ушёл этот — прежние снимаются.
-    const others = r.ref_kind === "habit" ? (await this.store.pendingReminders("habit", r.ref_id)).filter((x) => Number(x.id) !== Number(r.id)) : [];
+    // Отложенное письмо группы (ref_kind "hgroup", pipeline.groupSnooze) — то же правило.
+    const snoozed = r.ref_kind === "habit" || r.ref_kind === "hgroup";
+    const others = snoozed ? (await this.store.pendingReminders(r.ref_kind, r.ref_id)).filter((x) => Number(x.id) !== Number(r.id)) : [];
     // Напоминание о плане, который уже отметили, удалили или сделали задачей: отметка снимает ждущие (cancelReminders), но
     // путь без этого (или гонка с тактом) не должен прислать «⏰ Пора» о закрытом плане.
     const plan = r.ref_kind === "event" ? await this.store.event(r.ref_id) : undefined;
     const planClosed = r.ref_kind === "event" && plan?.status !== "active";
-    const decided = r.ref_kind !== "habit" && (await letterSettled(this.store, r.user_id, buttons));
-    const stale = late || planClosed || decided || (day !== undefined && day < dayKey(now, u.tz)) || (await habitAnswered(this.store, buttons)) ||
+    const decided = !snoozed && (await letterSettled(this.store, r.user_id, buttons));
+    // Письмо группы (отложенное «Позже» или придержанное тихими часами): перед отправкой сверяется с базой — группа засчитана
+    // или всё отмечено, на паузе, удалена, не её день, уже не «одним письмом» — не уходит; иначе уходит с остатком (ниже).
+    const grp = r.ref_kind === "hgroup" && day ? { gid: r.ref_id, day } : groupOf(buttons);
+    const letter = grp ? await groupLetter(this.store, u, grp.gid, grp.day, now) : null;
+    const answered = r.ref_kind === "hgroup" ? !letter?.open : letter ? !letter.open : await habitAnswered(this.store, buttons);
+    const stale = late || planClosed || decided || (day !== undefined && day < dayKey(now, u.tz)) || answered ||
       others.some((x) => Number(x.id) > Number(r.id));
     if (stale) {
       // Забрать (pending → cancelled) может только один такт: второй сервер или повтор не добавит его в письмо ещё раз.
@@ -430,12 +448,19 @@ export class Scheduler {
     for (const x of others) await this.store.markReminder(x.id, "cancelled");
     // Отложенный «Позже» вопрос: кнопки — по часам отправки (сервер мог опоздать, и 15 минут до полуночи уже не успеть).
     if (r.ref_kind === "habit" && day) buttons = habitButtons(r.ref_id, day, snoozeOptions(u, day, now).steps.length > 0);
+    // Письмо группы — текст и кнопки заново, по тому, что отмечено сейчас: отложенное — с остатком («Утро: 2 из 4. Осталось: …»),
+    // придержанное тихими часами — первое письмо, если с тех пор ничего не отметили.
+    let text = r.text;
+    if (letter?.open) {
+      text = groupLetterText(letter, r.ref_kind !== "hgroup");
+      buttons = groupButtons(letter.gid, letter.day, letter.ask, snoozeOptions(u, letter.day, now).steps.length > 0);
+    }
     // Письмо, придержанное тихими часами (say), идёт со своим видом для «Истории».
     const kind = r.ref_kind.startsWith(QUIET_REF) ? ((r.ref_kind.slice(QUIET_REF.length) || reminderKind(buttons)) as NoticeKind) : reminderKind(buttons);
     // Сначала забрать (pending → sent), потом слать: два такта или два сервера разом не пришлют одно напоминание дважды (Н-29).
     if (await this.store.claimReminder(r.id, "sent")) {
       if (r.ref_kind === "event") timely.add(r.ref_id);
-      await this.safeSend(u, r.text, "neutral", buttons, kind);
+      await this.safeSend(u, text, "neutral", buttons, kind);
     }
   }
 
@@ -513,7 +538,11 @@ export class Scheduler {
     const today = dayKey(now, u.tz);
     // Сначала по одному расписанию (без отметок): у кого сейчас окно вопроса, ещё не заданного отсюда. Нет таких — отметки
     // не читаем (ревью С-07). Отметки, серии и «уже отмечена» — дальше, как раньше, только для них.
-    const rows = habitsDue(await this.store.habitsOn(u.id, today), u, today).filter((h) => !h.quiet &&
+    // Привычку группы «одним письмом» (in_letter) отдельно не спрашиваем — о ней письмо группы (groupLetters); привычка группы
+    // со «своим временем» спрашивается как обычная.
+    const due = habitsDue(await this.store.habitsOn(u.id, today), u, today);
+    await this.groupLetters(u, now, today, due.filter((h) => h.in_letter));
+    const rows = due.filter((h) => !h.quiet && !h.in_letter &&
       habitAskTimes(u, timesOf(h)).some((t) => this.due(u, t, now, HABIT_LATE_MIN) && !this.known(`habit:${h.id}:${today}:${t}`)));
     if (!rows.length) return;
     for (const d of await habitsOfDay(this.store, u, today, undefined, rows)) {
@@ -524,7 +553,7 @@ export class Scheduler {
         // habitAskTimes) он заменяет, если отложили на это время или позже; вопрос в своё время привычки — только если отложили
         // ровно на ту же минуту (не два вопроса разом). Ключ once не тратим: передумают — этот вопрос ещё придёт в своё окно.
         const last = t === u.habit_last && !d.times.includes(t);
-        if (await this.snoozedPast(u, d.habit.id, today, t, !last)) continue;
+        if (await this.snoozedPast(u, "habit", d.habit.id, today, t, !last)) continue;
         await this.onceTry(`habit:${d.habit.id}:${today}:${t}`, async () => {
           const later = snoozeOptions(u, today, now).steps.length > 0;
           await this.say(u, now, habitQuestion(d.habit.title, d.streak), "neutral", habitButtons(d.habit.id, today, later), "habit");
@@ -536,10 +565,40 @@ export class Scheduler {
   /** Есть отложенный вопрос (ждёт или уже ушёл) про эту привычку на этот день — на время t или позже, до конца дня
    *  (exact — ровно на t). Конец дня — по местному дню (dayKey), а не через UTC: в поясах, где летнее время начинается
    *  в полночь, «00:00 завтра» не существует. */
-  private async snoozedPast(u: User, habitId: number, day: string, t: string, exact = false) {
+  private async snoozedPast(u: User, kind: "habit" | "hgroup", refId: number, day: string, t: string, exact = false) {
     const from = zonedToUtc(day, t, u.tz);
     const to = new Date(from.getTime() + (exact ? 60_000 : 26 * 3600_000));
-    return (await this.store.liveReminders("habit", habitId, from, to)).some((r) => dayKey(new Date(r.due_at), u.tz) === day);
+    return (await this.store.liveReminders(kind, refId, from, to)).some((r) => dayKey(new Date(r.due_at), u.tz) === day);
+  }
+
+  /** Письмо группы привычек («Напоминания: одним письмом», groupletter.ts): в час группы (нет его — общий habit_first) — одно
+   *  письмо обо всех её привычках «как у группы», и ещё раз в habit_last с остатком, если у группы включён «второй вопрос вечером»
+   *  (late) и тот час позже. Не уходит, когда группа засчитана или всё отмечено (over), на паузе, сегодня не её день.
+   *  Ключ «раз в день» — hgroup:<группа>:<день>:<ЧЧ:ММ>. Вид письма — habit (без «Реже такое»), тихие часы — как у вопросов (say).
+   *  rows — привычки дня с in_letter (у них время уже от группы): нет таких — ни одного запроса. Отложенное («Позже»,
+   *  напоминание ref_kind "hgroup") заменяет письмо так же, как у привычки (snoozedPast). */
+  private async groupLetters(u: User, now: Date, today: string, rows: HabitRow[]) {
+    const times = new Map<number, string>();
+    for (const h of rows) if (h.group_id != null && !times.has(Number(h.group_id))) times.set(Number(h.group_id), timesOf(h)[0] ?? u.habit_first);
+    for (const [gid, first] of times) {
+      const key = (t: string) => `hgroup:${gid}:${today}:${t}`;
+      const asks = (late: boolean) => (late && first < u.habit_last ? [first, u.habit_last] : [first]);
+      // Сначала по часам (без базы): сейчас окно письма, ещё не отправленного отсюда?
+      if (!asks(true).some((t) => this.due(u, t, now, HABIT_LATE_MIN) && !this.known(key(t)))) continue;
+      const letter = await groupLetter(this.store, u, gid, today, now);
+      // Вечернего повтора у группы нет — не спрашивать базу о нём каждую минуту окна (включат — письмо придёт через ONCE_RECHECK_MS).
+      if (letter.view && !letter.view.late && first < u.habit_last) this.taken(key(u.habit_last));
+      if (!letter.open || !letter.view) continue;
+      for (const t of asks(letter.view.late)) {
+        if (!this.due(u, t, now, HABIT_LATE_MIN)) continue;
+        const evening = t !== first;
+        if (await this.snoozedPast(u, "hgroup", gid, today, t, !evening)) continue;
+        await this.onceTry(key(t), async () => {
+          const later = snoozeOptions(u, today, now).steps.length > 0;
+          await this.say(u, now, groupLetterText(letter, !evening), "neutral", groupButtons(gid, today, letter.ask, later), "habit");
+        });
+      }
+    }
   }
 
   private async daily(u: User, now: Date, guard: (what: string, p: Promise<unknown>) => Promise<unknown> = (_w, p) => p) {
@@ -594,6 +653,11 @@ export class Scheduler {
       for (const d of await habitsOfDay(s, u, y)) if (!d.status && !d.count) await s.markHabit(d.habit.id, y, "skipped", null);
       bumpSync(u.id); // минусы видны на сайте и в виджете сразу (sync.ts)
     }));
+    // Итог вчерашнего дня групп привычек (шаг 60): «сделано из скольких, засчитана ли» — пишется один раз и позже не
+    // пересчитывается; по этим записям считается серия группы (habitgroups.ts recordGroupDays, groupStreak).
+    await guard("hgroupDay", this.onceTry(`hgroupDay:${u.id}:${today}`, async () => {
+      if (await recordGroupDays(s, u, addDays(today, -1), today)) bumpSync(u.id);
+    }));
     // Закономерности в самочувствии: раз в день днём — предложить дебаф (добавится, только если человек согласится).
     const llm = this.llmOf(u, now);
     // Наблюдения выключены или «раз в неделю» уже было — модель не зовём и закономерностей не ищем (letters.ts).
@@ -645,6 +709,8 @@ export class Scheduler {
       ...facts, ...act, metrics ? `Показатели: ${metrics.replace(/<[^>]+>/g, "")}` : "",
       ...money.map((m) => "Деньги: " + moneyLine(m).replace(/<[^>]+>/g, "")),
       ...habits.map((h) => habitLine(h).replace(/<[^>]+>/g, "")),
+      // Группы привычек дня (шаг 60): счёт и «засчитана» — модели, чтобы могла назвать группу; недобор — просто числа.
+      ...(await groupViews(s, u, { day: today, now })).filter((g) => g.due).map((g) => `Группа привычек «${g.title}»: ${g.done} из ${g.total}${g.closed ? ", засчитана" : ""}`),
       `Сделано задач: ${done.length}`, plans.length ? `Планов было: ${plans.length}` : "",
     ].filter(Boolean);
     const week = (await s.diaryRange(u.id, addDays(today, -6), addDays(today, -1)))

@@ -20,6 +20,11 @@ function noticeLabel(n) {
   if (n.kind === "morning") return day ? `Утро · ${day}` : "Утро";
   if (n.kind === "tomorrow") return "Завтра";
   if (/^⏰ Пора:/.test(n.text ?? "")) return "Пора";
+  // Письмо группы привычек — «Привычки · Утро» (название группы; группы уже нет — просто «Привычки»).
+  if ((n.buttons ?? []).some((x) => /^hgroup:/.test(x.data ?? ""))) {
+    const g = hgOf(hgLetterOf(n)?.gid);
+    return g ? `Привычки · ${g.title}` : "Привычки";
+  }
   if ((n.buttons ?? []).some((x) => /^habit:/.test(x.data ?? ""))) return "Привычка";
   if ((n.buttons ?? []).some((x) => /^tail:|^task:/.test(x.data ?? ""))) return "Хвосты";
   return "";

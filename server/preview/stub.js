@@ -115,6 +115,14 @@
       { id: 1, title: "Зарядка", status: null, streak: 4 },
       // at_time — когда отметили (26.11.2026): у галочки «✓ 08:40».
       { id: 2, title: "Пить воду", status: "done", streak: 12, at_time: "08:40", at_day: null },
+      // Группа привычек «Вечер» (шаг 60 сервера): у привычки group_id, группа — в habit_groups ниже.
+      { id: 3, title: "Дневник", status: null, streak: 3, group_id: 1, in_letter: true },
+      { id: 4, title: "Растяжка", status: null, streak: 1, group_id: 1, in_letter: true },
+    ],
+    // Счёт группы здесь — снимок для макета (настоящий сервер пересчитывает его при каждом ответе).
+    habit_groups: [
+      { id: 1, title: "Вечер", color: 3, pos: 1, show: "open", remind: "together", time: "21:00", win_from: null, win_to: null, late: null, days: "1234567", need: 0, streak_on: true,
+        paused: false, paused_until: null, due: true, total: 2, done: 0, marked: 0, need_today: 2, closed: false, over: false, streak: 3, next: null, at: "21:00", open_now: false, members: [3, 4], left: [3, 4] },
     ],
     events: [
       { id: 11, title: "Спортзал", date_iso: dayKey(), time: soon(50), end_time: null, status: "active" },

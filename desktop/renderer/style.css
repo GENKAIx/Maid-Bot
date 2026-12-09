@@ -15,6 +15,13 @@
   --accent-2: #4fd09a;
   --warn: #ffb36b;
   --bad: #ff8a9a;
+  /* Цвета групп привычек (только для групп: точка у названия, кольцо и полоса слева у строк группы; не статус и не категория):
+     Золотой, Бирюзовый, Сиреневый, Розовый, Зелёный. Здесь — на тёмной панели; на белом облачке — свои значения (.bubble). */
+  --hgrp-1: #e0b34a;
+  --hgrp-2: #4fb7c9;
+  --hgrp-3: #8f8cf0;
+  --hgrp-4: #d98bc8;
+  --hgrp-5: #7fc46b;
   --r: 12px;
   font-family: "Onest", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark;
@@ -279,6 +286,31 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .b-time { font-size: 26px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .b-what { min-width: 0; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b-sub { margin-top: 2px; font-size: 11.5px; color: #6d6780; }
+/* Облачко письма группы привычек (groupask.js): точка метки — цветом группы, под фразой список привычек с кружками (отметить
+   по одной), кнопки «Всё сделано» и «⏰ Позже». Облачко белое — цвета групп здесь свои, тёмные (те же имена токенов). */
+.bubble { --hgrp-1: #8a6600; --hgrp-2: #12808c; --hgrp-3: #5a4fd0; --hgrp-4: #a04bb5; --hgrp-5: #3f7a20;
+  /* серые и «сделано» списка в белом облачке — те же значения, что у его кнопок и подписей */
+  --b-soft: #6d6780; --b-hover: #f0eef5; --b-ring: #8d87a3; --b-off: #b9b3cb; --b-ok: #2fa86e; --b-on: #fff; }
+.bubble[data-hg="1"] { --gc: var(--hgrp-1); } .bubble[data-hg="2"] { --gc: var(--hgrp-2); } .bubble[data-hg="3"] { --gc: var(--hgrp-3); }
+.bubble[data-hg="4"] { --gc: var(--hgrp-4); } .bubble[data-hg="5"] { --gc: var(--hgrp-5); }
+.bubble[data-hg] .b-label::before { background: var(--gc, var(--accent)); }
+.b-hg { display: flex; flex-direction: column; gap: 1px; margin: 1px 0; }
+.b-hgr { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.b-hgr:hover:not(:disabled) { background: var(--b-hover); }
+.b-hgr:disabled { cursor: default; color: var(--b-soft); }
+.b-hgr.busy { opacity: .6; }
+.b-hgc { position: relative; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--b-ring); display: grid; place-items: center; }
+.b-hgc.done, .b-hgc.skipped, .b-hgc.multi { border: 0; }
+.b-hgc svg.mk { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; }
+.b-hgc .mk-bg, .b-hgc .mk-pie { fill: var(--gc, var(--b-ok)); }
+.b-hgc.skipped .mk-bg { fill: var(--b-off); }
+.b-hgc .mk-fg { fill: none; stroke: var(--b-on); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.b-hgc .mk-on, .b-hgc .mk-off { fill: none; stroke-linecap: round; }
+.b-hgc .mk-on { stroke: var(--gc, var(--b-ok)); stroke-width: 2.6; }
+.b-hgc .mk-off { stroke: var(--b-off); stroke-width: 1.3; }
+.b-hgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-hgn { flex: none; font-size: 11px; color: var(--b-soft); font-variant-numeric: tabular-nums; }
+.b-hgerr { font-size: 11.5px; color: var(--b-soft); }
 /* Блок данных под фразой: серия привычки квадратиками (зажигаются по одному, сегодняшний пульсирует) и полоса дня. */
 .b-block { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; animation: cardIn .3s ease both; }
 .b-cells { display: flex; gap: 4px; }
@@ -1049,6 +1081,34 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 /* Не свой день: бледно, кружок залит серым и не нажимается. */
 .w .list li.habit.later { opacity: .5; cursor: pointer; }
 .w .list li.habit.later .mark.off { background: var(--muted); border-color: var(--muted); cursor: default; }
+/* --- Группы привычек (ревью docs/review/ревью-группы-привычек-2026-12-06.html, модель «В · Набор») ---
+   Цвет группы — переменная --gc из токенов --hgrp-N (класс gcN на строке); «Без цвета» — нейтральный. Красного нет: недобор — серое. */
+.gc1 { --gc: var(--hgrp-1); } .gc2 { --gc: var(--hgrp-2); } .gc3 { --gc: var(--hgrp-3); } .gc4 { --gc: var(--hgrp-4); } .gc5 { --gc: var(--hgrp-5); }
+/* Строка группы: кольцо долями в её цвете (засчитана — галочка), час в колонке часа, название, «2/4», «достаточно N», серия, шеврон. */
+.w .list li.grow { cursor: pointer; border-radius: 6px; user-select: none; }
+.w .list li.grow.fixed { cursor: default; }
+.w .list li.grow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.w .list li.grow .mark { border-radius: 50%; cursor: inherit; }
+.w .list li.grow .mark .mk-on { stroke: var(--gc, var(--text)); }
+.w .list li.grow .mark .mk-pie, .w .list li.grow .mark .mk-bg { fill: var(--gc, var(--text)); }
+.w .list li.grow .mark.multi:hover .mk-off { stroke: var(--muted); }
+.w .list li.grow .t b { font-weight: 650; }
+.w .list li.grow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w .list li.grow.over .t, .w .list li.grow.over .h-tm { opacity: .7; }
+.w .list .gmeta { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.w .list .gmeta .habit-n { margin-left: 0; }
+.w .list .g-need { font-variant-numeric: tabular-nums; }
+.w .list li.grow .chev { flex: none; width: 10px; text-align: center; font-size: 10px; color: var(--muted); opacity: .7; transition: transform .15s; }
+.w .list li.grow:not(.open) .chev { transform: rotate(-90deg); }
+.w .list li.grow:hover .chev { opacity: 1; color: var(--text); }
+/* Привычки группы — обычные строки с полосой её цвета слева (в поле прокрутки, колонки кружка и часа не сдвигаются). */
+.w .list li.mem { position: relative; }
+.w .list li.mem:not(.arrive)::before { content: ""; position: absolute; left: -4px; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: var(--gc, var(--line)); pointer-events: none; }
+/* Группа «не сегодня» или на паузе — одна бледная строка внизу, не нажимается. */
+.w .list li.glater { opacity: .5; cursor: default; }
+.w .list li.glater .mark.off { border-radius: 50%; background: var(--gc, var(--muted)); border-color: var(--gc, var(--muted)); cursor: default; }
+.w .list li.glater .g-sub { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .w .list li.grow .chev { transition: none; } }
 /* Название открытой задачи — щелчок открывает панель планов на её день. */
 .w .list li:has(> .check[data-done]:not(.done)) > span:not(.check) { cursor: pointer; }
 /* Полоска и «9/30» — ровной колонкой у всех привычек: полоска одной длины, счёт в колонке под «30/30», прижат вправо. */

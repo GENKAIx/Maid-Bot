@@ -60,6 +60,8 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       // Отмена самого удаления — снова идёт.
       await pipeline.undo(u, del.json.undo);
       assert.deepEqual([(await row()).status, (await row()).deleted_at ?? null], ["active", null]);
+      // Название с тех пор сменили (отменой переименования) — отмена удаления его не трогает (if_after, каталог 01).
+      assert.equal((await row()).title, "Бег", "отмена удаления вернула название, которое с тех пор сменили");
 
       // Вернули из корзины, отмена возврата — снова в корзине; а удалили ещё раз где-то — отмена возврата статус не трогает.
       await call("POST", `/api/habits/${id}`, { status: "stopped" });
@@ -71,8 +73,8 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       await call("POST", `/api/habits/${id}`, { status: "stopped" });
       await call("POST", `/api/habits/${id}`, { status: "active" });
       await pipeline.undo(u, ren2.json.undo);
-      // Отмена удаления выше вернула и название, бывшее при удалении («Пробежка»), — к нему и откатилась правка.
-      assert.deepEqual([(await row()).status, (await row()).title], ["active", "Пробежка"], "идёт — правка откатилась, статус свой");
+      // Правка откатилась к названию, бывшему до неё («Бег»); статус свой.
+      assert.deepEqual([(await row()).status, (await row()).title], ["active", "Бег"], "идёт — правка откатилась, статус свой");
       assert.ok(back2.json.undo);
     } finally {
       await close();

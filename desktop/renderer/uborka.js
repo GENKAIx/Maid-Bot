@@ -200,7 +200,7 @@ async function ubStart(src, carry = null, foldBack = false) {
     foldBack = true;
   }
   const b = $("#bubble");
-  if (b?.dataset?.ask) { b.dataset.ask = ""; hideBubble(); } // облачко-вопрос уходит молча
+  if (b?.dataset?.ask || (b?.dataset?.hg != null && !b.classList.contains("hidden"))) { b.dataset.ask = ""; hideBubble(); } // облачко-вопрос и письмо группы привычек уходят молча
   ub = {
     sid: ++ubSeq, src, q: cards.slice(), total: cards.length, lim: r?.lim ?? UB_LIM, hist: [], carry, busy: false, fly: 0, pend: null,
     exitPend: null, dirty: false, resync: false, mv: 0,

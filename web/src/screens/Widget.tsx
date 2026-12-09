@@ -4,6 +4,7 @@ import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components
 import { refusedPrefs, shownChip } from "../widgetprefs";
 import { MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
 import { HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniSub, miniSubLines } from "../widgetdemo/parts";
+import { type GroupLook, GroupRow } from "../widgetdemo/parts";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
 // docs/review/ревью-настроек-виджета-2026-12-01.html, вариант А): группы карточками слева, в них каждая настройка — одна строка
@@ -325,6 +326,8 @@ const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick"
 const EX_PLANS: [string, string, string][] = [["11:30", "Врач", "#b79cff"], ["14:30", "Созвон", "#3987e5"], ["16:00", "Забрать посылку", "#c98500"], ["19:00", "Йога", "#199e70"], ["21:00", "Позвонить маме", "#d55181"]];
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
 const EX_HABITS = [{ id: "h1", t: "Зарядка" }, { id: "h2", t: "Пить воду", n: 5, need: 8 }, { id: "h3", t: "Витамины", done: true }];
+/** Пример группы привычек (шаг 60): одна строка по своему часу, свёрнута; её привычки входят в счёт «Привычки N/M». */
+const EX_GROUP: GroupLook = { t: "Вечер", color: 3, at: "21:30", done: 1, total: 3 };
 const EX_TASKS: { t: string; due?: string; near?: boolean; later?: boolean }[] = [{ t: "Купить хлеб" }, { t: "Оплатить свет", due: "завтра", near: true },
   { t: "Записаться к стоматологу" }, { t: "Вернуть книгу в библиотеку" }, { t: "Помыть окна", due: "пт" }];
 const EX_DONE = "Пить Аевит";
@@ -522,7 +525,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const hide = p.doneTasks === "hide";
   // Свёрнутая карточка — как .mini программы (mini.js): ближайший план, под ним отсчёт и «осталось N из M», кольцо без цифр.
   // Считает так же: осталось — несделанные привычки и задачи, всего — все дела дня.
-  const miniLeft = habits.length - hDone.length + open.length, miniAll = habits.length + open.length + done.length;
+  const miniLeft = habits.length - hDone.length + (EX_GROUP.total - EX_GROUP.done) + open.length, miniAll = habits.length + EX_GROUP.total + open.length + done.length;
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - ((now.getDay() + 6) % 7) + i); return d; });
   const face = st.sleeping ? "sleep" : st.happy ? "happy" : "idle";
   return (
@@ -560,7 +563,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                 {EX_PLANS.slice(1).map(([t, w, c]) => <div key={t} className="wv-row" style={{ "--c": c } as CSSProperties}><i /><b>{t}</b><span>{w}</span></div>)}</div>
               </div>}
               {s.habits !== false && <>
-                <h4>Привычки · {hDone.length}/{habits.length}</h4>
+                <h4>Привычки · {hDone.length + EX_GROUP.done}/{habits.length + EX_GROUP.total}</h4>
                 <ul className="wv-list">{hList.map((h) => {
                   const cls = h.done ? "hdone" : h.id === "h1" && st.habit === "leave" ? "leave" : "";
                   const checked = h.done || (h.id === "h1" && st.habit !== "");
@@ -570,7 +573,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                       <span className="t">{h.t}{h.need && <span className="wv-n">{h.n}/{h.need}</span>}</span>
                     </li>
                   );
-                })}</ul>
+                })}<GroupRow g={EX_GROUP} /></ul>
               </>}
               {s.tasks !== false && <>
                 <h4>Задачи{hide ? <span className={`wv-count${st.arrive === "count" ? " bump" : ""}`}>{done.length}/{done.length + open.length}</span> : open.length > 3 ? ` · ${open.length}` : ""}</h4>

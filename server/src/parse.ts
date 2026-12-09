@@ -280,6 +280,9 @@ export interface ParseContext {
   /** Активные дебафы и бафы — готовым текстом (profile.traitPrompt); пусто — нет. */
   traits?: string;
   habits: HabitRow[];
+  /** Названия живых групп привычек по номеру (шаг 60): у привычки группы в списке — «группа «Утро»», чтобы «отметь утренние»
+   *  было понятно. Создавать и править группы словами нельзя. Нет групп — поля нет. */
+  habitGroups?: Record<number, string>;
   /** Корзина: отменённые и удалённые планы за последние дни — их можно вернуть (edits reopen). */
   trash?: EventRow[];
   recent: { role: "user" | "assistant"; text: string }[];
@@ -339,7 +342,7 @@ export function buildPrompt(ctx: ParseContext, voice: string, rules = prompt("pa
     return h.quiet ? "без напоминаний" : t.length ? `напоминания ${t.join(", ")}` : "напоминания — общее время";
   };
   // Завершённая (habitFinished) — «завершена»: её не отмечают, только «верни» (reopen).
-  const hab = ctx.habits.map((h) => `#${h.id} ${h.title} (${habitFinished(h, ctx.today) ? "завершена; " : ""}${everyOf(h) > 1 ? everyText(everyOf(h)) : `дни ${h.days}`}${h.end_date ? ", до " + h.end_date : ""}${perDayOf(h) > 1 ? `; ${perDayOf(h)} раз в день` : ""}; ${remindOf(h)})`).join("\n") || "нет";
+  const hab = ctx.habits.map((h) => `#${h.id} ${h.title} (${habitFinished(h, ctx.today) ? "завершена; " : ""}${everyOf(h) > 1 ? everyText(everyOf(h)) : `дни ${h.days}`}${h.end_date ? ", до " + h.end_date : ""}${perDayOf(h) > 1 ? `; ${perDayOf(h)} раз в день` : ""}; ${remindOf(h)}${h.group_id != null && ctx.habitGroups?.[Number(h.group_id)] ? `; группа «${ctx.habitGroups[Number(h.group_id)]}»` : ""})`).join("\n") || "нет";
   return `Ты разбираешь сообщения пользователя для его личного дневника-помощника.
 ${promptHeader(ctx.today, ctx.now, ctx.tz)}
 

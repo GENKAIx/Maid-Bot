@@ -4,9 +4,10 @@ import { Card, Chip, Empty, NoteBar, Spinner, undoNote, useNote } from "../compo
 import { failNote } from "../notice";
 import { TASK_WAKE, TaskBox, daysFrom, taskDueText, taskListOrder, useTaskDone } from "../taskdone";
 import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, plainReply, plural, shortDay } from "../format";
+import { TODAY_FOLD_KEY, groupColor, groupCountText, pauseWords, readFold, saveFold, splitByGroup, toggleFold } from "../habitgroup";
 import { markTip } from "../habitview";
 import { navigate } from "../router";
-import type { EventRow, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
+import type { EventRow, HabitGroup, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
 import { PlanEditSheet } from "./PlanEdit";
 
 // «Сегодня» — как панель виджета ПК: сверху «что сейчас» с горничной и полосой дня; задачи (квадратная галочка, срок справа,
@@ -46,7 +47,7 @@ export function Today({ version, onChanged }: { version: number; onChanged: () =
         <Tasks d={d} onChanged={onChanged} />
         <Card className="reveal day-side">
           <DayPlan d={d} nowMin={nowMin} onChanged={onChanged} />
-          <Daily habits={d.habits} day={d.day} onChanged={onChanged} />
+          <Daily habits={d.habits} groups={d.habit_groups} day={d.day} onChanged={onChanged} />
         </Card>
       </div>
       <Facts d={d} />
@@ -297,9 +298,15 @@ function courseOf(h: HabitToday, day: string) {
   return { done: due.filter((x) => x.s === "done").length, total: due.length, len: h.course.length, dayNo: at >= 0 ? at + 1 : null };
 }
 
-function Daily({ habits, day, onChanged }: { habits: HabitToday[]; day: string; onChanged: () => void }) {
+/** «Каждый день». Группы привычек (09.12.2026, шаг 60): сначала привычки без группы, ниже — группы подзаголовками (точка цвета,
+ *  название, счёт «2/4»); щелчок по подзаголовку сворачивает группу (браузер помнит), счёт у свёрнутой остаётся на виду. */
+function Daily({ habits, groups = [], day, onChanged }: { habits: HabitToday[]; groups?: HabitGroup[]; day: string; onChanged: () => void }) {
   const [note, say] = useNote();
   const [busy, setBusy] = useState<number | null>(null);
+  const [fold, setFold] = useState<Set<number>>(() => readFold(TODAY_FOLD_KEY));
+  const flip = (id: number) => setFold((f) => { const next = toggleFold(f, id); saveFold(next, TODAY_FOLD_KEY); return next; });
+  const split = splitByGroup(habits, groups);
+  const shown = split.groups.filter((x) => x.rows.length > 0);
 
   // Щелчок по кружку: не отмечено — «сделал»; отмечено (или пропуск) — снять отметку, с «↩ Отменить».
   // ×N (несколько раз в день): щелчок — ещё одна отметка («2/8»), у полного дня — минус одна (не все N сразу); пропуск — снять.
@@ -314,8 +321,9 @@ function Daily({ habits, day, onChanged }: { habits: HabitToday[]; day: string; 
         const r = await post<{ undo: number | null }>(`/api/habits/${h.id}/unmark`, {});
         if (r.undo) say({ text: `«${h.title}» — отметка снята`, undo: r.undo });
       } else {
-        await post(`/api/habits/${h.id}/mark`, { status: "done" });
-        say(null);
+        // Отметка закрыла группу привычки — тихая строка Рины («„Утро“: 4 из 4, всё сделано.»), раз в день на группу.
+        const r = await post<HabitMarkReply>(`/api/habits/${h.id}/mark`, { status: "done" });
+        say(r.group_line ? { text: plainReply(r.group_line) } : null);
       }
       onChanged();
     } catch (e) {
@@ -329,9 +337,29 @@ function Daily({ habits, day, onChanged }: { habits: HabitToday[]; day: string; 
   return (
     <div className="side-block">
       <div className="side-head"><h3>Каждый день</h3><button className="link" onClick={() => navigate("/habits")}>Месяц</button></div>
-      {habits.length ? (
-        <ul className="list habit-list">
-          {habits.map((h) => {
+      {habits.length ? (<>
+        {split.free.length > 0 && <ul className="list habit-list">{split.free.map(item)}</ul>}
+        {shown.map(({ g, rows }) => {
+          const open = !fold.has(g.id);
+          const count = g.due ? groupCountText(g) : g.paused ? pauseWords(g.paused_until) : "";
+          return (
+            <div key={g.id} className={`hgt ${g.closed ? "closed" : ""}`} style={{ "--gc": groupColor(g.color) } as CSSProperties}>
+              <button type="button" className="hgt-head" aria-expanded={open} onClick={() => flip(g.id)}
+                aria-label={`Группа «${g.title}»${count ? `: ${count}` : ""}. ${open ? "Свернуть" : "Развернуть"}`}>
+                <i className="hg-gdot" /><b>{g.title}</b>{count && <span className="hgt-n">{count}</span>}
+                {g.streak_on && g.streak >= 2 && <span className="hgt-s">серия {g.streak}</span>}
+                <i className="hgt-ln" /><svg className="hgt-ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+              {open && <ul className="list habit-list hgt-list">{rows.map(item)}</ul>}
+            </div>
+          );
+        })}
+      </>) : <p className="muted small side-empty">Привычек нет. Напишите, например: «каждый день в 9 пить витамины»</p>}
+      {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
+    </div>
+  );
+
+  function item(h: HabitToday) {
             const c = courseOf(h, day);
             const need = h.need ?? 1, cnt = h.count ?? 0;
             const many = need > 1 && h.status !== "skipped";
@@ -348,12 +376,7 @@ function Daily({ habits, day, onChanged }: { habits: HabitToday[]; day: string; 
                 {c ? <span className="count">{c.done}/{c.total}</span> : h.streak >= 2 ? <span className="count fire">🔥 {h.streak}</span> : null}
               </li>
             );
-          })}
-        </ul>
-      ) : <p className="muted small side-empty">Привычек нет. Напишите, например: «каждый день в 9 пить витамины»</p>}
-      {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
-    </div>
-  );
+  }
 }
 
 // --- строка фактов ---

@@ -53,9 +53,10 @@ function saveHidden() {
   try { localStorage.setItem(IB_HIDDEN_KEY, JSON.stringify(ibHidden)); } catch {}
 }
 
-/** День напоминания: у вопроса про привычку — из кнопки (habit:ID:день:…), у остального — когда пришло (по часам ПК). */
+/** День напоминания: у вопроса про привычку и письма группы привычек — из кнопки (habit:ID:день:…, hgroup:GID:день:…),
+ *  у остального — когда пришло (по часам ПК). */
 function ibDay(n) {
-  const m = n.buttons?.map((b) => /^(?:habit:\d+|rate):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
+  const m = n.buttons?.map((b) => /^(?:habit:\d+|hgroup:\d+|rate):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
   if (m) return m[1];
   const d = new Date(n.at ?? Date.now());
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -167,6 +168,13 @@ function saveInbox() {
 function ibSettled(n) {
   if (typeof data === "undefined" || !data?.habits) return false;
   const yesterday = ibPrevDay(data.day);
+  // Письмо группы привычек (кнопки hgroup:…) отвечено по правилу группы (habitgroup.js hgLetterSettled: группа засчитана, всё
+  // отмечено, пауза, не её день, уже не «одним письмом», группы нет), а не по первой отмеченной привычке. Вчерашнее письмо
+  // уходит и тогда, когда все его привычки отметили сегодня (как у одиночного вопроса).
+  if (n.buttons?.some((b) => /^hgroup:/.test(b.data ?? ""))) {
+    const l = hgLetterOf(n);
+    return hgLetterSettled(l) || (l.day === yesterday && l.ids.length > 0 && l.ids.every((id) => habitAnswered(id, l.day) || habitAnswered(id, data.day)));
+  }
   return Boolean(n.buttons?.some((b) => {
     const m = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "");
     return m && (habitAnswered(Number(m[1]), m[2]) || (m[2] === yesterday && habitAnswered(Number(m[1]), data.day)));
@@ -272,6 +280,8 @@ function ibShown(n) {
   return n.buttons?.some((b) => /^habit:/.test(b.data ?? "")) && ibDay(n) < ibToday() ? text.replace("— сегодня сделали?", "— вчера сделали?") : text;
 }
 function openNotice(n, extra = []) {
+  // Письмо группы привычек — своим облачком со списком привычек (groupask.js, крючок hgSay из state.js).
+  if (n.buttons?.some((b) => /^hgroup:/.test(b.data ?? "")) && hgSay(n, n.emotion, extra)) return;
   const own = startButtons(n);
   say(ibShown(n), { buttons: [...own, ...extra], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
 }

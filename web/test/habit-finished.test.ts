@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { cellTitle, finishEffects, finishedSummary, habitPlace, markTip } from "../src/habitview.ts";
+import { backText, cellTitle, finishEffects, finishedSummary, habitPlace, markTip } from "../src/habitview.ts";
 
 // Страница «Привычки» (26.11.2026): время отметки в подсказке клетки и в «Сегодня», строка завершённой, «?h=» на завершённую
 // (с 05.12.2026 — «История привычек», /habits/history; на странице привычек — ссылка внизу, «Удалить» и салют при «Завершить»).
@@ -73,4 +73,27 @@ test("после «Завершить» / «Удалить» / «Вернуть�
   assert.deepEqual(finishEffects("finish", "Зарядка", { undo: null }), { salute: false, text: "«Зарядка» — в истории привычек", undo: null });
   assert.deepEqual(finishEffects("delete", "Зарядка", { undo: 5 }), { salute: false, text: "«Зарядка» — в корзине", undo: 5 });
   assert.deepEqual(finishEffects("reopen", "Зарядка", { undo: 7 }), { salute: false, text: "«Зарядка» снова идёт", undo: 7 });
+});
+
+test("вернули привычку, а группа полна (ответ с ungrouped): строка сервера — в плашке корзины, истории и листа", () => {
+  const ungrouped = { id: 7, title: "Утро", text: "«Вода» — без группы: в группе „Утро“ уже 12 привычек." };
+  assert.equal(backText("«Вода» — возвращено", { ungrouped }), "«Вода» — возвращено. «Вода» — без группы: в группе „Утро“ уже 12 привычек.");
+  // Поля нет (обычный возврат; задачи и планы отвечают иначе или ничем) — текст как был.
+  for (const r of [{}, { ungrouped: null }, { ungrouped: { text: "  " } }, null, undefined]) assert.equal(backText("«Вода» — возвращено", r), "«Вода» — возвращено");
+  assert.deepEqual(finishEffects("reopen", "Вода", { undo: 7, ungrouped }), { salute: false, text: `«Вода» снова идёт. ${ungrouped.text}`, undo: 7 });
+  // Экраны показывают ответ, а не глотают его.
+  const src = (p: string) => readFileSync(new URL(`../src/screens/${p}`, import.meta.url), "utf8");
+  assert.match(src("Trash.tsx"), /const r = await post<\{ ungrouped\?: HabitUngrouped \| HabitUngrouped\[\] \} \| null>\(call\.url, call\.body\);[\s\S]{0,300}say\(\{ text: backText\(`«\$\{title\}» — возвращено`, r\) \}\)/);
+  assert.match(src("HabitHistory.tsx"), /\{ reopen: true \}\);[\s\S]{0,300}finishEffects\("reopen", f\.title, r\)/);
+  assert.match(src("HabitEdit.tsx"), /onSaved\(backText\(habit \? /);
+});
+
+test("вернули группу, а места хватило не всем: ungrouped — массив, в плашке строки всех привычек", () => {
+  // POST /api/habit-groups/:id {status:"active"} (server/src/api/habitgroups.ts): [{ id, title, text }] — привычки без группы.
+  const line = (h: string) => `«${h}» — без группы: в группе „Утро“ уже 12 привычек.`;
+  const ungrouped = [{ id: 3, title: "Вода", text: line("Вода") }, { id: 5, title: "Зарядка", text: line("Зарядка") }];
+  assert.equal(backText("«Утро» — возвращено", { ungrouped }), `«Утро» — возвращено. ${line("Вода")} ${line("Зарядка")}`);
+  assert.equal(backText("«Утро» — возвращено", { ungrouped: [ungrouped[0]] }), `«Утро» — возвращено. ${line("Вода")}`);
+  // Пустой массив и записи без текста — как без поля.
+  for (const u of [[], [{ text: " " }], [{} as { text: string }]]) assert.equal(backText("«Утро» — возвращено", { ungrouped: u }), "«Утро» — возвращено");
 });

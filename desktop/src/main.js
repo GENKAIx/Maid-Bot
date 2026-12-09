@@ -1719,9 +1719,10 @@ ipcMain.handle("look:keep", (e, set) => {
 });
 // Раздел приложения (щелчок по карточке в облачке горничной): главное окно открывается сразу на нём.
 // «/habits?h=12» — щелчок по названию привычки в виджете: страница привычек со статистикой этой привычки.
+// «/habits?g=3» — «Изменить…» в меню строки группы привычек: страница привычек с листом этой группы.
 ipcMain.on("open-section", (e, p) => {
   if (clientOfWin(e.sender) === "widget") countUse(p === "/widget" ? "widget.settings" : "widget.section");
-  if (!/^\/[\w\/-]*(\?h=\d+(&edit=1)?)?$/.test(String(p)) || !/^https?:\/\//.test(settings.server)) return showMain();
+  if (!/^\/[\w\/-]*(\?g=\d+|\?h=\d+(&edit=1)?)?$/.test(String(p)) || !/^https?:\/\//.test(settings.server)) return showMain();
   showMain();
   mainWin?.loadURL(settings.server.replace(/\/$/, "") + p);
 });

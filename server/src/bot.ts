@@ -29,6 +29,9 @@ import {
   type Send,
 } from "./scheduler.ts";
 import { dayKey, isTime } from "./time.ts";
+import {
+  GROUP_DATA, groupButtons, groupEmptyText, groupLaterRows, groupLetter, groupLetterText, groupOf, groupPickRows, groupRows, groupSettledText, groupShutText, type GroupLetter,
+} from "./groupletter.ts";
 import { decideTrait } from "./profile.ts";
 import { youButton } from "./you.ts";
 import { sttReady, transcribe, VOICE_MAX_BYTES, voiceSeconds } from "./voice.ts";
@@ -290,7 +293,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
    *  белый список отбросит. */
   const BUTTON_FEATURES: Record<string, string> = {
     habit: "habit.mark", trait: "trait.edit", you: "you.button", rate: "rate", prop: "proposal", clash: "clash",
-    retry: "retry", undo: "undo", note: "as_note", persona: "bot.persona", model: "bot.model",
+    retry: "retry", undo: "undo", note: "as_note", persona: "bot.persona", model: "bot.model", hgroup: "hgroup.mark",
   };
   function countBot(u: User, ctx: Context) {
     const cmd = /^\/([a-z_]+)(@\w+)?(\s|$)/i.exec(ctx.message?.text ?? "")?.[1]?.toLowerCase();
@@ -298,7 +301,8 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     if (cmd && cmd !== "list") countFeature(u, "telegram", `bot.${cmd}`);
     const data = ctx.callbackQuery?.data ?? "";
     // У вопроса про привычку в счёт — одно нажатие на ответ: «Да», «Нет», «Позже»; шаги «Позже» (время, «Выбрать», «←») — нет.
-    const button = /^habit:.*:(back|pick|step|s\d+|t\d+)$/.test(data) ? undefined : BUTTON_FEATURES[data.split(":")[0]];
+    // У письма группы в счёт — только «Всё сделано».
+    const button = /^habit:.*:(back|pick|step|s\d+|t\d+)$/.test(data) || /^hgroup:.*:(?!all$)[a-z0-9]+$/.test(data) ? undefined : BUTTON_FEATURES[data.split(":")[0]];
     if (button) countFeature(u, "telegram", button);
   }
 
@@ -658,6 +662,9 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     };
     if (act === "done" || act === "skipped") {
       await popup(await pipeline.markHabit(u, id, day, act, "telegram"));
+      // Кнопка привычки в письме группы: письмо не закрывается, а правится — остаток и оставшиеся кнопки (или «всё уже отмечено»).
+      const grp = groupOf(keyboardOf(ctx));
+      if (grp) return void (await redrawGroup(u, ctx, grp.gid, grp.day));
       return void (await close());
     }
     const h = await store.habit(id);
@@ -679,6 +686,93 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     // Не вышло (время прошло, до полуночи не успеть) — второй шаг с тем, что ещё можно; уже отмечено — клавиатура снимается.
     if (r.ok || (await marked())) await close();
     else await show(habitLaterRows(id, day, opt));
+  });
+
+  /** Кнопки сообщения, под которым нажали (data), — узнать письмо группы по его клавиатуре. */
+  const keyboardOf = (ctx: Context): { data: string }[] =>
+    (ctx.callbackQuery?.message?.reply_markup?.inline_keyboard ?? []).flat().map((b) => ({ data: "callback_data" in b ? String(b.callback_data) : "" }));
+  /** Сообщение с картинкой (подпись) или текстом — правятся разными методами. */
+  const isCaption = (ctx: Context) => {
+    const m = ctx.callbackQuery?.message;
+    return Boolean(m && ("photo" in m || "caption" in m));
+  };
+  /** Что сейчас в письме группы — одной строкой: по ней видно, менять ли копию в Telegram (счёт и кто остался). */
+  const groupSig = (l: GroupLetter) => (l.open ? `${l.view!.done}/${l.view!.total}:${l.ask.map((h) => h.id).join(",")}` : l.why === "empty" ? `e${l.view!.done}/${l.view!.total}:${l.apart ? 1 : 0}` : "");
+  /** Копию письма ещё помнить: оно спрашивает или в нём никого не осталось, а группа не закрыта (закроют — письмо поправится). */
+  const groupAlive = (l: GroupLetter) => l.open || l.why === "empty";
+  /** Привести сообщение-письмо группы к тому, что отмечено сейчас (одна запись — много копий): ещё есть о чём спрашивать — текст
+   *  «Утро: 2 из 4. Осталось: …» и кнопки оставшихся (keys — только клавиатура, текст не трогать: шаг «←»); группа засчитана или
+   *  всё отмечено — «В группе „Утро“ всё уже отмечено. Больше не спрашиваю.» без кнопок; в письме никого не осталось, а группа
+   *  не закрыта (остались привычки со своим временем) — «Утро: 2 из 3. Об остальных спрашиваю отдельно.» без кнопок; группы нет,
+   *  пауза, не её день, уже не одним письмом, день закрыла полночь (минусы, why missed) — кнопки снимаются, текст остаётся.
+   *  Нового сообщения и звука нет. */
+  async function drawGroup(u: User, chat: number, msg: number, cap: boolean, l: GroupLetter, keys = false) {
+    const edit = (text: string, kb?: InlineKeyboard) => (cap
+      ? bot.api.editMessageCaption(chat, msg, { caption: text, parse_mode: "HTML", reply_markup: kb })
+      : bot.api.editMessageText(chat, msg, text, { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } }));
+    try {
+      if (l.open) {
+        const kb = rowsKeyboard(groupRows(groupButtons(l.gid, l.day, l.ask, snoozeOptions(u, l.day, new Date()).steps.length > 0)));
+        if (keys) await bot.api.editMessageReplyMarkup(chat, msg, { reply_markup: kb });
+        else await edit(groupLetterText(l, false), kb);
+      } else if (l.why === "over") await edit(groupSettledText(l.title));
+      else if (l.why === "empty") await edit(groupEmptyText(l));
+      else await bot.api.editMessageReplyMarkup(chat, msg, { reply_markup: { inline_keyboard: [] } });
+    } catch { /* уже такое же или сообщение удалено */ }
+  }
+  /** То же для сообщения, под которым нажали кнопку; его копия (tgcopies) запоминает новое состояние — tidyCopies не правит второй раз. */
+  async function redrawGroup(u: User, ctx: Context, gid: number, day: string, keys = false) {
+    const m = ctx.callbackQuery?.message;
+    if (!m) return;
+    const l = await groupLetter(store, u, gid, day);
+    await drawGroup(u, m.chat.id, m.message_id, isCaption(ctx), l, keys);
+    const all = await copiesOf(u);
+    const next = all.flatMap((c) => (c.msg !== m.message_id || c.chat !== m.chat.id ? [c] : groupAlive(l) ? [{ ...c, s: groupSig(l) }] : []));
+    if (all.some((c) => c.msg === m.message_id && c.chat === m.chat.id)) await store.kvSet(copiesKey(u), JSON.stringify(next));
+  }
+  // Письмо группы привычек (groupletter.ts): «Всё сделано» (all) — отметить все неотмеченные (pipeline.markGroup), письмо правится;
+  // «⏰ Позже» (later) — второй шаг на той же клавиатуре, как у привычки: «15 мин | 30 мин | 1 ч | 2 ч», «Выбрать», «←»;
+  // s<мин> и t<ЧЧММ> — отложить письмо (pipeline.groupSnooze): клавиатура снимается, письмо придёт снова с остатком.
+  bot.callbackQuery(GROUP_DATA, async (ctx) => {
+    const u = await userOf(ctx);
+    if (!u) return ctx.answerCallbackQuery();
+    const [, idText, day, act] = ctx.match;
+    const gid = Number(idText), now = new Date();
+    const plain = (text: string) => text.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const popup = (text: string) => ctx.answerCallbackQuery({ text: plain(text).slice(0, 190) });
+    const close = () => ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+    const show = (rows: Button[][]) => ctx.editMessageReplyMarkup({ reply_markup: rowsKeyboard(rows) }).catch(() => {});
+    if (act === "all") {
+      await popup((await pipeline.markGroup(u, gid, day, "telegram", now)).text);
+      return void (await redrawGroup(u, ctx, gid, day));
+    }
+    const l = await groupLetter(store, u, gid, day, now);
+    const gone = snoozeDayRefusal(day, dayKey(now, u.tz));
+    const opt = snoozeOptions(u, day, now);
+    if (!l.open || gone || !opt.steps.length) {
+      await popup(!l.title ? "Этой группы больше нет." : gone ?? (l.why === "over" ? plain(groupSettledText(l.title)) : l.why ? groupShutText(l, `„${l.title}“`) : "До 00:00 уже не успеть."));
+      // День кончился или отложить некуда — клавиатура снимается; спрашивать не о чем — письмо правится.
+      return void (await (l.open ? close() : redrawGroup(u, ctx, gid, day)));
+    }
+    const step = async (rows: Button[][]) => {
+      await ctx.answerCallbackQuery();
+      await show(rows);
+    };
+    if (act === "later" || act === "step") return void (await step(groupLaterRows(gid, day, opt)));
+    if (act === "back") {
+      await ctx.answerCallbackQuery();
+      return void (await redrawGroup(u, ctx, gid, day, true));
+    }
+    if (act === "pick") return void (await step(opt.hours.length ? groupPickRows(gid, day, opt.hours) : groupLaterRows(gid, day, opt)));
+    const when = act[0] === "s" ? { in: Number(act.slice(1)) } : { at: `${act.slice(1, 3)}:${act.slice(3)}` };
+    if ("at" in when && !isTime(when.at)) return void (await step(groupLaterRows(gid, day, opt)));
+    const r = await pipeline.groupSnooze(u, gid, day, when, now);
+    await popup(r.text);
+    if (!r.ok) return void (await show(groupLaterRows(gid, day, opt)));
+    // Отложили: у этого сообщения кнопок больше нет, и копию забываем — письмо придёт заново.
+    await close();
+    const m = ctx.callbackQuery.message;
+    if (m) await store.kvSet(copiesKey(u), JSON.stringify((await copiesOf(u)).filter((c) => c.msg !== m.message_id || c.chat !== m.chat.id)));
   });
 
   // «🔕 Реже такое» под письмом Рины (letters.ts, ревью И-01, решение 64). less:<вид> — последний ряд меняется на выбор
@@ -886,7 +980,9 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
       // Много кнопок (оценка дня — десять) — рядами по пять: в один ряд Telegram столько не берёт.
       // «🔕 Реже такое» (less:…, letters.ts) — всегда своим последним рядом: его меняет на выбор обработчик ниже.
       const main = buttons.filter((b) => !b.data?.startsWith("less:")), less = buttons.filter((b) => b.data?.startsWith("less:"));
-      main.forEach((b, i) => {
+      // Письмо группы привычек: привычки по две в ряд, «Всё сделано» и «⏰ Позже» — своим рядом (groupletter.ts groupRows).
+      if (groupOf(main)) markup = rowsKeyboard(groupRows(main));
+      else main.forEach((b, i) => {
         if (i && i % 5 === 0 && main.length > 5) markup!.row();
         if (b.url) markup!.url(b.text, b.url);
         else markup!.text(b.text, b.data);
@@ -899,16 +995,20 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     const img = emotionImage(u.persona, emotion);
     const chat = u.chat_id;
     // Временный сбой (нет сети, 5xx, 429) — ещё попытка (tg-net.ts): письмо в Telegram не теряется из-за одной осечки.
+    const photo = Boolean(img && text.length <= 1000);
     const sent = await tgRetry<{ chat: { id: number }; message_id: number }>(() => img && text.length <= 1000
       ? bot.api.sendPhoto(chat, new InputFile(img), { caption: text, parse_mode: "HTML", reply_markup: markup })
       : bot.api.sendMessage(chat, text, { parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } }));
     // Вопрос с кнопками (привычка, закономерность) — запомнить: решат где-то ещё — кнопки снимутся (tidyCopies).
     const key = buttons?.length ? copyKey(text, buttons) : "";
-    if (key) await keepCopy(u, { k: key, chat: sent.chat.id, msg: sent.message_id, at: Date.now() }).catch((e) => console.error("[bot] copy", e));
+    // У письма группы копия помнит ещё, с картинкой ли оно (cap: правится подпись, а не текст) и что в нём было (s, groupSig).
+    const grp = key ? groupOf(buttons) : undefined;
+    const more = grp ? { ...(photo ? { cap: 1 as const } : {}), s: await groupLetter(store, u, grp.gid, grp.day).then(groupSig, () => "") } : {};
+    if (key) await keepCopy(u, { k: key, chat: sent.chat.id, msg: sent.message_id, at: Date.now(), ...more }).catch((e) => console.error("[bot] copy", e));
   };
 
   // Сообщения-вопросы с кнопками, ещё не решённые (kv tgcopies:<id>): не больше COPIES_MAX, старше COPIES_DAYS — забываются.
-  type Copy = { k: string; chat: number; msg: number; at: number };
+  type Copy = { k: string; chat: number; msg: number; at: number; cap?: 1; s?: string };
   const COPIES_MAX = 30, COPIES_DAYS = 3;
   const copiesKey = (u: User) => `tgcopies:${u.id}`;
   async function copiesOf(u: User): Promise<Copy[]> {
@@ -924,12 +1024,25 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     if (!all.length) return;
     const old = Date.now() - COPIES_DAYS * 864e5;
     const keep: Copy[] = [];
+    let redrawn = false;
     for (const c of all) {
       if (c.at < old) continue;
+      // Письмо группы: отметили часть — правится текст и кнопки (остаток), копия остаётся; спрашивать не о чем — «всё уже
+      // отмечено» без кнопок, копия забыта; в письме никого не осталось, а группа не закрыта — «2 из 3…» без кнопок, копия
+      // остаётся (закроют группу или снимут отметку — письмо поправится). Ничего не поменялось (s) — сообщение не трогаем.
+      const grp = /^hgroup:(\d+):(\d{4}-\d{2}-\d{2})$/.exec(c.k);
+      if (grp) {
+        const l = await groupLetter(store, u, Number(grp[1]), grp[2]);
+        if (groupAlive(l) && groupSig(l) === c.s) { keep.push(c); continue; }
+        await drawGroup(u, c.chat, c.msg, Boolean(c.cap), l);
+        if (groupAlive(l)) keep.push({ ...c, s: groupSig(l) });
+        redrawn = true;
+        continue;
+      }
       if (!(await copySettled(store, u, c.k))) { keep.push(c); continue; }
       await bot.api.editMessageReplyMarkup(c.chat, c.msg, { reply_markup: { inline_keyboard: [] } }).catch(() => {}); // уже снята или сообщение удалено
     }
-    if (keep.length !== all.length) await store.kvSet(copiesKey(u), JSON.stringify(keep));
+    if (redrawn || keep.length !== all.length) await store.kvSet(copiesKey(u), JSON.stringify(keep));
   }
 
   /** Файл в чат (резервная копия). */

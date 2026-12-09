@@ -104,6 +104,9 @@ const BACK = {
   "widget.html fun.js → widget.js": [
     "react", "settle",
   ],
+  "widget.html habitgroup.js → chat.js": [
+    "errText",
+  ],
   "widget.html habitmark.js → bubble.js": [
     "answeredInList", "say", "stopType", "typing",
   ],

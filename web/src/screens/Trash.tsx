@@ -4,8 +4,9 @@ import { LoadError, NoteBar, Spinner, useNote } from "../components";
 import { MONTHS_GEN, shortDay } from "../format";
 import { Icon } from "../icons";
 import { failNote } from "../notice";
-import { type Purge, type TrashKind, deletedWhen, leftText, purgeBody, restoreCall, soon, soonest, soonestText, trashLeft } from "../trash";
-import type { EventRow, NoteRow, TaskRow, TrashHabit } from "../types";
+import { type Purge, type TrashKind, deletedWhen, leftText, purgeBody, restoreCall, soon, soonest, soonestText, trashGroupSub, trashLeft } from "../trash";
+import { backText } from "../habitview";
+import type { EventRow, HabitUngrouped, NoteRow, TaskRow, TrashHabit, TrashHabitGroup } from "../types";
 
 // Корзина (27.11.2026 — дизайн v2, docs/design/дизайн-v2-2026-11-27.html, «Настройки → Корзина»): сверху — сколько записей
 // и сколько дней хранится, «Очистить всё»; строка Рины — о записи, что сотрётся через 3 дня или раньше; ниже группы
@@ -14,6 +15,8 @@ import type { EventRow, NoteRow, TaskRow, TrashHabit } from "../types";
 // Сбой «Вернуть» или «Удалить навсегда» (28.11.2026) — красная плашка над списком, список остаётся; сбой загрузки — с «Повторить».
 // «Вернуть» — задача снова открыта, план снова в планах; то же, что «верни … из корзины» словами. Сервер держит удалённое TRASH_DAYS дней.
 // Привычки (05.12.2026): удалённая (status 'stopped') — здесь же; «Вернуть» — снова идёт со всеми отметками (POST {status:"active"}).
+// Группы привычек (09.12.2026, шаг 60): удалённая группа — свой раздел; «Вернуть» возвращает состав, порядок и настройки
+// (привычки при удалении группы остаются, в корзину не идут).
 
 type Trash = {
   days: number;
@@ -22,12 +25,13 @@ type Trash = {
   notes: NoteRow[];
   dates?: { id: number; title: string; date_iso: string; closed_at: string | null }[];
   habits?: TrashHabit[];
+  habit_groups?: TrashHabitGroup[];
 };
 type Kind = TrashKind;
 type Item = { kind: Kind; id: number; title: string; sub: string; at: string | null };
 
 // Значка задач в наборе нет (icons.tsx) — у «Задач», как и у «Привычек», квадрат с галочкой.
-const GROUPS: [Kind, string, string][] = [["event", "Планы", "plans"], ["task", "Задачи", "habits"], ["habit", "Привычки", "habits"], ["note", "Заметки", "notes"], ["date", "Даты", "plans"]];
+const GROUPS: [Kind, string, string][] = [["event", "Планы", "plans"], ["task", "Задачи", "habits"], ["habit", "Привычки", "habits"], ["habitGroup", "Группы привычек", "habits"], ["note", "Заметки", "notes"], ["date", "Даты", "plans"]];
 
 export function Trash({ version, onChanged }: { version: number; onChanged: () => void }) {
   const [trash, setTrash] = useState<Trash | null>(null);
@@ -48,8 +52,10 @@ export function Trash({ version, onChanged }: { version: number; onChanged: () =
     say(null);
     try {
       const call = restoreCall(kind, id);
-      await post(call.url, call.body);
-      say({ text: `«${title}» — возвращено` });
+      const r = await post<{ ungrouped?: HabitUngrouped | HabitUngrouped[] } | null>(call.url, call.body);
+      // Привычка вернулась без группы (группа уже полна) — строка сервера рядом с итогом (habitview.ts backText). У группы
+      // ungrouped — массив (привычки, которым не хватило места): строки всех записей.
+      say({ text: backText(`«${title}» — возвращено`, r) });
       onChanged();
     } catch (e) {
       say(failNote(`Не получилось вернуть «${title}»`, e));
@@ -88,6 +94,8 @@ export function Trash({ version, onChanged }: { version: number; onChanged: () =
       sub: `дата ${Number(d.date_iso.slice(8, 10))} ${MONTHS_GEN[Number(d.date_iso.slice(5, 7)) - 1]} · удалена ${deletedWhen(d.closed_at)}` })),
     ...(trash.habits ?? []).map((h): Item => ({ kind: "habit", id: h.id, at: h.deleted_at, title: h.title,
       sub: `привычка · удалена ${deletedWhen(h.deleted_at)}` })),
+    ...(trash.habit_groups ?? []).map((g): Item => ({ kind: "habitGroup", id: g.id, at: g.deleted_at, title: g.title,
+      sub: `${trashGroupSub(g.habits)} · удалена ${deletedWhen(g.deleted_at)}` })),
   ];
   const total = items.length;
   const urgent = soonest(items, trash.days);

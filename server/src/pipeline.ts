@@ -5,7 +5,9 @@ import type { DrawCall } from "./draw.ts";
 import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
 import { droppedLine } from "./log-redact.ts";
 import { buildPrompt, normalize, type Parsed, type Section } from "./parse.ts";
-import { dropStrayMinuses, everyOf, finishPatch, habitBefore, habitsOfDay, isAutoMinus, markClosed, markRefusal, perDayOf, reopenPatch, scheduleText } from "./habits.ts";
+import { depMarks, dropStrayMinuses, fitMark, markKey, everyOf, finishPatch, habitBefore, habitFinished, habitsDue, habitsOfDay, isAutoMinus, markClosed, markRefusal, ownOf, perDayOf, rawHabit, reopenPatch, scheduleText } from "./habits.ts";
+import { GROUP_LINKED, GROUP_MAX, GROUP_MAX_HABITS, fullGroupOf, groupFullLine, groupMembers, groupViewOf, liveIn, marksByHabit, afterNow, ownKey, pauseKey, syncGroupPauses, syncPause, ungroupLeft, ungroupPatch, type GroupView } from "./habitgroups.ts";
+import { groupButtons, groupClosedSay, groupLetter, groupLetterText, groupShutText } from "./groupletter.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
 import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
@@ -240,6 +242,9 @@ export async function promptLists(s: Store, userId: number, today: string, text:
     memory,
   };
 }
+
+/** Ответ «Отменить», когда вернуть было нечего: всё, что помнит журнал, с тех пор поменяли в другом месте (Pipeline.undo). */
+export const UNDO_STALE = "Это с тех пор поменяли в другом месте — отменять нечего.";
 
 /** Сколько дней отменённый или удалённый план виден разбору в «Корзине» (можно вернуть словами). */
 export const TRASH_DAYS = 14;
@@ -578,12 +583,18 @@ export class Pipeline {
     const text = original
       ? `${original.text}\n(уточнение: ${inc.text})`
       : pics ? `${inc.text.trim()}\n${pictureNote(pics.length)}`.trim() : inc.text;
+    const ctxHabits = await s.activeHabits(u.id);
+    // Имена групп привычек — только если хоть одна привычка в группе (без групп — ни одного лишнего запроса).
+    const habitGroups = ctxHabits.some((h) => h.group_id != null)
+      ? Object.fromEntries((await s.habitGroups(u.id)).map((g) => [g.id, g.title] as const))
+      : undefined;
     const ctx = {
       today,
       now: timeOf(at, u.tz),
       tz: u.tz,
       ...(await promptLists(s, u.id, today, text)),
-      habits: await s.activeHabits(u.id),
+      habits: ctxHabits,
+      ...(habitGroups ? { habitGroups } : {}),
       traits: traitPrompt(await s.traitsOf(u.id)),
       recent: [],
       clarifying: original ? { original: original.text, question: original.reply ?? "" } : undefined,
@@ -1160,14 +1171,24 @@ export class Pipeline {
           editLines.push(`🏁 привычка уже завершена: ${esc(h.title)}`);
           continue;
         }
-        await log(e.action === "done" ? "update" : "status", "habits", h.id, habitBefore(h, patch.status ?? h.status));
-        await s.updateHabit(h.id, patch);
+        // «Верни X», а её группа с тех пор заполнилась (шаг 60): возвращается без группы, со своими действующими днями и временем
+        // (как POST /api/habits/:id), и об этом сказано. Отмена вернёт её в корзину (или в «Завершённые») с прежней группой.
+        const full = e.action === "reopen" && (h.status !== "active" || habitFinished(h, today)) ? await fullGroupOf(s, h, today) : null;
+        await s.updateHabit(h.id, full ? { ...patch, ...ungroupPatch(h) } : patch);
+        // if_own, if_after — что в строке после правки (afterNow): запись в журнал после updateHabit.
+        await log(e.action === "done" ? "update" : "status", "habits", h.id, { ...habitBefore(h, patch.status ?? h.status), ...(full ? { if_group: null } : {}), ...(await afterNow(s, h.id)) });
+        if (full) await syncPause(s, u.id, h.id, today);
         editLines.push(e.action === "cancel" ? `✖ привычка остановлена: ${esc(h.title)}` : e.action === "done" ? `🏁 привычка завершена: ${esc(h.title)}` : `↺ привычка снова идёт: ${esc(h.title)}`);
+        if (full) editLines.push(groupFullLine(esc(h.title), esc(full.title)));
       } else if (e.kind === "habit" && (e.action === "rename" || e.action === "remind")) {
         // Как правка мышью (POST /api/habits/:id): журнал помнит название, время и «без напоминаний» — «Отменить» вернёт всё.
         const h = await s.habit(e.id);
         if (!h || h.user_id !== u.id) continue;
-        await log("update", "habits", h.id, { if_status: h.status, status: h.status, title: h.title, times: h.times, quiet: h.quiet ?? 0 });
+        // Свои значения (ownOf), не действующие: у привычки «как у группы» время группы в журнал не идёт (шаг 60).
+        // if_group — как у habitBefore: привычку с тех пор положили в группу или вынули — отмена её напоминания не трогает.
+        // if_own, if_after — своё время и название после правки (afterNow; запись — после updateHabit): их с тех пор сменили —
+        // отмена их не трогает.
+        const before = { if_status: h.status, if_group: h.group_id ?? null, status: h.status, title: h.title, times: ownOf(h).times, quiet: ownOf(h).quiet, own_remind: Number(h.own_remind ?? 1) };
         if (e.action === "rename") {
           await s.updateHabit(h.id, { title: e.newTitle! });
           editLines.push(`✎ переименовано: ${esc(h.title)} → ${esc(e.newTitle!)}`);
@@ -1176,14 +1197,17 @@ export class Pipeline {
           await s.updateHabit(h.id, times.length ? { times: JSON.stringify(times), quiet: 0 } : { times: "[]", quiet: 1 });
           editLines.push(times.length ? `🔔 ${esc(h.title)}: напомню в ${times.join(", ")}` : `🔕 ${esc(h.title)}: без напоминаний`);
         }
+        const after = await afterNow(s, h.id);
+        await log("update", "habits", h.id, { ...before, if_own: { remind: after.if_own?.remind }, if_after: { title: after.if_after?.title } });
       } else if (e.kind === "habit" && e.action === "per_day" && e.newPerDay) {
         // «Пить воду 6 раз в день» — сколько раз в день (шаг 42): как правка мышью (POST /api/habits/:id per_day); сегодняшняя отметка
         // пересчитывается (updateHabit с today), прошлые дни — как были. Журнал помнит всё (habitBefore) — «Отменить» вернёт.
         const h = await s.habit(e.id);
         if (!h || h.user_id !== u.id) continue;
-        await log("update", "habits", h.id, habitBefore(h));
-        // Пересчитанные отметки — в журнал (после привычки: отмена идёт от новых к старым и сперва вернёт их как были).
-        for (const m of await s.updateHabit(h.id, { per_day: e.newPerDay }, dayKey(at, u.tz))) await log("mark", "habit_marks", m.id, m);
+        const marks = await s.updateHabit(h.id, { per_day: e.newPerDay }, dayKey(at, u.tz));
+        await log("update", "habits", h.id, { ...habitBefore(h), ...(await afterNow(s, h.id)) });
+        // Пересчитанные отметки — в журнал (после привычки; dep и строка после правки — undoOne settleDeps).
+        for (const m of await depMarks(s, marks, "habits", h.id)) await log("mark", "habit_marks", m.id, m);
         editLines.push(`✎ ${esc(h.title)}: ${e.newPerDay === 1 ? "раз в день" : `${e.newPerDay} раз в день`}`);
       } else if (e.kind === "habit" && e.action === "schedule" && e.newDays) {
         // «Пылесосить через день», «по пн и чт» (шаг 50): цикл считается от сегодня — с этого дня и пойдёт; прошлые отметки как были,
@@ -1203,10 +1227,11 @@ export class Pipeline {
         }
         if (days !== h.days) patch.days = days;
         if (Object.keys(patch).length) {
-          await log("update", "habits", h.id, habitBefore(h));
           await s.updateHabit(h.id, patch);
-          // Минусы, поставленные в полночь по старому расписанию на дни, которые теперь не её, — уходят (решение 79); отмена вернёт.
-          for (const m of await dropStrayMinuses(s, h.id, today)) await log("mark", "habit_marks", m.id, m);
+          await log("update", "habits", h.id, { ...habitBefore(h), ...(await afterNow(s, h.id)) });
+          // Минусы, поставленные в полночь по старому расписанию на дни, которые теперь не её, — уходят (решение 79); отмена вернёт,
+          // если день снова её по расписанию, что будет действовать (dep, undoOne settleDeps).
+          for (const m of await depMarks(s, await dropStrayMinuses(s, h.id, today), "habits", h.id)) await log("mark", "habit_marks", m.id, m);
         }
         editLines.push(`✎ ${esc(h.title)}: ${scheduleText({ days: e.newDays, every, start_date: h.start_date, end_date: null })}`);
       }
@@ -1243,9 +1268,104 @@ export class Pipeline {
     // Журнал — в транзакции, после блокировки строки сообщения: поправка к ответу (correct) берёт её первой же. В Postgres одна
     // ждёт другую до конца и видит её итог: под отменённым ответом не остаётся живой поправки, а поправка не пишет в отменённый.
     let reverted = 0;
+    // Сколько действий отмена разобрала, но вернуть было нечего: всё, что они помнят, с тех пор поменяли в другом месте (или
+    // оно и так как было). Не считаются отменёнными в ответе: только они — ответ UNDO_STALE, не «Убрала».
+    let unchanged = 0;
+    // Привычки, которые отмена вернула бы в группу, а той больше нет (в корзине или стёрта): строка не тронута — ни состав, ни
+    // расписание; в ответе — оговорка по группе.
+    const gone = new Map<number, { title: string; habits: string[] }>();
+    // Кому отмена вернула группу, в которой он до отмены живым не был: pre — строка до отмены (её дни и время), wasLive — был
+    // ли живым членом по журналу, pos — место. Место в группе сверяется после отката строки группы (ниже, GROUP_MAX_HABITS).
+    const rejoined = new Map<number, { pre: HabitRow; wasLive: boolean; pos: number | null }>();
+    // Что отмена сделала не так, как просили (предел групп и привычек в группе), — честной строкой в ответе.
+    const notes: string[] = [];
+    const today = dayKey(new Date(), u.tz);
+    // Группа, место и правила «как у группы»; две пары своих значений и флаг «как у группы» каждой.
+    const MEMBER_KEYS = ["group_id", "group_pos", "own_days", "own_remind"];
+    const PAIRS = [["days", "own_days", ["days", "every", "every_from"]], ["remind", "own_remind", ["times", "quiet"]]] as const;
+    const sameVal = (x: unknown, y: unknown) => String(x ?? "") === String(y ?? "");
+    const AFTER_KEYS = [["title"], ["per_day"], ["start_date"], ["end_date", "finished_at"]];
+    // Отметки-следствия (dep, habits.ts depMarks: пересчёт ×N, минусы полуночи) ждут свою строку-владельца — она в журнале раньше
+    // их, значит, разбирается позже. Ключ — «таблица:id» владельца. Правило одно для всех (каталог 08, «отметка дня — следствие правки»):
+    // отметка возвращается, только если (а) строка этой привычки за этот день сейчас ровно такая, какой её оставила правка
+    // (if_after; сверка по привычке, дню и содержимому, не по номеру строки), и позже её никто не трогал (Store.laterMarkAction);
+    // (б) — и приводится к тому, что действует после отката владельца (habits.ts fitMark: минус — только на её день по
+    // расписанию, статус — под действующий ×N, как пересчитал бы Store.updateHabit). (а) проверяется до отката владельца
+    // (claimDeps — на первой, самой новой его строке: её откат сам пересчитывает отметки под вернувшийся ×N), (б) — после отката
+    // всех строк сообщения (settleDeps после цикла): у владельца их может быть несколько (memberBefore и habitBefore одной правки
+    // мышью, «вынуть» и правка поля), и расписание, под которое приводится отметка, — то, что останется после самой старой
+    // (группа возвращается ею). Обычная строка отметки того же дня (сказанное «сделала» в том же сообщении) старше — перед её
+    // откатом отложенное для этого дня решается, чтобы порядок «следствие, потом сама отметка» не менялся. Вернуть нечего
+    // (строку трогали или она и так такая) — не в счёт.
+    const deferred = new Map<string, { id: number; row: number; before: MarkRow & { if_after?: MarkRow | null } }[]>();
+    // Владельцы, чьё действие остаётся в журнале (группа в корзине, предел групп): их отметки — тоже.
+    const pendingOwner = new Set<string>();
     const done = await s.transaction(async () => {
       await s.lockRow("messages", msg.id);
       const acts = await s.actionsOf(msg.id);
+      type Dep = { id: number; row: number; before: MarkRow & { if_after?: MarkRow | null }; fresh: boolean };
+      const claimDeps = async (owner: string): Promise<Dep[]> => {
+        const out: Dep[] = [];
+        for (const m of deferred.get(owner) ?? []) {
+          const { habit_id: hid, day_key: day } = m.before;
+          // Журнал до if_after (без строки после правки) — только сверка «позже не трогали».
+          const same = m.before.if_after === undefined || markKey(await s.dayMark(hid, day)) === markKey(m.before.if_after);
+          out.push({ ...m, fresh: same && !(await s.laterMarkAction(hid, day, msg.id)) });
+        }
+        deferred.delete(owner);
+        return out;
+      };
+      const settleDeps = async (deps: Dep[]) => {
+        for (const m of deps) {
+          let changed = false;
+          if (m.fresh) {
+            const { if_after: _a, dep: _d, ...was } = m.before as MarkRow & { if_after?: unknown; dep?: unknown };
+            const h = await s.habit(was.habit_id);
+            const want = h ? fitMark(h, was as MarkRow, today) : (was as MarkRow);
+            const now = await s.dayMark(was.habit_id, was.day_key);
+            if (markKey(now) !== markKey(want)) {
+              if (want) await s.restoreMark(now?.id ?? m.row, want);
+              else if (now) await s.deleteMark(now.id);
+              changed = true;
+            }
+          }
+          if (changed) reverted++;
+          else unchanged++;
+          await s.markUndone(m.id);
+        }
+      };
+      // Отметки-следствия, чья проверка (а) уже сделана, ждут конца разбора (б).
+      let held: Dep[] = [];
+      // Отмена удаления группы, а живых групп уже GROUP_MAX (шаг 60): группа остаётся в корзине, её привычки — как есть; действия
+      // не помечаются отменёнными (освободят место — «Отменить» сработает), в ответе — что не вышло.
+      const blocked = new Set<number>();
+      // Группы, чей статус (удаление, «Вернуть») записало это сообщение, а с тех пор статус меняли где-то ещё: вернули из корзины,
+      // удалили снова — даже если сейчас он опять тот же (Store.laterStatusAction): статус и состав не трогать, привычку могли
+      // вынуть уже из возвращённой.
+      const stale = new Set<number>();
+      // Группы, которые эта отмена вернёт из корзины: их строка откатывается позже строк привычек (журнал — от новых к старым),
+      // а привычки в них уже возвращаются (проверка «группы больше нет» ниже их пропускает).
+      const reviving = new Set<number>();
+      let live = -1;
+      for (const a of acts) {
+        if (a.tbl !== "habit_groups" || a.kind === "add" || !a.before_json) continue;
+        const b = JSON.parse(a.before_json);
+        const g = await s.habitGroup(a.row_id);
+        if (!g || g.user_id !== u.id || b.status === undefined) continue;
+        if (b.if_status !== undefined && (b.if_status !== g.status || await s.laterStatusAction("habit_groups", g.id, msg.id))) {
+          stale.add(Number(g.id));
+          continue;
+        }
+        if (b.status !== "active" || g.status !== "deleted") continue;
+        if (live < 0) live = (await s.habitGroups(u.id)).length;
+        if (live < GROUP_MAX) {
+          live++;
+          reviving.add(Number(g.id));
+        } else {
+          blocked.add(Number(g.id));
+          notes.push(`Группу „${esc(g.title)}“ вернуть не вышло: групп уже ${GROUP_MAX}. Она осталась в корзине.`);
+        }
+      }
       for (const a of acts) {
         // Стёртое навсегда (корзина, ночная уборка — Store.wipe) отмена не возвращает: вернулась бы пустая строка.
         // Действие убирается из журнала: «Отменить» больше не будет выбирать это сообщение (lastDoneMessage).
@@ -1253,8 +1373,18 @@ export class Pipeline {
           await s.dropAction(a.id);
           continue;
         }
-        reverted++;
         const before = a.before_json ? JSON.parse(a.before_json) : null;
+        if (blocked.size && ((a.tbl === "habit_groups" && blocked.has(a.row_id)) || (a.tbl === "habits" && before && blocked.has(Number(before.group_id ?? 0))))) {
+          pendingOwner.add(`${a.tbl}:${a.row_id}`);
+          continue;
+        }
+        if (a.tbl === "habit_marks" && before?.dep) {
+          const owner = `${before.dep.tbl}:${before.dep.id}`;
+          deferred.set(owner, [...(deferred.get(owner) ?? []), { id: a.id, row: a.row_id, before }]);
+          continue;
+        }
+        // false — вернуть было нечего (привычки и группы): действие разобрано, но в ответе не «Убрала».
+        let counted = true;
         // Поправка к ответу (kind edit, correct.ts) помнит прежние поля — их и вернуть; записанное ответом (add) — убрать.
         // Журнал идёт от новых к старым: сначала откатываются поправки, потом сама запись.
         const restore = a.kind === "edit" && before;
@@ -1293,18 +1423,183 @@ export class Pipeline {
           // не трогать (как if_status у планов): старая отмена переименования не вынимает её из корзины; остальное возвращается.
           // Отмена самого удаления (🗑) и возврата — статус тот же, что оставили, — работает.
           if (a.kind === "add") await s.updateHabit(a.row_id, { status: "deleted" });
-          else if (before && Object.keys(before).length > 1) {
-            const { if_status: ifStatus, ...back } = before;
-            if (ifStatus !== undefined && (await s.habit(a.row_id))?.status !== ifStatus) delete back.status;
-            if (Object.keys(back).length) await s.updateHabit(a.row_id, back, dayKey(new Date(), u.tz));
-          } else await s.updateHabit(a.row_id, { status: before?.status ?? "active" }, dayKey(new Date(), u.tz));
+          else {
+            // Отметки-следствия этой строки: (а) — до её отката, (б) — после отката всех строк (held, settleDeps после цикла).
+            let deps: Dep[] = [];
+            const cur = await s.habit(a.row_id);
+            const wasIn = cur?.group_id != null && liveIn(cur, await s.habitGroup(Number(cur.group_id)), today) ? Number(cur.group_id) : 0;
+            if (cur && before && Object.keys(before).length > 1) {
+              // Принцип (каталог 01, «Одна запись — много копий»): старая «Отменить» возвращает только то, что с тех пор никто не
+              // менял, и не делает недействующим то, что человек поставил позже; вернуть нечего — действие не в счёт (UNDO_STALE).
+              // if_group — в какой группе правка оставила привычку (null — без группы; habitBefore — у любой правки; habitgroups.ts
+              // memberBefore — положили, вынули, удалили или вернули группу): с тех пор её положили, перенесли или вынули где-то
+              // ещё, или статус группы этого сообщения с тех пор меняли (stale) — группа, место и оба флага «как у группы» не
+              // трогаются. Свои дни (время) тогда возвращает только обычная правка (habitBefore), если они и до неё, и сейчас
+              // действуют как свои (без группы или флаг «Свои») и их с тех пор не меняли (if_own); правка состава — нет: её
+              // столбцы имели смысл только вместе с прежней группой.
+              // if_own — свои дни и время в столбцах после правки, по паре: пару с тех пор сменили — отмена не трогает ни её
+              // столбцы, ни её флаг «как у группы» (группа и место возвращаются, а поставленное позже действует и дальше).
+              // Правка состава названия, срока, статуса, завершения и ×N в журнале не держит — их отмена не трогает.
+              // was_live — пометка журнала (была ли живой), не столбец.
+              const { if_status: ifStatus, if_group: ifGroup, was_live: wasLive, if_own: ifOwn, if_after: ifAfter, ...back } = before;
+              const member = wasLive !== undefined;
+              if (ifStatus !== undefined && cur.status !== ifStatus) delete back.status;
+              // if_after — название, ×N, начало, срок с «закончена» после правки: поле (пару) с тех пор сменили — не трогать.
+              if (ifAfter) {
+                for (const keys of AFTER_KEYS) {
+                  if (keys.some((k) => k in ifAfter && !sameVal(ifAfter[k], (cur as unknown as Record<string, unknown>)[k]))) for (const k of keys) delete back[k];
+                }
+              }
+              const curGroup = Number(cur.group_id ?? 0);
+              const moved = (ifGroup !== undefined && curGroup !== Number(ifGroup ?? 0))
+                || [before.group_id, ifGroup].some((x) => x != null && stale.has(Number(x)));
+              const now = ownKey(ownOf(cur));
+              for (const [k, flag, cols] of PAIRS) {
+                // Пару с тех пор сменили: true; нет — false; журнал старый, без пометки, — undefined.
+                const changed = ifOwn?.[k] === undefined ? undefined : ifOwn[k] !== now[k];
+                if (moved) {
+                  const ownThen = (before.group_id ?? ifGroup) == null || Number(before[flag] ?? 1) === 1;
+                  const ownNowToo = cur.group_id == null || Number(cur[flag] ?? 1) === 1;
+                  if (member || !ownThen || !ownNowToo || changed !== false) for (const c of cols) delete back[c];
+                } else if (changed) {
+                  for (const c of cols) delete back[c];
+                  delete back[flag];
+                }
+              }
+              if (moved) for (const k of MEMBER_KEYS) delete back[k];
+              // Отмена вернула бы привычку в группу, которой больше нет (и эта же отмена её не возвращает): строку не трогать —
+              // ни состав, ни дни и время; в ответе оговорка. Группа в корзине — действие остаётся («Вернуть» группу — и
+              // «Отменить» сработает), стёрта — разобрано.
+              const to = back.group_id != null && Number(back.group_id) !== curGroup ? Number(back.group_id) : 0;
+              if (to && !reviving.has(to)) {
+                const g = await s.habitGroup(to);
+                if (!g || g.user_id !== u.id || g.status !== "active") {
+                  const x = gone.get(to) ?? { title: g?.title ?? "", habits: [] };
+                  x.habits.push(cur.title);
+                  gone.set(to, x);
+                  if (!g || g.status === "purged") await s.markUndone(a.id);
+                  else pendingOwner.add(`habits:${a.row_id}`);
+                  continue;
+                }
+              }
+              const raw = rawHabit(cur) as unknown as Record<string, unknown>;
+              deps = await claimDeps(`habits:${a.row_id}`);
+              if (!Object.keys(back).some((k) => !sameVal(back[k], raw[k]))) counted = false;
+              else {
+                await s.updateHabit(a.row_id, back, today);
+                // Отмена вернула привычку в группу или вынула из неё (шаг 60) — строка паузы приводится к паузе её группы.
+                if ("group_id" in back) {
+                  await syncPause(s, u.id, a.row_id, today);
+                  if (back.group_id != null && wasIn !== Number(back.group_id)) {
+                    rejoined.set(a.row_id, {
+                      pre: cur, pos: back.group_pos ?? null,
+                      wasLive: wasLive !== undefined ? Number(wasLive) !== 0 : before.status === "active" && !habitFinished(before, today),
+                    });
+                  }
+                }
+              }
+            } else {
+              deps = await claimDeps(`habits:${a.row_id}`);
+              await s.updateHabit(a.row_id, { status: before?.status ?? "active" }, today);
+            }
+            // Отмена вернула привычку в строй или в группу (отмена удаления, завершения, «вынуть»), а группа с тех пор заполнилась
+            // (GROUP_MAX_HABITS): привычка остаётся без группы, со своими действующими днями и временем, — и об этом сказано.
+            const now = counted ? await s.habit(a.row_id) : undefined;
+            const full = now && now.status === "active" && !habitFinished(now, today) ? await fullGroupOf(s, now, today) : null;
+            if (now && full && wasIn !== Number(full.id)) {
+              await s.updateHabit(now.id, ungroupPatch(now));
+              await syncPause(s, u.id, now.id, today);
+              notes.push(groupFullLine(esc(now.title), esc(full.title)));
+            }
+            held.push(...deps);
+          }
         }
-        else if (a.tbl === "habit_marks") await s.restoreMark(a.row_id, before as MarkRow | null);
+        else if (a.tbl === "habit_groups") {
+          // Группа привычек (шаг 60): создание — в корзину; правка — прежние значения того, что она меняла (habitgroups.ts: поля,
+          // пауза, статус с составом на момент удаления). if_status — как у привычек: группу с тех пор удалили или вернули где-то
+          // ещё — статус и состав не трогать. if_paused — какую паузу оставила правка: её с тех пор сняли, поставили или сменили
+          // где-то ещё — паузу не трогать. Состав возвращают строки привычек того же сообщения (memberBefore: group_id). После —
+          // паузы привычек группы приводятся к её паузе (поставили, сняли, вернули из корзины).
+          // Отмена создания или «Вернуть» уносит группу в корзину, а в ней могут быть привычки, положенные позже в другом
+          // месте (в журнале этого сообщения их нет): они уходят в «без группы» и в состав группы, как при её удалении (ungroupLeft).
+          const cur = await s.habitGroup(a.row_id);
+          let gdeps: Dep[] = [];
+          if (a.kind === "add") await s.updateHabitGroup(a.row_id, { status: "deleted" });
+          else if (before) {
+            const { if_status: ifStatus, if_paused: ifPaused, if_after: ifAfter, ...back } = before;
+            if (stale.has(a.row_id) || (ifStatus !== undefined && cur?.status !== ifStatus)) {
+              delete back.status;
+              delete back.members;
+            }
+            if (ifPaused !== undefined && (!cur || pauseKey(cur) !== ifPaused)) {
+              delete back.paused_from;
+              delete back.paused_until;
+            }
+            // Вернуть нечего (всё с тех пор поменяли или оно и так как было) — действие не в счёт.
+            const raw = (cur ?? {}) as unknown as Record<string, unknown>;
+            // if_after — какими правка оставила поля (editGroup, порядок групп): поле (связку GROUP_LINKED) с тех пор сменили
+            // где-то ещё — не трогать.
+            if (ifAfter) {
+              for (const keys of GROUP_LINKED) {
+                if (keys.some((k) => k in ifAfter && !sameVal(ifAfter[k], raw[k]))) for (const k of keys) delete back[k];
+              }
+            }
+            gdeps = await claimDeps(`habit_groups:${a.row_id}`);
+            if (Object.keys(back).some((k) => !sameVal(back[k], raw[k]))) await s.updateHabitGroup(a.row_id, back);
+            else counted = false;
+          }
+          if (counted) {
+            if (cur?.status === "active") await ungroupLeft(s, u, a.row_id, today);
+            await syncGroupPauses(s, u.id, a.row_id, today);
+          }
+          held.push(...gdeps);
+        }
+        else if (a.tbl === "habit_marks") {
+          const mine = (m: Dep) => m.row === a.row_id || (before != null && m.before.habit_id === before.habit_id && m.before.day_key === before.day_key);
+          await settleDeps(held.filter(mine));
+          held = held.filter((m) => !mine(m));
+          await s.restoreMark(a.row_id, before as MarkRow | null);
+        }
+        if (counted) reverted++;
+        else unchanged++;
         await s.markUndone(a.id);
+      }
+      // Отметки, чья строка-владелец в этой отмене не разобрана: владелец остался в журнале — и они остаются; иначе (строки нет,
+      // стёрта, вернуть в группу нельзя) — по тому же правилу, при том, что действует сейчас.
+      await settleDeps(held);
+      for (const owner of [...deferred.keys()]) if (!pendingOwner.has(owner)) await settleDeps(await claimDeps(owner));
+      for (const x of gone.values()) {
+        notes.push(`${x.habits.map((t) => `«${esc(t)}»`).join(", ")} в ${x.title ? `группу „${esc(x.title)}“` : "прежнюю группу"} вернуть не вышло: группы больше нет.`);
+      }
+      // Отмена удаления группы: строки привычек откатываются раньше строки группы — группа в тот момент ещё в корзине, и место
+      // (fullGroupOf выше) не проверить. Сверка — здесь, когда группа уже жива: живых в ней не больше GROUP_MAX_HABITS. Состав
+      // мог вырасти, пока она лежала в корзине (привычку из корзины вернули). Остаются сначала те, кто по журналу был живым,
+      // в прежнем порядке; лишние — без группы, с днями и временем, что действовали до отмены, — и об этом сказано.
+      const byGroup = new Map<number, HabitRow[]>();
+      for (const id of rejoined.keys()) {
+        const h = await s.habit(id);
+        if (!h || h.group_id == null || !liveIn(h, await s.habitGroup(Number(h.group_id)), today)) continue;
+        byGroup.set(Number(h.group_id), [...(byGroup.get(Number(h.group_id)) ?? []), h]);
+      }
+      for (const [gid, came] of byGroup) {
+        const over = (await s.groupHabits(gid)).filter((h) => !habitFinished(h, today)).length - GROUP_MAX_HABITS;
+        if (over <= 0) continue;
+        const g = (await s.habitGroup(gid))!;
+        const rank = (h: HabitRow) => rejoined.get(h.id)!;
+        came.sort((a, b) => Number(rank(b).wasLive) - Number(rank(a).wasLive)
+          || (rank(a).pos == null ? 1 : 0) - (rank(b).pos == null ? 1 : 0) || Number(rank(a).pos ?? 0) - Number(rank(b).pos ?? 0) || a.id - b.id);
+        for (const h of came.slice(Math.max(0, came.length - over))) {
+          const { pre } = rank(h);
+          await s.updateHabit(h.id, ungroupPatch(pre.group_id == null ? pre : h));
+          await syncPause(s, u.id, h.id, today);
+          notes.push(groupFullLine(esc(h.title), esc(g.title)));
+        }
       }
       return reverted > 0;
     });
-    return done ? p.undone : "Нечего отменять.";
+    // Не говорить «убрала», если отмена не состоялась: только оговорка (группу вернуть не вышло; вернуть нечего).
+    if (!done) return notes.length ? notes.join("\n") : unchanged ? UNDO_STALE : "Нечего отменять.";
+    return [p.undone, ...notes].join("\n");
   }
 
   /** Правка мышью (виджет, сайт): служебное сообщение с журналом, чтобы «Отменить» её откатило, как сказанное словами.
@@ -1541,14 +1836,113 @@ export class Pipeline {
     this.changed(u);
     return r.text;
   }
+
+  /** «Всё сделано» у письма группы привычек (кнопка в Telegram, push и облачке; POST /api/habit-groups/:id/mark): «сделано»
+   *  каждой привычке группы, у которой этот день по расписанию и ещё не отмечен (×N — норма целиком). Минус полуночи (isAutoMinus)
+   *  — не отметка человека: «Всё сделано» за вчера его перекрывает, как ответ на вопрос одной привычки (markHabitOne). Уже
+   *  отмеченное где-то ещё (сделано или пропуск) не переписывается; удалённую группу старая кнопка не воскрешает и ничего не отмечает. Одно служебное
+   *  сообщение с журналом на всё нажатие: «Отменить» снимает ровно эти отметки; один changed(). Часть не записалась — честно:
+   *  «Отметила 3 из 4. Не записалось: витамины.» (ok true, failed — кто); не записалось ничего — ok false.
+   *  marked — отмеченные этим нажатием, undo — номер сообщения (null — ничего не записано). */
+  async markGroup(u: User, groupId: number, day: string, source = "button", now = new Date()): Promise<{ ok: boolean; text: string; undo: number | null; marked: number[]; failed: number[] }> {
+    const s = this.store;
+    const none = (text: string) => ({ ok: false, text, undo: null, marked: [], failed: [] });
+    const g = await s.habitGroup(groupId);
+    if (!g || g.user_id !== u.id || g.status !== "active") return none("Этой группы больше нет.");
+    const today = dayKey(now, u.tz);
+    if (day > today) return none("Этот день ещё не наступил.");
+    const view = await groupViewOf(s, u, g.id, { day, now });
+    const title = `„${esc(g.title)}“`;
+    if (!view || !view.due) return none(view?.paused ? `Группа ${title} на паузе.` : `В группе ${title} на этот день отмечать нечего.`);
+    // Кого отмечать: привычки группы на этот день без отметки человека — неотмеченные и с минусом полуночи (счёт группы считает
+    // минус отметкой, поэтому не view.left).
+    const dayMarks = marksByHabit(await s.marksOf(u.id, day, day), day);
+    const open = habitsDue(groupMembers(await s.activeHabits(u.id), g.id, today), u, day, today).filter((h) => {
+      const m = dayMarks.get(h.id);
+      return !m || !markClosed(m) || isAutoMinus(m);
+    });
+    // Всё уже отмечено (где-то ещё или прошлым нажатием) — не отказ: писать нечего, ok true, undo null.
+    if (!open.length) return { ...none(`В группе ${title} всё уже отмечено.`), ok: true };
+    const todo = open.filter((h) => !markRefusal(h, day));
+    if (!todo.length) return none(`В группе ${title} на этот день отмечать нечего.`);
+    const { message } = await s.saveMessage({
+      userId: u.id, source, sourceId: `gmark:${g.id}:${day}:${Date.now()}`, text: `✅ Группа «${g.title}»: всё сделано`, dayKey: day,
+    });
+    const marked: HabitRow[] = [], failed: HabitRow[] = [];
+    let taken = 0;
+    for (const h of todo) {
+      try {
+        const wrote = await s.transaction(async () => {
+          // Сверка прямо перед записью: отметили где-то ещё, пока шло нажатие, — не переписываем (минус полуночи — перекрываем).
+          const had = (await s.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id && markClosed(x) && !isAutoMinus(x));
+          if (had) return false;
+          const r = await s.markHabit(h.id, day, "done", message.id, undefined, perDayOf(h));
+          await s.logAction(u.id, message.id, "mark", "habit_marks", r.id, r.before ?? null);
+          return true;
+        });
+        if (wrote) marked.push(h);
+        else taken++;
+      } catch (e) {
+        console.error("[markGroup]", g.id, h.id, errLine(e));
+        failed.push(h);
+      }
+    }
+    // Отложенные на этот день вопросы отмеченных привычек и отложенное письмо группы больше не нужны.
+    for (const h of marked) {
+      for (const x of await s.pendingReminders("habit", h.id)) if (/habit:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] === day) await s.markReminder(x.id, "cancelled");
+    }
+    if (marked.length && !failed.length) {
+      for (const x of await s.pendingReminders("hgroup", g.id)) if (/hgroup:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] === day) await s.markReminder(x.id, "cancelled");
+    }
+    const names = (hs: HabitRow[]) => hs.map((h) => esc(h.title)).join(", ");
+    let text: string;
+    if (failed.length) {
+      text = marked.length
+        ? `Отметила ${marked.length} из ${marked.length + failed.length}. Не записалось: ${names(failed)}.`
+        : `Отметки не записались: ${names(failed)}.`;
+    } else if (!marked.length) text = `В группе ${title} всё уже отмечено.`;
+    else text = `✅ Отмечено: ${names(marked)}`;
+    // Реплика «группа закрыта» — к ответу на нажатие, раз в день на группу (groupClosedSay).
+    const said = marked.length ? await groupClosedSay(s, u, g.id, day, now).catch(() => null) : null;
+    if (said) text += `\n${said}`;
+    await s.setMessage(message.id, { state: "done", reply: text });
+    if (marked.length) this.changed(u);
+    return { ok: marked.length > 0 || (!failed.length && taken > 0), text, undo: marked.length ? message.id : null, marked: marked.map((h) => h.id), failed: failed.map((h) => h.id) };
+  }
+
+  /** «⏰ Позже» у письма группы: то же письмо придёт снова в это время — с остатком на тот момент (напоминание ref_kind "hgroup",
+   *  планировщик пересоберёт текст и кнопки и не пришлёт, если спрашивать уже не о чем). Правила — как у привычки (habitSnooze):
+   *  только сегодня, позже, чем сейчас, до 00:00; последнее «Позже» заменяет прежнее. Группы нет, она на паузе, не её день,
+   *  напоминания не одним письмом, всё отмечено или в письме никого не осталось — ok false, text — почему (groupShutText).
+   *  at — ЧЧ:ММ, на когда поставлено. */
+  async groupSnooze(u: User, groupId: number, day: string, when: { in: number } | { at: string }, now = new Date()): Promise<{ ok: boolean; text: string; at?: string }> {
+    const s = this.store;
+    const g = await s.habitGroup(groupId);
+    if (!g || g.user_id !== u.id || g.status !== "active") return { ok: false, text: "Этой группы больше нет." };
+    const gone = snoozeDayRefusal(day, dayKey(now, u.tz));
+    if (gone) return { ok: false, text: gone };
+    const title = `„${esc(g.title.length > 60 ? `${g.title.slice(0, 59)}…` : g.title)}“`;
+    const l = await groupLetter(s, u, g.id, day, now);
+    if (!l.open) return { ok: false, text: groupShutText(l, title) };
+    const due = "in" in when ? new Date(Math.floor(now.getTime() / 60_000) * 60_000 + when.in * 60_000) : zonedToUtc(day, when.at, u.tz);
+    const at = timeOf(due, u.tz);
+    if (due <= now || ("at" in when && when.at <= timeOf(now, u.tz))) return { ok: false, text: "Это время уже прошло — выберите позже." };
+    if (dayKey(due, u.tz) !== day) return { ok: false, text: "До 00:00 уже не успеть — выберите время раньше." };
+    const buttons = groupButtons(g.id, day, l.ask, snoozeOptions(u, day, due).steps.length > 0);
+    await s.transaction(async () => {
+      await s.cancelReminders("hgroup", g.id);
+      await s.addReminder(u.id, "hgroup", g.id, due, groupLetterText(l, false), JSON.stringify(buttons));
+    });
+    return { ok: true, text: `⏰ ${title}: напомню в ${at}.`, at };
+  }
   /** То же для сайта и виджета (POST /api/habits/:id/mark): ещё и undo — номер сообщения отметки, null — ничего не записано.
    *  По нему «↩» (POST /api/habits/:id/restore, решение 80) вернёт прежнюю строку дня, в том числе минус полуночи. */
-  async markHabitWeb(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1): Promise<{ text: string; undo: number | null }> {
+  async markHabitWeb(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1): Promise<{ text: string; undo: number | null; said?: string | null }> {
     const r = await this.markHabitOne(u, habitId, day, act, "web");
     this.changed(u);
     return r;
   }
-  private async markHabitOne(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source: string): Promise<{ text: string; undo: number | null }> {
+  private async markHabitOne(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source: string): Promise<{ text: string; undo: number | null; said?: string | null }> {
     const s = this.store;
     const h = await s.habit(habitId);
     if (!h || h.user_id !== u.id) return { text: "Нет такой привычки.", undo: null };
@@ -1580,20 +1974,30 @@ export class Pipeline {
     });
     const n = "count" in r ? r.count : 0;
     const full = "status" in r ? r.status === "done" : act === "done";
-    const text = !r.changed
+    let text = !r.changed
       ? (step === 1 ? `${h.title} — уже отмечено${of(need)}.` : `${h.title} — отметок нет.`)
       : step === -1
       ? (r.before?.status === "skipped" ? `↩ Пропуск снят: ${esc(h.title)}` : n ? `↩ ${esc(h.title)}:${of(n)}` : `↩ Отметка снята: ${esc(h.title)}`)
       : act === "skipped" ? `➖ Пропуск: ${esc(h.title)}`
       : need > 1 ? `${full ? "✅" : "◐"} ${esc(h.title)}:${of(n)}${full ? " — на сегодня всё" : ""}`
       : `✅ Отмечено: ${esc(h.title)}`;
+    // Эта отметка закрыла группу привычки (шаг 60) — реплика «„Утро“: 4 из 4, всё сделано.» дописывается к ответу: раз в день
+    // на группу, в тот канал, где отметили (groupletter.ts groupClosedSay). Недобор и пропуск не комментируются.
+    const closedNow = r.changed && h.group_id != null && ((step === null && act === "done") || (step === 1 && full));
+    const said = closedNow ? await groupClosedSay(s, u, Number(h.group_id), day).catch(() => null) : null;
+    if (said) text += `\n${said}`;
     await s.setMessage(message.id, { state: "done", reply: text });
     // Отложенный на этот день вопрос («⏰ Позже») больше не нужен, когда день закрыт (сделано целиком или пропуск); отмечено не всё —
     // вопрос остаётся. Отметку словами в чате ловит сам планировщик (habitAnswered). Снятый так «Позже» после −1 (день снова открыт)
     // не возвращается — так задумано: обычные вопросы по расписанию идут дальше (habitAnswered смотрит markClosed).
     const closed = r.changed && (act === "skipped" || (step === null && act === "done") || (step === 1 && full));
     if (closed) for (const x of await s.pendingReminders("habit", h.id)) if (/habit:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] === day) await s.markReminder(x.id, "cancelled");
-    return { text, undo: r.changed ? message.id : null };
+    // Отложенное письмо группы — тоже, когда спрашивать им больше не о чем (группа засчитана или всё отмечено).
+    if (closed && h.group_id != null) {
+      const waiting = (await s.pendingReminders("hgroup", Number(h.group_id))).filter((x) => /hgroup:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] === day);
+      if (waiting.length && !(await groupLetter(s, u, Number(h.group_id), day)).open) for (const x of waiting) await s.markReminder(x.id, "cancelled");
+    }
+    return { text, undo: r.changed ? message.id : null, said };
   }
 
   /** «⏰ Позже» → «15 мин» / «1 ч» / «Выбрать»…: тот же вопрос придёт снова в это время (напоминание ref_kind "habit", планировщик);

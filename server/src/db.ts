@@ -949,6 +949,67 @@ UPDATE habits SET deleted_at = '${new Date().toISOString()}' WHERE status IN ('s
   `
 ALTER TABLE tasks ADD COLUMN kept_at TEXT;
 `,
+  // Шаг 60: группы привычек (09.12.2026, ревью «группы привычек», модель «Набор»; habitgroups.ts). habit_groups — группа: цвет
+  // (0 — без цвета, 1..5), место в списке (pos), вид в виджете (show: row — строкой, open — всегда раскрыта), напоминания
+  // (remind: together — одним письмом, each — по отдельности, off — без напоминаний), время письма (time; '' — общее habit_first),
+  // окно (win_from, win_to; оба '' — окна нет), вечерний повтор (late), дни недели (days), порог (need; 0 — все), серия
+  // (streak_on), пауза (paused_from — с какого дня; paused_until — день возврата, исключительно; NULL при paused_from — «пока не
+  // верну»), members — JSON состава на момент удаления (для «Вернуть» из корзины), status active | deleted (корзина) | purged.
+  // habits: group_id — группа (NULL — без группы), group_pos — место в ней, own_days / own_remind — 1: свои дни / своё время и
+  // напоминания, 0 — «как у группы» (свои значения остаются в столбцах days, every, every_from, times, quiet). habit_pauses —
+  // периоды паузы привычки (to_day включительно; NULL — открыта): дни паузы — не по расписанию (habits.ts dueOn).
+  // habit_group_days — итог дня группы: пишется в полночь один раз и не пересчитывается; counted — группа засчитана.
+  `
+CREATE TABLE IF NOT EXISTS habit_groups (
+  id {pk},
+  user_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  color INTEGER NOT NULL DEFAULT 0,
+  pos INTEGER,
+  show TEXT NOT NULL DEFAULT 'row',
+  remind TEXT NOT NULL DEFAULT 'each',
+  time TEXT NOT NULL DEFAULT '',
+  win_from TEXT NOT NULL DEFAULT '',
+  win_to TEXT NOT NULL DEFAULT '',
+  late INTEGER NOT NULL DEFAULT 1,
+  days TEXT NOT NULL DEFAULT '1234567',
+  need INTEGER NOT NULL DEFAULT 0,
+  streak_on INTEGER NOT NULL DEFAULT 1,
+  paused_from TEXT,
+  paused_until TEXT,
+  members TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  deleted_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS habit_groups_user ON habit_groups (user_id, status);
+ALTER TABLE habits ADD COLUMN group_id INTEGER;
+ALTER TABLE habits ADD COLUMN group_pos INTEGER;
+ALTER TABLE habits ADD COLUMN own_days INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE habits ADD COLUMN own_remind INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS habit_pauses (
+  id {pk},
+  user_id INTEGER NOT NULL,
+  habit_id INTEGER NOT NULL,
+  group_id INTEGER NOT NULL,
+  from_day TEXT NOT NULL,
+  to_day TEXT
+);
+CREATE INDEX IF NOT EXISTS habit_pauses_user ON habit_pauses (user_id);
+CREATE INDEX IF NOT EXISTS habit_pauses_habit ON habit_pauses (habit_id);
+CREATE TABLE IF NOT EXISTS habit_group_days (
+  id {pk},
+  user_id INTEGER NOT NULL,
+  group_id INTEGER NOT NULL,
+  day_key TEXT NOT NULL,
+  done INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  need INTEGER NOT NULL,
+  counted INTEGER NOT NULL,
+  UNIQUE (group_id, day_key)
+);
+CREATE INDEX IF NOT EXISTS habit_group_days_user ON habit_group_days (user_id, day_key);
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1287,6 +1348,86 @@ export interface HabitRow {
   created_at?: string;
   /** Когда удалили (status stopped, шаг 58; UTC ISO) — в корзине TRASH_DAYS дней; null — не удалена. */
   deleted_at?: string | null;
+  /** Группа (шаг 60, habit_groups.id); null — без группы. У удалённой привычки остаётся: вернули — снова в группе. */
+  group_id?: number | null;
+  /** Место в группе (сверху вниз с 0); null — ещё не расставлена, после расставленных. */
+  group_pos?: number | null;
+  /** 1 — свои дни (days, every, every_from), 0 — «как у группы»: действуют дни группы, свои остаются в столбцах. */
+  own_days?: number;
+  /** 1 — своё время и напоминания (times, quiet), 0 — «как у группы» (habit_groups.remind). */
+  own_remind?: number;
+  /** Дальше — не столбцы: их дописывают методы чтения Store (habitEffective). own — свои значения, как в базе: строки, которые
+   *  Store отдаёт, несут в days / every / every_from / times / quiet уже ДЕЙСТВУЮЩИЕ значения (у «как у группы» — группы), и всё,
+   *  что пишет привычку обратно (журнал отмены, копия, формы), берёт own. */
+  own?: HabitOwn;
+  /** Периоды паузы привычки (habit_pauses): [с дня, по день включительно | null — открыта]. В эти дни она не по расписанию (dueOn). */
+  pauses?: [string, string | null][];
+  /** Её спрашивает письмо группы (группа жива, remind together, own_remind 0): отдельного вопроса ей нет. */
+  in_letter?: boolean;
+}
+/** Свои значения расписания и напоминаний привычки — как в базе (times — JSON-строка). */
+export interface HabitOwn {
+  days: string;
+  every: number;
+  every_from: string | null;
+  times: string;
+  quiet: number;
+}
+/** Группа привычек (шаг 60). */
+export interface HabitGroupRow {
+  id: number;
+  user_id: number;
+  title: string;
+  /** 0 — без цвета, 1..5 — цвета групп. */
+  color: number;
+  /** Место в списке групп; null — после расставленных. */
+  pos: number | null;
+  /** В виджете: row — строкой (сворачивается), open — всегда раскрыта. */
+  show: "row" | "open";
+  /** together — одним письмом, each — по отдельности, off — без напоминаний. */
+  remind: "together" | "each" | "off";
+  /** Время письма группы «ЧЧ:ММ»; '' — общее время вопросов (users.habit_first). */
+  time: string;
+  /** Окно «ЧЧ:ММ» (начало раньше конца); оба '' — окна нет. */
+  win_from: string;
+  win_to: string;
+  /** 1 — второй вопрос вечером (users.habit_last). */
+  late: number;
+  /** Дни недели цифрами, 1 — понедельник … 7 — воскресенье. */
+  days: string;
+  /** Порог «достаточно N»; 0 — нужны все. */
+  need: number;
+  streak_on: number;
+  /** Пауза: с какого дня; null — паузы нет. */
+  paused_from: string | null;
+  /** День возврата (с него группа снова идёт); null при paused_from — «пока не верну». */
+  paused_until: string | null;
+  /** JSON состава на момент удаления: [{ id, pos, own_days, own_remind }] (habitgroups.ts deleteGroup). */
+  members: string | null;
+  /** active — жива; deleted — в корзине (TRASH_DAYS дней); purged — стёрта. */
+  status: string;
+  deleted_at: string | null;
+  created_at: string;
+}
+/** Период паузы привычки (шаг 60): с from_day по to_day включительно; to_day null — открыта. group_id — чья пауза. */
+export interface HabitPauseRow {
+  id: number;
+  user_id: number;
+  habit_id: number;
+  group_id: number;
+  from_day: string;
+  to_day: string | null;
+}
+/** Итог дня группы (шаг 60): сколько сделано из скольких, сколько было нужно, засчитан ли (counted 1). Не пересчитывается. */
+export interface HabitGroupDayRow {
+  id: number;
+  user_id: number;
+  group_id: number;
+  day_key: string;
+  done: number;
+  total: number;
+  need: number;
+  counted: number;
 }
 export interface ProposalRow {
   id: number;
@@ -1409,9 +1550,9 @@ export type AnalyticsRange = { fromDay: string; toDay: string } | { fromIso: str
 const rangeSql = (r: AnalyticsRange): [string, string, string] =>
   "fromDay" in r ? ["m.day_key >= ? AND m.day_key <= ?", r.fromDay, r.toDay] : ["m.received_at >= ? AND m.received_at < ?", r.fromIso, r.toIso];
 
-export type Table = "diary" | "events" | "tasks" | "dates" | "memory" | "metrics" | "habits" | "habit_marks" | "money" | "traits" | "notes";
+export type Table = "diary" | "events" | "tasks" | "dates" | "memory" | "metrics" | "habits" | "habit_marks" | "money" | "traits" | "notes" | "habit_groups";
 /** Таблицы, строку которых берёт lockRow (у всех есть user_id; у отметок привычек его нет). */
-const LOCKABLE = ["messages", "diary", "events", "tasks", "dates", "memory", "metrics", "habits", "money", "traits", "notes"];
+const LOCKABLE = ["messages", "diary", "events", "tasks", "dates", "memory", "metrics", "habits", "money", "traits", "notes", "habit_groups"];
 
 // ——— Удаление аккаунта (admin-account.ts, действие delete). Каждая таблица со столбцом user_id — в одном из трёх списков ниже;
 // server/test/account-delete.test.ts читает схему (все таблицы с user_id) и падает, если новая таблица ни в одном списке.
@@ -1420,6 +1561,8 @@ export const ACCOUNT_TABLES = [
   "sessions", "messages", "diary", "events", "tasks", "dates", "memory", "metrics", "habits", "money", "reminders", "activity", "actions",
   "push_subs", "notices", "app_icons", "proposals", "clash_kept", "traits", "drawings", "notes", "presence", "feature_events", "ai_quota",
   "desktop_days", "promo_uses", "support_tickets", "announcement_seen", "request_keys",
+  // Группы привычек (шаг 60): группы, периоды паузы привычек и итоги дней групп.
+  "habit_groups", "habit_pauses", "habit_group_days",
 ] as const;
 /** Деньги остаются, но отвязываются от человека — суммы и счёт людей в отчётах не меняются: оплаты и журнал подписки — на номер −id
  *  (отрицательных у живых нет; разные удалённые — разные плательщики), Telegram id плательщика в payments стирается; расход модели
@@ -1441,6 +1584,8 @@ export const USER_KV_PREFIX = [
   "game", "subend", "backup", "rain", "late", "morning", "tomorrow", "evening", "escapes", "habitMinus", "patterns", "series", "youoffer", "wx:snow",
   // selfdel:<id>:… — кнопка «Удалить» в боте использована, письмо «скоро удалю» ушло (self-delete.ts).
   "selfdel",
+  // hgroupDay:<id>:<день> — итоги вчерашнего дня групп привычек записаны (scheduler.ts, habitgroups.ts recordGroupDays).
+  "hgroupDay",
 ] as const;
 /** Сколько часов помнить ответ на запрос с номером (шаг 52, request_keys): с запасом на ночь без связи — очередь виджета
  *  «сделаю сама, когда связь вернётся» повторяет действие с тем же номером, когда сеть вернулась. */
@@ -1468,6 +1613,14 @@ const NOT_TEST_SQL = "user_id NOT IN (SELECT id FROM users WHERE is_test = 1)";
 
 /** Статус дня привычки по числу отметок (шаг 42): done — отмечено per_day раз, part — меньше (не «сделано»). */
 export const markNeed = (count: number, need: number): "done" | "part" => (count >= Math.max(1, need) ? "done" : "part");
+/** Статус отметки дня под норму need — одно правило пересчёта ×N (Store.updateHabit, отмена — habits.ts fitMark): с сегодняшнего
+ *  дня — по числу отметок (markNeed); прошлый день — «сделано» остаётся сделанным, неполный (part), где отмечено уже не меньше
+ *  нормы, становится «сделано»; пропуск — как был. */
+export function markFor(m: Pick<MarkRow, "status" | "at" | "day_key"> & { stamps?: string | null }, need: number, today: string): MarkRow["status"] {
+  if (m.status === "skipped") return m.status;
+  const n = stampsOf(m).length;
+  return m.day_key >= today ? markNeed(n, need) : m.status === "part" && n >= Math.max(1, need) ? "done" : m.status;
+}
 /** Времена отметок дня (stamps); старая строка без них — «сделано» одной отметкой в at, пропуск — ни одной. */
 export function stampsOf(m: Pick<MarkRow, "status" | "at"> & { stamps?: string | null }): string[] {
   try {
@@ -1476,6 +1629,47 @@ export function stampsOf(m: Pick<MarkRow, "status" | "at"> & { stamps?: string |
   } catch { /* старая запись */ }
   return m.status === "done" ? [m.at] : [];
 }
+
+/** «Что действует для привычки» (шаг 60) — одно место. raw — строка habits как в базе, g — её группа (нет, удалена, стёрта —
+ *  всё своё), pauses — её периоды паузы. Ответ — та же строка с ДЕЙСТВУЮЩИМИ days / every / every_from / times / quiet и рядом
+ *  own (свои, как в базе), pauses, in_letter. Группа жива и own_days 0 — дни группы, цикла нет. Группа жива и own_remind 0:
+ *  together — время группы (нет — общее), вопрос один на группу (in_letter); off — без напоминаний; each — свои значения. */
+export function habitEffective(raw: HabitRow, g: Pick<HabitGroupRow, "status" | "days" | "remind" | "time"> | undefined, pauses: [string, string | null][] = []): HabitRow {
+  const own: HabitOwn = { days: raw.days, every: Number(raw.every ?? 1), every_from: raw.every_from ?? null, times: raw.times, quiet: Number(raw.quiet ?? 0) };
+  const h: HabitRow = { ...raw, own, pauses, in_letter: false };
+  if (!g || g.status !== "active") return h;
+  if (!Number(raw.own_days ?? 1)) {
+    h.days = g.days;
+    h.every = 1;
+    h.every_from = null;
+  }
+  if (!Number(raw.own_remind ?? 1)) {
+    if (g.remind === "together") {
+      h.times = JSON.stringify(g.time ? [g.time] : []);
+      h.quiet = 0;
+      h.in_letter = true;
+    } else if (g.remind === "off") h.quiet = 1;
+  }
+  return h;
+}
+/** Поля привычки, которые можно править (Store.updateHabit; журнал отмены возвращает «как было» этим же путём). */
+const HABIT_FIELDS = [
+  "title", "days", "times", "start_date", "end_date", "status", "quiet", "finished_at", "per_day", "every", "every_from",
+  "group_id", "group_pos", "own_days", "own_remind",
+];
+const GROUP_FIELDS = [
+  "title", "color", "pos", "show", "remind", "time", "win_from", "win_to", "late", "days", "need", "streak_on", "paused_from", "paused_until",
+  "members", "status",
+];
+/** Времена напоминаний (JSON) — одной строкой для сравнения: порядок и пробелы не в счёт. */
+const timesKey = (json: unknown) => {
+  try {
+    const t = JSON.parse(String(json ?? "[]"));
+    return Array.isArray(t) ? t.map(String).sort().join(",") : "";
+  } catch {
+    return "";
+  }
+};
 
 export class Store {
   /** Папка картинок (OpenOptions.drawDir, шаг 55); null — картинки в базе. */
@@ -1915,6 +2109,30 @@ export class Store {
   async laterAction(tbl: Table, rowId: number, messageId: number): Promise<boolean> {
     return Boolean(await this.get("SELECT 1 AS x FROM actions WHERE tbl = ? AND row_id = ? AND message_id > ? AND undone = 0 LIMIT 1", tbl, rowId, messageId));
   }
+  /** После сообщения messageId отметку этой привычки за этот день трогала неотменённая правка — сверка по привычке и дню, не по
+   *  номеру строки (снятую строку база может отдать другой, новая отметка дня — новая строка): действие по строке, которая
+   *  сейчас — отметка этого дня, или действие, чья запись журнала помнит строку этого дня (снятую с тех пор). Pipeline.undo:
+   *  отметка-следствие (dep) тогда не возвращается. */
+  async laterMarkAction(habitId: number, day: string, messageId: number): Promise<boolean> {
+    return Boolean(await this.get(
+      `SELECT 1 AS x FROM actions WHERE tbl = 'habit_marks' AND message_id > ? AND undone = 0
+       AND (row_id IN (SELECT id FROM habit_marks WHERE habit_id = ? AND day_key = ?) OR (before_json LIKE ? AND before_json LIKE ?)) LIMIT 1`,
+      messageId, habitId, day, `%"habit_id":${Number(habitId)},%`, `%"day_key":"${day}"%`,
+    ));
+  }
+  /** Отметка привычки за день (строка как в базе) или undefined. */
+  dayMark(habitId: number, day: string): Promise<MarkRow | undefined> {
+    return this.get<MarkRow>("SELECT * FROM habit_marks WHERE habit_id = ? AND day_key = ?", habitId, day);
+  }
+  /** После сообщения messageId статус строки менялся неотменённой правкой (в её журнале есть поле status: удалили, вернули из
+   *  корзины): старая «Отменить» удаления группы не возвращает состав, если группу с тех пор вернули и удалили снова
+   *  (Pipeline.undo). Отменённая правка не считается: её итог уже снят. Поле if_status — не status (кавычка перед именем). */
+  async laterStatusAction(tbl: Table, rowId: number, messageId: number): Promise<boolean> {
+    return Boolean(await this.get(
+      `SELECT 1 AS x FROM actions WHERE tbl = ? AND row_id = ? AND message_id > ? AND undone = 0 AND before_json LIKE '%"status":%' LIMIT 1`,
+      tbl, rowId, messageId,
+    ));
+  }
   /** Сообщение уже отменяли: в журнале есть его отменённые действия. */
   async wasUndone(messageId: number): Promise<boolean> {
     return Boolean(await this.get("SELECT 1 AS x FROM actions WHERE message_id = ? AND undone = 1 LIMIT 1", messageId));
@@ -2208,7 +2426,7 @@ export class Store {
   /** «Удалить навсегда» в корзине: задачи, планы, заметки, даты и привычки из корзины (удалённые/отменённые не раньше since) получают статус
    *  purged и теряют текст (название, пометки, детали — Store.wipe): в корзине, поиске и копиях их больше нет (ревью 03.12.2026, Н-27).
    *  Строки остаются пустыми: на них ссылается журнал отмены, а отмена стёртое не возвращает (wiped). pick не задан — вся корзина. */
-  async purgeTrash(userId: number, since: string, pick?: { tasks?: number[]; events?: number[]; notes?: number[]; dates?: number[]; habits?: number[] }): Promise<{ tasks: number; events: number; notes: number; dates: number; habits: number }> {
+  async purgeTrash(userId: number, since: string, pick?: { tasks?: number[]; events?: number[]; notes?: number[]; dates?: number[]; habits?: number[]; habit_groups?: number[] }): Promise<{ tasks: number; events: number; notes: number; dates: number; habits: number; habit_groups: number }> {
     // Пустой список — ничего (` AND 1 = 0`: голый «AND 0» Postgres не принимает — не логическое значение).
     const ids = (list: number[] = []) => (!pick ? "" : list.length ? ` AND id IN (${list.map(() => "?").join(", ")})` : " AND 1 = 0");
     const found = async (tbl: string, where: string, list?: number[]) =>
@@ -2219,15 +2437,16 @@ export class Store {
       const n = await found("notes", "status = 'deleted' AND closed_at", pick?.notes);
       const d = await found("dates", "status = 'deleted' AND closed_at", pick?.dates);
       const h = await found("habits", "status = 'stopped' AND deleted_at", pick?.habits);
+      const g = await found("habit_groups", "status = 'deleted' AND deleted_at", pick?.habit_groups);
       return {
         tasks: await this.wipe("tasks", t), events: await this.wipe("events", e), notes: await this.wipe("notes", n), dates: await this.wipe("dates", d),
-        habits: await this.wipe("habits", h),
+        habits: await this.wipe("habits", h), habit_groups: await this.wipe("habit_groups", g),
       };
     });
   }
   /** Ночная уборка (Scheduler, раз в сутки): что пролежало в корзине дольше срока (удалено раньше before, ISO) — стереть, как
    *  «Удалить навсегда»; и текст удалённых записей дневника (их в корзине нет, вернуть можно только «Отменить» в журнале). */
-  async wipeOldTrash(before: string): Promise<{ tasks: number; events: number; notes: number; dates: number; habits: number; diary: number }> {
+  async wipeOldTrash(before: string): Promise<{ tasks: number; events: number; notes: number; dates: number; habits: number; habit_groups: number; diary: number }> {
     const old = async (tbl: string, where: string) =>
       (await this.all<{ id: number }>(`SELECT id FROM ${tbl} WHERE ${where} < ?`, before)).map((r) => Number(r.id));
     // И «удалённое навсегда» до 03.12.2026: статус purged, а текст остался.
@@ -2244,6 +2463,7 @@ export class Store {
       dates: await this.wipe("dates", [...await old("dates", "status = 'deleted' AND closed_at"), ...await left("dates", ["title", "person", "notes"])]),
       // Отменённые при создании (deleted) — тоже: в корзине их не видно, но название не должно жить вечно.
       habits: await this.wipe("habits", [...await old("habits", "status IN ('stopped', 'deleted') AND deleted_at"), ...await left("habits", ["title"])]),
+      habit_groups: await this.wipe("habit_groups", [...await old("habit_groups", "status = 'deleted' AND deleted_at"), ...await left("habit_groups", ["title"])]),
       diary: await this.wipe("diary", await old("diary", "deleted = 1 AND text <> '' AND deleted_at")),
     }));
   }
@@ -2254,7 +2474,7 @@ export class Store {
    *  вопросы о ней («⏰ Позже») снимаются. Сами отметки (habit_marks) остаются:
    *  текста в них нет, опыт за них уже начислен (xpCounts); не видны нигде — списки читают только живые привычки, копия — без
    *  удалённых, сводка для горничной (report.ts) пропускает отметки без названия. Переписка с горничной и «История» писем остаются. */
-  private async wipe(tbl: "tasks" | "events" | "notes" | "dates" | "habits" | "diary", list: number[]): Promise<number> {
+  private async wipe(tbl: "tasks" | "events" | "notes" | "dates" | "habits" | "habit_groups" | "diary", list: number[]): Promise<number> {
     // Стирается только то, что и сейчас в корзине (или уже purged): между выборкой и стиранием запись могли вернуть.
     const trash = {
       tasks: "status IN ('deleted', 'cancelled', 'purged', 'planned')",
@@ -2262,6 +2482,7 @@ export class Store {
       notes: "status IN ('deleted', 'purged')",
       dates: "status IN ('deleted', 'purged')",
       habits: "status IN ('stopped', 'deleted', 'purged')",
+      habit_groups: "status IN ('deleted', 'purged')",
       diary: "deleted = 1",
     }[tbl];
     const gone = tbl === "diary" ? "deleted = 1 AND text = ''" : "status = 'purged'";
@@ -2271,6 +2492,9 @@ export class Store {
       notes: "status = 'purged', title = '', note = ''",
       dates: "status = 'purged', title = '', person = '', notes = ''",
       habits: "status = 'purged', title = ''",
+      // Группа (шаг 60): название и состав стираются; периоды паузы и итоги дней остаются (текста в них нет, серии привычек по ним
+      // уже посчитаны); ждущие отложенные письма группы снимаются. Привычки группы живут сами по себе (удаление группы их отпустило).
+      habit_groups: "status = 'purged', title = '', members = NULL",
       diary: "text = '', topic = ''",
     }[tbl];
     let n = 0;
@@ -2298,6 +2522,10 @@ export class Store {
       await this.run(`DELETE FROM actions WHERE tbl = ? AND undone = 0 AND row_id IN (${q})`, tbl, ...part);
       await this.run(`UPDATE actions SET before_json = NULL WHERE tbl = ? AND row_id IN (${q})`, tbl, ...part);
       if (tbl === "events") await this.run(`UPDATE reminders SET text = '' WHERE ref_kind = 'event' AND ref_id IN (${q})`, ...part);
+      if (tbl === "habit_groups") {
+        await this.run(`UPDATE reminders SET status = 'cancelled' WHERE ref_kind = 'hgroup' AND status = 'pending' AND ref_id IN (${q})`, ...part);
+        await this.run(`UPDATE reminders SET text = '' WHERE ref_kind = 'hgroup' AND ref_id IN (${q})`, ...part);
+      }
       if (tbl === "habits") {
         await this.run(`UPDATE reminders SET status = 'cancelled' WHERE ref_kind = 'habit' AND status = 'pending' AND ref_id IN (${q})`, ...part);
         await this.run(`UPDATE reminders SET text = '' WHERE ref_kind = 'habit' AND ref_id IN (${q})`, ...part);
@@ -2330,7 +2558,7 @@ export class Store {
   /** Строка стёрта (purged или пустая удалённая запись дневника) — отмена её не возвращает (Pipeline.undo). */
   async wiped(tbl: string, id: number): Promise<boolean> {
     if (tbl === "diary") return Boolean(await this.get("SELECT 1 FROM diary WHERE id = ? AND deleted = 1 AND text = ''", id));
-    if (!["tasks", "events", "notes", "dates", "habits"].includes(tbl)) return false;
+    if (!["tasks", "events", "notes", "dates", "habits", "habit_groups"].includes(tbl)) return false;
     return Boolean(await this.get(`SELECT 1 FROM ${tbl} WHERE id = ? AND status = 'purged'`, id));
   }
   /** Свой порядок задач (перетащили в виджете): ids сверху вниз получают pos 0, 1, 2…; чужие и закрытые не трогаются.
@@ -2539,53 +2767,211 @@ export class Store {
   }
 
   // --- привычки ---
+  /** Новая привычка. Сразу в группе (group_id) — оба правила «как у группы» (own_days, own_remind 0), если не сказано иначе;
+   *  без группы — свои. Группа на паузе — после этого позвать habitgroups.ts syncPause. */
   addHabit(h: Omit<HabitRow, "id" | "status"> & { status?: string }): Promise<number> {
+    const inGroup = h.group_id != null;
     return this.insert(
-      "INSERT INTO habits (user_id, title, days, times, start_date, end_date, status, message_id, quiet, per_day, every, every_from, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO habits (user_id, title, days, times, start_date, end_date, status, message_id, quiet, per_day, every, every_from, created_at,
+         group_id, group_pos, own_days, own_remind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       h.user_id, h.title, h.days, h.times, h.start_date, h.end_date, h.status ?? "active", h.message_id, h.quiet ?? 0, h.per_day ?? 1, h.every ?? 1, h.every_from ?? null, now(),
+      h.group_id ?? null, h.group_pos ?? null, Number(h.own_days ?? (inGroup ? 0 : 1)) ? 1 : 0, Number(h.own_remind ?? (inGroup ? 0 : 1)) ? 1 : 0,
     );
   }
-  habit(id: number): Promise<HabitRow | undefined> {
-    return this.get<HabitRow>("SELECT * FROM habits WHERE id = ?", id);
+  /** Строки привычек одного человека → с действующими значениями (habitEffective): группы человека — один запрос, его паузы —
+   *  ещё один (и только если группы у него вообще были). Нет строк — запросов нет. */
+  private async dressHabits(userId: number, rows: HabitRow[]): Promise<HabitRow[]> {
+    if (!rows.length) return rows;
+    const groups = new Map((await this.all<HabitGroupRow>("SELECT * FROM habit_groups WHERE user_id = ?", userId)).map((g) => [Number(g.id), g] as const));
+    const pauses = new Map<number, [string, string | null][]>();
+    if (groups.size) {
+      for (const p of await this.all<HabitPauseRow>("SELECT habit_id, from_day, to_day FROM habit_pauses WHERE user_id = ? ORDER BY from_day, id", userId)) {
+        const list = pauses.get(Number(p.habit_id)) ?? (pauses.set(Number(p.habit_id), []), pauses.get(Number(p.habit_id))!);
+        list.push([p.from_day, p.to_day ?? null]);
+      }
+    }
+    return rows.map((h) => habitEffective(h, h.group_id == null ? undefined : groups.get(Number(h.group_id)), pauses.get(Number(h.id)) ?? []));
+  }
+  /** Привычка с действующими значениями (как у группы — группы; свои — в own; habitEffective). */
+  async habit(id: number): Promise<HabitRow | undefined> {
+    const h = await this.get<HabitRow>("SELECT * FROM habits WHERE id = ?", id);
+    if (!h) return undefined;
+    const g = h.group_id == null ? undefined : await this.get<HabitGroupRow>("SELECT * FROM habit_groups WHERE id = ?", h.group_id);
+    const pauses = await this.all<HabitPauseRow>("SELECT from_day, to_day FROM habit_pauses WHERE habit_id = ? ORDER BY from_day, id", id);
+    return habitEffective(h, g, pauses.map((p) => [p.from_day, p.to_day ?? null]));
   }
   /** today — день человека. Сменилось per_day (шаг 42) — отметки пересчитываются, времена (stamps) не обрезаются: с этого дня статус
    *  по новой норме (markNeed), прошлые «сделано» остаются сделанными; норма меньше — прошлый неполный день, где отмечено уже не
    *  меньше новой нормы, становится «сделано» (иначе клетка «5/3» не закрывается). Возвращает строки отметок до пересчёта — их пишут
-   *  в журнал отмены (habit_marks), чтобы «Отменить» вернуло их точно, в какой бы день ни отменяли. Норма та же — ничего не трогает. */
-  async updateHabit(id: number, patch: Partial<Pick<HabitRow, "title" | "days" | "times" | "start_date" | "end_date" | "status" | "quiet" | "finished_at" | "per_day" | "every" | "every_from">>, today?: string): Promise<MarkRow[]> {
-    const was = patch.per_day !== undefined && today ? await this.habit(id) : undefined;
-    for (const [k, v] of Object.entries(patch)) await this.run(`UPDATE habits SET ${k} = ? WHERE id = ?`, v as never, id);
+   *  в журнал отмены (habit_marks), чтобы «Отменить» вернуло их точно, в какой бы день ни отменяли. Норма та же — ничего не трогает.
+   *  Поля — только из HABIT_FIELDS (чужое поле — ошибка). Группы (шаг 60): запись days / every / every_from без явного own_days
+   *  ставит own_days = 1, запись times / quiet без явного own_remind — own_remind = 1: правка словами и из виджета у привычки
+   *  «как у группы» не пропадает молча. При этом у привычки «как у группы» (группа жива): пришло ровно то, что и так действует, —
+   *  ничего не пишется (значения группы сами привычке не записываются); пришло другое — у дней недостающие поля берутся из
+   *  действующих (сменили только дни — цикла, как и было у группы, нет), у напоминаний вторая половина пары остаётся своей, из
+   *  столбцов (прислали только quiet — время группы привычке не записывается; прислали только непустые times — quiet = 0:
+   *  человек задал время, напоминание придёт). С явным own_days / own_remind поля пишутся как есть. */
+  async updateHabit(id: number, patch: Partial<Pick<HabitRow, "title" | "days" | "times" | "start_date" | "end_date" | "status" | "quiet" | "finished_at" | "per_day" | "every" | "every_from" | "group_id" | "group_pos" | "own_days" | "own_remind">>, today?: string): Promise<MarkRow[]> {
+    const p: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (!HABIT_FIELDS.includes(k)) throw new Error(`bad field ${k}`);
+      if (v !== undefined) p[k] = v;
+    }
+    const daysKeys = ["days", "every", "every_from"].filter((k) => k in p), remindKeys = ["times", "quiet"].filter((k) => k in p);
+    const days = daysKeys.length > 0 && !("own_days" in p), remind = remindKeys.length > 0 && !("own_remind" in p);
+    if (days || remind) {
+      const raw = await this.get<HabitRow>("SELECT * FROM habits WHERE id = ?", id);
+      const g = raw && raw.group_id != null ? await this.get<HabitGroupRow>("SELECT * FROM habit_groups WHERE id = ?", raw.group_id) : undefined;
+      const live = g?.status === "active";
+      if (raw && days && !Number(raw.own_days ?? 1)) {
+        const eff: Record<string, unknown> = { days: g?.days, every: 1, every_from: null };
+        if (live && daysKeys.every((k) => (p[k] ?? null) === eff[k])) for (const k of daysKeys) delete p[k];
+        else {
+          if (live) for (const k of Object.keys(eff)) if (!(k in p)) p[k] = eff[k];
+          p.own_days = 1;
+        }
+      }
+      if (raw && remind && !Number(raw.own_remind ?? 1)) {
+        const e = habitEffective(raw, g);
+        const eff: Record<string, unknown> = { times: e.times, quiet: Number(e.quiet ?? 0) };
+        const same = (k: string) => (k === "times" ? timesKey(p[k]) === timesKey(eff[k]) : Number(p[k] ?? 0) === eff[k]);
+        if (live && remindKeys.every(same)) for (const k of remindKeys) delete p[k];
+        else {
+          // Вторая половина пары остаётся своей, из столбцов привычки: время группы ей не записывается. Задали время, а про
+          // «без напоминаний» не сказали — напоминание должно прийти: quiet = 0 (и у группы «без напоминаний», и при своём quiet).
+          if (live && !("quiet" in p) && timesKey(p.times) !== "") p.quiet = 0;
+          p.own_remind = 1;
+        }
+      }
+    }
+    const was = p.per_day !== undefined && today ? await this.get<HabitRow>("SELECT * FROM habits WHERE id = ?", id) : undefined;
+    for (const [k, v] of Object.entries(p)) await this.run(`UPDATE habits SET ${k} = ? WHERE id = ?`, v as never, id);
     // Удалили (stopped) — в корзину с этого момента (повтор и отмена другой правки срок не сдвигают); вернули — из корзины.
     // Отменили создание (deleted) — тоже с этого момента: в корзине её нет, но ночная уборка сотрёт название (wipeOldTrash).
-    if (patch.status === "stopped" || patch.status === "deleted") await this.run("UPDATE habits SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?", now(), id);
-    else if (patch.status) await this.run("UPDATE habits SET deleted_at = NULL WHERE id = ?", id);
-    const need = patch.per_day;
+    if (p.status === "stopped" || p.status === "deleted") await this.run("UPDATE habits SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?", now(), id);
+    else if (p.status) await this.run("UPDATE habits SET deleted_at = NULL WHERE id = ?", id);
+    const need = p.per_day as number | undefined;
     if (need === undefined || !today || !was || Math.max(1, Number(was.per_day ?? 1)) === need) return [];
     const changed: MarkRow[] = [];
     for (const m of await this.all<MarkRow>("SELECT * FROM habit_marks WHERE habit_id = ? AND status <> 'skipped'", id)) {
-      const n = stampsOf(m).length;
-      const status = m.day_key >= today ? markNeed(n, need) : m.status === "part" && n >= need ? "done" : m.status;
+      const status = markFor(m, need, today);
       if (status === m.status) continue;
       changed.push(m);
       await this.run("UPDATE habit_marks SET status = ? WHERE id = ?", status, m.id);
     }
     return changed;
   }
-  /** Привычки, которые идут в этот день (по датам; день недели проверяет habits.ts). */
-  habitsOn(userId: number, day: string): Promise<HabitRow[]> {
-    return this.all<HabitRow>(
+  /** Привычки, которые идут в этот день (по датам — срок у привычки свой; день недели и паузу проверяет habits.ts dueOn).
+   *  Строки — с действующими значениями (habitEffective). */
+  async habitsOn(userId: number, day: string): Promise<HabitRow[]> {
+    return this.dressHabits(userId, await this.all<HabitRow>(
       `SELECT * FROM habits WHERE user_id = ? AND status = 'active' AND start_date <= ?
        AND (end_date IS NULL OR end_date >= ?) ORDER BY id`, userId, day, day,
-    );
+    ));
   }
-  activeHabits(userId: number): Promise<HabitRow[]> {
-    return this.all<HabitRow>("SELECT * FROM habits WHERE user_id = ? AND status = 'active' ORDER BY id", userId);
+  async activeHabits(userId: number): Promise<HabitRow[]> {
+    return this.dressHabits(userId, await this.all<HabitRow>("SELECT * FROM habits WHERE user_id = ? AND status = 'active' ORDER BY id", userId));
   }
   /** Корзина: удалённые привычки (stopped) не раньше since (ISO), свежие первыми. Вернуть — status active (отметки на месте). */
-  trashHabits(userId: number, since: string): Promise<HabitRow[]> {
-    return this.all<HabitRow>(
+  async trashHabits(userId: number, since: string): Promise<HabitRow[]> {
+    return this.dressHabits(userId, await this.all<HabitRow>(
       "SELECT * FROM habits WHERE user_id = ? AND status = 'stopped' AND deleted_at >= ? ORDER BY deleted_at DESC, id DESC LIMIT 200",
       userId, since,
+    ));
+  }
+
+  // --- группы привычек (шаг 60; счёт, пауза и состав — habitgroups.ts) ---
+  /** Новая группа — в конец списка (pos после всех живых). Остальное — по умолчанию схемы: «по отдельности», строкой, все дни. */
+  async addHabitGroup(g: { user_id: number } & Partial<Pick<HabitGroupRow, "color" | "pos" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on">> & { title: string }): Promise<number> {
+    const last = await this.get<{ n: number | null }>("SELECT MAX(pos) AS n FROM habit_groups WHERE user_id = ? AND status = 'active'", g.user_id);
+    return this.insert(
+      `INSERT INTO habit_groups (user_id, title, color, pos, show, remind, time, win_from, win_to, late, days, need, streak_on, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      g.user_id, g.title, g.color ?? 0, g.pos ?? (last?.n == null ? 0 : Number(last.n) + 1), g.show ?? "row", g.remind ?? "each", g.time ?? "", g.win_from ?? "", g.win_to ?? "",
+      g.late ?? 1, g.days ?? "1234567", g.need ?? 0, g.streak_on ?? 1, now(),
+    );
+  }
+  habitGroup(id: number): Promise<HabitGroupRow | undefined> {
+    return this.get<HabitGroupRow>("SELECT * FROM habit_groups WHERE id = ?", id);
+  }
+  /** Живые группы человека по порядку (pos; без места — в конце, по номеру). */
+  habitGroups(userId: number): Promise<HabitGroupRow[]> {
+    return this.all<HabitGroupRow>("SELECT * FROM habit_groups WHERE user_id = ? AND status = 'active' ORDER BY (pos IS NULL), pos, id", userId);
+  }
+  /** Все группы человека, и удалённые, и стёртые (копия данных сама отбирает живые). */
+  allHabitGroups(userId: number): Promise<HabitGroupRow[]> {
+    return this.all<HabitGroupRow>("SELECT * FROM habit_groups WHERE user_id = ? ORDER BY id", userId);
+  }
+  /** Корзина: удалённые группы не раньше since (ISO), свежие первыми. Вернуть — habitgroups.ts restoreGroup. */
+  trashHabitGroups(userId: number, since: string): Promise<HabitGroupRow[]> {
+    return this.all<HabitGroupRow>(
+      "SELECT * FROM habit_groups WHERE user_id = ? AND status = 'deleted' AND deleted_at >= ? ORDER BY deleted_at DESC, id DESC LIMIT 200",
+      userId, since,
+    );
+  }
+  /** Правка группы — только поля GROUP_FIELDS. Удалили (deleted) — в корзину с этого момента; вернули — из корзины. */
+  async updateHabitGroup(id: number, patch: Partial<Pick<HabitGroupRow, "title" | "color" | "pos" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on" | "paused_from" | "paused_until" | "members" | "status">>) {
+    const p = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+    await this.patchRow("habit_groups", id, p, GROUP_FIELDS);
+    if (p.status === "deleted") await this.run("UPDATE habit_groups SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?", now(), id);
+    else if (p.status) await this.run("UPDATE habit_groups SET deleted_at = NULL WHERE id = ?", id);
+  }
+  /** Порядок групп: ids сверху вниз получают pos 0, 1, 2…; чужие и удалённые не трогаются. Сколько строк поставили. */
+  async orderHabitGroups(userId: number, ids: number[]): Promise<number> {
+    let n = 0;
+    await this.transaction(async () => {
+      for (const [i, id] of ids.entries()) n += await this.run("UPDATE habit_groups SET pos = ? WHERE id = ? AND user_id = ? AND status = 'active'", i, id, userId);
+    });
+    return n;
+  }
+  /** Порядок привычек в группе: ids сверху вниз получают group_pos 0, 1, 2…; чужие и привычки не этой группы не трогаются. */
+  async orderGroupHabits(userId: number, groupId: number, ids: number[]): Promise<number> {
+    let n = 0;
+    await this.transaction(async () => {
+      for (const [i, id] of ids.entries()) n += await this.run("UPDATE habits SET group_pos = ? WHERE id = ? AND user_id = ? AND group_id = ?", i, id, userId, groupId);
+    });
+    return n;
+  }
+  /** Привычки группы по порядку (group_pos; без места — в конце, по номеру), с действующими значениями: идущие (active);
+   *  all — и те, что в корзине (stopped): всё, кроме стёртых и отменённых при создании. */
+  async groupHabits(groupId: number, o: { all?: boolean } = {}): Promise<HabitRow[]> {
+    const rows = await this.all<HabitRow>(
+      `SELECT * FROM habits WHERE group_id = ? AND ${o.all ? "status NOT IN ('purged', 'deleted')" : "status = 'active'"} ORDER BY (group_pos IS NULL), group_pos, id`, groupId,
+    );
+    return rows.length ? this.dressHabits(Number(rows[0].user_id), rows) : rows;
+  }
+  /** Период паузы привычки (to_day включительно; null — открыт). */
+  addHabitPause(p: Omit<HabitPauseRow, "id">): Promise<number> {
+    return this.insert("INSERT INTO habit_pauses (user_id, habit_id, group_id, from_day, to_day) VALUES (?, ?, ?, ?, ?)", p.user_id, p.habit_id, p.group_id, p.from_day, p.to_day ?? null);
+  }
+  /** Все периоды паузы человека (по дню начала). */
+  habitPauses(userId: number): Promise<HabitPauseRow[]> {
+    return this.all<HabitPauseRow>("SELECT * FROM habit_pauses WHERE user_id = ? ORDER BY from_day, id", userId);
+  }
+  habitPausesOf(habitId: number): Promise<HabitPauseRow[]> {
+    return this.all<HabitPauseRow>("SELECT * FROM habit_pauses WHERE habit_id = ? ORDER BY from_day, id", habitId);
+  }
+  /** Снять паузу: периоды группы (group_id) или привычки (habit_id), которые ещё идут после lastDay, закрываются им; начавшиеся
+   *  позже lastDay (пустые) — удаляются. Прошедшие периоды не трогаются: серии по ним уже посчитаны. Сколько строк задето. */
+  async endHabitPauses(userId: number, by: { group_id: number } | { habit_id: number }, lastDay: string): Promise<number> {
+    const [col, id] = "group_id" in by ? ["group_id", by.group_id] : ["habit_id", by.habit_id];
+    return this.transaction(async () =>
+      (await this.run(`DELETE FROM habit_pauses WHERE user_id = ? AND ${col} = ? AND from_day > ?`, userId, id, lastDay)) +
+      (await this.run(`UPDATE habit_pauses SET to_day = ? WHERE user_id = ? AND ${col} = ? AND (to_day IS NULL OR to_day > ?)`, lastDay, userId, id, lastDay)));
+  }
+  /** Записать итог дня группы — один раз: запись на «группа + день» уже есть — не трогается (false), итог задним числом
+   *  не пересчитывается. */
+  async addGroupDay(d: Omit<HabitGroupDayRow, "id">): Promise<boolean> {
+    return (await this.run(
+      "INSERT INTO habit_group_days (user_id, group_id, day_key, done, total, need, counted) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (group_id, day_key) DO NOTHING",
+      d.user_id, d.group_id, d.day_key, d.done, d.total, d.need, d.counted ? 1 : 0,
+    )) > 0;
+  }
+  /** Итоги дней групп человека за [from, to] (по дню); groupId — только этой группы. */
+  groupDays(userId: number, from: string, to: string, groupId?: number): Promise<HabitGroupDayRow[]> {
+    return this.all<HabitGroupDayRow>(
+      `SELECT * FROM habit_group_days WHERE user_id = ? AND day_key BETWEEN ? AND ?${groupId === undefined ? "" : " AND group_id = ?"} ORDER BY day_key, group_id`,
+      userId, from, to, ...(groupId === undefined ? [] : [groupId]),
     );
   }
   /** Отметить день; вернуть номер отметки и что было до неё (для отмены). add — сколько сделано (из слов человека):
@@ -2870,8 +3256,8 @@ export class Store {
   async touchPushSub(endpoint: string) {
     await this.run("UPDATE push_subs SET last_ok = ? WHERE endpoint = ?", now(), endpoint);
   }
-  allHabits(userId: number): Promise<HabitRow[]> {
-    return this.all<HabitRow>("SELECT * FROM habits WHERE user_id = ? ORDER BY id", userId);
+  async allHabits(userId: number): Promise<HabitRow[]> {
+    return this.dressHabits(userId, await this.all<HabitRow>("SELECT * FROM habits WHERE user_id = ? ORDER BY id", userId));
   }
   allDates(userId: number): Promise<DateRow[]> {
     return this.all<DateRow>("SELECT * FROM dates WHERE user_id = ? ORDER BY id", userId);
@@ -3282,8 +3668,9 @@ export class Store {
       `DELETE FROM kv WHERE key IN (SELECT ('owe:' || id) FROM messages WHERE user_id = ?) OR key IN (SELECT ('retry:' || id) FROM messages WHERE user_id = ?)
         OR key IN (SELECT ('series:' || id || ':laid') FROM events WHERE user_id = ?)
         OR EXISTS (SELECT 1 FROM dates d WHERE d.user_id = ? AND kv.key LIKE ('date:' || d.id || ':%'))
-        OR EXISTS (SELECT 1 FROM habits h WHERE h.user_id = ? AND kv.key LIKE ('habit:' || h.id || ':%'))`,
-      id, id, id, id, id,
+        OR EXISTS (SELECT 1 FROM habits h WHERE h.user_id = ? AND kv.key LIKE ('habit:' || h.id || ':%'))
+        OR EXISTS (SELECT 1 FROM habit_groups g WHERE g.user_id = ? AND kv.key LIKE ('hgroup:' || g.id || ':%'))`,
+      id, id, id, id, id, id,
     );
     const exact = USER_KV_EXACT.map((p) => `${p}:${id}`);
     await del(`DELETE FROM kv WHERE key IN (${exact.map(() => "?").join(", ")})`, ...exact);
@@ -3364,7 +3751,8 @@ export class Store {
         `DELETE FROM kv WHERE key IN (SELECT ('owe:' || id) FROM messages WHERE ${orphan("messages")}) OR key IN (SELECT ('retry:' || id) FROM messages WHERE ${orphan("messages")})
           OR key IN (SELECT ('series:' || id || ':laid') FROM events WHERE ${orphan("events")})
           OR EXISTS (SELECT 1 FROM dates WHERE ${orphan("dates")} AND kv.key LIKE ('date:' || dates.id || ':%'))
-          OR EXISTS (SELECT 1 FROM habits WHERE ${orphan("habits")} AND kv.key LIKE ('habit:' || habits.id || ':%'))`,
+          OR EXISTS (SELECT 1 FROM habits WHERE ${orphan("habits")} AND kv.key LIKE ('habit:' || habits.id || ':%'))
+          OR EXISTS (SELECT 1 FROM habit_groups WHERE ${orphan("habit_groups")} AND kv.key LIKE ('hgroup:' || habit_groups.id || ':%'))`,
       );
       n += await this.run(`DELETE FROM habit_marks WHERE habit_id IN (SELECT id FROM habits WHERE ${orphan("habits")})`);
       for (const t of ACCOUNT_TABLES) n += await this.run(`DELETE FROM ${t} WHERE ${orphan(t)}`);

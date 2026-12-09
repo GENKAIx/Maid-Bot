@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sendBody } from "../compress.ts";
 import type { HabitRow, Store, User } from "../db.ts";
 import { settleDiary } from "../diaryfate.ts";
+import { groupViews } from "../habitgroups.ts";
 import { habitsDue, habitsLater, habitsOfDay, perDayOf, seenOf } from "../habits.ts";
 import { noteCounts } from "../notes.ts";
 import { upcomingDates } from "../report.ts";
@@ -33,6 +34,8 @@ export async function dayJson(store: Store, u: User, day: string, rows?: HabitRo
       count: d.count, need: d.need,
       // Когда отметили (сайт «Сегодня», виджет: «✓ 21:14»): «ЧЧ:ММ» в поясе человека; at_day — день отметки, если задним числом.
       at_time: d.at_time, at_day: d.at_day,
+      // Группа привычки (шаг 60; null — без группы) и «её спрашивает письмо группы» (отдельного вопроса ей нет).
+      group_id: d.habit.group_id == null ? null : Number(d.habit.group_id), in_letter: Boolean(d.habit.in_letter),
     })),
     metrics: await metricsWithSleep(store, u.id, day, day),
     money: await store.moneyRange(u.id, day, day),
@@ -90,6 +93,10 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     task_wake: TASK_WAKE,
     // Привычки не своего дня с ближайшим днём (решение 58): виджет ставит их внизу «Привычек» бледными.
     habits_later: await habitsLater(store, u, today, active),
+    // Группы привычек (шаг 60, habitgroups.ts GroupView): настройки и счёт сегодняшнего дня; не в расписании или на паузе —
+    // due false и next / paused_until, а её привычки, как и раньше, в habits_later (чьи они — по members группы).
+    // Групп нет — один запрос и []; есть — ещё отметки дня и записанные итоги (для серии).
+    habit_groups: await groupViews(store, u, { now, habits: active }),
     // Вчерашний день привычек (решение 80): все, у кого вчера был день по расписанию (и «пн ср пт», которых нет в habits), с тем,
     // что у дня сейчас (habits.ts seenOf). Панель дел ⏰ берёт отсюда seen за вчера и видит «отметили с телефона».
     habits_yesterday: await habitsYesterday(store, u, today, active),

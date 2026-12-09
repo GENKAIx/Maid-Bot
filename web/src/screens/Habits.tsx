@@ -8,9 +8,11 @@ import { failNote } from "../notice";
 import { navigate } from "../router";
 import { cellFill, cellKind, clickMark, daysText, everyText, fireTier, monthTally, perDayText, scheduleFrom, timesText } from "../habitpanel";
 import { RANGES, RANGE_KEY, type HabitRange, monthStarts, parseRange, rangeQuery, rangeTitle, rangeWord, stepEnd } from "../habitperiod";
+import { groupCellTitle, groupColor, groupFromSearch, groupSub, groupTally, memberSub, readFold, saveFold, splitByGroup, toggleFold } from "../habitgroup";
 import { cellTitle, daysBetween, finishEffects, habitPlace } from "../habitview";
-import type { HabitMarkReply, HabitMonth } from "../types";
+import type { HabitGroupCell, HabitGroupRow, HabitMarkReply, HabitMonth } from "../types";
 import { HabitEditSheet } from "./HabitEdit";
+import { HabitGroupSheet } from "./HabitGroupEdit";
 import { HabitStatsPanel } from "./HabitStats";
 
 // Привычки (27.11.2026 — макет «Привычки: месяц сеткой», цвета — зелёный и красный с 28.11.2026, в сделанных клетках ✓): сетка месяца (строка — привычка, столбец — день),
@@ -22,6 +24,10 @@ import { HabitStatsPanel } from "./HabitStats";
 // строка подсвечена волной. «🏁 Завершить» уносит привычку в «Историю привычек» (/habits/history, ссылка внизу) с салютом
 // (fireworks.ts) и «↩ Отменить»; «Удалить» — в корзину на 14 дней, тоже с «↩ Отменить». Период сетки (05.12.2026) — «Месяц ·
 // 3 месяца · Год · Всё» (habitperiod.ts): длинное окно прокручивается вбок внутри таблицы, итоги — за всё окно до сегодня.
+// Группы привычек (09.12.2026, шаг 60; habitgroup.ts): строка группы — стрелка (сворачивает её привычки, браузер помнит), точка
+// цвета, название, подпись «сегодня 2 из 4 · серия 12 · по будням», кнопка настройки (лист «Группа», HabitGroupEdit.tsx), клетки
+// дней группы и итог; под ней её привычки с отступом и линией цвета, ниже — «Без группы». «+ Группа» — рядом с «+ Привычка».
+// Адрес «/habits?g=7» (виджет: «Изменить…» у строки группы) сразу открывает лист этой группы. Групп нет — сетка прежняя.
 
 const WEEK_SHORT = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 /** Срок привычки с концом: «день 3 из 7 · до 18 ноя»; ещё не началась — «с …». Бессрочная — пусто. Закончившиеся в сетку
@@ -90,6 +96,11 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
   const [editing, setEditing] = useState<number | null>(null);
   const [stats, setStats] = useState<number | null>(null);
   const [flash, setFlash] = useState<number | null>(null);
+  // Лист «Группа»: id группы, -1 — новая («+ Группа»), null — закрыт. fold — свёрнутые группы (помнит браузер).
+  const [groupEdit, setGroupEdit] = useState<number | null>(null);
+  const [fold, setFold] = useState<Set<number>>(() => readFold());
+  const [flashGroup, setFlashGroup] = useState<number | null>(null);
+  const wantGroup = useRef(groupFromSearch(location.search));
   const info = useRef<(t: string) => void>(() => {});
   const setInfo = (t: string) => info.current(t);
   const want = useRef(habitFromSearch(location.search));
@@ -230,6 +241,21 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
     return () => clearTimeout(t);
   }, [data]);
 
+  // Пришли из виджета по «?g=7» («Изменить…» у строки группы): открыть лист группы, прокрутить к её строке; адрес — снова чистый.
+  useEffect(() => {
+    const id = wantGroup.current;
+    if (!data || id == null) return;
+    wantGroup.current = null;
+    history.replaceState(null, "", location.pathname);
+    if (!data.groups?.some((g) => g.id === id)) return;
+    setGroupEdit(id);
+    setFlashGroup(id);
+    requestAnimationFrame(() => document.querySelector(`[data-group-row="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+    const t = setTimeout(() => setFlashGroup(null), 2600);
+    return () => clearTimeout(t);
+  }, [data]);
+  const flipGroup = (id: number) => setFold((f) => { const next = toggleFold(f, id); saveFold(next); return next; });
+
   const go = (m: string) => navigate(m === now ? "/habits" : `/habits/${m}`);
   const retry = () => { setError(""); setAgain((n) => n + 1); };
   // Шапка — ‹ ›, заголовок и период: видна и при сбое, чтобы с неудачного окна можно было уйти.
@@ -248,7 +274,9 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
   if (error) return <div className="screen habits">{head}<LoadError error={error} onRetry={retry} /></div>;
   if (!data) return <Spinner />;
 
-  const days = data.habits[0]?.days.map((d) => d.day) ?? [];
+  const groups: HabitGroupRow[] = data.groups ?? [];
+  const split = splitByGroup(data.habits, groups);
+  const days = data.habits[0]?.days.map((d) => d.day) ?? groups[0]?.cells.map((c) => c.day) ?? [];
   const doneToday = data.today.filter((t) => t.status === "done").length;
   const all = data.habits.reduce((n, h) => { const t = monthTally(h.days, today); return { done: n.done + t.done, due: n.due + t.due }; }, { done: 0, due: 0 });
   // В окне есть сегодня — «до сегодня выполнено», «Сегодня сделано», отметка за сегодня в панели.
@@ -269,12 +297,13 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
 
       <div className="hg-sum">
         {isNow && data.today.length > 0 && <span>Сегодня сделано <b>{doneToday} из {data.today.length}</b></span>}
-        <button className="ghost hg-add" onClick={() => setEditing(-1)} title="Новая привычка: название, дни или цикл «через день», срок, напоминания. Можно и словами горничной: «каждый день в 8:00 зарядка»">+ Привычка</button>
+        <button className="ghost hg-add" onClick={() => setGroupEdit(-1)} title="Новая группа привычек: общее название и цвет, одно письмо вместо нескольких вопросов, общие дни и пауза">+ Группа</button>
+        <button className="ghost hg-add hg-add2" onClick={() => setEditing(-1)} title="Новая привычка: название, дни или цикл «через день», срок, напоминания. Можно и словами горничной: «каждый день в 8:00 зарядка»">+ Привычка</button>
       </div>
 
       {note && <NoteBar note={note} className="hg-note note-stick-top" onUndo={(id) => void undoNote(id, say, onChanged)} onClose={() => say(null)} />}
 
-      {data.habits.length === 0 ? (
+      {data.habits.length === 0 && groups.length === 0 ? (
         <Card className="reveal"><Empty>{data.finished?.length ? "Идущих привычек нет — завершённые в «Истории привычек» внизу." : "Привычек пока нет."} Напишите, например: «каждый будний день в 7:30 зарядка до конца года»</Empty></Card>
       ) : (
         <Card className="reveal wide hg-card">
@@ -305,7 +334,8 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                 );
               })}
               <span className="hg-day hg-tot-h">Итог</span>
-              {data.habits.map((h) => {
+              {(() => {
+              const habitRow = (h: Row, g?: HabitGroupRow) => {
                 const per = h.per_day ?? 1;
                 const tally = monthTally(h.days, today);
                 const fire = data.today.find((t) => t.habit.id === h.id)?.streak ?? 0;
@@ -313,7 +343,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                 const shown = h.times.length ? h.times : [ask.first];
                 const span = spanText(h, today);
                 const much = monthAmount(h.days);
-                const sub = [perDayText(per), span, much ? `${word} ${fullNum(much.sum)}${much.unit && ` ${much.unit}`}` : ""].filter(Boolean);
+                const sub = [g ? memberSub(h, g) : "", perDayText(per), span, much ? `${word} ${fullNum(much.sum)}${much.unit && ` ${much.unit}`}` : ""].filter(Boolean);
                 // Строки расписания в ответе нет (days — клетки окна): берём по клеткам срока.
                 const schedule = scheduleFrom(h.days.filter((x) => x.day >= h.start_date && (!h.end_date || x.day <= h.end_date)));
                 // Цикл «через день» — словами цикла: по клеткам месяца он выглядит как случайные дни недели.
@@ -322,7 +352,8 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                 const opened = stats === h.id;
                 return [
                   <button
-                    key={`t${h.id}`} type="button" className={`hg-title ${flash === h.id ? "hg-flash" : ""}`} data-habit-row={h.id} data-t={fireTier(fire)}
+                    key={`t${h.id}`} type="button" className={`hg-title ${g ? "hg-in" : ""} ${flash === h.id ? "hg-flash" : ""}`} data-habit-row={h.id} data-t={fireTier(fire)}
+                    style={g ? ({ "--gc": groupColor(g.color) } as CSSProperties) : undefined}
                     aria-expanded={opened} aria-controls={opened ? `hp-${h.id}` : undefined} onClick={(e) => expand(opened ? null : h.id, e.currentTarget)}
                     aria-label={`${h.title}${per > 1 ? `, ${timesText(per)} в день` : ""}. Серия ${daysText(fire)}, ${word} ${tally.done} из ${tally.due}. ${opened ? "Свернуть" : "Показать подробности"}`}
                   >
@@ -405,7 +436,52 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                     />,
                   ] : []),
                 ];
-              })}
+              };
+              // Строка группы: название со стрелкой и кнопкой настройки, клетки её дней (засчитана — залита цветом группы, сделано
+              // не всё — доля снизу, не её день — точка), итог «засчитана N из M дней»; раскрыта — под ней её привычки.
+              const groupRow = (g: HabitGroupRow, rows: Row[]) => {
+                const open = !fold.has(g.id);
+                const tally = groupTally(g.cells, today);
+                const gc = { "--gc": groupColor(g.color) } as CSSProperties;
+                const byDay = new Map(g.cells.map((c) => [c.day, c] as const));
+                const sub = groupSub(g);
+                return [
+                  <div key={`g${g.id}`} className={`hg-title hg-g ${groupEdit === g.id ? "sel" : ""} ${flashGroup === g.id ? "hg-flash" : ""}`} data-group-row={g.id} style={gc}>
+                    <button type="button" className="hg-gbtn" aria-expanded={open} onClick={() => flipGroup(g.id)}
+                      aria-label={`Группа «${g.title}»: ${sub}. ${open ? "Свернуть её привычки" : "Показать её привычки"}`}>
+                      <svg className="hg-ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                      <i className="hg-gdot" />
+                      <span className="hg-nt">
+                        <span className="hg-tl"><b title={g.title}>{g.title}</b></span>
+                        <small title={sub}>{sub}</small>
+                      </span>
+                    </button>
+                    <button type="button" className="hg-tune" aria-haspopup="dialog" onClick={() => setGroupEdit(g.id)} title="Настроить группу" aria-label={`Настроить группу «${g.title}»`}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="17" r="2" /></svg>
+                    </button>
+                  </div>,
+                  ...days.map((d) => {
+                    const c: HabitGroupCell = byDay.get(d) ?? { day: d, state: "rest", done: 0, total: 0 };
+                    const kind = c.state === "none" ? (d > today ? "future" : "empty") : c.state;
+                    const title = `${shortDay(d)}: ${groupCellTitle(c)}`;
+                    return (
+                      <span key={`g${g.id}-${d}`} className={`hg-cell hg-gc ${d === today ? "today" : ""}`} data-s={kind} style={gc} title={title} role="img" aria-label={`${g.title} · ${title}`}
+                        onMouseEnter={() => setInfo(`${g.title} · ${title}`)}>
+                        {kind === "part" && <i className="hg-fill" style={{ height: `${Math.round((c.done / Math.max(1, c.total)) * 100)}%` }} />}
+                        {kind === "done" && <b className="hg-ok" aria-hidden="true">✓</b>}
+                      </span>
+                    );
+                  }),
+                  <span key={`gn${g.id}`} className="hg-tot" title="Сколько дней группа засчитана"><b>{tally.done}</b> из {tally.due}</span>,
+                  ...(!open ? [] : rows.length ? rows.flatMap((h) => habitRow(h, g)) : [<p key={`ge${g.id}`} className="hg-gempty">В группе пока пусто. Добавьте привычку в листе справа.</p>]),
+                ];
+              };
+              return [
+                ...split.groups.flatMap(({ g, rows }) => groupRow(g, rows)),
+                ...(groups.length > 0 && split.free.length > 0 ? [<p key="free" className="hg-gsub">Без группы</p>] : []),
+                ...split.free.flatMap((h) => habitRow(h)),
+              ];
+              })()}
             </div>
           </div>
           <p className="muted small hg-foot">Щелчок по клетке — «сделал», ещё раз — «пропуск»; у «несколько раз в день» (×N) — ещё одна отметка (пропуск у ×N — кнопкой в раскрытой привычке, пока отметок нет). Правый клик или долгое нажатие — убрать последнюю. Огонёк — серия: сколько запланированных дней подряд сделано. Название раскрывает привычку: время отметок, серия, 🔔 напоминания и «раз в день», 🏁 завершить. Число в клетке — сколько сделали, если написали горничной: «прочитал 35 страниц».</p>
@@ -418,9 +494,25 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
         return (
           <HabitEditSheet
             key={editing} id={h?.id} today={today} ask={data.ask ?? { first: "12:00", last: "23:00" }}
-            habit={h && { title: h.title, week: h.week, every: h.every, every_from: h.every_from, start_date: h.start_date, end_date: h.end_date, times: h.times, quiet: h.quiet, per_day: h.per_day }}
+            habit={h && {
+              title: h.title, week: h.week, every: h.every, every_from: h.every_from, start_date: h.start_date, end_date: h.end_date, times: h.times, quiet: h.quiet, per_day: h.per_day,
+              // Группа — только живая (удалённая группа привычку не держит): тогда форма берёт её свои дни и время (own).
+              ...(groups.some((g) => g.id === h.group_id) ? { group_id: h.group_id, own_days: h.own_days, own_remind: h.own_remind, own: h.own } : {}),
+            }}
+            groups={groups}
             onSaved={(text, undo) => { setEditing(null); say({ text, ...(undo ? { undo } : {}) }); onChanged(); }}
             onClose={() => setEditing(null)}
+          />
+        );
+      })()}
+      {groupEdit !== null && (() => {
+        const at = groupEdit > 0 ? split.groups.find((x) => x.g.id === groupEdit) : undefined;
+        if (groupEdit > 0 && !at) return null;
+        return (
+          <HabitGroupSheet
+            key={groupEdit} group={at?.g} members={at?.rows ?? []} free={split.free} today={today} ask={data.ask ?? { first: "12:00", last: "23:00" }}
+            onSaved={(text, undo) => { setGroupEdit(null); say({ text, ...(undo ? { undo } : {}) }); onChanged(); }}
+            onChanged={onChanged} onClose={() => setGroupEdit(null)}
           />
         );
       })()}

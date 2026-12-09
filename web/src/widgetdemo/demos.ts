@@ -28,7 +28,7 @@ export type Fx =
 export type LpKind = "spend" | "sleep7" | "sleep8" | "weight" | "games" | "hmark" | "hside" | "tod" | "sat" | "sun" | "alarm";
 /** Сценарий со своим ходом (без «фраза → ответ»): голос, поправка, отмена, меню задачи, хвосты в панели дел ⏰, повтор, пересечение, «Пора»,
  *  вопрос о привычке, привычка слева, утро, «пока вас не было», отметка щелчком. */
-export type Scene = "mic" | "amend" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "ask" | "hside" | "morning" | "away" | "tick";
+export type Scene = "mic" | "amend" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "ask" | "hgroup" | "hside" | "morning" | "away" | "tick";
 
 export interface Demo {
   /** Фраза, которую «печатают» в строке ввода (или в строке поправки — у words4). */
@@ -80,6 +80,7 @@ export const DEMOS: Record<string, Demo> = {
   habits2: { say: "хочу 30 дней пить витамины", pose: "done", rep: "Завела привычку.", cards: [{ kind: "habit", title: "Витамины", detail: "30 дней" }], fx: [["habit", "Витамины", { course: 30 }]] },
   habits3: { say: "зарядку сделал", pre: [["habit", "Зарядка"]], pose: "done", rep: "Отметила.", cards: [{ kind: "mark", title: "Зарядка", detail: "сегодня сделано" }], fx: [["htick", "Зарядка"]], lp: "hmark" },
   habits4: { sc: "ask" },
+  habits7: { sc: "hgroup" },
   habits8: { sc: "hside" },
   // Дневник
   diary0: { say: "лёг в 1:00, встал в 8:00, на обед борщ", rep: "Записала в дневник.", cards: [metric("Сон", "7 часов"), { kind: "diary", title: "Обед: борщ", detail: "еда" }], lp: "sleep7" },

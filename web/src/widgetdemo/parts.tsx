@@ -1,6 +1,6 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
 // отметка привычки, вторая строка свёрнутой карточки. Рисуются теми же классами .wv-* (web/src/styles.css), что и в «Настройки → Виджет».
-import { useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 
 /** Вторая строка свёрнутой карточки — варианты от полного к короткому, как miniSubLines в desktop/renderer/mini.js (в копиях
  *  просрочки нет): «через 2 мин · осталось 4 из 5» → «через 2 мин · 4 из 5» → «через 2 мин». Без плана счёта нет. */
@@ -32,6 +32,30 @@ export function HabitRing({ n, need }: { n: number; need: number }) {
     <svg viewBox="0 0 18 18" aria-hidden="true" style={{ transform: "rotate(-90deg)" }}>
       {Array.from({ length: need }, (_, i) => <circle key={i} cx="9" cy="9" r={r} className={i < n ? "on" : "off"} strokeDasharray={`${seg - 1.6} ${c - seg + 1.6}`} strokeDashoffset={-i * seg} />)}
     </svg>
+  );
+}
+
+/** Группа привычек в примере (шаг 60): цвет 0..5 (токены --hgrp-N), час строки, сделано из скольких, порог, серия, раскрыта ли. */
+export interface GroupLook { t: string; color: number; at?: string; done: number; total: number; need?: number; streak?: number; open?: boolean }
+/** Цвет группы для строк примера — переменная --gc. */
+export const groupVar = (color: number) => ({ "--gc": color >= 1 && color <= 5 ? `var(--hgrp-${color})` : undefined }) as CSSProperties;
+/** Строка группы — как li.grow в desktop/renderer/panel.js (groupItem): кольцо долями в цвете группы (засчитана — галочка),
+ *  час, название, «2/4», при пороге «достаточно N», серия и шеврон. Кружка «отметить всю группу» в строке нет. */
+export function GroupRow({ g, k, cls = "" }: { g: GroupLook; k?: string; cls?: string }) {
+  const need = g.need && g.need < g.total ? g.need : g.total;
+  const closed = g.total > 0 && g.done >= need;
+  return (
+    <li className={`wv-grow${g.open ? " open" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)} title={`${g.t}: сделано ${g.done} из ${g.total}`}>
+      <span className={`wv-mark ${closed ? "done" : "multi"}`}>{closed ? HABIT_TICK : <HabitRing n={Math.min(g.done, g.total)} need={Math.max(1, g.total)} />}</span>
+      {g.at && <b className="wv-gtm">{g.at}</b>}
+      <span className="t"><b>{g.t}</b></span>
+      <span className="wv-gmeta">
+        <span>{g.done}/{g.total}</span>
+        {!closed && need < g.total && <span>достаточно {need}</span>}
+        {(g.streak ?? 0) >= 2 && <span>🔥{g.streak}</span>}
+      </span>
+      <span className="wv-chev" aria-hidden="true">▾</span>
+    </li>
   );
 }
 

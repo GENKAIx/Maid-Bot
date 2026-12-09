@@ -66,10 +66,12 @@ function ghostRow(box, old) {
 // Привычки, отмеченные в этом окне, — когда (для порядка отмеченных). Перестройка списка привычек — плавная: строка едет
 // со старого места на новое (FLIP: запомнить места до перерисовки, после — сдвинуть обратно и отпустить).
 const habitDoneAt = new Map();
+/** Ключ строки для переезда: привычка — её номер, строка группы привычек — g<id> (едет вместе со своими привычками). */
+const habitFlipKey = (li) => li.querySelector("[data-habit]")?.dataset.habit ?? (li.dataset.group ? `g${li.dataset.group}` : undefined);
 function habitRects() {
   const out = new Map();
   for (const li of $("#body").querySelectorAll(".habit-list li")) {
-    const id = li.querySelector("[data-habit]")?.dataset.habit;
+    const id = habitFlipKey(li);
     if (id) out.set(id, li.getBoundingClientRect().top);
   }
   return out;
@@ -77,7 +79,7 @@ function habitRects() {
 function flipHabits(was) {
   if (!was.size || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   for (const li of $("#body").querySelectorAll(".habit-list li")) {
-    const top = was.get(li.querySelector("[data-habit]")?.dataset.habit);
+    const top = was.get(habitFlipKey(li));
     const dy = top === undefined ? 0 : top - li.getBoundingClientRect().top;
     if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(.2, .8, .2, 1)" });
   }

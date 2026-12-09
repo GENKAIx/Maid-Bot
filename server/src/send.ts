@@ -33,7 +33,8 @@ export function makeSend(p: SendParts): { send: Send; deliver: Deliver } {
   /** Вид письма для «Реже такое»: вопрос про привычку — нет (у него свои кнопки, выключаются привычки в «Персонализации»);
    *  вопрос «Записать в профиль?» (кнопки you:, pipeline.onAbout) — тоже нет: это ответ на своё сообщение, списком не выключается. */
   const lessOf = (text: string, kind?: NoticeKind, buttons?: Button[]): LetterKind | null => {
-    if (buttons?.some((b) => b.data?.startsWith("you:"))) return null;
+    // Письмо группы привычек (кнопки hgroup:, groupletter.ts) — как вопрос про привычку: «Реже такое» нет, каким бы ни пришёл вид.
+    if (buttons?.some((b) => b.data?.startsWith("you:") || b.data?.startsWith("hgroup:"))) return null;
     const k = letterOf(kind, text);
     return k && k !== "habit" ? k : null;
   };

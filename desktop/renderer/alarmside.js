@@ -65,9 +65,10 @@ function alOpen() {
     try { foldAnimated(false); } finally { autoOpened = false; lpKeep = false; }
     lpFoldBack = true;
   }
-  // Облачко-вопрос (о привычке, хвосте) уходит молча: ответ будет в панели, «вижу-вижу» не нужно.
+  // Облачко-вопрос (о привычке, хвосте, письмо группы привычек — dataset.hg, groupask.js) уходит молча: ответ будет в панели,
+  // «вижу-вижу» не нужно. Письмо группы остаётся в ящике и встаёт в панель рядами.
   const b = $("#bubble");
-  if (b?.dataset?.ask) { b.dataset.ask = ""; hideBubble(); }
+  if (b?.dataset?.ask || (b?.dataset?.hg != null && !b.classList.contains("hidden"))) { b.dataset.ask = ""; hideBubble(); }
   maid.track?.("widget.inbox");
   const s = { day: data.day, rows: [], tab: "t", focus: null, shut: false, kept: {}, pick: null, ses: null, swept: null, seenJson: lastJson, seenV: daySyncSeen, open: false };
   al = s;
@@ -162,6 +163,19 @@ function alBuild() {
     }
     const n = it.notice;
     if (known.has(n.id)) continue;
+    // Письмо группы привычек (кнопки hgroup:…) — по ряду на каждую привычку, о которой оно спрашивает: отмечают по одной,
+    // письмо уходит, когда разобраны все его ряды или группа отвечена по своему правилу (alCommit, ibSettled).
+    const gl = n.buttons?.some((b) => /^hgroup:/.test(b.data ?? "")) ? hgLetterOf(n) : null;
+    if (gl) {
+      if (gl.day < Y || gl.day > today) continue;
+      for (const id of gl.ids) {
+        const h = alHabitDay(id, gl.day);
+        if (!h) continue;
+        const res = h.status && !h.auto ? { s: h.status, ext: true } : null;
+        add({ key: `h:${id}:${gl.day}`, k: h.need > 1 ? "n" : "h", tab: gl.day === today ? "t" : "y", day: gl.day, id, title: h.title, when: alTime(n), need: h.need, count: h.count, seen: alSeenOf(h), res }, n.id);
+      }
+      continue;
+    }
     const hm = n.buttons?.map((b) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
     if (hm) {
       const id = Number(hm[1]), day = hm[2];
@@ -765,7 +779,10 @@ function alSummary(ses, rows) {
 }
 /** Разобранные письма — прочитаны (у плана «понятно» и «Пропустить» сервер не знает; остальное inboxTidy уберёт и сам). */
 function alCommit(s) {
-  for (const r of s.rows) if (r.res) for (const id of r.noticeIds) inboxRead(id);
+  // Письмо, что стоит в нескольких рядах (письмо группы привычек — ряд на привычку), прочитано, когда разобраны все его ряды;
+  // разобрали часть — оно остаётся в ящике (уйдёт само, когда группа отвечена: ibSettled).
+  const open = new Set(s.rows.filter((r) => !r.res).flatMap((r) => r.noticeIds));
+  for (const r of s.rows) if (r.res) for (const id of r.noticeIds) if (!open.has(id)) inboxRead(id);
 }
 /** Шаг панели закрылся (lpClose, вытеснение панелью привычки): user — ✕, Esc, ⏰ ещё раз — единственная реплика; quiet — молча. */
 function alClosed({ user = false } = {}) {

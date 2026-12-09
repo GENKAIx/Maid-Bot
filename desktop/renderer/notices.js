@@ -15,7 +15,7 @@ function startButtons(n) {
   // День — у письма (ibDay), не «сегодня»: письмо, открытое после полуночи, показывает свой день.
   if (n.kind === "evening") return [...(n.buttons ?? []), { text: `${lpWeekday(ibDay(n)) === "вс" ? "Итог недели" : "Итог дня"} ←`, run: () => lpSummaryFetch(ibDay(n)), keep: true }];
   // «⏰ Позже» у вопроса за прошлый день не показываем (решение 80): отложить можно только сегодняшний.
-  if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^habit:\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) : n.buttons;
+  if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^(?:habit|hgroup):\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) : n.buttons;
   if (!/^⏰ Пора:/.test(n.text)) return [];
   // «Иду» — ответ, как прежний «Окей»; «+10 мин» — напомнить ещё раз через 10 минут (сам план не двигается; решение владельца 44).
   return [{ text: "Иду", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
@@ -51,6 +51,9 @@ async function lessRun(data) {
 
 /** Письмо с сервера — облачком: метка вида, «Пора» — крупным временем, вопрос о привычке — с серией квадратиками. */
 function sayNotice(n, emotion = n.emotion) {
+  // Письмо группы привычек (кнопки hgroup:…) — своим облачком: список привычек с кружками, «Всё сделано», «⏰ Позже»
+  // (groupask.js, крючок hgSay из state.js).
+  if ((n.buttons ?? []).some((x) => /^hgroup:/.test(x.data ?? "")) && hgSay(n, emotion)) return;
   // Утро (макет 2): коротко — фраза, до трёх строк планов, задача и градусы пилюлями; письмо целиком — кнопкой и в ящике.
   const am = n.kind === "morning" ? morningParse(n.text) : null;
   if (am) {

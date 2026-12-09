@@ -51,7 +51,12 @@ function habitSnoozeAsk(title) {
   return (title ? `<b>${esc(title)}</b>
 ` : "") + "Через сколько напомнить повторно?";
 }
-async function habitSnoozeStep(acts, { id, day, notice }) {
+// group — «⏰ Позже» у письма группы привычек (groupask.js): { id, title } — те же шаги, адрес /api/habit-groups/:id/snooze,
+// название — группы; прежнего ответа «Ещё нет» у группы нет (не успеть до 00:00 — так и говорит). Отказы группы узнаются
+// по словам целиком (habitgroup.js hgSnoozeTimeBad, hgStale — через IPC кода 409 нет, а в названии группы может стоять
+// «время»): время не подошло — остаться в поле; отказ по правилу (группы нет, пауза, всё отмечено) — ответом и перечитать.
+async function habitSnoozeStep(acts, { id, day, notice, group = null }) {
+  const base = group ? `/api/habit-groups/${group.id}` : `/api/habits/${id}`;
   const b = $("#bubble");
   const tx = $("#bubbleText");
   const first = [...acts.childNodes];
@@ -79,6 +84,7 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
   };
   // Прежний ответ «Ещё нет»: сервер сам скажет, когда спросит снова (или почему нельзя — отмечено, завершена…).
   const old = async () => {
+    if (group) return say("До 00:00 уже не успеть — отложить можно только на сегодня.", { ms: 6000 });
     try {
       done((await maid.api("POST", `/api/habits/${id}/mark`, { status: "later", day })).text, "bow");
     } catch (e) {
@@ -95,7 +101,7 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
     then?.();
     tx.querySelectorAll(".tw").forEach((sp) => sp.classList.add("on"));
     was = { html: tx.innerHTML, fx: tx.dataset.fx ?? "", fits: tx.dataset.fits ?? "" };
-    const title = data?.habits?.find?.((v) => v.id === id)?.title ?? /^🔁\s*(.+?) — (?:сегодня|вчера) сделали\?/.exec(tx.textContent)?.[1] ?? "";
+    const title = group ? group.title : data?.habits?.find?.((v) => v.id === id)?.title ?? /^🔁\s*(.+?) — (?:сегодня|вчера) сделали\?/.exec(tx.textContent)?.[1] ?? "";
     tx.innerHTML = habitSnoozeAsk(title);
     tx.dataset.fx = tx.dataset.gait = tx.dataset.fits = "";
     tx.classList.remove("fxb");
@@ -155,7 +161,7 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
     busy = true;
     acts.classList.add("busy");
     try {
-      const r = await maid.api("POST", `/api/habits/${id}/snooze`, habitSnoozeBody(day, s));
+      const r = await maid.api("POST", `${base}/snooze`, habitSnoozeBody(day, s));
       acts.classList.remove("busy");
       // Облачко сменилось, пока ждали сервер, — ответ не затирает новое: только обновить данные и прочитать оповещение.
       if (!live()) {
@@ -170,10 +176,13 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
       if (!live()) return release();
       const t = errText(e);
       // Время не подошло (прошло, за полночь) — остаться в поле времени и сказать почему; иное — ответом.
-      if (live() && /время|00:00/.test(t)) {
+      if (live() && (group ? hgSnoozeTimeBad(t) : /время|00:00/.test(t))) {
         if (!acts.querySelector(".snooze-time")) pick();
         showErr(t);
-      } else say(t, { ms: 6000 });
+      } else {
+        say(t, { ms: 6000 });
+        if (group && hgStale(e)) maid.changed(); // письмо группы, которой нет или что отвечена, ящик уберёт сам
+      }
     }
   };
   const choose = (s) => {
@@ -198,18 +207,20 @@ async function habitSnoozeStep(acts, { id, day, notice }) {
   };
   busy = true;
   acts.classList.add("busy");
-  let fail = "";
+  let fail = "", stale = false;
   try {
-    opt = await maid.api("GET", `/api/habits/${id}/snooze?day=${day}`);
+    opt = await maid.api("GET", `${base}/snooze?day=${day}`);
     at = Date.now();
   } catch (e) {
     fail = errText(e);
+    stale = Boolean(group) && hgStale(e);
   }
   busy = false;
   acts.classList.remove("busy");
+  if (stale) maid.changed(); // отказ группы по правилу: перечитать — письмо группы, которой нет или что отвечена, ящик уберёт сам
   if (!live()) return;
   // Старый сервер (нет /snooze) — прежний ответ; отмечено, завершена, нет связи — так и сказать.
-  if (fail) return /нет такого адреса|^сервер 404$/.test(fail) ? old() : say(fail, { ms: 6000 });
+  if (fail) return !group && /нет такого адреса|^сервер 404$/.test(fail) ? old() : say(fail, { ms: 6000 });
   row(true);
 }
 
