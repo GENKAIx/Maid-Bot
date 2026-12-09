@@ -11,6 +11,7 @@
 // возвращается с итогом, итог при закрытии, полночь, вторая вкладка, занятый ряд, копия переноса, повторное открытие;
 // копия переноса не прячет завтрашний хвост; «↩» переноса снимает убранную копию (итог, «Вернуть»); убранное, отмеченное в
 // другом месте после 5 с, — разобрано (сверка и закрытие); свёртка щелчком и смена вкладки за 5 с до «Вернуть».
+// Блок 20: всё разобрано — панель закрывается сама (AL_DONE_MS) с итогом; «↩» за это время отменяет закрытие.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -88,6 +89,7 @@ const s = {
   maid: { track() {}, changed() {}, api: async (m, url, body) => { calls.push([m, url, body]); return s.reply(m, url, body); } },
   reply: () => ({}),
 };
+const realSet0 = s.setTimeout, realClear0 = s.clearTimeout;
 Object.defineProperty(s, "lp", { get: () => lp, set: (v) => { lp = v; }, enumerable: true });
 vm.createContext(s);
 const startButtons = notices.match(/\nfunction startButtons\(n\) \{[^]*?\n\}/)[0];
@@ -1000,6 +1002,33 @@ async function sim() {
   s.lpClose({ quiet: true });
   s.setTimeout = realSet; s.clearTimeout = realClear;
   setup(); // день снова 7 декабря
+
+  // 20. Всё разобрано — панель закрывается сама через AL_DONE_MS с итогом; «↩» за это время — не закрывается.
+  {
+    setup();
+    A.open(); await flush();
+    const tq = [];
+    s.setTimeout = (fn, ms) => { tq.push({ fn, ms, off: false }); return tq.length; };
+    s.clearTimeout = (id) => { if (tq[id - 1]) tq[id - 1].off = true; };
+    const doneT = () => tq.filter((t) => !t.off && t.ms === 1500);
+    s.reply = (_m, url) => (/\/mark$/.test(url) ? { status: "skipped", count: 0, undo: 1 } : { undo: 2 });
+    const keys = A.al.rows.filter((r) => !r.res).map((r) => r.key);
+    for (const k of keys.slice(0, -1)) await tap(k, "skip");
+    check(s.lp?.steps[0].alarm && !doneT().length, "панель собралась закрыться, пока есть неразобранное");
+    await tap(keys.at(-1), "skip");
+    check(s.lp?.steps[0].alarm && doneT().length === 1, "всё разобрано — нет отложенного закрытия");
+    await tap(keys.at(-1), "undo");
+    for (const t of doneT()) { t.off = true; t.fn(); }
+    check(s.lp?.steps[0].alarm, "закрылась, хотя «↩» вернула неразобранное");
+    said.length = 0;
+    await tap(keys.at(-1), "skip");
+    const t = doneT();
+    check(t.length === 1, "после повторной отметки нет отложенного закрытия");
+    t[0].off = true; t[0].fn();
+    check(!s.lp && !A.al && said[0]?.[0] === "Отлично, всё разобрано ✓", `не закрылась сама с итогом: ${said[0]?.[0]}`);
+    s.setTimeout = realSet0; s.clearTimeout = realClear0;
+    setup();
+  }
 
   // 14. «⏰ Позже» у вопроса за прошлый день не показываем.
   const yb = A.startButtons(q(9, Y, 1)).map((b) => b.data);

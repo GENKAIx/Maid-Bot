@@ -20,7 +20,7 @@
 // Отмеченный ряд остаётся с итогом и «↩». Перенос — выбор дня в облачке (movepick.js moveAsk, решение 46): вчерашнее — на
 // сегодня, сегодняшнее — на завтра; перенесли вчерашнее на сегодня — во «Сегодня» встаёт копия.
 // Рина молчит, пока панель открыта: ни поз, ни реплик на нажатия, облачко — только для выбора дня. Одна реплика при закрытии
-// (✕, Esc, ⏰ ещё раз): alSummary — «Отлично, всё разобрано ✓» или «Разобрали N из M…» и строка «Перенесли N · Удалили N»;
+// (✕, Esc, ⏰ ещё раз, а также сама, когда всё разобрано — через AL_DONE_MS, alDoneCheck): alSummary — «Отлично, всё разобрано ✓» или «Разобрали N из M…» и строка «Перенесли N · Удалили N»;
 // ничего не нажимали — молчит. Тихие закрытия (щелчок по задаче или плану, свёртка, панель привычки) — без реплики.
 // Одна запись — много копий (каталог 01): раз в секунду, если поменялись данные виджета, ряды сверяются с базой — отмеченное
 // с телефона показывает итог «с телефона» и считается разобранным; новые письма молча вливаются; полночь — «Сегодня» становится
@@ -37,6 +37,7 @@ const AL_TIP = { h: "Сделано", n: "+1", t: "Сделано", p: "Сост
 const AL_ORDER = { h: 0, n: 0, p: 1, f: 1, t: 2 };
 const AL_HOLD_MS = 8000; // ряд, который мы только что тронули (копия переноса, «↩»), сверка не трогает, пока данные не догнали
 const AL_RANGE_MS = 60_000; // вчерашние планы перечитываются не чаще раза в минуту
+const AL_DONE_MS = 1500; // всё разобрано — панель закрывается сама через столько (успеть увидеть итог; «↩» за это время — не закроется)
 
 /** Открытая панель: { day, rows, tab: "y"|"t", focus, shut (раскрытый ряд свернули щелчком), kept: { y, t } (раскрытый ряд
  *  вкладки, с которой ушли), pick, ses, seenJson, seenV, open, swept (последнее «Убрать все», пока его можно вернуть:
@@ -82,6 +83,7 @@ async function alStart(s) {
   s.tab = alOpenRows("y").length ? "y" : "t";
   s.focus = alFocusFrom(null);
   s.open = true;
+  s.had = alOpenRows().length > 0;
   const panel = { key: "alarm", mode: "alarm", alarm: true, title: "Напоминания", numbers: [], period: { from: data.day, to: data.day }, head: alHeadHtml, html: alPageHtml, onClose: alClosed };
   if (!lpOpen({ panel }, { manual: true })) {
     al = null;
@@ -419,6 +421,24 @@ function alRowHtml(r) {
 }
 function alRedraw() {
   if (lp?.steps[0]?.alarm && !lp.folded) lpDraw(0);
+  alDoneCheck();
+}
+/** Разбирать больше нечего: в панели было неразобранное, а теперь на обеих вкладках пусто, ничего не в пути, день переноса не
+ *  выбирается, «Убрано: N · ↩ Вернуть» уже не висит. */
+function alAllDone() {
+  return Boolean(al?.open && al.had) && !alOpenRows().length && !al.swept && !al.pick && !al.rows.some((r) => r.busy);
+}
+/** Всё разобрано — панель закрывается сама через AL_DONE_MS, как ✕ (итоговая реплика alSummary). За это время сняли отметку
+ *  «↩», пришло новое письмо, начали перенос — не закрывается. */
+function alDoneCheck() {
+  if (al && alOpenRows().length) al.had = true;
+  if (!alAllDone() || al.doneT) return;
+  const s = al;
+  s.doneT = setTimeout(() => {
+    s.doneT = 0;
+    if (al !== s || !alAllDone()) return;
+    if (lp?.steps[0]?.alarm) lpClose({ user: true });
+  }, AL_DONE_MS);
 }
 
 // --- действия ---
@@ -755,6 +775,7 @@ function alClosed({ user = false } = {}) {
   rinaHush = false;
   if (s.pick) hideBubble();
   if (s.swept) clearTimeout(s.swept.timer);
+  clearTimeout(s.doneT);
   alCommit(s);
   if (data?.day === s.day) alGoneSync(s.ses); // убранное могли отметить в другом месте уже после последней сверки
   const txt = alSummary(s.ses, s.rows);
