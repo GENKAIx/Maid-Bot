@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DemoView, STAGE } from "../src/widgetdemo/DemoView.tsx";
 import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
-import { miniSubLines } from "../src/widgetdemo/parts.tsx";
+import { MiniWidget } from "../src/widgetdemo/parts.tsx";
 
 // Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 38 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
@@ -248,51 +248,55 @@ test("реплики и кнопки облачка — дословно как 
   assert.equal(baseState().plans.length, 4);
 });
 
-// Свёрнутая карточка — как .mini программы (desktop/renderer/mini.js, style.css): план первой строкой, кольцо без цифр.
-test("свёрнутый вид (rina8): отсчёт, кольцо без числа и до двух плашек", () => {
+test("свёрнутый вид (rina8): планы и привычки в счёте, отсчёт в ближайшей из двух плашек", () => {
   const sc = script("rina8");
   let s = sc.start;
   for (const st of sc.steps) { s = applyStep(s, st); if (s.folded) break; }
   assert.ok(s.folded);
   const out = html(s);
   const mini = out.slice(out.indexOf('<div class="wv-mini">'), out.indexOf("</div>", out.indexOf('<div class="wv-mini">')));
-  assert.match(mini, /<span class="mc">14:28<\/span><span class="mt"><span class="mp"><b>14:30<\/b> Созвон<\/span><small>через 2 мин · осталось 4 из 5<\/small><\/span>/);
-  // Кольцо: одна сделанная привычка из пяти дел — дуга на пятую часть окружности (2π·16,5 = 103,67), цифр нет.
-  assert.match(mini, /<span class="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5"><\/circle><circle class="arc" cx="20" cy="20" r="16.5" stroke-dasharray="20.73 103.67"><\/circle><\/svg><\/span>/);
+  assert.match(mini, /<span class="mc">14:28<\/span><span class="mt"><span>Дела на сегодня<\/span><small>1 из 5<\/small><\/span>/);
+  assert.match(mini, /<span class="ring" title="Сделано 1 из 5">.*stroke-dasharray="20 100"/);
   const chips = mini.slice(mini.indexOf('<span class="wv-mini-plans">'));
   assert.deepEqual(Array.from(chips.matchAll(/title="([^"]+)"/g), (match) => match[1]), ["14:30 Созвон", "16:00 Забрать посылку"]);
+  assert.match(chips, /class="nearest"[^>]*><span class="wv-mini-when"><b>14:30<\/b><span>через 2 мин<\/span>/);
   const later = html({ ...s, clock: "18:00" });
   assert.match(later, /<span class="wv-mini-plans"><span title="19:00 Йога"/);
   assert.doesNotMatch(html({ ...s, clock: "19:00" }), /class="wv-mini-plans"/);
-  // Плана нет — «Задачи · N», как miniView; всё сделано — «Всё на сегодня ✨».
-  assert.match(html({ ...s, plans: [] }), /<span class="mt">Задачи · 4<small><\/small><\/span>/);
-  assert.match(html({ ...s, plans: [], tasks: [], habits: [{ t: "Чтение", done: true }] }), /<span class="mt">Всё на сегодня ✨<small><\/small><\/span>/);
-  // Стили — общие с копией «Настройки → Виджет»; числа — как у программы.
+  assert.match(html({ ...s, plans: [] }), /<small>1 из 2<\/small>/);
+  assert.match(html({ ...s, plans: [], habits: [{ t: "Чтение", done: true }] }), /class="finish-outline".*class="tick"/);
+  assert.match(html({ ...s, plans: [], habits: [] }), /class="wv-mini-quiet".*class="ring empty"/);
+});
+
+test("свёрнутая копия показывает отдельный текущий план и чередует короткие подписи", () => {
+  const title = "Почистить кофемашину, промыть контейнер для молока и заказать новый фильтр";
+  const current = { time: "13:00", title, color: "#b79cff" };
+  const forecast = { time: "14:00", title: "Магазин", color: "#3987e5" };
+  const widget = (p: Partial<Parameters<typeof MiniWidget>[0]> = {}) => renderToStaticMarkup(createElement(MiniWidget, {
+    plans: [], clock: "13:26", day: "2026-12-11", habitDone: 0, habitTotal: 0, ...p,
+  }));
+  const going = widget({ plans: [current, forecast] });
+  assert.match(going, new RegExp(`class="wv-mini-current" title="${title}"><b>13:00</b><span>${title}</span>`));
+  assert.doesNotMatch(going, /идёт|через|с 13:00/);
+  assert.match(widget({ plans: [{ ...current, endTime: "13:40" }] }), /<b>13:00–13:40<\/b>/);
+  const done = widget({ plans: [{ ...current, done: true }] });
+  assert.match(done, /class="wv-mini-quiet">(?:Всё выполнено|На сегодня всё|Всё на сегодня|День закрыт)<\/span>/);
+  assert.doesNotMatch(done, /class="wv-mini-current"|<small>/);
+  assert.match(done, /class="finish-outline" cx="20" cy="20" r="13"/);
+  const phrase = (day: string) => widget({ day }).match(/class="wv-mini-quiet">([^<]+)/)?.[1];
+  assert.notEqual(phrase("2026-12-11"), phrase("2026-12-12"));
+  assert.equal(phrase("2026-12-11"), phrase("2026-12-11"));
+});
+
+test("общие .wv-*: карточка растёт вместе с текущим планом и поднимает Рину", () => {
   const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
   assert.ok(prog.includes(".mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }"));
   assert.ok(site.includes(".wv-mini .mc { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }"));
-  assert.ok(prog.includes(".mini .mini-open { position: relative; width: 42px; height: 42px; border-radius: 50%;"));
   assert.ok(site.includes(".wv-mini .ring { position: relative; flex: none; width: 42px; height: 42px; border-radius: 50%; }"));
-  assert.ok(prog.includes(".mini-ring circle { fill: none; stroke: #3f3852; stroke-width: 3.5; }"));
-  assert.ok(site.includes(".wv-mini .ring circle { fill: none; stroke: #3f3852; stroke-width: 3.5; }"));
   assert.ok(prog.includes(".stage.folded .perch { --peek: calc(var(--maid-w, 196px) * .4); }"));
-  assert.ok(site.includes(".wv-win.folded .wv-perch { --peek: calc(var(--maid-w, 196px) * .4); bottom: calc(68px - var(--peek)); }"));
-  assert.ok(site.includes(".wv-win.folded:has(.wv-mini-plans) .wv-perch { bottom: calc(68px + 48px - var(--peek)); }"));
-  const mjs = readFileSync(new URL("../../desktop/renderer/mini.js", import.meta.url), "utf8");
-  assert.match(mjs, /\? `<span class="mini-plan\$\{plan\.soon \? " soon" : ""\}"><b>\$\{esc\(plan\.time\)\}<\/b> \$\{esc\(plan\.title\)\}<\/span>`\s*: left > 0 \? `Задачи · \$\{left\}` : "Всё на сегодня ✨",/);
-  assert.match(mjs, /left > 0 \? `осталось \$\{left\} из \$\{total\}` : "всё сделано"/);
-  // Копия «Настройки → Виджет» рисует карточку той же разметкой.
-  const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
-  assert.match(widget, /<span className="mt"><span className="mp"><b>11:30<\/b> Врач<\/span><MiniSub lines=\{miniSubLines\("через 50 мин", miniLeft, miniAll\)\} \/><\/span>/);
-  assert.match(widget, /<MiniPlans plans=\{EX_MINI_PLANS\} clock=\{EX_CLOCK\} \/>/);
-  // Вторая строка — варианты от полного к короткому (mini.js miniSubLines); ставится первый, что влезает (fitMiniSub).
-  assert.deepEqual(miniSubLines("через 2 мин", 4, 5), ["через 2 мин · осталось 4 из 5", "через 2 мин · 4 из 5", "через 2 мин"]);
-  assert.deepEqual(miniSubLines("через 2 мин", 0, 5), ["через 2 мин · всё сделано", "через 2 мин"]);
-  assert.deepEqual(miniSubLines("", 4, 5), []);
-  assert.match(mjs, /const ways = \[\[rel, lateTxt, restTxt\], \[rel, lateTxt, restShort\], \[rel, lateTxt\], late \? \[lateTxt\] : \[rel\]\];/);
-  assert.match(mjs, /if \(!el\.clientWidth \|\| el\.scrollWidth <= el\.clientWidth\) return;/);
-  assert.match(read("parts.tsx"), /if \(el && el\.clientWidth && el\.scrollWidth > el\.clientWidth && i < lines\.length - 1\) setAt\(\{ all, i: i \+ 1 \}\);/);
-  assert.ok(!/<span className="ring">\{/.test(widget), "в кольце нет числа");
+  assert.ok(site.includes(".wv-win.folded .wv-perch { --peek: calc(var(--maid-w, 196px) * .4); bottom: calc(100% - var(--peek)); }"));
+  assert.match(site, /\.wv-win\.folded \.wv-mini \{ position: relative;/);
+  assert.match(site, /\.wv-mini-current span \{[^}]*-webkit-line-clamp: 3;/);
 });
 
 // Отметки и лента планов — как в программе: кружок привычки 16 px, линия между точками — цвета акцента.
@@ -487,6 +491,6 @@ test("отметок «Уже пробовали» в копии нет; сти�
   for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.wd(?:[ .]|$)/, `правило без .wd: ${one.trim()}`);
   // Экран «Виджет» берёт общие части из widgetdemo, а не держит свою копию.
   const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
-  assert.match(widget, /import \{ HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniPlans, MiniSub, miniSubLines \} from "\.\.\/widgetdemo\/parts";/);
+  assert.match(widget, /import \{ HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget \} from "\.\.\/widgetdemo\/parts";/);
   assert.ok(!widget.includes("const HABIT_TICK ="));
 });

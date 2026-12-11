@@ -462,7 +462,7 @@ function render() {
   // Пока открыта панель дел ⏰, список пустеет от нажатий в ней — без позы и звука (решение 80: Рина молчит до закрытия).
   if (allDone && lastLeft > 0 && !rinaHush) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }
   lastLeft = left;
-  renderMini(taskSort(awake).filter((t) => !doneNow.has(t.id)), todo, left, doneCount);
+  renderMini(now);
   const bump = Date.now() - bumpAt < 600 ? " bump" : "";
   // Счёт у заголовка — только задачи: привычки стоят отдельно и в нём не участвуют.
   const tasksLeft = sec.tasks ? listed.filter((t) => !doneNow.has(t.id)).length + soon.length - gone : 0;

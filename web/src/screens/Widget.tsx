@@ -1,9 +1,10 @@
 import type { BarLook } from "../winframe";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
+import { todayKey } from "../format";
 import { refusedPrefs, shownChip } from "../widgetprefs";
 import { MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
-import { HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniPlans, MiniSub, miniSubLines } from "../widgetdemo/parts";
+import { HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget } from "../widgetdemo/parts";
 import { type GroupLook, GroupRow } from "../widgetdemo/parts";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
@@ -525,9 +526,6 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const done = [...(st.ticked ? [EX_TASKS[0].t] : []), EX_DONE];
   const shownTasks = open.slice(0, p.taskCount), more = open.length - shownTasks.length;
   const hide = p.doneTasks === "hide";
-  // Свёрнутая карточка — как .mini программы (mini.js): ближайший план, под ним отсчёт и «осталось N из M», кольцо без цифр.
-  // Считает так же: осталось — несделанные привычки и задачи, всего — все дела дня.
-  const miniLeft = habits.length - hDone.length + (EX_GROUP.total - EX_GROUP.done) + open.length, miniAll = habits.length + EX_GROUP.total + open.length + done.length;
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - ((now.getDay() + 6) % 7) + i); return d; });
   const face = st.sleeping ? "sleep" : st.happy ? "happy" : "idle";
   return (
@@ -607,12 +605,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             {/* Ручка высоты панели, как #grip виджета (ревью Д-02): полоска 36×4 внизу по центру; в копии не тянется. */}
             <span className="wv-grip" aria-hidden="true" />
           </div>
-          <div className="wv-mini">
-            <span className="mc">{EX_CLOCK}</span>
-            <span className="mt"><span className="mp"><b>11:30</b> Врач</span><MiniSub lines={miniSubLines("через 50 мин", miniLeft, miniAll)} /></span>
-            <span className="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5" /><circle className="arc" cx="20" cy="20" r="16.5" strokeDasharray={`${(((miniAll - miniLeft) / miniAll) * 103.67).toFixed(2)} 103.67`} /></svg></span>
-            <MiniPlans plans={EX_MINI_PLANS} clock={EX_CLOCK} />
-          </div>
+          <MiniWidget plans={EX_MINI_PLANS} clock={EX_CLOCK} day={todayKey(now)} habitDone={hDone.length + EX_GROUP.done} habitTotal={habits.length + EX_GROUP.total} />
         </div>
       </div>
     </div>

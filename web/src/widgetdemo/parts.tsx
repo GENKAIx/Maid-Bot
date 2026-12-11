@@ -1,42 +1,69 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
-// отметка привычки, вторая строка и планы свёрнутой карточки. Рисуются общими классами .wv-* (web/src/styles.css).
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
+// отметка привычки и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
+import type { CSSProperties } from "react";
+import { toMin } from "../timechart";
 
-/** Вторая строка свёрнутой карточки — варианты от полного к короткому, как miniSubLines в desktop/renderer/mini.js (в копиях
- *  просрочки нет): «через 2 мин · осталось 4 из 5» → «через 2 мин · 4 из 5» → «через 2 мин». Без плана счёта нет. */
-export function miniSubLines(rel: string, left: number, total: number): string[] {
-  const rest = rel && total > 0 ? (left > 0 ? `осталось ${left} из ${total}` : "всё сделано") : "";
-  const short = rel && total > 0 ? (left > 0 ? `${left} из ${total}` : "всё сделано") : "";
-  return [...new Set([[rel, rest], [rel, short], [rel]].map((w) => w.filter(Boolean).join(" · ")))].filter(Boolean);
-}
-/** Ставит первый вариант, что влезает в строку целиком, — как fitMiniSub в программе. Без DOM (тест, сервер) — полный. */
-export function MiniSub({ lines }: { lines: string[] }) {
-  const ref = useRef<HTMLElement>(null);
-  const all = lines.join(" | ");
-  const [at, setAt] = useState({ all, i: 0 });
-  const i = at.all === all ? at.i : 0;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && el.clientWidth && el.scrollWidth > el.clientWidth && i < lines.length - 1) setAt({ all, i: i + 1 });
-  });
-  return <small ref={ref}>{lines[i] ?? ""}</small>;
+type MiniPlan = { time: string; endTime?: string; title: string; color: string; done?: boolean };
+type MiniWidgetProps = { plans: readonly MiniPlan[]; clock: string; day: string; habitDone: number; habitTotal: number };
+const MINI_EMPTY = ["Сегодня отдыхаем", "День без спешки", "Свободный день", "Сегодня спокойно",
+  "Сегодня без дел", "Можно выдохнуть", "На сегодня пусто", "День в своём ритме"];
+const MINI_DONE = ["Всё выполнено", "На сегодня всё", "Всё на сегодня", "День закрыт"];
+
+/** Соседние даты выбирают из разных половин пула, как на ПК. */
+function miniDayPhrase(day: string, phrases: readonly string[]): string {
+  const date = Date.parse(day) / 86_400_000;
+  const half = phrases.length / 2;
+  let hash = Math.imul(date ^ (date >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return phrases[(date & 1) * half + ((hash ^ (hash >>> 16)) >>> 0) % half];
 }
 
-type MiniPlan = { time: string; title: string; color: string };
-
-/** До двух предстоящих планов с временем из списка дня, как в настольном виджете. */
-export function MiniPlans({ plans, clock }: { plans: readonly MiniPlan[]; clock: string }) {
-  const ahead = plans.filter((plan) => plan.time > clock).slice(0, 2);
-  if (!ahead.length) return null;
-
+/** Свёрнутая карточка в обеих копиях программы: каждый план и привычка дня дают один шаг, задачи в счёт не входят. */
+export function MiniWidget({ plans, clock, day, habitDone, habitTotal }: MiniWidgetProps) {
+  const done = habitDone + plans.filter((plan) => plan.done).length;
+  const total = habitTotal + plans.length;
+  const full = total > 0 && done === total;
+  const quiet = !total || full;
+  const now = toMin(clock);
+  const timed = plans.filter((plan) => !plan.done && plan.time).sort((a, b) => a.time.localeCompare(b.time));
+  const current = timed.find((plan) => plan.time <= clock && now < (plan.endTime ? toMin(plan.endTime) : toMin(plan.time) + 30));
+  const ahead = timed.filter((plan) => plan.time > clock).slice(0, 2);
+  const minutes = ahead.length ? toMin(ahead[0].time) - now : 0;
+  const countdown = current || minutes > 60 || !minutes ? "" : minutes === 60 ? "через 1 ч" : `через ${minutes} мин`;
+  const label = !total ? miniDayPhrase(day, MINI_EMPTY)
+    : full ? miniDayPhrase(day, MINI_DONE)
+    : !current && !countdown && clock < "11:00" ? "Доброе утро ☀" : "Дела на сегодня";
   return (
-    <span className="wv-mini-plans">
-      {ahead.map(({ time, title, color }, i) => (
-        <span key={`${time}:${title}:${i}`} title={`${time} ${title}`} style={{ "--c": color } as CSSProperties}>
-          <b>{time}</b>{title}
-        </span>
-      ))}
-    </span>
+    <div className="wv-mini">
+      <span className="mc">{clock}</span>
+      <span className="mt">
+        <span className={quiet ? "wv-mini-quiet" : undefined}>{label}</span>
+        {!quiet && <small>{done} из {total}</small>}
+      </span>
+      <span className={`ring${total ? "" : " empty"}`} title={total ? `Сделано ${done} из ${total}` : "Сегодня без дел"}>
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          {full ? <>
+            <circle className="finish-outline" cx="20" cy="20" r="13" />
+            <path className="tick" d="M15 20.3l3.3 3.3 6.7-7.1" />
+          </> : <>
+            <circle className="track" cx="20" cy="20" r="16.5" />
+            {done > 0 && <circle className="arc" cx="20" cy="20" r="16.5" pathLength="100" strokeDasharray={`${done / total * 100} 100`} />}
+          </>}
+        </svg>
+      </span>
+      {current && <span className="wv-mini-current" title={current.title}>
+        <b>{current.endTime ? `${current.time}–${current.endTime}` : current.time}</b>
+        <span>{current.title}</span>
+      </span>}
+      {ahead.length > 0 && <span className="wv-mini-plans">
+        {ahead.map(({ time, title, color }, i) => (
+          <span key={`${time}:${title}:${i}`} title={`${time} ${title}`} className={i === 0 && countdown ? "nearest" : undefined} style={{ "--c": color } as CSSProperties}>
+            <span className="wv-mini-when"><b>{time}</b>{i === 0 && countdown && <span>{countdown}</span>}</span>
+            <span className="wv-mini-title">{title}</span>
+          </span>
+        ))}
+      </span>}
+    </div>
   );
 }
 

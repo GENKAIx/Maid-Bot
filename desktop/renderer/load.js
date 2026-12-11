@@ -145,6 +145,18 @@ function backOnline() {
     say(waiting ? "Связь вернулась — отправляю то, что ждало." : BACK_LINES[Math.floor(Math.random() * BACK_LINES.length)], { ms: 4500, mood: rinaMood("net_back") });
   else reactEv("net_back_short");
 }
+/** Старый сервер отдаёт завершённые планы в календаре дневника. Список дня показываем сразу, прогресс уточняем отдельно. */
+async function loadLegacyPlanProgress(fresh, seq) {
+  const { day, account } = fresh;
+  if (fresh.plan_progress != null || account == null || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+  let rows;
+  try { rows = await maid.api("GET", `/api/diary/plans?from=${day}&to=${day}`); } catch { return; }
+  // Пока ждали, могла смениться дата, учётная запись или версия данных. Снимки не смешиваем.
+  if (seq !== loadSeq || data !== fresh || data.account !== account || !Array.isArray(rows)) return;
+  const plans = rows.filter((row) => row?.kind === "plan" && row.day === day && (row.status === "done" || row.status === "active"));
+  fresh.plan_progress = { done: plans.filter((row) => row.status === "done").length, total: plans.length };
+  renderSoon();
+}
 /** День с сервера. Ответ — для опроса (poller): true — получен (или свежий уже есть), "stale" — вход устарел, false — сбой.
  *  failed — сверка версии (dayCheck) уже не дошла до сервера: тот же сбой без второго запроса (иначе «Нет связи» вдвое позже). */
 async function load(failed = null) {
@@ -175,6 +187,7 @@ async function load(failed = null) {
     netDraw(); // «Нет связи · данные на …» уходит
     obRelogin(fresh?.account ?? null); // снова вошли — сообщения, ждавшие входа, уходят сами (в тот же аккаунт)
     pollResume(); // опрос стоял из‑за «вход устарел» — снова идёт
+    void loadLegacyPlanProgress(fresh, seq);
     // Опрос (dayCheck): перерисовывать только когда что-то изменилось, иначе сбивается прокрутка списка.
     if (json === lastJson) return true;
     lastJson = json;

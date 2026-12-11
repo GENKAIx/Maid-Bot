@@ -33,7 +33,7 @@ const BACK = {
     "reactEv",
   ],
   "widget.html bubbleview.js → panel.js": [
-    "minutesUntil", "planHeat",
+    "minutesUntil",
   ],
   "widget.html chat.js → bubble.js": [
     "afterTyping", "hideBubble", "openForMessage", "say",
@@ -195,7 +195,6 @@ const BACK = {
     "ackKey", "minutesUntil", "planAcks", "render",
   ],
   "widget.html mini.js → widget.js": [
-    "overdue",
   ],
   "widget.html movepick.js → bubble.js": [
     "hideBubble", "say",

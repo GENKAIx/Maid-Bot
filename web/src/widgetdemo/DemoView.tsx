@@ -6,13 +6,10 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayou
 import { CARD_KIND, type Card, type LpKind } from "./demos";
 import { planCount, type AlRow, type Bubble, type DemoState, type Habit, type Lp, type Menu, type Plan } from "./engine";
 import { MAID_W, typeTimes, WIDGET_ACCENT } from "./look";
-import { GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniPlans, MiniSub, miniSubLines, groupVar } from "./parts";
+import { GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, groupVar } from "./parts";
 
 /** Размеры сцены: широкая — с левой панелью рядом (как окно виджета 620 px), узкая — одна панель, левая выезжает поверх неё. */
 export const STAGE = { wide: { w: 620, h: 730 }, solo: { w: 400, h: 760 } };
-
-/** Длина окружности кольца свёрнутой карточки (r 16,5) — как RING в desktop/renderer/bubbleview.js (её берёт mini.js). */
-const RING = 2 * Math.PI * 16.5;
 
 const q = (k: string) => `[data-k="${k.replace(/["\\]/g, "\\$&")}"]`;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -382,8 +379,6 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
   // Привычки группы входят в счёт «Привычки N/M» поштучно, как свободные.
   const gRows = s.group?.rows ?? [], gDone = gRows.filter((h) => h.done).length;
   const open = s.tasks.filter((t) => !t.done), hDone = s.habits.filter((h) => h.done).length + gDone, hAll = s.habits.length + gRows.length;
-  // Свёрнутая карточка считает, как mini.js: осталось — несделанные привычки и задачи, всего — все дела дня.
-  const total = hAll + s.tasks.length, left = hAll - hDone + open.length;
   const hero = s.plans[0];
   const far = /\sч/.test(s.sub);
   // Набранное длиннее поля — видно конец строки, как в настоящем поле ввода.
@@ -460,17 +455,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
           </div>
           <span className="wv-grip" aria-hidden="true" />
         </div>
-        {/* Свёрнутая карточка — как .mini программы (mini.js miniView, miniSubLines, miniRing): ближайший план первой строкой,
-            под ним отсчёт и «осталось N из M»; справа кольцо «сделано из всего» без цифр, ниже до двух плашек. */}
-        <div className="wv-mini">
-          <span className="mc">{s.clock}</span>
-          <span className="mt">
-            {hero ? <span className="mp"><b>{hero.time}</b> {hero.title}</span> : left ? `Задачи · ${left}` : "Всё на сегодня ✨"}
-            <MiniSub lines={miniSubLines(hero ? s.sub : "", left, total)} />
-          </span>
-          <span className="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5" /><circle className="arc" cx="20" cy="20" r="16.5" strokeDasharray={`${((total ? (total - left) / total : 0) * RING).toFixed(2)} ${RING.toFixed(2)}`} /></svg></span>
-          <MiniPlans plans={s.plans} clock={s.clock} />
-        </div>
+        <MiniWidget plans={s.plans} clock={s.clock} day="2026-12-07" habitDone={hDone} habitTotal={hAll} />
       </div>
       {s.menu && <div ref={menu} key={s.menu.id} className={cx("wd-menu", s.menu.kind === "repeat" && "wd-rp")}>
         {s.menu.kind === "repeat" ? <RepeatBox m={s.menu} hit={s.hit} /> : s.menu.items.map((it, i) => it === "hr" ? <hr key={i} />

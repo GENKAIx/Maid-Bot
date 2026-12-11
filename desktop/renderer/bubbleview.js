@@ -40,7 +40,7 @@ function miniDay(day) {
   const [, m, d] = day.split("-").map(Number);
   return `${d} ${MONTHS[m - 1].slice(0, 3)}, ${humanDay(day).split(", ")[1]}`;
 }
-// Справа от точек — ближайший план сегодня («в 19:00 · Спортзал», «через 25 мин · …», «идёт · …»); планов больше нет — счёт задач.
+// Первый текущий или предстоящий план на сегодня. Без заданного конца выделяем план на 30 минут.
 function miniPlan() {
   for (const e of data.events ?? []) {
     if (!e.time || (e.status && e.status !== "active")) continue;
@@ -49,10 +49,7 @@ function miniPlan() {
     const [eh, em] = (e.end_time ?? "").split(":").map(Number);
     const long = e.end_time ? eh * 60 + em - (h * 60 + m) : 30; // сколько идёт (без конца — 30 мин)
     if (d + long <= 0) continue;
-    const rel = d <= 0 ? "идёт" : d < 60 ? `через ${d} мин` : `через ${Math.round(d / 60)} ч`;
-    // Золотой час: скоро начало (15 мин) или начался, а на «⏰ Пора» ещё не ответили (planHeat); ответили — обычный цвет.
-    const lv = planHeat(e)?.level;
-    return { e, time: e.time, rel, title: e.title, soon: d > 0 ? d <= 15 : !!lv && lv !== "soon", d };
+    return { e, d, active: d <= 0 };
   }
   return null;
 }

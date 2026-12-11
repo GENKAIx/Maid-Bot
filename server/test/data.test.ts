@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { createApi, searchDiary } from "../src/api.ts";
+import { createApi, searchDiary, todayJson } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
@@ -43,6 +43,39 @@ async function setup(open: () => Promise<Store>, answers: unknown[] = []) {
 const msg = (text: string, id: string) => ({ source: "telegram", sourceId: id, text, at: AT });
 
 for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: /api/today plan_progress — планы той же даты, даже если давно отмечены`, async () => {
+    const { store, u } = await setup(open);
+    try {
+      const day = "2026-11-09";
+      const now = zonedToUtc(day, "00:05", TZ);
+      const addPlan = (title: string, date_iso: string, status = "active") => store.addEvent({
+        user_id: u.id, title, date_iso, time: null, end_time: null, details: "", domain: "", message_id: null, status,
+      });
+      const active = await addPlan("Сегодня без времени", day);
+      const completed = await addPlan("Сделан заранее", day, "done");
+      await store.raw("UPDATE events SET updated_at = ? WHERE id = ?", "2026-11-08T10:00:00.000Z", completed);
+      await addPlan("Отменён", day, "cancelled");
+      await addPlan("Удалён", day, "deleted");
+      await addPlan("Вчера", "2026-11-08", "done");
+      await addPlan("Завтра", "2026-11-10", "done");
+
+      const before = await todayJson(store, u, now);
+      assert.equal(before.day, day);
+      assert.deepEqual(before.events.map((e) => e.id), [active]);
+      assert.deepEqual(before.plan_progress, { done: 1, total: 2 });
+      assert.ok(!before.done_fresh.some((e) => e.id === completed));
+
+      await store.updateEvent(active, { status: "done" });
+      const after = await todayJson(store, u, now);
+      assert.deepEqual(after.events, []);
+      assert.deepEqual(after.plan_progress, { done: 2, total: 2 });
+      await store.updateEvent(completed, { status: "active", date_iso: "2026-11-10" });
+      assert.deepEqual((await todayJson(store, u, now)).plan_progress, { done: 1, total: 1 });
+    } finally {
+      await store.close();
+    }
+  });
+
   test(`${kind}: привычка — утреннее напоминание с кнопками один раз, отметка кнопкой и её отмена`, async () => {
     const { store, u, pipe } = await setup(open, [
       { habits: [{ title: "Зарядка", days: "1234567", times: ["08:00"], duration_days: 30 }], summary: "s" },

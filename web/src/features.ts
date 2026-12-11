@@ -116,6 +116,7 @@ export const SECTIONS: FeatureSection[] = [
   ] },
   { id: "channels", title: "Виджет и Telegram", lead: "Где ещё живёт Рина. Данные везде одни.", rows: [
     { id: "widget", title: "Виджет на ПК", text: "Рина на рабочем столе: облачко, планы дня, отметки одним щелчком.", where: "Программа на компьютере", on: ["widget"], pc: true, demo: "channels0" },
+    { id: "widget-mini", title: "Свёрнутый виджет", text: "Текущий план, до двух следующих и прогресс по планам и привычкам на сегодня.", where: "Виджет в свёрнутом виде", on: ["widget"], pc: true },
     { id: "telegram", title: "Telegram", text: "Та же Рина: текст, голосовое, фото, кнопки под письмами.", where: "Telegram", on: ["telegram"] },
     { id: "tg-list", title: "Список с галочками в Telegram", text: "Команда /list присылает привычки и задачи на сегодня. Отмечаются нажатием прямо в чате.", where: "Telegram, /list", on: ["telegram"] },
     { id: "push", title: "Уведомления на телефон", text: "Напоминания с кнопками. Сайт ставится на экран «Домой».", where: "Настройки → Программа", go: "/settings/app", on: ["site"] },

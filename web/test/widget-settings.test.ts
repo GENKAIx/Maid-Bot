@@ -75,7 +75,7 @@ test("копия виджета: ручка высоты панели внизу
   assert.match(html, /<div class="grip" id="grip"/, "у виджета ручка есть");
   const preview = src.slice(src.indexOf("function WidgetPreview"), src.indexOf("export function Widget()"));
   // Ручка — в панели, после строки ввода (как в widget.html), и не тянется.
-  assert.match(preview, /<div className="wv-chat">[\s\S]*<span className="wv-grip" aria-hidden="true" \/>\s*<\/div>\s*<div className="wv-mini">/);
+  assert.match(preview, /<div className="wv-chat">[\s\S]*<span className="wv-grip" aria-hidden="true" \/>\s*<\/div>\s*<MiniWidget /);
   const zone = "position: absolute; left: 50%; bottom: 0; width: 72px; height: 24px; margin-left: -36px;";
   const bar = 'content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .35;';
   assert.ok(css.includes(`.w .grip { ${zone}`), "зона у виджета 72×24");

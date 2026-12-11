@@ -1,33 +1,33 @@
-// Свёрнутая карточка виджета (К-03, вынесено из widget.js как есть): ближайший план, вторая строка (miniSubLines,
-// fitMiniSub), утро/вечер/завтра (miniPeriod, miniTomorrow), оценка дня звёздами, кольцо (miniRing), сборка — renderMini.
-// Подгонка второй строки после загрузки шрифта оставлена в widget.js, чтобы её then срабатывал, как прежде,
-// после всего widget.js. Грузится перед widget.js.
+// Свёрнутая карточка: текущий и ближайшие планы, прогресс дня, время суток и вечерняя оценка. Грузится перед widget.js.
 
 // Свечение свёрнутой карточки замечено: {"дата:id": 1} в localStorage «maid.miniSeen», только за сегодня.
 let miniSeen = {};
 try { miniSeen = JSON.parse(localStorage.getItem("maid.miniSeen") ?? "{}") ?? {}; } catch {}
 function seeMini() {
   const plan = data && miniPlan();
-  if (!plan || plan.rel !== "идёт" || miniSeen[ackKey(plan.e)]) return;
+  if (!plan?.active || miniSeen[ackKey(plan.e)]) return;
   for (const k of Object.keys(miniSeen)) if (!k.startsWith(`${plan.e.date_iso}:`)) delete miniSeen[k];
   miniSeen[ackKey(plan.e)] = 1;
   try { localStorage.setItem("maid.miniSeen", JSON.stringify(miniSeen)); } catch {}
   $("#mini").classList.remove("live");
 }
 $("#mini").addEventListener("pointerdown", seeMini);
-// Вторая строка свёрнутой карточки — варианты от полного к короткому: «через 1 ч · 2 просрочены · осталось 5 из 9» → без отсчёта
-// (время плана видно строкой выше) → без счёта → только «2 просрочены». Просрочка не пропадает никогда. Без плана счёта нет.
-// 26.11.2026 (одобрено владельцем): в кольце больше нет цифр, поэтому вместо «N дел» — «осталось N из M» (left — все
-// несделанные, вместе с просроченными; total — всего на сегодня), всё сделано — «всё сделано»; счёт уходит позже отсчёта.
-function miniSubLines(rel, late, left, total) {
-  const lateTxt = late ? `${late} ${plural(late, "просрочено", "просрочены", "просрочено")}` : "";
-  const restTxt = rel && total > 0 ? (left > 0 ? `осталось ${left} из ${total}` : "всё сделано") : "";
-  // Отсчёт — самое срочное в строке, уходит последним (решение владельца 26.11.2026): сперва счёт сокращается до «23 из 24».
-  const restShort = rel && total > 0 ? (left > 0 ? `${left} из ${total}` : "всё сделано") : "";
-  const ways = [[rel, lateTxt, restTxt], [rel, lateTxt, restShort], [rel, lateTxt], late ? [lateTxt] : [rel]];
-  return [...new Set(ways.map((w) => w.filter(Boolean).join(" · ")))].filter(Boolean);
+function miniProgress({ day, events, done_fresh, plan_progress, habits }) {
+  // На старом сервере доступны только активные планы и недавние отметки. При новом сервере итоги переживают их исчезновение.
+  let plans = plan_progress;
+  if (!plans) {
+    const active = new Set((events ?? []).filter((e) => !e.status || e.status === "active").map((e) => e.id));
+    const done = new Set((done_fresh ?? []).filter((e) => e.date_iso === day && !active.has(e.id)).map((e) => e.id)).size;
+    plans = { done, total: active.size + done };
+  }
+  // У привычки ×N статус done появляется после последней необходимой отметки. Пропуск не прибавляет прогресс.
+  const scheduled = habits ?? [];
+  return {
+    done: plans.done + scheduled.filter((h) => h.status === "done").length,
+    total: plans.total + scheduled.length,
+  };
 }
-// Ставит первый вариант, что влезает целиком (строка в карточке 136 px — полная при просрочке обрывалась «через 40 мин · 2 п…»).
+// Ставит первый вариант, который влезает целиком. Вечером при нехватке места оставляем счёт, а прогноз есть в планах.
 // Карточка скрыта (развёрнута панель) — мерить нечем, стоит полный; подгоняется при сворачивании (setCollapsed) и после шрифта.
 let miniLines = [];
 function fitMiniSub() {
@@ -45,7 +45,7 @@ function fitMiniSub() {
 // Свёрнутая карточка по времени суток (вариант Б полного ревью 19.11.2026, выбран пользователем): одна строка отвечает на вопрос,
 // который в это время и задают. Ночь — как сон горничной (afterBedtime: от «Отбоя» до «Утра») и всё после полуночи до «Утра»
 // (вечер вчерашнего дня после полуночи не оценивается: data.day уже новый); утро — от «Утра» до 11:00; вечер — с 18:00; остальное —
-// день. План идёт или начнётся в течение MINI_NEAR минут — в любое время дневной вид: отсчёт, золотой час и свечение живут в нём.
+// день. Текущий план или план в пределах MINI_NEAR минут открывает дневной вид.
 const MINI_MORNING_END = 11;
 const MINI_EVENING = 18;
 const MINI_NEAR = 60;
@@ -73,59 +73,68 @@ function dayRating() {
   if (m) return Number(m.value);
   return miniRated?.day === data.day ? miniRated.v : null;
 }
-// Что на карточке в эту часть суток: первая строка (HTML), варианты второй (fitMiniSub ставит влезающий), ряд под верхом (HTML).
-function miniView(part, { plan, late, left, done, now }) {
-  const ahead = (data.events ?? []).filter((e) => (!e.status || e.status === "active") && (!e.time || minutesUntil(e) > 0));
-  // Планы дня уже идут по времени. Цвет из data-c ставит renderMini: политика страницы запрещает style в разметке.
-  const chips = ahead.filter((e) => e.time).slice(0, 2)
-    .map((e) => `<span data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><b>${esc(e.time)}</b>${esc(e.title)}</span>`);
-  const planRow = chips.length ? `<div class="mini-plans">${chips.join("")}</div>` : "";
-  if (part === "morning") {
-    const plans = ahead.length ? `${ahead.length} ${plural(ahead.length, "план", "плана", "планов")}` : "";
-    const lines = miniSubLines(plans, late, left, done + left);
-    if (!lines.length && left > 0) lines.push(`${left} ${plural(left, "дело", "дела", "дел")}`);
-    return { line1: "Доброе утро ☀", lines, extra: planRow };
-  }
-  if (part === "evening") {
-    const total = done + left;
-    const next = miniTomorrow(now); // строки — текст (fitMiniSub ставит textContent), не разметка: без esc
-    const lateTxt = late ? miniSubLines("", late, 0, 0)[0] : "";
-    const lines = [...new Set([[lateTxt, next].filter(Boolean).join(" · "), lateTxt || next])].filter(Boolean);
-    // Десять звёзд оценки дня — как под вечерним итогом, не дожидаясь его. День уже оценён (здесь, в облачке, в Telegram) —
-    // ряд звёзд скрывается (20.11.2026: раньше звёзды горели до оценки и висели, хотя улетели к горничной).
+const MINI_EMPTY = ["Сегодня отдыхаем", "День без спешки", "Свободный день", "Сегодня спокойно",
+  "Сегодня без дел", "Можно выдохнуть", "На сегодня пусто", "День в своём ритме"];
+const MINI_DONE = ["Всё выполнено", "На сегодня всё", "Всё на сегодня", "День закрыт"];
+function miniPhrase(phrases, date) {
+  const day = Date.parse(date) / 86_400_000;
+  let hash = Math.imul(day ^ (day >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  // Соседние даты выбирают из разных половин пула, а перезагрузка не меняет подпись.
+  const half = phrases.length / 2;
+  return phrases[(day & 1) * half + ((hash ^ (hash >>> 16)) >>> 0) % half];
+}
+
+function miniPlanCard(e) {
+  const when = e.end_time ? `${e.time}–${e.end_time}` : e.time;
+  return `<button type="button" class="mini-current" aria-expanded="false" title="${esc(e.title)}"><span class="mini-current-time">${esc(when)}</span><span class="mini-current-title">${esc(e.title)}</span></button>`;
+}
+
+function miniPlanRow(plan) {
+  const ahead = (data.events ?? []).filter((e) => e.time && (!e.status || e.status === "active") && minutesUntil(e) > 0).slice(0, 2);
+  // Планы уже отсортированы по времени; переменную цвета ставим после разбора HTML, по правилам CSP окна.
+  const chips = ahead.map((e, i) => {
+    const d = plan && !plan.active && i === 0 && plan.e === e ? plan.d : 0;
+    const count = d > 0 && d <= MINI_NEAR ? (d === 60 ? "через 1 ч" : `через ${d} мин`) : "";
+    return `<span class="mini-chip${count ? " near" : ""}" data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><span class="mini-chip-meta"><b>${esc(e.time)}</b>${count ? `<small>${count}</small>` : ""}</span><span class="mini-chip-title">${esc(e.title)}</span></span>`;
+  });
+  return chips.length ? `<div class="mini-plans">${chips.join("")}</div>` : "";
+}
+
+function miniView(part, { plan, done, total, now }) {
+  const quiet = total === 0 || done === total;
+  const line1 = total === 0 ? miniPhrase(MINI_EMPTY, data.day)
+    : done === total ? miniPhrase(MINI_DONE, data.day)
+    : part === "night" ? "Спокойной ночи"
+    : part === "morning" ? "Доброе утро ☀" : "Дела на сегодня";
+  const progress = quiet || part === "night" ? "" : `${done} из ${total}`;
+  const next = part === "evening" || part === "night" ? miniTomorrow(now) : "";
+  const lines = [...new Set([[progress, next].filter(Boolean).join(" · "), progress])].filter(Boolean);
+  let extra = miniPlanRow(plan);
+  // Десять звёзд, как под вечерним итогом, пропадают после оценки с любого устройства.
+  if (part === "evening" && !dayRating()) {
     const stars = Array.from({ length: 10 }, (_, i) => `<button type="button" class="rate-star" data-v="${i + 1}" title="${i + 1} из 10" aria-label="Оценить день на ${i + 1} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`).join("");
-    return {
-      line1: !total ? "Добрый вечер" : done >= total ? "Всё сделано ✨" : `Сделано ${done} из ${total}`,
-      lines,
-      extra: planRow + (dayRating() ? "" : `<div class="mini-rate"><span>Как прошёл день?</span><span class="mini-stars" id="miniStars">${stars}</span></div>`),
-    };
+    extra += `<div class="mini-rate"><span>Как прошёл день?</span><span class="mini-stars" id="miniStars">${stars}</span></div>`;
   }
-  // Вторая строка ночью — первый план завтра.
-  if (part === "night") return { line1: "Спокойной ночи", lines: [miniTomorrow(now)].filter(Boolean), extra: planRow };
-  return {
-    line1: plan
-      ? `<span class="mini-plan${plan.soon ? " soon" : ""}"><b>${esc(plan.time)}</b> ${esc(plan.title)}</span>`
-      : left > 0 ? `Задачи · ${left}` : "Всё на сегодня ✨",
-    // Вторая строка — главное словами: когда план, что просрочено, сколько осталось (что влезает, miniSubLines).
-    lines: miniSubLines(plan?.rel, late, left, done + left),
-    extra: planRow,
-  };
+  return { line1, quiet, lines, extra };
 }
 let miniPart = "";
+let miniCurrentHtml = "";
 let miniExtraHtml = "";
 let miniRateBusy = false; // звёзды карточки летят — ряд не пересобирать
-function renderMini(open, todo, left, done) {
+function renderMini(now) {
   const plan = miniPlan();
-  const late = open.filter(overdue).length;
-  const now = new Date();
+  const { done, total } = miniProgress(data);
   const part = miniPeriod(now, plan && plan.d <= MINI_NEAR);
-  const view = miniView(part, { plan, late, left, done, now });
-  $("#miniTasks").innerHTML = view.line1;
+  const view = miniView(part, { plan, done, total, now });
+  $("#miniTasks").textContent = view.line1;
+  $("#miniTasks").classList.toggle("quiet", view.quiet);
   miniLines = view.lines;
   fitMiniSub();
-  $("#miniSub").classList.toggle("late", late > 0 && part !== "night");
   const mini = $("#mini");
-  for (const p of ["morning", "evening", "night"]) mini.classList.toggle(p, part === p);
+  mini.classList.toggle("night", part === "night");
+  const current = plan?.active ? miniPlanCard(plan.e) : "";
+  if (current !== miniCurrentHtml) $("#miniCurrent").innerHTML = miniCurrentHtml = current;
   if (view.extra !== miniExtraHtml && !miniRateBusy) {
     $("#miniExtra").innerHTML = miniExtraHtml = view.extra;
     for (const s of $("#miniExtra").querySelectorAll("[data-c]")) s.style.setProperty("--c", s.dataset.c);
@@ -140,24 +149,26 @@ function renderMini(open, todo, left, done) {
   }
   miniPart = part;
   // План идёт — обводка со свечением, пока человек не ткнул в карточку и не развернул панель (или ответил на «⏰ Пора»).
-  mini.classList.toggle("live", part === "day" && plan?.rel === "идёт" && !miniSeen[ackKey(plan.e)] && planAcks[ackKey(plan.e)] !== "ok");
-  const ring = miniRing(done, done + left);
+  mini.classList.toggle("live", Boolean(plan?.active && !miniSeen[ackKey(plan.e)] && planAcks[ackKey(plan.e)] !== "ok"));
+  const ring = miniRing(done, total);
   $("#miniArc").style.strokeDasharray = `${ring.part * RING} ${RING}`;
-  $("#miniCount").textContent = ring.mark;
+  $("#miniOpen").classList.toggle("progress", ring.part > 0 && !ring.full);
   $("#miniOpen").classList.toggle("full", ring.full);
   $("#miniOpen").classList.toggle("empty", ring.empty);
   $("#miniOpen").title = ring.label && part !== "night" ? `${ring.label} · развернуть панель` : "Развернуть панель";
   $("#miniOpen").setAttribute("aria-label", $("#miniOpen").title);
 }
-// Кольцо свёрнутой карточки (26.11.2026, одобрено владельцем): без цифр — «11/27» не влезало и повторяло строку слева. Только дуга
-// (part — доля сделанного), всё сделано — полное кольцо и ✓ внутри, дел нет — пустое бледное кольцо без знака (кнопка того же
-// размера — ширина не прыгает). Числа — в подсказке и aria-label кнопки («Сделано 11 из 27»).
+// Кольцо дня: только дуга, бледный трек пустого дня или галочка в тонком контуре. Числа — в подсказке и aria-label.
 function miniRing(done, total) {
-  if (!(total > 0)) return { part: 0, mark: "", full: false, empty: true, label: "" };
+  if (!(total > 0)) return { part: 0, full: false, empty: true, label: "" };
   const d = Math.min(Math.max(0, done), total);
-  const full = d === total;
-  return { part: d / total, mark: full ? "✓" : "", full, empty: false, label: `Сделано ${d} из ${total}` };
+  return { part: d / total, full: d === total, empty: false, label: `Сделано ${d} из ${total}` };
 }
+
+$("#miniCurrent").addEventListener("click", (ev) => {
+  const card = ev.target.closest(".mini-current");
+  if (card) card.setAttribute("aria-expanded", String(card.getAttribute("aria-expanded") !== "true"));
+});
 // Въезд доигран — класс снять: копия карточки при развороте (foldAnimated, cloneNode) иначе проиграла бы его заново и стояла пустой.
 for (const el of [$("#mini .mini-text"), $("#miniExtra")]) el.addEventListener("animationend", (e) => { if (e.animationName === "miniSwap") el.classList.remove("swap"); });
 // Звёзды вечерней карточки: та же оценка дня, что под вечерним итогом, — POST /api/rate за день с сервера (data.day),

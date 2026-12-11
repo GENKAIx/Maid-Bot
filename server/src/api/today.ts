@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { sendBody } from "../compress.ts";
-import type { HabitRow, Store, User } from "../db.ts";
+import type { EventRow, HabitRow, Store, User } from "../db.ts";
 import { settleDiary } from "../diaryfate.ts";
 import { groupViews } from "../habitgroups.ts";
 import { habitsDue, habitsLater, habitsOfDay, perDayOf, seenOf } from "../habits.ts";
@@ -19,15 +19,14 @@ import { metricsWithSleep } from "../sleepday.ts";
 
 // «Сегодня»: всё на день для сайта и виджета, набор Рины, погода утром.
 
-/** Всё, что записано за один день (дневник по дням в приложении). */
-/** rows — уже прочитанные привычки дня (habitsOn; todayJson берёт их из activeHabits — одним запросом на два поля). */
-export async function dayJson(store: Store, u: User, day: string, rows?: HabitRow[]) {
+/** Всё, что записано за один день. todayJson передаёт уже прочитанные привычки дня и активные планы. */
+export async function dayJson(store: Store, u: User, day: string, rows?: { habits: HabitRow[]; events: EventRow[] }) {
   return {
     day,
-    events: await store.eventsBetween(u.id, day, day),
+    events: rows?.events ?? await store.eventsBetween(u.id, day, day),
     // Итог и теги сообщения, из которого всё удалили, не показываются; удалили не всё — у итога gone (решение 84, diaryfate.ts).
     diary: await settleDiary(store, u.id, await store.diaryOf(u.id, day)),
-    habits: (await habitsOfDay(store, u, day, undefined, rows)).map((d) => ({
+    habits: (await habitsOfDay(store, u, day, undefined, rows?.habits)).map((d) => ({
       id: d.habit.id, title: d.habit.title, times: d.times, status: d.status, streak: d.streak, done: d.doneDays, planned: d.plannedDays,
       start: d.habit.start_date, end: d.habit.end_date, course: d.course, yesterday: d.yesterday, quiet: d.habit.quiet ?? 0,
       // ×N (шаг 42): сколько раз отмечено сегодня и сколько нужно; status null при count < need — отмечено не всё.
@@ -51,8 +50,12 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
   const active = await store.activeHabits(u.id);
   const on = active.filter((h) => h.start_date <= today && (h.end_date == null || h.end_date >= today));
   const open = await store.openTasks(u.id);
+  // Для кольца нужны и активные, и завершённые планы этого дня. Список событий остаётся списком активных.
+  const plans = await store.eventsShown(u.id, today, today);
+  const events = plans.filter((e) => e.status === "active");
   return {
-    ...(await dayJson(store, u, today, on)),
+    ...(await dayJson(store, u, today, { habits: on, events })),
+    plan_progress: { done: plans.length - events.length, total: plans.length },
     persona: u.persona,
     // Номер аккаунта: очередь виджета ПК помнит, чей текст ждёт отправки, и после входа в другой аккаунт сама его не шлёт
     // (desktop/renderer/widget.js obAcct, ревью 03.12.2026).

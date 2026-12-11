@@ -22,7 +22,7 @@ test("список: девять разделов по порядку, в каж
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= 10, `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 75);
+  assert.equal(FEATURE_ROWS.length, 76);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -126,8 +126,8 @@ test("раздел по адресу: /features/<раздел>, незнаком
 
 test("поиск: по названию, пользе, фразе и «Где»; без регистра и «ё»; пустой итог; счёт на кнопках разделов", () => {
   const by = (q: string) => FEATURE_ROWS.filter((r) => matchRow(r, q)).map((r) => r.id);
-  assert.equal(by("").length, 75);
-  assert.equal(by("   ").length, 75);
+  assert.equal(by("").length, FEATURE_ROWS.length);
+  assert.equal(by("   ").length, FEATURE_ROWS.length);
   assert.ok(by("ГОЛОС").includes("voice"), "название, без регистра");
   assert.ok(by("чек станет").includes("photo"), "польза");
   assert.ok(by("купить хлеб").includes("task-words"), "фраза");
@@ -142,7 +142,7 @@ test("поиск: по названию, пользе, фразе и «Где»;
   assert.equal(matchCount(ALL, "альбом"), 1);
   assert.equal(matchCount("rina", "альбом"), 1);
   assert.equal(matchCount("tasks", "альбом"), 0);
-  assert.equal(matchCount(ALL, ""), 75);
+  assert.equal(matchCount(ALL, ""), FEATURE_ROWS.length);
   assert.deepEqual(markParts("Купить хлеб", "ХЛЕБ"), ["Купить ", "хлеб", ""]);
   assert.deepEqual(markParts("Ещё раз", "еще"), ["", "Ещё", " раз"]);
   assert.deepEqual(markParts("Голос", "чек"), ["Голос", "", ""]);

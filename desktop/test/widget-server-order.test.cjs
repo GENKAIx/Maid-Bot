@@ -1,7 +1,7 @@
 // Порядок задач и подписи с сервера (ревью К-05, шаг 2, 05.12.2026): /api/today даёт задаче место (rank), метку срока (due_text),
 // «через N дней» (wake_text) и task_wake. Виджет ставит строки по rank, пока в списке ничего не переставлено здесь же, и свои
 // правила (taskOrder, dueTag, dueWhen, TASK_WAKE) берёт только для мгновенного отклика и старого сервера без этих полей.
-// Сверка копий с сервером — web/test/same-rules.test.ts; здесь — что список и мини-карточка идут через taskSort, а подписи —
+// Сверка копий с сервером — web/test/same-rules.test.ts; здесь — что список идёт через taskSort, а подписи —
 // через поля сервера.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -11,10 +11,9 @@ const { widgetSrc } = require("./helpers/widget-src.cjs");
 const src = widgetSrc();
 const pick = (re, what) => { const m = src.match(re)?.[0]; assert.ok(m, `нет ${what}`); return m; };
 
-test("список задач и мини-карточка сортируются через taskSort, не прямо taskOrder", () => {
+test("список задач сортируется через taskSort", () => {
   assert.doesNotMatch(src, /\.sort\(taskOrder\)/);
   assert.match(src, /const tasks = taskSort\(listed\);/);
-  assert.match(src, /renderMini\(taskSort\(awake\)/);
 });
 
 test("подписи: due_text, wake_text и task_wake с сервера главнее своих", () => {

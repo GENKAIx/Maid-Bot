@@ -48,7 +48,6 @@ check(/nx-loose nx-task[^`]*`\s*\+ `<i class="nx-dot nx-ring"><\/i>/.test(js) &&
 // Решение 53: кнопок у дел без времени нет — отметить через ПКМ (меню задачи / плана) или в панели планов.
 check(!/nx-ok/.test(js) && !/nx-ok/.test(css), "у дел без времени снова кнопка ✓");
 check(/const listed = awake\.filter\(\(t\) => !inPlans\(t\)\)/.test(js) && /const tasks = taskSort\(listed\)/.test(js), "задача дня не убрана из списка «Задачи»");
-check(/renderMini\(taskSort\(awake\)/.test(js), "свёрнутая карточка должна считать и задачи дня");
 check(/!shown\.length && !looseRows\.length/.test(js), "панель с делами дня не должна считаться пустой");
 check(/if \(rows\.length\) nextHtml = [^\n]*\n\s*else nextHtml = `<div class="nx-none">/.test(js), "«Планов нет» — только когда строк нет совсем");
 // Отметка, меню, панель дня.
