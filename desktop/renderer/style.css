@@ -1863,14 +1863,13 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
   .w .hp-roll i:first-child { display: none; }
   .w .hp-tag { animation: none; }
 }
-/* Погода (weather.js, 21.11.2026): плашка в шапке, значок у задетого плана, частицы над панелью. */
+/* Погода (weather.js): плашка в шапке и частицы после ответа на вопрос. */
 .w .head .wx-chip { flex: none; align-self: center; font-size: 12px; line-height: 1; padding: 3px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: var(--text); white-space: nowrap; cursor: default; }
 .w .head .wx-chip.hidden { display: none; }
 /* Плашка видна (weather.js wxDraw) — шапка плотнее, чтобы короткая дата («20 марта, Сб») и плашка с цветным значком и двузначной
    температурой («☀️ −20°») встали в одну строку с запасом. */
 .w .head.wx-on { gap: 5px; }
 .w .head.wx-on .wx-chip { padding: 3px 5px; }
-.nx .nx-wx { flex: none; margin-left: 6px; font-size: 12px; opacity: .9; }
 /* Сцена погоды (weather.js wxFx, 26.11.2026) — из макета docs/review/погода-утром-2026-11-20.html («Шесть утр», «Новое»): формы,
    количество и формы те же. Слой — в #stage над панелью, горничной и облачком (место, панель в слое --pl/--pt/--pw и путь частиц
    --fh ставит wxFxPlace), мышь не ловит; играет WX_FX_MS после фразы о погоде, потом .out — угасание за 2,5 с (WX_FX_FADE), и слой удаляется.

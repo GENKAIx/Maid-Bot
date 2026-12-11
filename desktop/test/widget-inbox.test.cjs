@@ -53,6 +53,7 @@ vm.runInContext(inboxSrc + "\n;globalThis.t = { noticeGroup, groupItems, inboxAd
 const t = ctx.t;
 
 check(kinds.every((k) => t.IB_KIND[k]), `вид письма без раздела: ${kinds.filter((k) => !t.IB_KIND[k])}`);
+check(t.noticeGroup({ kind: "weather", text: "С обеда снег." }) === "mail", "непогода лежит в разделе писем");
 check(t.IB_GROUPS.map((g) => g.id).join() === "alarm,warn,date,mail,update", "порядок значков не «будильник, важное, даты, письма, обновление»");
 check(t.noticeGroup({ kind: "habit", text: "x" }) === "alarm" && t.noticeGroup({ kind: "game", text: "x" }) === "warn"
   && t.noticeGroup({ kind: "evening", text: "x" }) === "mail" && t.noticeGroup({ kind: "date", text: "x" }) === "date", "раздел по виду письма неверный");

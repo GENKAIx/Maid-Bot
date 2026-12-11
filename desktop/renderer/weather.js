@@ -1,20 +1,13 @@
-// Погода утром (21.11.2026): прогноз с сервера (GET /api/weather — Open-Meteo по городу из «Персонализации → О вас»,
-// фраза и задетый план выбирает server/src/weather.ts). Здесь — что видно в виджете:
-//   • первый ответ дня после подъёма (daySleep.wakeMin) — фраза о погоде вместо «С возвращением» (wxMorningOn: с 04.12.2026
-//     настройка учётной записи weather_morning из «Рина → Персонализация», ревью И-05; у старого сервера — cfg.weatherMorning);
+// Погода в виджете: прогноз с сервера (GET /api/weather, город из «Персонализации → О вас»).
+// Предупреждение о непогоде приходит письмом из общей ленты.
 //   • плашка «☂ +3°» в шапке под датой (рядом со значком праздников, решение 52) — нет (по умолчанию), до полудня или весь день
 //     (cfg.weatherChip); дата над ней — целиком;
 //   • сцена погоды (26.11.2026, по макету docs/review/погода-утром-2026-11-20.html, «Шесть утр», колонка «Новое») — только после
-//     её фразы о погоде (утренней или ответа на «какая погода?»): WX_FX_MS, потом угасание WX_FX_FADE, и слоя больше нет;
+//     ответа на «какая погода?» или в «Витрине»: WX_FX_MS, потом угасание WX_FX_FADE, и слоя больше нет;
 //     нет при «Эффекты: тихо», «Уменьшить движение» в системе, свёрнутом виджете и во сне;
-//   • значок ☂/🌨/⚠ у плана в «Ближайшем», который задевает погода;
-//   • в опасную погоду (метель, гроза, гололёд, сильный ветер) — «Перенести» (общий выбор дня и времени, movepick.js) / «Оставить»,
-//     после переноса — «↩ Отменить».
 // Города нет или сеть молчит — сервер отдаёт null, и погоды в виджете просто нет.
 
 const WX_POLL_MS = 30 * 60_000; // прогноз на сервере обновляется раз в 3 ч — опрашивать чаще незачем
-const WX_SAID_KEY = "maid.wxSaid"; // день, когда утренняя фраза уже прозвучала
-const WX_GREET_UNTIL = 14; // после этого часа утренняя фраза уже не к месту
 const WX_FX_MS = 30_000; // столько играет сцена погоды после её фразы
 const WX_FX_FADE = 2500; // плавное угасание сцены (wx-fade в style.css — столько же)
 // Погода дня (kind с сервера) → одна из шести сцен макета. Жара — как ясно, туман — как пасмурно.
@@ -23,10 +16,9 @@ const WX_SCENE = { clear: "sun", heat: "sun", rain: "rain", snow: "snow", frost:
 // гололёд — иней, сильный ветер — облака. Снег вбок и шапка снега — только в метель.
 const WX_DANGER_SCENE = { "метель": "storm", "гроза": "rain", "гололёд": "frost", "сильный ветер": "gray" };
 const WX_SCENES = ["sun", "rain", "snow", "frost", "storm", "gray"];
-let wxNow = null; // ответ /api/weather: { day, kind, icon, temp, text, pose, emotion, hit, plan, move, sky, … } или null
+let wxNow = null; // ответ /api/weather: { day, kind, icon, temp, text, pose, emotion, sky, … } или null
 let wxAt = 0; // когда спросили
 let wxFxRun = null; // играющая сцена: { scene, layer, timers, ro }
-let wxSaidDay = ""; // память о WX_SAID_KEY, чтобы не читать localStorage на каждое движение мыши
 
 // Опрос из load(): не чаще WX_POLL_MS, или сразу, если сменился день.
 async function wxLoad(force = false) {
@@ -38,7 +30,6 @@ async function wxLoad(force = false) {
     return; // старый сервер без /api/weather или нет связи — без погоды, спросим через полчаса
   }
   wxDraw();
-  if (!napping) wxGreet();
 }
 
 // Плашка видна: погода на сегодня есть и по настройке ещё её время.
@@ -53,62 +44,24 @@ function wxDay(day) {
   return humanDay(day);
 }
 
-// «Погода утром» включена: данные дня несут weather_morning (одна на все устройства); старый сервер без поля — настройка этого ПК.
-function wxMorningOn() {
-  return typeof data?.weather_morning === "boolean" ? data.weather_morning : cfg.weatherMorning !== false;
-}
-// Перенос с прежней версии: на этом ПК «погоду утром» выключали, а в учётной записи она ещё включена — выключить там один раз
+// Перенос с прежней версии: на ПК «погоду утром» выключали, а в учётной записи прогноз ещё включён — сохранить выбор один раз
 // (флаг maid.wxMorningMoved). Включённую на ПК не переносим: на сервере и так включено по умолчанию. Шлём weather_morning_move:
 // сервер выключит, только если в учётной записи её ещё никто не трогал — выбор на сайте или перенос с другого ПК не перезаписывается.
 function wxMorningMove(d) {
-  if (typeof d?.weather_morning !== "boolean" || localStorage.getItem("maid.wxMorningMoved")) return;
+  const field = typeof d?.weather_letters === "boolean" ? "weather_letters" : "weather_morning";
+  if (typeof d?.[field] !== "boolean" || localStorage.getItem("maid.wxMorningMoved")) return;
   const done = () => localStorage.setItem("maid.wxMorningMoved", "1");
-  if (cfg.weatherMorning !== false || !d.weather_morning) return done();
-  d.weather_morning = false; // уже сейчас молчит, не дожидаясь ответа
+  if (cfg.weatherMorning !== false || !d[field]) return done();
+  d[field] = false;
   maid.api("POST", "/api/settings", { weather_morning_move: 0 }).then((r) => {
     done();
-    if (typeof r?.weather_morning === "number") d.weather_morning = r.weather_morning !== 0; // сервер не взял — как в учётной записи
+    if (typeof r?.weather_morning === "number") d[field] = r.weather_morning !== 0; // сервер не взял — как в учётной записи
   }, () => {});
 }
 
-// Пора сказать утреннюю фразу: включено, сегодня ещё не говорила, подъём уже был, а полдень с запасом — ещё нет.
-function wxGreetDue(now = new Date()) {
-  if (!wxMorningOn() || !wxNow || !data || wxNow.day !== data.day) return false;
-  if (!wxSaidDay) try { wxSaidDay = localStorage.getItem(WX_SAID_KEY) ?? "-"; } catch { wxSaidDay = "-"; }
-  if (wxSaidDay === wxNow.day) return false;
-  const m = now.getHours() * 60 + now.getMinutes();
-  return m >= daySleep.wakeMin && now.getHours() < WX_GREET_UNTIL;
-}
-
-// Кнопки к фразе: в опасную погоду, если задет план, — перенести его (день и время выбирают в облачке, wxPick) или оставить.
-function wxButtons() {
-  if (!wxNow?.move || !wxNow.plan) return [];
-  const plan = wxNow.plan;
-  return [{ text: "Перенести", keep: true, run: () => wxPick(plan) }, { text: "Оставить", run: () => reactEv("weather_keep") }];
-}
-
-// Перенос из облачка погоды — общий выбор дня и времени (movepick.js, moveAsk); выбран завтрашний, «← Назад» — снова погода.
-function wxPick(plan) {
-  const e = (data?.events ?? []).find((x) => x.id === plan.id) ?? { ...plan, date_iso: wxNow?.day ?? data.day };
-  return moveAsk({
-    title: plan.title, label: "Погода · перенос", from: e.date_iso, day: dayAfter(data.day, 1), time: plan.time,
-    go: (day, time) => planMoveTo(e, day, time, () => reactEv("weather_move")),
-    back: () => say(wxNow.text, { label: "Погода · сегодня", block: wxBlock(wxNow), ms: 0, buttons: wxButtons() }),
-  });
-}
-
-// Сказать утреннюю фразу (один раз в день). Облачко уже занято — подождём следующего случая. true — сказала.
-function wxGreet(now = new Date()) {
-  if (!wxGreetDue(now) || !$("#bubble").classList.contains("hidden")) return false;
-  wxSaidDay = wxNow.day;
-  try { localStorage.setItem(WX_SAID_KEY, wxNow.day); } catch {}
-  wxSay(wxNow, wxButtons());
-  return true;
-}
-
-// Фраза о погоде и сразу её сцена — тот же путь у утренней фразы и у показа погоды в «Витрине» админки (server/preview/control.js).
-function wxSay(w, buttons = []) {
-  say(w.text, { label: "Погода · сегодня", block: wxBlock(w), emotion: w.emotion || "neutral", mood: MOODS.includes(w.pose) ? w.pose : null, ms: buttons.length ? 0 : 12000, buttons });
+// Показ фразы и сцены в «Витрине» админки (server/preview/control.js).
+function wxSay(w) {
+  say(w.text, { label: "Погода · сегодня", block: wxBlock(w), emotion: w.emotion || "neutral", mood: MOODS.includes(w.pose) ? w.pose : null, ms: 12000 });
   wxFx(w);
 }
 
@@ -128,7 +81,7 @@ function wxBlock(w) {
   return `<div class="b-pills">${pills.filter(Boolean).map((p) => `<span class="b-pill">${esc(p)}</span>`).join("")}</div>${strip}`;
 }
 
-// Шапка и значок у плана — после каждой перерисовки и после ответа сервера (сцена погоды — только после фразы, wxFx).
+// Плашка в шапке — после каждой перерисовки и после ответа сервера.
 let wxCountedDay = "";
 function wxDraw(now = new Date()) {
   const on = wxShowing(now);
@@ -155,15 +108,6 @@ function wxDraw(now = new Date()) {
   if (on) {
     chip.textContent = `${wxNow.icon} ${wxNow.temp}`;
     chip.title = `${wxNow.city ?? ""}: ${wxNow.text}`.replace(/^: /, "");
-  }
-  for (const el of document.querySelectorAll("#next .nx-wx")) el.remove();
-  const row = wxNow?.hit && wxNow.plan && wxNow.day === data?.day ? $(`#next .nx[data-id="${wxNow.plan.id}"]`) : null;
-  if (row) {
-    const s = document.createElement("span");
-    s.className = "nx-wx";
-    s.textContent = wxNow.hit;
-    s.title = wxNow.text;
-    row.querySelector(".hero-txt, .nx-title")?.after(s);
   }
   if (wxFxRun && wxFxCalm()) wxFxStop(); // «Эффекты: тихо» включили посреди сцены
 }
@@ -263,8 +207,3 @@ function wxFxStop() {
   r.layer.remove();
   $("#w")?.classList.remove("wx-frost", "wx-thaw", "wx-shake");
 }
-
-// Не уснула, но сегодня ещё не говорила: первое движение мыши над виджетом после подъёма — фраза о погоде.
-document.addEventListener("pointermove", () => {
-  if (!napping && wxGreetDue()) wxGreet();
-});

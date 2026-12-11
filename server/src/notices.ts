@@ -4,7 +4,7 @@ import type { NoticeRow, Store } from "./db.ts";
 // письма, чтобы отбирать по нему. Вид ставит тот, кто отправляет (пятый аргумент Send), и он лежит в notices.kind.
 
 /** Виды писем; other — без вида (например, «так и не смогла разобрать…»). */
-export const NOTICE_KINDS = ["morning", "tomorrow", "evening", "plan", "habit", "date", "game", "note", "other"] as const;
+export const NOTICE_KINDS = ["morning", "tomorrow", "evening", "plan", "habit", "date", "game", "note", "weather", "other"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
 /** Сколько последних писем сервер хранит на человека (старше — удаляются при каждой отправке). */

@@ -5,8 +5,8 @@ import type { Note } from "../notice";
 
 // «Что Рина присылает» (04.12.2026, ревью И-01 и И-05, решение 64): один список видов её писем в «Рина → Персонализация».
 // У каждого вида выбор «Присылать / Раз в неделю / Нет» («раз в неделю» только у дат, игр и наблюдений) и прежнее время, если оно
-// есть (меняется на шкале «День Рины» выше). Здесь же дождь за час и погода утром: они про человека, а не про этот компьютер.
-// Сохраняется сразу, плашка с «Отменить» (решение 18). Сервер: /api/settings { letters, weather_morning } (letters.ts).
+// есть (меняется на шкале «День Рины» выше). Письма о погоде используют прежний ключ rain.
+// Сохраняется сразу, плашка с «Отменить» (решение 18). Сервер: /api/settings { letters } (letters.ts).
 // Напоминания о планах («Пора») — не письма, у них своя карточка «Когда напоминать о событиях».
 
 export type LetterKind = "morning" | "tomorrow" | "evening" | "habit" | "date" | "game" | "note" | "rain";
@@ -14,7 +14,6 @@ export type LetterMode = "on" | "week" | "off";
 export interface LettersMe {
   morning_time: string; tomorrow_time: string; evening_time: string; habit_first: string; game_first_min: number;
   letters?: Partial<Record<LetterKind, LetterMode>>; // нет у старого сервера — карточки нет
-  weather_morning?: number;
   city?: string;
 }
 
@@ -29,13 +28,13 @@ export function letterRows(me: LettersMe): { k: LetterKind; name: string; when: 
     { k: "date", name: "Важные даты", when: `с утренним списком: за неделю, за день и в день`, week: true },
     { k: "note", name: "Наблюдения", when: "закономерности в 13:00, сбежавшие задачи в воскресенье вечером", week: true },
     { k: "game", name: "Игры", when: `после ${hours(me.game_first_min)} игры`, week: true },
-    { k: "rain", name: "Дождь за час", when: "если план на улице попадает под дождь", week: false },
+    { k: "rain", name: "Письма о плохой погоде", when: "если на сегодня ожидается плохая погода", week: false },
   ];
 }
 const MODE_NAME: Record<LetterMode, string> = { on: "Присылать", week: "Раз в неделю", off: "Нет" };
 const DONE: Record<LetterMode, string> = { on: "присылаю", week: "раз в неделю", off: "не присылаю" };
 
-type Patch = { letters?: Partial<Record<LetterKind, LetterMode>>; weather_morning?: number };
+type Patch = { letters: Partial<Record<LetterKind, LetterMode>> };
 
 export function RinaLetters({ me, onMe }: { me: LettersMe; onMe: (fresh: LettersMe) => void }) {
   const [note, say] = useNote();
@@ -43,7 +42,6 @@ export function RinaLetters({ me, onMe }: { me: LettersMe; onMe: (fresh: Letters
   const seq = useRef(0);
   if (!me.letters) return null;
   const mode = (k: LetterKind): LetterMode => me.letters?.[k] ?? "on";
-  const morningWx = (me.weather_morning ?? 1) === 1;
 
   async function save(patch: Patch, label: string, back: Patch | null) {
     try {
@@ -82,20 +80,6 @@ export function RinaLetters({ me, onMe }: { me: LettersMe; onMe: (fresh: Letters
             </div>
           </li>
         ))}
-        <li className={`rl-row${morningWx ? "" : " off"}`}>
-          <span className="rl-text">
-            <b>Погода утром</b>
-            <small>виджет на ПК: первая фраза после подъёма, погода и дело, которое она задевает</small>
-          </span>
-          <div className="segment" role="radiogroup" aria-label="Погода утром">
-            {([1, 0] as const).map((v) => (
-              <button key={v} type="button" role="radio" aria-checked={(morningWx ? 1 : 0) === v} className={(morningWx ? 1 : 0) === v ? "on" : ""}
-                onClick={() => (morningWx ? 1 : 0) !== v && void save({ weather_morning: v }, `погода утром: ${v ? "говорю" : "не говорю"}`, { weather_morning: v ? 0 : 1 })}>
-                {v ? "Говорить" : "Нет"}
-              </button>
-            ))}
-          </div>
-        </li>
       </ul>
       <p className="muted small">
         Время меняется на шкале «День Рины». Напоминания о планах настраиваются ниже, в «Когда напоминать о событиях».

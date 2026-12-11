@@ -6,13 +6,19 @@ import { byDay, HISTORY_FILTERS, KIND_NAMES } from "../src/history.ts";
 // «История» (web/src/history.ts, screens/History.tsx): у каждого вида письма сервера есть подпись и отбор, письма
 // раскладываются по дням в том же порядке, что пришли.
 
-test("история: виды те же, что на сервере, у каждого подпись и ровно один отбор", () => {
+test("история: виды те же, что на сервере, у каждого подпись и отбор", () => {
   const server = readFileSync(new URL("../../server/src/notices.ts", import.meta.url), "utf8");
   const kinds = [...server.match(/export const NOTICE_KINDS = \[([^\]]+)\]/)![1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(Object.keys(KIND_NAMES).sort(), [...kinds].sort());
   assert.deepEqual(HISTORY_FILTERS[0], { id: "all", title: "Все", kinds: [] });
-  const filtered = HISTORY_FILTERS.flatMap((f) => f.kinds);
-  assert.deepEqual([...filtered].sort(), [...kinds].sort(), "вид без отбора или в двух отборах");
+  assert.deepEqual(HISTORY_FILTERS.find((f) => f.id === "daily"), {
+    id: "daily", title: "Письма дня", kinds: ["morning", "tomorrow", "evening", "weather"],
+  });
+  assert.deepEqual(HISTORY_FILTERS.find((f) => f.id === "weather"), {
+    id: "weather", title: "Непогода", kinds: ["weather"],
+  });
+  const filtered = HISTORY_FILTERS.flatMap((f) => f.id === "daily" ? f.kinds.filter((k) => k !== "weather") : f.kinds);
+  assert.deepEqual([...filtered].sort(), [...kinds].sort(), "обычный вид без отбора или в двух отборах");
   assert.equal(new Set(HISTORY_FILTERS.map((f) => f.id)).size, HISTORY_FILTERS.length);
 });
 

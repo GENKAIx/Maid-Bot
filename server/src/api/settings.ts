@@ -38,7 +38,7 @@ export async function settingsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       // «Перекрасить Рину» (look.ts): только id из look.js виджета; Рина узнаёт свой цвет со следующего промпта.
       maid_hair: z.enum(MAID_HAIR, { message: "нет такого цвета" }).optional(),
       maid_eyes: z.enum(MAID_EYES, { message: "нет такого цвета" }).optional(),
-      // «Предупредить о дожде за час» (weather.ts rainSoon).
+      // Прежнее поле настройки дождя: явная правка меняет настройку писем о плохой погоде.
       weather_rain: z.coerce.number().int().min(0).max(1).optional(),
       // Тихие часы (решение 29, you.ts quietNow): ночью, от отбоя до подъёма из «О вас», Рина молчит, кроме планов со временем.
       quiet_hours: z.coerce.number().int().min(0).max(1).optional(),
@@ -54,7 +54,7 @@ export async function settingsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       backup_every: z.enum(BACKUP_EVERY, { message: "never, week или day" }).optional(),
       // Что Рина присылает (letters.ts, И-01): только названные виды; «раз в неделю» — только там, где он есть (WEEKLY).
       letters: z.partialRecord(z.enum(LETTERS), z.enum(LETTER_MODES as [LetterMode, ...LetterMode[]])).optional(),
-      // «Говорить о погоде утром» (шаг 56, И-05): первая фраза виджета после подъёма.
+      // Настройка писем о плохой погоде (ранее — утренняя фраза виджета).
       weather_morning: z.coerce.number().int().min(0).max(1).optional(),
       // Перенос «погоды утром», выключенной на ПК прежней версии (weather.js wxMorningMove): выключает, только если в учётной
       // записи её ещё никто не трогал (ни сайт, ни другой ПК) — иначе новый выбор на сайте не перезаписывается.
@@ -63,15 +63,17 @@ export async function settingsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (b.event_reminders !== undefined) b.event_reminders = remindText(b.event_reminders);
     const { letters: lettersIn, weather_morning_move: wmMove, ...rest } = b;
     const wmKey = `wxmorning:${u.id}`;
-    if (rest.weather_morning !== undefined) await store.kvSet(wmKey, "1");
+    if (rest.weather_morning === undefined && rest.weather_rain !== undefined) rest.weather_morning = rest.weather_rain;
+    if (rest.weather_morning !== undefined || lettersIn?.rain !== undefined) await store.kvSet(wmKey, "1");
     else if (wmMove !== undefined && !(await store.kvGet(wmKey))) {
       rest.weather_morning = 0;
       await store.kvSet(wmKey, "1");
     }
-    // Виды по одному поверх уже собранного: игры и дождь пишутся в свои поля (game_alerts, weather_rain).
+    // Виды по одному поверх уже собранного: игры и погода пишутся в свои поля (game_alerts, weather_morning).
     let lu: User = { ...u, ...rest } as User;
     for (const [k, mode] of Object.entries(lettersIn ?? {}) as [LetterKind, LetterMode][]) lu = { ...lu, ...letterPatch(lu, k, mode) };
-    const lp = lettersIn ? { letters: lu.letters, game_alerts: lu.game_alerts, weather_rain: lu.weather_rain } : {};
+    if (lettersIn?.rain !== undefined) rest.weather_morning = lu.weather_morning;
+    const lp = lettersIn ? { letters: lu.letters, game_alerts: lu.game_alerts } : {};
     if ((b.habit_last ?? u.habit_last) <= (b.habit_first ?? u.habit_first)) throw new HttpError(400, "второй вопрос про привычки — позже первого");
     await store.updateUser(u.id, { ...rest, ...lp });
     // Выбрали другой характер — счётчик первого запуска (onboarding.persona, feature-events.ts).

@@ -14,7 +14,7 @@ interface Me {
   game_alerts: number; game_first_min: number; game_every_min: number;
   quiet_hours?: number; // тихие часы (решение 29); нет у старого сервера — считаем включёнными
   maid_hair?: string; maid_eyes?: string; // нет у сервера без «Перекрасить Рину» — тогда свои цвета
-  letters?: LettersMe["letters"]; weather_morning?: number; city?: string; // «Что Рина присылает» (RinaLetters.tsx)
+  letters?: LettersMe["letters"]; city?: string; // «Что Рина присылает» (RinaLetters.tsx)
 }
 interface PersonaInfo { id: string; name: string; samples: string[] }
 type LookPatch = Partial<Pick<Me, "maid_hair" | "maid_eyes">>;
@@ -243,7 +243,7 @@ export function MaidSettings({ version }: { version?: number } = {}) {
         {/* «Когда писать» с 30.11.2026 — шкала «День Рины» (RinaDay.tsx): шесть времён, второй вопрос о привычках и тихие часы. */}
         <RinaDay me={me} onMe={(fresh) => setMe((m) => m && { ...m, ...fresh })} />
 
-        {/* Какие письма приходят (ревью И-01, И-05): у каждого вида выбор, здесь же дождь и погода утром. */}
+        {/* Какие письма приходят (ревью И-01, И-05): у каждого вида свой выбор. */}
         <RinaLetters me={me} onMe={(fresh) => setMe((m) => m && { ...m, ...(fresh as Partial<Me>) })} />
 
         <Card title="Когда напоминать о событиях" className="reveal">

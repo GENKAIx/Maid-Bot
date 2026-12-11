@@ -23,7 +23,7 @@ export interface WidgetPrefs {
   accent?: Accent; textSize?: "s" | "m" | "l"; taskCount?: number; doneHabits?: "dim" | "hide";
   napAfter?: 0 | 5 | 15 | 30 | 60; napNight?: boolean; napRecap?: boolean; napFold?: boolean; popSound?: Pop;
   xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
-  weatherChip?: "noon" | "day" | "off"; // «погода утром» — с 04.12.2026 в «Персонализации» (users.weather_morning, И-05)
+  weatherChip?: "noon" | "day" | "off";
   /** Громкость звуков виджета, % (0…150, по умолчанию 50; 100 — как было до настройки; desktop/renderer/course.js sfxLevel). */
   volume?: number;
 }
@@ -837,7 +837,7 @@ export function Widget() {
         </section>
 
         <section className="card wp-sec reveal">
-          {/* Дождь за час и погода утром — про человека, а не про этот ПК: с 04.12.2026 в «Рина → Персонализация» (ревью И-05). */}
+          {/* Письма о плохой погоде настраиваются в «Рина → Персонализация» для всей учётной записи. */}
           <h3>Погода</h3>
           <Setting title="Погода в шапке" hint={p.weatherChip === "off"
             ? "Плашки нет, дата в шапке целиком: «29 ноября, Вс»"

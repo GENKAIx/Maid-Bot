@@ -363,7 +363,10 @@ test("каждое событие из кода программы есть в �
     const src = read(f);
     for (const [, id] of src.matchAll(/\b(?:reactEv|rinaPose|rinaMood|rinaRoll|rinaPick|rinaStepMs|basePick|rinaOn|rinaFile)\("([a-z0-9_]+)"/g)) used.add(id);
     for (const [, id] of src.matchAll(/quipEv\([^;]*?, "([a-z0-9_]+)"/g)) used.add(id);
-    for (const [, id] of src.matchAll(/\? "([a-z]+_[a-z0-9_]+)" : "([a-z]+_[a-z0-9_]+)"/g)) used.add(id);
+    for (const [, left, right] of src.matchAll(/\b(?:reactEv|rinaPose|rinaMood)\([^\n]*?\? "([a-z]+_[a-z0-9_]+)" : "([a-z]+_[a-z0-9_]+)"/g)) {
+      used.add(left);
+      used.add(right);
+    }
   }
   for (const id of [...used].filter((x) => !x.endsWith("_"))) assert.ok(ids.has(id), `${id} нет в rina-default.js`);
   // Вычисляемые: reply_<эмоция> (EMOTION_MOOD), notice_* (NOTICE_EV), rate_* (rateEv), party_flame* (рубежи), tour_<id> (TOUR_STEPS).

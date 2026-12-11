@@ -236,14 +236,13 @@ test("реплики и кнопки облачка — дословно как 
   // «Отменить» и поправка: реплики характера по умолчанию и сервера.
   assert.match(srv("personas.ts"), /undone: "Убрала, как будто и не было\.",/);
   assert.match(srv("pipeline.ts"), /plans\.length \? "Поправила\." :/);
-  // Утро: в письмо идут только задачи со сроком сегодня или раньше (morning.ts) — у копии таких нет, значит и в облачке их нет;
-  // пилюля погоды — со значком (notices.js morningParse).
+  // В утреннее письмо идут планы и задачи со сроком сегодня или раньше (morning.ts). О погоде приходит отдельное письмо.
   assert.match(srv("morning.ts"), /\.filter\(\(t\) => t\.due_date && t\.due_date <= today\)/);
   assert.ok(baseState().tasks.every((t) => t.due !== "сегодня" && t.due !== "вчера"));
   const morning = first("rina0", (s) => s.bubble?.extra?.kind === "morning");
   assert.equal(morning.bubble?.text, "Доброе утро! Сегодня 4 плана.");
   const ex = morning.bubble?.extra;
-  assert.deepEqual(ex?.kind === "morning" && ex.pills, ["☁ +4°"]);
+  assert.ok(ex && !("pills" in ex), "погоды в утреннем списке нет");
   assert.deepEqual(ex?.kind === "morning" && [ex.plans.length, ex.note], [3, "ещё 1 — в «Планах дня»"]);
   assert.equal(baseState().plans.length, 4);
 });

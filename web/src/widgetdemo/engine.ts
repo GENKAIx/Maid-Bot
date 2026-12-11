@@ -10,7 +10,7 @@ export interface Task { t: string; due?: string; done?: boolean; fresh?: boolean
 
 /** Содержимое облачка под текстом: утреннее письмо, «пока вас не было», итог повтора. */
 export type Extra =
-  | { kind: "morning"; plans: [string, string][]; note: string; pills: string[] }
+  | { kind: "morning"; plans: [string, string][]; note: string }
   | { kind: "recap"; rows: { time?: string; what: string; sub?: string; btn: string }[] }
   | { kind: "made"; text: string };
 
@@ -329,10 +329,9 @@ export function script(key: string | null): Script {
     at(480, (d) => { if (d.lp) d.lp.done = true; d.hit = null; const h = d.habits.find((x) => x.t === "Чтение"); if (h) h.done = true; });
   } else if (sc === "morning") {
     const s0 = baseState();
-    // В утреннее письмо идут только задачи со сроком сегодня или раньше (server/src/morning.ts) — у копии таких нет:
-    // фраза без задач, пилюля одна — погода со значком (desktop/renderer/notices.js morningParse).
+    // В утреннее письмо идут только задачи со сроком сегодня или раньше (server/src/morning.ts); у копии таких нет.
     const m: Omit<Bubble, "id" | "type"> = { label: "Утро", text: "Доброе утро! Сегодня 4 плана.",
-      extra: { kind: "morning", plans: s0.plans.slice(0, 3).map((p): [string, string] => [p.time, p.title]), note: "ещё 1 — в «Планах дня»", pills: ["☁ +4°"] },
+      extra: { kind: "morning", plans: s0.plans.slice(0, 3).map((p): [string, string] => [p.time, p.title]), note: "ещё 1 — в «Планах дня»" },
       acts: ["Открыть день ←", "Всё письмо", "Реже такое"], less: 2 };
     at(400, (d) => { d.pose = "list"; say(d, m); });
     hold(typeMs(m));

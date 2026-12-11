@@ -19,7 +19,7 @@ import { syncOf } from "../src/sync.ts";
 
 // Что Рина присылает (ревью И-01, решение 64): у каждого вида письма — «присылать / раз в неделю / не присылать» (letters.ts),
 // проверка в момент отправки, кнопка «Реже такое» в Telegram, push и облачке виджета; старая «Отменить» не перезаписывает
-// выбор, сделанный в другом месте. «Погода утром» (И-05) — настройка учётной записи weather_morning.
+// выбор, сделанный в другом месте. Письма о плохой погоде используют настройку учётной записи weather_morning.
 
 const BACKENDS: Record<string, () => Promise<Store>> = {
   sqlite: () => Store.open(":memory:"),
@@ -32,17 +32,19 @@ const keys = { ...webpush.generateVAPIDKeys(), subject: "mailto:test@example.com
 const at = (iso: string) => new Date(iso);
 
 test("виды писем: по умолчанию всё как раньше, режимы пишутся и читаются", () => {
-  const fresh = { letters: "", game_alerts: 1, weather_rain: 0 };
-  assert.deepEqual(lettersOf(fresh), { morning: "on", tomorrow: "on", evening: "on", habit: "on", date: "on", game: "on", note: "on", rain: "off" });
+  const fresh = { letters: "", game_alerts: 1, weather_morning: 1 };
+  assert.deepEqual(lettersOf(fresh), { morning: "on", tomorrow: "on", evening: "on", habit: "on", date: "on", game: "on", note: "on", rain: "on" });
+  assert.equal(lettersOf({ ...fresh, weather_morning: 0 }).rain, "off");
   // «Раз в неделю» есть только у дат, игр и наблюдений; незнакомое в строке молча пропускается.
   assert.deepEqual(parseLetters("morning:off,date:week,evening:week,zzz:off,note:week"), { morning: "off", date: "week", note: "week" });
   assert.deepEqual(letterPatch(fresh, "morning", "off"), { letters: "morning:off" });
   assert.deepEqual(letterPatch({ ...fresh, letters: "morning:off" }, "morning", "on"), { letters: "" });
   assert.deepEqual(letterPatch(fresh, "game", "off"), { game_alerts: 0, letters: "" });
   assert.deepEqual(letterPatch(fresh, "game", "week"), { game_alerts: 1, letters: "game:week" });
-  assert.deepEqual(letterPatch(fresh, "rain", "on"), { weather_rain: 1 });
+  assert.deepEqual(letterPatch(fresh, "rain", "off"), { weather_morning: 0 });
   assert.deepEqual(letterPatch(fresh, "evening", "week"), { letters: "" }, "у итога дня раз в неделю нет — как обычно");
-  // Вид письма по ленте: дождь — «other» с ☂, напоминание о плане и прочее — не выключаются.
+  // Вид письма по ленте: погода — weather, старый дождь — «other» с ☂.
+  assert.equal(letterOf("weather", "С пяти вечера дождь."), "rain");
   assert.equal(letterOf("other", "☂ Через час дождь"), "rain");
   assert.equal(letterOf("other", "Пароль изменён"), null);
   assert.equal(letterOf("plan", "⏰ Пора: Врач"), null);
@@ -182,9 +184,10 @@ test("«Реже такое»: выбор ставит именно его, «О
   // Раз в неделю там, где его нет, и чужое — отказ.
   await assert.rejects(runLess(store, u, "less:morning:week"));
   await assert.rejects(runLess(store, u, "less:plan:off"));
-  // Дождь — то же поле, что на сайте.
+  // Погода — то же поле, что на сайте.
   await runLess(store, u, "less:rain:off");
-  assert.equal((await store.user(u.id))!.weather_rain, 0);
+  assert.equal((await store.user(u.id))!.weather_morning, 0);
+  assert.equal(await store.kvGet(`wxmorning:${u.id}`), "1", "перенос старой настройки больше не перезапишет выбор");
   await store.close();
 });
 
@@ -236,13 +239,13 @@ test("API: /api/me и /api/settings — виды писем и погода ут
     const { json: { token } } = await call("/api/login", { login: "owner", password: "secret-pass-1" });
     const me = (await call("/api/me", undefined, token)).json;
     assert.equal(me.letters.morning, "on");
-    assert.equal(me.letters.rain, "off");
+    assert.equal(me.letters.rain, "on");
     assert.equal(me.weather_morning, 1);
-    const set = await call("/api/settings", { letters: { morning: "off", game: "week", rain: "on" }, weather_morning: 0 }, token);
+    const set = await call("/api/settings", { letters: { morning: "off", game: "week", rain: "off" } }, token);
     assert.equal(set.status, 200);
-    assert.deepEqual([set.json.letters.morning, set.json.letters.game, set.json.letters.rain, set.json.weather_morning], ["off", "week", "on", 0]);
+    assert.deepEqual([set.json.letters.morning, set.json.letters.game, set.json.letters.rain, set.json.weather_morning], ["off", "week", "off", 0]);
     const row = (await store.user(u.id))!;
-    assert.deepEqual([row.letters, row.game_alerts, row.weather_rain], ["morning:off,game:week", 1, 1]);
+    assert.deepEqual([row.letters, row.game_alerts, row.weather_morning, row.weather_rain], ["morning:off,game:week", 1, 0, 0]);
     assert.equal((await call("/api/settings", { letters: { plan: "off" } }, token)).status, 400, "напоминания о планах — не здесь");
     // Облачко виджета.
     const step = await call("/api/letters/less", { data: "less:tomorrow" }, token);
@@ -260,8 +263,14 @@ test("API: /api/me и /api/settings — виды писем и погода ут
     const undo = await call("/api/push/act", { act: r.json.act, action: 0 });
     assert.match(undo.json.text, /Вернула/);
     assert.equal(lettersOf((await store.user(u.id))!).date, "on");
-    // Виджет получает «погоду утром» с данными дня.
-    assert.equal((await call("/api/today", undefined, token)).json.weather_morning, false);
+    // Устаревший флаг реплики выключен, новый отражает общее состояние писем.
+    const getToday = () => call("/api/today", undefined, token);
+    const today = (await getToday()).json;
+    assert.deepEqual([today.weather_morning, today.weather_letters], [false, false]);
+    const legacy = await call("/api/settings", { weather_rain: 1 }, token);
+    assert.deepEqual([legacy.json.weather_rain, legacy.json.weather_morning, legacy.json.letters.rain], [1, 1, "on"]);
+    const after = (await getToday()).json;
+    assert.deepEqual([after.weather_morning, after.weather_letters], [false, true]);
   } finally {
     server.close();
     await store.close();

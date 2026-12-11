@@ -2,7 +2,7 @@
 //   ⏰ alarm — напоминания о планах, вопросы про привычки и просроченные задачи (хвосты);
 //   ⚠ warn  — важное: замечание про игры, наблюдения («сбежавшие задачи», закономерность), сбои разбора;
 //   🎂 date  — дни рождения и другие важные даты;
-//   💌 mail  — письма: утро, «что завтра», итог дня;
+//   💌 mail  — письма: утро, «что завтра», итог дня, предупреждения о погоде;
 //   ⚙ update — вышла новая версия программы (не письмо: состояние обновления присылает главный процесс, updates.js).
 // ⏰ с 07.12.2026 (решение 80) открывает панель дел слева «Вчера · Сегодня» (alarmside.js); список в облачке ниже — запасной путь.
 // Значка нет, пока в разделе пусто; больше одного — число на значке. Щелчок: одно оповещение — горничная говорит его с
@@ -31,7 +31,7 @@ const IB_GROUPS = [
   { id: "update", title: "Обновление" },
 ];
 // Вид письма с сервера (server/src/notices.ts, NOTICE_KINDS) → раздел.
-const IB_KIND = { plan: "alarm", habit: "alarm", game: "warn", note: "warn", other: "warn", date: "date", morning: "mail", tomorrow: "mail", evening: "mail" };
+const IB_KIND = { plan: "alarm", habit: "alarm", game: "warn", note: "warn", other: "warn", date: "date", morning: "mail", tomorrow: "mail", evening: "mail", weather: "mail" };
 
 let inbox = [];
 try {
@@ -401,7 +401,7 @@ function openItem(it) {
   else if (it.update) openUpdate(it.update);
   else openNotice(it.notice);
 }
-// Письма: последнее — сразу, с числом непрочитанных; «Прочитать все письма» — в «Историю» полной версии (отбор «Утро и вечер»).
+// Письма: последнее — сразу, с числом непрочитанных; «Прочитать все письма» — в «Историю» полной версии (отбор «Письма дня»).
 function openMail(items) {
   const rest = items.length - 1;
   const readAll = {

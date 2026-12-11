@@ -8,13 +8,13 @@ import { PATTERN_MIN, findPatterns, traitPrompt } from "../src/profile.ts";
 import { checkPrompt, loadPrompts, overridePrompts, prompt, promptCard, promptSpec } from "../src/prompts.ts";
 import { EVENING_MAX, Scheduler } from "../src/scheduler.ts";
 
-// Промпты утра, вечера и профиля (morning.fact / wish / weather, evening.summary, profile.patterns, profile.traits), 27.11.2026:
+// Промпты утра, вечера и профиля (morning.fact / wish, evening.summary, profile.patterns, profile.traits), 27.11.2026:
 // по умолчанию модели уходит ровно прежний текст кода; правка в админке доходит до модели; схемы и строки черт строит код.
 
 afterEach(() => overridePrompts());
 
 const TZ = "Europe/Moscow";
-const IDS = ["morning.fact", "morning.wish", "morning.weather", "evening.summary", "profile.patterns", "profile.traits"];
+const IDS = ["morning.fact", "morning.wish", "evening.summary", "profile.patterns", "profile.traits"];
 
 async function owner() {
   const store = await Store.open(":memory:");
@@ -34,7 +34,7 @@ function oldTraits(de: string[], bu: string[]) {
   ].filter(Boolean).join("\n");
 }
 
-test("утро, вечер, профиль: все шесть промптов в реестре, def проходит проверку, разделы верные", () => {
+test("утро, вечер, профиль: промпты в реестре, def проходит проверку, разделы верные", () => {
   for (const id of IDS) {
     const spec = promptSpec(id);
     assert.ok(spec, id);
@@ -78,7 +78,7 @@ test("утро: по умолчанию модели — прежний текс
     "философов и стоицизм.\n" +
     "Без приветствия, без кавычек вокруг текста, без эмодзи в начале."), sys);
   assert.match(sys, /\nУтреннее сообщение хозяину на .*15 ноября/);
-  assert.doesNotMatch(sys, /weather/, "без прогноза — без абзаца погоды");
+  assert.doesNotMatch(sys, /weather/, "погода приходит отдельным письмом");
   overridePrompts({ "morning.wish": "wish — пожелай хозяину удачи на сегодня, до {{max}} знаков." });
   await morningText(store, llm, u, "2026-11-15");
   const edited = String(asked[0].content);
@@ -131,8 +131,8 @@ test("черты: правка текста доходит до запроса; 
 test("предпросмотр в админке: утро и закономерности — целиком, со схемой из кода", async () => {
   const { store } = await owner();
   const fact = await promptCard(store, "morning.fact");
-  assert.match(fact.preview, /^‹голос характера›\nУтреннее сообщение хозяину на .+Ответь JSON \{"fact": "\.\.\.", "wish": "\.\.\.", "weather": "\.\.\."\}\.\nfact — .+240 знаков/s);
-  assert.match(fact.preview, /\nweather — погода на сегодня.+\nБез приветствия/s);
+  assert.match(fact.preview, /^‹голос характера›\nУтреннее сообщение хозяину на .+Ответь JSON \{"fact": "\.\.\.", "wish": "\.\.\."\}\.\nfact — .+240 знаков/s);
+  assert.doesNotMatch(fact.preview, /weather|Погода \(факты\)/);
   assert.match(fact.preview, /\[сообщение пользователя\]\nМысль дня: /);
   const pat = await promptCard(store, "profile.patterns");
   assert.match(pat.preview, /минимум в 3 разных днях.+\nОтветь JSON: \{"patterns".+\n\nУже известно:\n- Плохо после молока/s);

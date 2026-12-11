@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { letterRows } from "../src/screens/RinaLetters.tsx";
 
 // «Что Рина присылает» (ревью И-01 и И-05, решение 64, 04.12.2026): в «Рина → Персонализация» — у каждого вида письма выбор
-// и прежнее время; дождь и погода утром — здесь, а не во вкладке «Виджет» (она только на ПК). Сервер — server/test/letters.test.ts.
+// и прежнее время. «Письма о плохой погоде» настраиваются для учётной записи. Сервер — server/test/letters.test.ts.
 
 const read = (f: string) => readFileSync(new URL(`../src/screens/${f}`, import.meta.url), "utf8");
 
@@ -15,6 +15,9 @@ test("список видов: время из настроек, «раз в н�
   assert.match(rows[0].when, /08:30/);
   assert.match(rows[3].when, /22:15/);
   assert.match(rows.find((r) => r.k === "game")!.when, /1 ч 30 мин/);
+  assert.deepEqual(rows.find((r) => r.k === "rain"), {
+    k: "rain", name: "Письма о плохой погоде", when: "если на сегодня ожидается плохая погода", week: false,
+  });
   for (const r of rows) assert.ok(!/ — /.test(r.when), `без тире-вставок: ${r.when}`);
 });
 
@@ -25,10 +28,10 @@ test("«Персонализация»: карточка после «Дня Р�
   assert.match(card, /if \(!me\.letters\) return null;/);
   assert.match(card, /post<LettersMe>\("\/api\/settings", patch\)/);
   assert.match(card, /onUndo=\{undo\}/);
-  assert.match(card, /weather_morning/);
+  assert.doesNotMatch(card, /weather_morning|Погода утром/);
 });
 
-test("вкладка «Виджет»: без дождя, погоды утром и строк-указателей «теперь в Персонализации»", () => {
+test("вкладка «Виджет»: настройка погоды в шапке для этого ПК", () => {
   const w = read("Widget.tsx");
   for (const gone of ["Предупредить о дожде за час", "Говорить о погоде утром", "Теперь в «Персонализации", "Город не указан", "weather_rain"]) {
     assert.ok(!w.includes(gone), `осталось «${gone}»`);

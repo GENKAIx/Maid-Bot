@@ -4,7 +4,6 @@ import { persona } from "./personas.ts";
 import { prompt, setPromptPreview } from "./prompts.ts";
 import { esc, eventLine, taskLine, wholeSentences } from "./report.ts";
 import { humanDay } from "./time.ts";
-import { weatherFor, type WeatherView } from "./weather.ts";
 
 // Утреннее сообщение (с 15.11.2026): дата и строка про день, все планы на сегодня, задачи только на сегодня и просроченные,
 // напутствие горничной. Строку и напутствие пишет модель одним запросом; напутствие — её словами по мысли стоиков дня
@@ -84,11 +83,11 @@ export function stoicOfDay(day: string) {
 
 const LINE_MAX = 240;
 /** Потолок длины ответа модели на утро. С запасом: у модели с «обдумыванием» в него входят и токены размышления — при 500 ответ
- *  кончался посреди фразы («…здравого смысла. Список нуж», 27.11.2026), а напутствие и погода не приходили вовсе. */
+ *  кончался посреди фразы («…здравого смысла. Список нуж», 27.11.2026), а напутствие не приходило вовсе. */
 const MORNING_MAX_TOKENS = 1500;
 /** Одна строка утра от модели. torn — ответ модели оборван как раз на этой строке (tornKey): от неё остаются только законченные
  *  предложения, нет ни одного — пусто (сработает запасной вариант). Целая строка идёт как есть, и без точки в конце («Сегодня День
- *  моржа», «Пасмурно, −3°»). Длиннее LINE_MAX — до последнего целого предложения в пределе; нет и его — по слову с «…». */
+ *  моржа»). Длиннее LINE_MAX — до последнего целого предложения в пределе; нет и его — по слову с «…». */
 const oneLine = (v: unknown, torn = false) => {
   const line = typeof v === "string" ? v.trim().replace(/\s*\n+\s*/g, " ") : "";
   if (line.length > LINE_MAX) {
@@ -99,56 +98,45 @@ const oneLine = (v: unknown, torn = false) => {
 };
 /** На какой строке оборван ответ модели ("" — не оборван). Оборван — когда провайдер так и сказал (finish_reason «length»: кончился
  *  maxTokens) или, если он не сказал ничего, когда в JSON не хватает ожидаемых ключей (27.11.2026 пришла одна строка про день без
- *  напутствия и погоды: «…здравого смысла. Список нуж»). Оборвана всегда последняя строка ответа; «stop» — ответ целый. */
+ *  напутствия: «…здравого смысла. Список нуж»). Оборвана всегда последняя строка ответа; «stop» — ответ целый. */
 export function tornKey(o: Record<string, unknown>, want: string[], finish: string | undefined): string {
   const got = Object.keys(o).filter((k) => typeof o[k] === "string");
   const torn = finish === "length" || (!finish && want.some((k) => !got.includes(k)));
   return torn ? got.at(-1) ?? "" : "";
 }
 
-/** Строка модели о погоде годится, только если все её числа есть в фактах прогноза: выдуманных градусов и часов не пускаем. */
-export function weatherLineOk(line: string, facts: string): boolean {
-  if (!line) return false;
-  const nums = (s: string) => (s.match(/\d+/g) ?? []).map(Number);
-  const known = new Set(nums(facts));
-  return nums(line).every((n) => known.has(n));
-}
-
-/** Системное сообщение утра. Три абзаца — промпты morning.fact / morning.wish / morning.weather (правятся в админке → «Промпты»);
- *  голос, строка с ключами JSON и последняя строка — из кода. over — свой текст абзаца (предпросмотр в админке). */
-function morningAsk(voice: string, today: string, wx: boolean, over: { fact?: string; wish?: string; weather?: string } = {}): string {
+/** Системное сообщение утра. Два абзаца — промпты morning.fact / morning.wish (правятся в админке → «Промпты»).
+ *  Голос, строка с ключами JSON и последняя строка — из кода. over — свой текст абзаца (предпросмотр в админке). */
+function morningAsk(voice: string, today: string, over: { fact?: string; wish?: string } = {}): string {
   const max = { max: String(LINE_MAX) };
-  return `${voice}\nУтреннее сообщение хозяину на ${humanDay(today)} (${today}). Ответь JSON {"fact": "...", "wish": "..."${wx ? ', "weather": "..."' : ""}}.\n` +
+  return `${voice}\nУтреннее сообщение хозяину на ${humanDay(today)} (${today}). Ответь JSON {"fact": "...", "wish": "..."}.\n` +
     `${over.fact ?? prompt("morning.fact", max)}\n` +
     `${over.wish ?? prompt("morning.wish", max)}\n` +
-    (wx ? `${over.weather ?? prompt("morning.weather", max)}\n` : "") +
     `Без приветствия, без кавычек вокруг текста, без эмодзи в начале.`;
 }
 const MORNING_SAMPLE_DAY = "2026-11-27";
-const morningUser = `\n\n[сообщение пользователя]\nМысль дня: ${STOIC[0].text}\nПланы на сегодня: 11:15 Поездка к родителям\nПогода (факты): ‹факты прогноза›`;
-for (const id of ["fact", "wish", "weather"] as const)
-  setPromptPreview(`morning.${id}`, { frame: (s) => morningAsk("‹голос характера›", MORNING_SAMPLE_DAY, true, { [id]: s }) + morningUser });
+const morningUser = `\n\n[сообщение пользователя]\nМысль дня: ${STOIC[0].text}\nПланы на сегодня: 11:15 Поездка к родителям`;
+for (const id of ["fact", "wish"] as const)
+  setPromptPreview(`morning.${id}`, { frame: (s) => morningAsk("‹голос характера›", MORNING_SAMPLE_DAY, { [id]: s }) + morningUser });
 
-/** Строка про день, напутствие и (если есть прогноз) строка погоды — от модели одним запросом (JSON). Нет модели, ошибка, не JSON —
- *  пустые строки: утро уходит без строки про день, напутствие — сама мысль дня, погода — фраза из заготовок (weather.ts). */
-async function dayWords(llm: LlmCall | null, u: User, today: string, thought: string, plans: string[], wx: WeatherView | null = null): Promise<{ fact: string; wish: string; weather: string }> {
-  if (!llm) return { fact: "", wish: "", weather: "" };
+/** Строка про день и напутствие — от модели одним запросом. При сбое в письме остаётся сама мысль дня. */
+async function dayWords(llm: LlmCall | null, u: User, today: string, thought: string, plans: string[]): Promise<{ fact: string; wish: string }> {
+  if (!llm) return { fact: "", wish: "" };
   try {
     const meta: { finish?: string } = {};
     const text = await llm([
       {
         role: "system",
-        content: morningAsk(persona(u.persona, u).voice, today, Boolean(wx)),
+        content: morningAsk(persona(u.persona, u).voice, today),
       },
-      { role: "user", content: `Мысль дня: ${thought}\nПланы на сегодня: ${plans.join("; ") || "нет"}${wx ? `\nПогода (факты): ${wx.facts}` : ""}` },
+      { role: "user", content: `Мысль дня: ${thought}\nПланы на сегодня: ${plans.join("; ") || "нет"}` },
     ], { json: true, temperature: 0.8, maxTokens: MORNING_MAX_TOKENS, kind: "summary", meta });
-    const o = JSON.parse(text) as { fact?: unknown; wish?: unknown; weather?: unknown };
-    const torn = tornKey(o, wx ? ["fact", "wish", "weather"] : ["fact", "wish"], meta.finish);
-    const weather = wx ? oneLine(o.weather, torn === "weather") : "";
-    return { fact: oneLine(o.fact, torn === "fact"), wish: oneLine(o.wish, torn === "wish"), weather: wx && weatherLineOk(weather, wx.facts) ? weather : "" };
+    const o = JSON.parse(text) as { fact?: unknown; wish?: unknown };
+    const torn = tornKey(o, ["fact", "wish"], meta.finish);
+    return { fact: oneLine(o.fact, torn === "fact"), wish: oneLine(o.wish, torn === "wish") };
   } catch (e) {
     console.error("[morning]", e);
-    return { fact: "", wish: "", weather: "" };
+    return { fact: "", wish: "" };
   }
 }
 
@@ -156,12 +144,8 @@ export async function morningText(store: Store, llm: LlmCall | null, u: User, to
   const parts = [`☀️ Доброе утро.\n\n<b>${humanDay(today)}</b>`];
   const evs = await store.eventsBetween(u.id, today, today);
   const thought = stoicOfDay(today).text;
-  // Погода (weather.ts): числа — из прогноза Open-Meteo, строку пишет модель тем же запросом по этим фактам. Модель не ответила или
-  // назвала число не из прогноза — фраза из заготовок (та же, что говорит виджет утром). Нет города или прогноза — строки нет.
-  const wx = await weatherFor(store, u).catch(() => null);
-  const words = await dayWords(llm, u, today, thought, evs.map((e) => `${e.time ?? "весь день"} ${e.title}`), wx);
+  const words = await dayWords(llm, u, today, thought, evs.map((e) => `${e.time ?? "весь день"} ${e.title}`));
   if (words.fact) parts.push(esc(words.fact));
-  if (wx) parts.push(`${wx.icon} ${esc(words.weather || wx.text)}`);
   parts.push(evs.length ? `\n<b>Планы</b>\n${evs.map((e) => "• " + eventLine(e)).join("\n")}` : "\nПланов на сегодня нет.");
   const tasks = (await store.openTasks(u.id)).filter((t) => t.due_date && t.due_date <= today);
   if (tasks.length) parts.push(`\n<b>Задачи</b>\n${tasks.map((t) => "• " + taskLine(t, today)).join("\n")}`);

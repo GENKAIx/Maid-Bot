@@ -1153,7 +1153,7 @@ export interface User {
   bed: string;
   /** Что горничная уже спрашивала о человеке (you.ts askState): JSON или пусто. */
   ask: string;
-  /** «Предупредить о дожде за час» (weather.ts rainSoon): 1 — да. */
+  /** Прежняя настройка дождя, сохранена для старых клиентов. */
   weather_rain: number;
   /** Тихие часы (шаг 44, you.ts quietNow): 1 — ночью, от отбоя до подъёма, планировщик молчит (кроме планов со временем). */
   quiet_hours: number;
@@ -1167,7 +1167,7 @@ export interface User {
   tour_seen: number;
   /** Какие письма Рина присылает (шаг 56, letters.ts): «вид:off|week» через запятую; пусто — все как раньше. */
   letters: string;
-  /** «Говорить о погоде утром» (шаг 56, виджет ПК weather.js): 1 — да (по умолчанию), 0 — нет. */
+  /** Письма о плохой погоде: 1 — да (по умолчанию), 0 — нет. Ранее — первая фраза виджета о погоде. */
   weather_morning: number;
   /** Платный доступ (шаг 27, access.ts): '' | friend | trial | paid | free. */
   plan: string;

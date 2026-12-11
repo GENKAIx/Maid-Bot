@@ -17,7 +17,7 @@ import { HttpError, readJson, parseBody } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 import { metricsWithSleep } from "../sleepday.ts";
 
-// «Сегодня»: всё на день для сайта и виджета, набор Рины, погода утром.
+// «Сегодня»: всё на день для сайта и виджета, набор Рины и прогноз погоды.
 
 /** Всё, что записано за один день. todayJson передаёт уже прочитанные привычки дня и активные планы. */
 export async function dayJson(store: Store, u: User, day: string, rows?: { habits: HabitRow[]; events: EventRow[] }) {
@@ -67,8 +67,9 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     maid_eyes: u.maid_eyes,
     // Экскурсию виджета этот аккаунт уже видел (шаг 49): виджет сам её не начинает, даже на новом ПК.
     tour_seen: u.tour_seen === 1,
-    // «Говорить о погоде утром» (шаг 56, И-05): одна на все устройства, правится в «Персонализации»; виджет — weather.js.
-    weather_morning: u.weather_morning !== 0,
+    // Старые виджеты по этому полю показывали утреннюю реплику. Теперь прогноз присылает сервер отдельным письмом.
+    weather_morning: false,
+    weather_letters: u.weather_morning !== 0,
     // «О вас» (you.ts): как обращаться в готовых репликах виджета, подъём и отбой — для сна на ПК (одни на все компьютеры).
     call: addressWord(u),
     // wake — час (виджеты до 0.1.83 знают только его), wake_at — подъём с минутами «06:30» (с 20.11.2026).
@@ -123,7 +124,7 @@ export async function habitsYesterday(store: Store, u: User, today: string, acti
   return rows.map((h) => ({ id: h.id, title: h.title, need: perDayOf(h), ...seenOf(marks.find((m) => m.habit_id === h.id), perDayOf(h)) }));
 }
 
-/** «Сегодня», набор Рины (rina.ts), погода утром и перенос в опасную погоду. */
+/** «Сегодня», набор Рины (rina.ts), прогноз и совместимость со старой кнопкой переноса. */
 export async function todayRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, res, p, m, u } = r;
   const { deps, store, replanEvents } = c;
@@ -143,8 +144,7 @@ export async function todayRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     await sendBody(req, res, 200, head, JSON.stringify(r));
     return undefined;
   }
-  // Погода утром (weather.ts): фраза «погода + одно дело», значок и температура, части дня, задетый план. Нет города или
-  // прогноза — { weather: null }: утро как раньше.
+  // Прогноз дня (weather.ts). Нет города или прогноза — { weather: null }.
   if (m === "GET" && p === "/api/weather") return { weather: await weatherFor(store, u) };
   // «Перенести на завтра» в опасную погоду (кнопка облачка виджета); back — «↩ Отменить», вернуть на сегодня.
   if (m === "POST" && p === "/api/weather/move") {

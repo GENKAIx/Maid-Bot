@@ -212,15 +212,14 @@ export const BUBBLE_SAMPLES: Record<string, { text: string; emotion: string; hea
   drop: { text: "Кажется, я перепутала время…", emotion: "awkward", mark: "drop" },
 };
 export const GAIT_SAMPLE = "Записала ваш план на завтра.";
-/** Погода: шесть сцен макета docs/review/погода-утром-2026-11-20.html («Шесть утр»); say, pose, emotion — фраза, поза и эмоция
- *  горничной из того же макета (показ идёт тем же путём, что её фраза о погоде: wxSay → say + сцена на WX_FX_MS). */
+/** Погода: шесть сцен макета docs/review/погода-утром-2026-11-20.html («Шесть утр»). Показ использует wxSay и сцену на WX_FX_MS. */
 export const WEATHER_SAMPLES: Record<string, { icon: string; temp: string; text: string; say: string; pose: string; emotion: string }> = {
-  storm: { icon: "🌨", temp: "−4°", text: "Метель", say: "С обеда метель, ветер до 18 м/с. Шиномонтаж в 18:00 — может, перенесём?", pose: "worried", emotion: "neutral" },
-  snow: { icon: "☁️", temp: "−1°", text: "Снег", say: "Первый снег! ❄ С обеда пойдёт снег — а в 18:00 шиномонтаж, вы как раз вовремя.", pose: "excited", emotion: "happy" },
-  rain: { icon: "🌥", temp: "+3°", text: "Дождь", say: "Доброе утро! С пяти вечера дождь, а в 18:00 шиномонтаж. Зонт не забудьте ☂", pose: "remind", emotion: "sad" },
-  frost: { icon: "❄️", temp: "−18°", text: "Мороз", say: "Брр, −18°! Пробежку в 8:00 лучше в зал — или хотя бы шапку и перчатки.", pose: "tea", emotion: "neutral" },
-  gray: { icon: "☁️", temp: "+3°", text: "Пасмурно", say: "Доброе утро! Пасмурно, +3°, без дождя. Хороший день, чтобы разобрать хвосты 😌", pose: "neutral", emotion: "neutral" },
-  sun: { icon: "☀️", temp: "+2°", text: "Ясно", say: "Доброе утро! Солнце и +2° — для пробежки в 8:00 погода в самый раз. Днём до +6°.", pose: "happy", emotion: "happy" },
+  storm: { icon: "🌨", temp: "−4°", text: "Метель", say: "С обеда ожидается метель, ветер до 18 м/с.", pose: "worried", emotion: "neutral" },
+  snow: { icon: "☁️", temp: "−1°", text: "Снег", say: "Первый снег! ❄ С обеда ожидается снег, на улице −1°.", pose: "excited", emotion: "happy" },
+  rain: { icon: "🌥", temp: "+3°", text: "Дождь", say: "С пяти вечера ожидается дождь. На улице +3°.", pose: "remind", emotion: "sad" },
+  frost: { icon: "❄️", temp: "−18°", text: "Мороз", say: "Сегодня мороз до −18°. Холоднее всего будет утром.", pose: "tea", emotion: "neutral" },
+  gray: { icon: "☁️", temp: "+3°", text: "Пасмурно", say: "Сегодня пасмурно, +3°, осадков не ожидается.", pose: "neutral", emotion: "neutral" },
+  sun: { icon: "☀️", temp: "+2°", text: "Ясно", say: "Сегодня ясно, сейчас +2°. Днём потеплеет до +6°.", pose: "happy", emotion: "happy" },
 };
 /** Сколько длится показ погоды: сцена (WX_FX_MS в desktop/renderer/weather.js) и угасание (WX_FX_FADE). */
 export const WEATHER_SHOW_MS = 30_000 + 2500;

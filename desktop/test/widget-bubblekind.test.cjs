@@ -28,6 +28,7 @@ check(ctx.t.ibDay({ at: new Date(2026, 11, 1, 0, 5).getTime(), buttons: [{ data:
 
 check(noticeLabel({ kind: "evening", text: "<b>Итог дня</b>" }) === "Итог дня · вт, 1 декабря", `метка итога: ${noticeLabel({ kind: "evening", text: "" })}`);
 check(noticeLabel({ kind: "morning", text: "☀️ Доброе утро." }) === "Утро · вт, 1 декабря", "метка утра");
+check(noticeLabel({ kind: "weather", text: "С обеда снег." }) === "Непогода", "отдельная метка письма о погоде");
 check(noticeLabel({ kind: "", text: "⏰ Пора: 19:00 — Йога" }) === "Пора", "метка «Пора»");
 check(noticeLabel({ kind: "habit", text: "🔁 Пить воду — сегодня сделали?", buttons: [{ data: "habit:3:2026-12-01:done" }] }) === "Привычка", "метка привычки");
 check(noticeLabel({ kind: "", text: "Просто письмо" }) === "", "у прочего письма метки нет");

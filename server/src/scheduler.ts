@@ -14,7 +14,7 @@ import {
 import { escapesText } from "./escapes.ts";
 import { plural } from "./format.ts";
 import { morningText } from "./morning.ts";
-import { rainSoon } from "./weather.ts";
+import { badWeatherLetter } from "./weather.ts";
 import { reminderKind, type NoticeKind } from "./notices.ts";
 import { METRICS } from "./parse.ts";
 import { findPatterns, patternText, traitButtons } from "./profile.ts";
@@ -23,7 +23,7 @@ import { extendSeries } from "./repeat.ts";
 import { TRASH_DAYS } from "./pipeline.ts";
 import { bumpSync } from "./sync.ts";
 import { addDays, dayKey, durationHuman, humanDay, timeOf, zonedToUtc } from "./time.ts";
-import { quietEnd, quietNow } from "./you.ts";
+import { cityOf, quietEnd, quietNow } from "./you.ts";
 import { metricsWithSleep } from "./sleepday.ts";
 
 /** Слова горничной в вечернем итоге — не длиннее (знаков); длиннее в полтора раза — обрезаем по слову. */
@@ -370,7 +370,7 @@ export class Scheduler {
     }
   }
 
-  /** Обход людей: утро, итог дня, привычки, дожди, копии — у каждого своё. */
+  /** Обход людей: утро, итог дня, привычки, погода, копии — у каждого своё. */
   private async everyone(now: Date) {
     this.usersAt = Date.now();
     this.forgetOld();
@@ -384,7 +384,7 @@ export class Scheduler {
       await asUser(u.id, async () => {
         await this.daily(u, now, guard);
         await guard("habits", this.habits(u, now));
-        if (u.weather_rain) await guard("rain", this.rain(u, now));
+        if (u.weather_morning) await guard("weather", this.weather(u, now));
         if (this.backup && this.due(u, BACKUP_AT, now, BACKUP_WINDOW_MIN)) {
           const backup = this.backup;
           await guard("backup", (async () => {
@@ -518,14 +518,19 @@ export class Scheduler {
     for (const [k, v] of this.seen) if (v.at < old) this.seen.delete(k);
   }
 
-  /** «Предупредить о дожде за час» (weather_rain): раз в день, если дождь начнётся в ближайший час и план на улице под него попадает. */
-  private async rain(u: User, now: Date) {
-    // Ночью (тихие часы) — нет: к подъёму предупреждение «за час» уже не про то.
-    if (quietNow(u, now)) return;
-    const key = `rain:${u.id}:${dayKey(now, u.tz)}`;
+  /** Одно письмо о плохой погоде за день в часовом поясе города. В тихие часы ждём и сверяем прогноз заново после подъёма. */
+  private async weather(u: User, now: Date) {
+    if (u.frozen_at || quietNow(u, now)) return;
+    const city = cityOf(u);
+    if (!city) return;
+    // Сохраняем ключ прежнего письма, чтобы в день обновления не было второго предупреждения.
+    const key = `rain:${u.id}:${dayKey(now, city.tz)}`;
     if (this.known(key)) return;
-    const text = await rainSoon(this.store, u, now).catch(() => null);
-    if (text && (await this.onceHere(key))) await this.safeSend(u, text, "neutral", undefined, "other");
+    const letter = await badWeatherLetter(u, city, now);
+    if (!letter) return;
+    const fresh = await this.store.user(u.id);
+    if (!fresh?.weather_morning || fresh.city !== u.city || fresh.frozen_at || quietNow(fresh, now)) return;
+    if (await this.onceHere(key)) await this.safeSend(fresh, letter.text, letter.emotion, undefined, "weather");
   }
 
   private due(u: User, at: string, now: Date, late = LATE_MIN) {

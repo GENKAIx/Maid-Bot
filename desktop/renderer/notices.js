@@ -21,13 +21,14 @@ function startButtons(n) {
   return [{ text: "Иду", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
 }
 
-// «Реже такое» под письмом Рины (ревью И-01, решение 64). Вид — как на сервере (server/src/letters.ts letterOf): дождь — «other»
-// с ☂ в начале; напоминание о плане, вопрос о привычке (у него свои кнопки) и прочее — без неё. Кнопка серая, вопросом письмо
+// «Реже такое» под письмом Рины (ревью И-01, решение 64). Вид — как на сервере (server/src/letters.ts letterOf): непогода — weather,
+// старые письма о дожде — «other» с ☂ в начале. Напоминание о плане, вопрос о привычке и прочее — без неё. Кнопка серая, вопросом письмо
 // не делает. Выбор — POST /api/letters/less: те же less:…, что в Telegram и push; ответ сервера — с «↩ Отменить».
 const LESS_KINDS = ["morning", "tomorrow", "evening", "date", "game", "note"];
 function lessKind(n) {
   // Вопрос «Записать в профиль?» (кнопки you:) — ответ на своё сообщение, списком не выключается: без «Реже такое».
   if ((n?.buttons ?? []).some((x) => /^you:/.test(x.data ?? ""))) return "";
+  if (n?.kind === "weather") return "rain";
   if (LESS_KINDS.includes(n?.kind)) return n.kind;
   return (!n?.kind || n.kind === "other") && /^\s*☂/.test(n?.text ?? "") ? "rain" : "";
 }

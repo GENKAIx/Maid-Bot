@@ -1,6 +1,5 @@
-// Погода утром в виджете (21.11.2026; desktop/renderer/weather.js): первая фраза дня после подъёма — одна в день, плашка в шапке
-// до полудня (или весь день, или нет), кнопки «Перенести» / «Оставить» только в опасную погоду; «Перенести» —
-// выбор дня и времени в облачке (01.12.2026), перенос — POST /api/events/:id с концом плана, «↩ Отменить» — /api/undo; хуки в widget.js (подъём, опрос, перерисовка), настройки в main.js и на сайте.
+// Прогноз в виджете: плашка в шапке до полудня или весь день по настройке.
+// Ответ /api/weather больше не вмешивается в список планов и не открывает облачко сам.
 // Сцена погоды (26.11.2026, по макету docs/review/погода-утром-2026-11-20.html): сцена по kind/sky, только после фразы о погоде,
 // через WX_FX_MS угасает и снимается (часы поддельные), повтор — с начала, «тихо» / меньше движения / свёрнут / спит — нет.
 // Этап 15 (26.11.2026): опасная погода — сцена по danger (снег вбок только в метель), слой и над облачком, края над прозрачным
@@ -20,8 +19,8 @@ const src = read("desktop/renderer/weather.js"), widget = widgetSrc(), main = re
 const html = read("desktop/renderer/widget.html"), site = read("web/src/screens/Widget.tsx"), common = read("desktop/renderer/common.js");
 
 const store = {};
-const said = [], posted = [], reacted = [];
-let settingsReply = {};
+const said = [], posted = [], planQueries = [];
+let settingsReply = {}, weatherReply = null;
 let bubbleHidden = true, bubbleRect = null, chipEl = null;
 // Маленький DOM: узлы с классами и детьми, место на экране — у #stage, #w и #maid.
 function node(tag) {
@@ -60,90 +59,37 @@ function advance(ms) {
 let reduced = false;
 const ctx = {
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
-  document: { addEventListener: () => {}, querySelectorAll: () => [], createElement: node },
-  $: (q) => (q === "#bubbleCards" ? cards : q === "#bubble" ? { classList: { contains: () => bubbleHidden }, getBoundingClientRect: () => bubbleRect ?? box(0, 0, 0, 0) } : q === "#stage" ? stage : q === "#w" ? panel : q === "#maid" ? maidEl : q === "#day" ? dayEl : q === "#head" ? headEl : q === "#wxChip" ? chipEl : null),
+  document: { addEventListener: () => {}, querySelectorAll: (q) => { if (q.startsWith("#next")) planQueries.push(q); return []; }, createElement: node },
+  $: (q) => {
+    if (q.startsWith("#next")) planQueries.push(q);
+    return q === "#bubble" ? { classList: { contains: () => bubbleHidden }, getBoundingClientRect: () => bubbleRect ?? box(0, 0, 0, 0) }
+      : q === "#stage" ? stage : q === "#w" ? panel : q === "#maid" ? maidEl : q === "#day" ? dayEl : q === "#head" ? headEl : q === "#wxChip" ? chipEl : null;
+  },
   setTimeout: fakeSet, clearTimeout: fakeClear, matchMedia: () => ({ matches: reduced }),
   touring: false, collapsed: false,
-  say: (text, o = {}) => said.push({ text, ...o }), react: (m) => reacted.push(m), play: () => {}, errText: (e) => String(e.message), esc: (s) => String(s),
-  load: () => {}, maid: { api: async (m, p, b) => { posted.push([m, p, b]); return p.startsWith("/api/events/") ? { undo: 55 } : p === "/api/settings" ? settingsReply : {}; }, changed: () => {} },
-  hideBubble: () => {}, popTone: () => {}, DAYS_AHEAD: 6, plansOf: () => [], dayAfter: (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); },
-  minutesOf: (t) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null), hhmm: (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`,
+  say: (text, o = {}) => said.push({ text, ...o }), esc: (s) => String(s),
+  maid: { api: async (m, p, b) => { posted.push([m, p, b]); return p === "/api/settings" ? settingsReply : { weather: weatherReply }; } },
   MOODS: ["happy", "worried", "remind", "tea", "excited", "thumbsup", "done"],
-  daySleep: { wakeMin: 7 * 60 }, cfg: { weatherMorning: true, weatherChip: "noon", fx: "normal" }, data: { day: "2026-11-21" }, napping: false,
+  cfg: { weatherMorning: true, weatherChip: "noon", fx: "normal" }, data: { day: "2026-11-21" }, napping: false,
 };
-const cards = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
 vm.createContext(ctx);
 vm.runInContext(common.slice(common.indexOf("const MONTHS"), common.indexOf("function dur(")), ctx); // MONTHS, WD, humanDay — как в окне
-vm.runInContext(`${require("./rina-env.cjs").rinaSrc}${read("desktop/renderer/movepick.js")}\n${src}\nthis.set = (w) => { wxNow = w; wxSaidDay = ""; }; this.mv = { wxPick, moveSave, moveDraw }; this.fns = { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
+vm.runInContext(`${src}\nthis.set = (w) => { wxNow = w; }; this.fns = { wxLoad, wxShowing, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw };
   this.consts = { WX_FX_MS, WX_FX_FADE };`, ctx);
-const { wxGreetDue, wxGreet, wxShowing, wxButtons, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw } = ctx.fns;
+const { wxLoad, wxShowing, wxScene, wxFx, wxFxStop, wxSay, wxDay, wxDraw } = ctx.fns;
 
 const at = (h, m = 0) => new Date(2026, 10, 21, h, m);
 const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", text: "С обеда метель. А у вас шиномонтаж в 18:00 — может, перенесём?", pose: "worried", emotion: "worried",
   hit: "⚠", plan: { id: 7, title: "Шиномонтаж", time: "18:00" }, move: true, sky: "storm" };
 
 (async () => {
-  ctx.set(STORM);
-  check(!wxGreetDue(at(6, 59)), "до подъёма — молчит");
-  check(wxGreetDue(at(7, 0)) && wxGreetDue(at(13, 59)) && !wxGreetDue(at(14, 0)), "с подъёма до 14:00");
-  bubbleHidden = false;
-  check(!wxGreet(at(8)) && !said.length, "облачко занято — ждём");
-  bubbleHidden = true;
-  check(wxGreet(at(8)), "сказала");
-  check(said[0].text === STORM.text && said[0].mood === "worried" && said[0].ms === 0, `фраза, поза и без самозакрытия: ${JSON.stringify(said[0])}`);
-  check(said[0].buttons.map((b) => b.text).join("|") === "Перенести|Оставить" && said[0].buttons[0].keep, "кнопки в метель");
-  // Облачко погоды: метка, пилюли; полоска часов — только когда сервер прислал часы и окно непогоды.
-  check(said[0].label === "Погода · сегодня" && /<span class="b-pill">🌬 −4°<\/span>/.test(said[0].block) && !/b-hours/.test(said[0].block), `облачко погоды без часов: ${said[0].block}`);
+  // Старый ответ сервера может ещё содержать план, значок и предложение переноса.
+  weatherReply = STORM;
+  await wxLoad(true);
+  check(said.length === 0 && planQueries.length === 0, "прогноз не открывает облачко и не обращается к строкам планов");
   const hours = ctx.wxBlock({ ...STORM, danger: "метель", span: { from: 13, to: 16 }, wind: 12, strip: [10, 11, 12, 13, 14, 15].map((h) => ({ h, t: "−4°", wet: h >= 13 })) });
   check(/Метель 13:00–16:00/.test(hours) && /ветер 12 м\/с/.test(hours) && (hours.match(/<i class="wet">/g) ?? []).length === 3 && !/style=/.test(hours), `полоска часов: ${hours}`);
-  check(!wxGreet(at(9)) && said.length === 1 && store["maid.wxSaid"] === "2026-11-21", "второй раз за день — нет");
-  ctx.set(STORM);
-  check(!wxGreetDue(at(9)), "и после перезапуска виджета — нет (день в localStorage)");
 
-  // «Перенести» — общий выбор дня и времени в облачке (movepick.js); перенос с концом плана и «↩ Отменить».
-  ctx.data.events = [{ id: 7, title: "Шиномонтаж", date_iso: "2026-11-21", time: "18:00", end_time: "19:00" }];
-  said[0].buttons[0].run();
-  const st = ctx.mv.wxPick(STORM.plan);
-  const pick = said.at(-1);
-  check(pick.text === "Куда перенести «Шиномонтаж»?" && pick.label === "Погода · перенос" && pick.ms === 0, `выбор: ${JSON.stringify(pick)}`);
-  check(pick.buttons.map((b) => b.text).join("|") === "Перенести|← Назад" && pick.buttons.every((b) => b.keep), "кнопки выбора");
-  check(/ on"[^>]*data-day="2026-11-22"/.test(cards.innerHTML) && (cards.innerHTML.match(/data-day=/g) ?? []).length === 7 && /data-mv="month"/.test(cards.innerHTML)
-    && /class="mv-time" value="18:00"/.test(cards.innerHTML) && /Завтра, 22 ноября, Вс/.test(cards.innerHTML) && !/style=/.test(cards.innerHTML), `7 дней и календарь, выбран завтрашний, время плана: ${cards.innerHTML}`);
-  // Календарь: месяц с понедельника, прошлые дни закрыты, ‹ на текущем месяце закрыта.
-  st.view = "month";
-  ctx.mv.moveDraw(st);
-  check(/Ноябрь 2026/.test(cards.innerHTML) && (cards.innerHTML.match(/<i><\/i>/g) ?? []).length === 6 && (cards.innerHTML.match(/class="mv-d[^"]*" data-day="[^"]+" disabled/g) ?? []).length === 20
-    && /data-mv="prev" disabled/.test(cards.innerHTML) && /mv-d today[^"]*" data-day="2026-11-21"/.test(cards.innerHTML) && /← Неделя/.test(cards.innerHTML), `месяц: ${cards.innerHTML}`);
-  // Без времени и ничего не поменяв — не отправляет.
-  const n0 = posted.length;
-  ctx.mv.moveSave(st);
-  st.day = "2026-11-21";
-  check(posted.length === n0, "без времени / без перемены — не отправляет");
-  await st.o.go("2026-11-23", "10:30");
-  check(JSON.stringify(posted[n0]) === JSON.stringify(["POST", "/api/events/7", { date: "2026-11-23", time: "10:30", end_time: "11:30" }]), `перенос: ${JSON.stringify(posted[n0])}`);
-  const moved = said.at(-1);
-  check(/^Перенесла «Шиномонтаж» на 23 ноября, Пн, в 10:30\.$/.test(moved.text) && moved.buttons[0].text === "↩ Отменить", `сказала, куда перенесла: ${moved.text}`);
-  await moved.buttons[0].run();
-  check(JSON.stringify(posted[n0 + 1]) === JSON.stringify(["POST", "/api/undo", { messageId: 55 }]), `отмена — /api/undo: ${JSON.stringify(posted[n0 + 1])}`);
-  await st.o.go("2026-11-22", "18:00");
-  check(/^Перенесла «Шиномонтаж» на завтра, в 18:00\.$/.test(said.at(-1).text), "на завтра — словом");
-
-  // Без опасности — без кнопок; выключено — без фразы; другой день — без погоды.
-  ctx.set({ ...STORM, kind: "rain", move: false, pose: "remind", emotion: "sad" });
-  check(!wxButtons().length, "дождь — без кнопок");
-  delete store["maid.wxSaid"];
-  ctx.set({ ...STORM, move: false });
-  ctx.cfg.weatherMorning = false;
-  check(!wxGreetDue(at(8)), "«Говорить о погоде утром» выключено");
-  ctx.cfg.weatherMorning = true;
-  // С 04.12.2026 (ревью И-05) — настройка учётной записи: данные дня несут weather_morning, она главнее настройки этого ПК.
-  ctx.data.weather_morning = false;
-  check(!wxGreetDue(at(8)), "в «Персонализации» выключено — молчит, хоть на ПК и включено");
-  ctx.cfg.weatherMorning = false;
-  ctx.data.weather_morning = true;
-  check(wxGreetDue(at(8)), "в учётной записи включено — говорит, хоть на ПК когда-то выключали");
-  ctx.cfg.weatherMorning = true;
-  delete ctx.data.weather_morning;
   // Перенос: на ПК выключено, в учётной записи ещё включено — один раз POST /api/settings { weather_morning_move: 0 }
   // (сервер выключает, только если в учётной записи её ещё не трогали).
   {
@@ -163,11 +109,16 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
     mv(d2);
     await new Promise((r) => setImmediate(r));
     check(d2.weather_morning === true && store["maid.wxMorningMoved"] === "1", "сервер перенос не взял — как в учётной записи, больше не просит");
+    delete store["maid.wxMorningMoved"];
     settingsReply = {};
+    const letters = { weather_morning: false, weather_letters: true };
+    mv(letters);
+    check(letters.weather_letters === false && JSON.stringify(posted.at(-1)) === JSON.stringify(["POST", "/api/settings", { weather_morning_move: 0 }]), "молчание старого виджета не мешает переносу настройки писем");
+    await new Promise((r) => setImmediate(r));
     ctx.cfg.weatherMorning = true;
   }
   ctx.set({ ...STORM, day: "2026-11-20" });
-  check(!wxGreetDue(at(8)) && !wxShowing(at(8)), "вчерашняя погода — молчим");
+  check(!wxShowing(at(8)), "вчерашняя погода не показывается");
 
   // Плашка: до полудня / весь день / нет.
   ctx.set(STORM);
@@ -193,7 +144,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   ctx.data.day = "2026-11-21";
   ctx.cfg.weatherChip = "off";
   ctx.set(null);
-  check(!wxShowing(at(8)) && !wxGreetDue(at(8)), "нет города — нет погоды");
+  check(!wxShowing(at(8)), "нет города — нет погоды");
 
   // Сцена погоды: какая — по погоде дня (kind), у старых ответов и в витрине — по небу (sky).
   const sceneOf = { clear: "sun", heat: "sun", rain: "rain", snow: "snow", frost: "frost", gray: "gray", fog: "gray" };
@@ -284,14 +235,10 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   }
   check(wxFx({ kind: "snow" }) && layer(), "всё снято — снова играет");
   wxFxStop();
-  // Утренняя фраза — со сценой; «Витрина» идёт тем же wxSay.
-  delete store["maid.wxSaid"];
-  ctx.set({ ...STORM, move: false });
+  // «Витрина» может показать сцену отдельно от писем.
   said.length = 0;
-  bubbleHidden = true; // облачко свободно — фраза ляжет в него
+  bubbleHidden = true;
   ctx.say = (text, o = {}) => { said.push({ text, ...o }); bubbleHidden = false; };
-  check(wxGreet(at(8)) && said.length === 1 && layer()?.className === "wx-sky wx-storm", "утренняя фраза — и сцена метели");
-  wxFxStop();
   wxSay({ kind: "sun", sky: "sun", text: "Ясно", pose: "happy", emotion: "happy" });
   check(said.at(-1).mood === "happy" && layer()?.className === "wx-sky wx-sun", "wxSay: фраза и сцена");
   wxFxStop();
@@ -319,7 +266,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(/\.wx-sky\.out \{ animation: wx-fade 2\.5s/.test(css) && ctx.consts.WX_FX_FADE === 2500, "угасание в CSS = WX_FX_FADE");
 
   // Хуки и настройки.
-  check(/if \(!news\.length && wxGreet\(\)\) return;/.test(widget), "подъём: погода вместо «С возвращением»");
+  check(!/\bwxGreet\b/.test(widget), "подъём и опрос не открывают облачко с погодой");
   check(/daySleepSync\(data\);[^\n]*\n\s*wxMorningMove\(data\);[^\n]*\n\s*wxLoad\(\);/.test(widget), "опрос погоды из load(), перед ним — перенос «погоды утром»");
   check(/\n  wxDraw\(\);[^\n]*\n\}/.test(widget), "wxDraw в конце render()");
   check(/weatherMorning: w\.weatherMorning !== false, weatherChip: \["noon", "day"\]\.includes\(w\.weatherChip\) \? w\.weatherChip : "off"/.test(widget), "loadCfg: погода в шапке по умолчанию выключена");
@@ -333,10 +280,10 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(/  weatherChip: "off", volume: 50,/.test(site) && /options=\{\[\["off", "Нет"\], \["noon", "До полудня"\], \["day", "Весь день"\]\]\}/.test(site), "сайт: по умолчанию «Нет»");
   check(/weatherMorning: \(v\) => typeof v === "boolean",\n  weatherChip: oneOf\("noon", "day", "off"\),/.test(main), "WIDGET_PREFS");
   check(html.indexOf('src="weather.js"') > 0 && html.indexOf('src="weather.js"') < html.indexOf('src="widget.js"'), "weather.js до widget.js");
-  // «Погода утром» и дождь — с 04.12.2026 в «Рина → Персонализация» (ревью И-05), во вкладке «Виджет» — только «Погода в шапке».
+  // Письма в «Персонализации», во вкладке «Виджет» — плашка погоды.
   const letters = read("web/src/screens/RinaLetters.tsx");
   check(!/weatherMorning/.test(site) && /weatherChip/.test(site) && !/weather_rain/.test(site), "вкладка «Виджет»: только погода в шапке");
-  check(/weather_morning/.test(letters) && /"rain"/.test(letters), "«Персонализация»: погода утром и дождь");
+  check(/"rain"/.test(letters) && !/weather_morning/.test(letters), "«Персонализация»: единая настройка писем о погоде");
   check(/cfg\.fx === "quiet" \|\| matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches/.test(src), "частицы молчат при «тихо» и уменьшенном движении");
 
   // Быстрая запись: признак погоды из ответа сервера доходит до виджета (maid.reply → widget.js if (r.weather) wxFx).

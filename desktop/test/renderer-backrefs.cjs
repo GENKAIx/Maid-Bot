@@ -312,7 +312,7 @@ const BACK = {
     "say",
   ],
   "widget.html weather.js → nap.js": [
-    "daySleep", "napping",
+    "napping",
   ],
   "widget.html weather.js → widget.js": [
     "MOODS",

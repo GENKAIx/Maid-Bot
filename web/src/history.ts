@@ -6,18 +6,19 @@ export interface HistoryItem { id: number; kind: string; text: string; emotion: 
 /** Вид письма → короткая подпись у письма. */
 export const KIND_NAMES: Record<string, string> = {
   morning: "Утро", tomorrow: "Завтра", evening: "Итог дня", plan: "План", habit: "Привычка", date: "Дата", game: "Игры",
-  note: "Наблюдение", other: "Прочее",
+  note: "Наблюдение", weather: "Непогода", other: "Прочее",
 };
 
 /** Отборы над лентой: название кнопки и виды писем, которые она оставляет (пусто — все). */
 export const HISTORY_FILTERS: { id: string; title: string; kinds: string[] }[] = [
   { id: "all", title: "Все", kinds: [] },
-  { id: "daily", title: "Утро и вечер", kinds: ["morning", "tomorrow", "evening"] },
+  { id: "daily", title: "Письма дня", kinds: ["morning", "tomorrow", "evening", "weather"] },
   { id: "plan", title: "Планы", kinds: ["plan"] },
   { id: "habit", title: "Привычки", kinds: ["habit"] },
   { id: "date", title: "Даты", kinds: ["date"] },
   { id: "game", title: "Игры", kinds: ["game"] },
   { id: "note", title: "Наблюдения", kinds: ["note"] },
+  { id: "weather", title: "Непогода", kinds: ["weather"] },
   { id: "other", title: "Прочее", kinds: ["other"] },
 ];
 

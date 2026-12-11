@@ -81,7 +81,6 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
       {ex?.kind === "morning" && <div className="wd-block">
         <div className="wd-plans">{ex.plans.map(([t, w]) => <div key={t}><b>{t}</b><span>{w}</span></div>)}</div>
         <div className="wd-note">{ex.note}</div>
-        <div className="wd-pills">{ex.pills.map((p) => <span key={p}>{p}</span>)}</div>
       </div>}
       {ex?.kind === "made" && <div className="wd-block"><div className="wd-pills"><span>{ex.text}</span></div></div>}
       {ex?.kind === "recap" && <div className="wd-recaps">{ex.rows.map((r) => (

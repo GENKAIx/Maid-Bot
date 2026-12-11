@@ -19,6 +19,7 @@ function noticeLabel(n) {
   if (n.kind === "evening") return day ? `Итог дня · ${day}` : "Итог дня";
   if (n.kind === "morning") return day ? `Утро · ${day}` : "Утро";
   if (n.kind === "tomorrow") return "Завтра";
+  if (n.kind === "weather") return "Непогода";
   if (/^⏰ Пора:/.test(n.text ?? "")) return "Пора";
   // Письмо группы привычек — «Привычки · Утро» (название группы; группы уже нет — просто «Привычки»).
   if ((n.buttons ?? []).some((x) => /^hgroup:/.test(x.data ?? ""))) {

@@ -106,7 +106,6 @@ function wakeUp() {
   reactEv("sleep_wake", { stop: quiet });
   setTimeout(() => {
     if (quiet()) return;
-    if (!news.length && wxGreet()) return; // первый подъём за день — погода вместо «С возвращением» (weather.js)
     if (!cfg.napRecap || (away < 2 * 60_000 && !news.length)) return;
     if (!news.length) return say(line("back"), { ms: 4000, emotion: "happy" });
     // «Пока вас не было» по видам (ревью облачков, макет 8): пропущенное «Пора» — первым, с «Перенести»; вопросы о привычках —

@@ -33,6 +33,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 (async () => {
   check(lessKind({ kind: "morning", text: "☀️" }) === "morning", "утро");
   check(lessKind({ kind: "other", text: "☂ Через час дождь" }) === "rain", "дождь — other с ☂");
+  check(lessKind({ kind: "weather", text: "С обеда снег." }) === "rain", "письмо о непогоде использует прежний ключ настройки");
   check(lessKind({ kind: "plan", text: "⏰ Пора: Врач" }) === "", "«Пора» — без кнопки");
   check(lessKind({ kind: "habit", text: "🔁 Зарядка — сегодня сделали?" }) === "", "вопрос о привычке — без кнопки");
   check(lessKind({ kind: "other", text: "Пароль изменён" }) === "", "прочее — без кнопки");
