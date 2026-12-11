@@ -75,16 +75,16 @@ function dayRating() {
 }
 // Что на карточке в эту часть суток: первая строка (HTML), варианты второй (fitMiniSub ставит влезающий), ряд под верхом (HTML).
 function miniView(part, { plan, late, left, done, now }) {
+  const ahead = (data.events ?? []).filter((e) => (!e.status || e.status === "active") && (!e.time || minutesUntil(e) > 0));
+  // Планы дня уже идут по времени. Цвет из data-c ставит renderMini: политика страницы запрещает style в разметке.
+  const chips = ahead.filter((e) => e.time).slice(0, 2)
+    .map((e) => `<span data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><b>${esc(e.time)}</b>${esc(e.title)}</span>`);
+  const planRow = chips.length ? `<div class="mini-plans">${chips.join("")}</div>` : "";
   if (part === "morning") {
-    const ahead = (data.events ?? []).filter((e) => !e.time || minutesUntil(e) > 0);
     const plans = ahead.length ? `${ahead.length} ${plural(ahead.length, "план", "плана", "планов")}` : "";
     const lines = miniSubLines(plans, late, left, done + left);
     if (!lines.length && left > 0) lines.push(`${left} ${plural(left, "дело", "дела", "дел")}`);
-    // Три ближайших плана со временем — плашками цвета плана (как точки ленты «Дальше»): время, под ним название. Цвет — в data-c,
-    // его ставит renderMini (style="…" в разметке запрещён политикой страницы, style-src 'self').
-    const chips = ahead.filter((e) => e.time).slice(0, 3)
-      .map((e) => `<span data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><b>${esc(e.time)}</b>${esc(e.title)}</span>`);
-    return { line1: "Доброе утро ☀", lines, extra: chips.length ? `<div class="mini-plans">${chips.join("")}</div>` : "" };
+    return { line1: "Доброе утро ☀", lines, extra: planRow };
   }
   if (part === "evening") {
     const total = done + left;
@@ -92,23 +92,23 @@ function miniView(part, { plan, late, left, done, now }) {
     const lateTxt = late ? miniSubLines("", late, 0, 0)[0] : "";
     const lines = [...new Set([[lateTxt, next].filter(Boolean).join(" · "), lateTxt || next])].filter(Boolean);
     // Десять звёзд оценки дня — как под вечерним итогом, не дожидаясь его. День уже оценён (здесь, в облачке, в Telegram) —
-    // ряда нет совсем (20.11.2026: раньше звёзды горели до оценки и висели, хотя улетели к горничной).
+    // ряд звёзд скрывается (20.11.2026: раньше звёзды горели до оценки и висели, хотя улетели к горничной).
     const stars = Array.from({ length: 10 }, (_, i) => `<button type="button" class="rate-star" data-v="${i + 1}" title="${i + 1} из 10" aria-label="Оценить день на ${i + 1} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`).join("");
     return {
       line1: !total ? "Добрый вечер" : done >= total ? "Всё сделано ✨" : `Сделано ${done} из ${total}`,
       lines,
-      extra: dayRating() ? "" : `<div class="mini-rate"><span>Как прошёл день?</span><span class="mini-stars" id="miniStars">${stars}</span></div>`,
+      extra: planRow + (dayRating() ? "" : `<div class="mini-rate"><span>Как прошёл день?</span><span class="mini-stars" id="miniStars">${stars}</span></div>`),
     };
   }
-  // Ночь — без просрочки и счёта: только что завтра первым.
-  if (part === "night") return { line1: "Спокойной ночи", lines: [miniTomorrow(now)].filter(Boolean), extra: "" };
+  // Вторая строка ночью — первый план завтра.
+  if (part === "night") return { line1: "Спокойной ночи", lines: [miniTomorrow(now)].filter(Boolean), extra: planRow };
   return {
     line1: plan
       ? `<span class="mini-plan${plan.soon ? " soon" : ""}"><b>${esc(plan.time)}</b> ${esc(plan.title)}</span>`
       : left > 0 ? `Задачи · ${left}` : "Всё на сегодня ✨",
     // Вторая строка — главное словами: когда план, что просрочено, сколько осталось (что влезает, miniSubLines).
     lines: miniSubLines(plan?.rel, late, left, done + left),
-    extra: "",
+    extra: planRow,
   };
 }
 let miniPart = "";

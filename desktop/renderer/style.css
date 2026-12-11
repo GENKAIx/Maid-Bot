@@ -150,8 +150,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-sub.net { color: var(--warn); } /* нет связи (ревью Д-04) — важнее просрочки */
 /* Второй строке нечего сказать (планов нет, просрочки нет) — её нет, «Задачи · 7» встаёт по центру рядом с часами. */
 .mini-sub:empty { display: none; }
-/* Карточка по времени суток (widget.js, miniView): ряд под верхом — утром три ближайших плана плашками цвета плана (время, под ним
-   название), вечером «Как прошёл день?» и десять звёзд оценки дня. Днём и ночью ряда нет. */
+/* Свёрнутая карточка (mini.js, miniView): до двух ближайших планов со временем, вечером ниже может быть ряд оценки дня. */
 .mini-extra:empty { display: none; }
 .mini-plans { display: flex; gap: 6px; margin-top: 10px; }
 .mini-plans span { flex: 1; min-width: 0; padding: 4px 7px; border-radius: 8px; background: rgba(255, 255, 255, .06); box-shadow: inset 2px 0 0 var(--c);

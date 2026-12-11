@@ -1,9 +1,10 @@
 // Свёрнутая карточка по времени суток (widget.js: miniPeriod, miniView, miniTomorrow, dayRating) без Electron и браузера.
-// 19.11.2026, вариант Б полного ревью (выбран пользователем): утром — «Доброе утро ☀» и три ближайших плана плашками,
+// 19.11.2026, вариант Б полного ревью: утром — «Доброе утро ☀»,
 // днём — ближайший план с отсчётом (как было), вечером — «Сделано 6 из 8», «завтра 10:00 · Созвон» и десять звёзд оценки дня
 // (не дожидаясь вечернего итога), ночью — «Спокойной ночи», первый план завтра, луна вместо кольца, карточка тускнеет.
 // Границы (решение пользователя): ночь — как сон горничной (от «Отбоя» до «Утра») и всё после полуночи до «Утра»;
 // утро — от «Утра» до 11:00; вечер — с 18:00. План идёт или начнётся в течение часа — в любое время дневной вид.
+// 11.12.2026: до двух предстоящих планов на сегодня плашками в каждом виде; на вечернюю оценку это не влияет.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -80,11 +81,16 @@ if (ctx.view) {
   let v = V("morning", {});
   check(v.line1 === "Доброе утро ☀", `утро, первая строка: ${v.line1}`);
   check(v.lines[0] === "5 планов · осталось 5 из 8", `утро, вторая строка: ${v.lines[0]}`);
-  const chips = [...v.extra.matchAll(/<span data-c="([^"]+)"[^>]*><b>([^<]+)<\/b>([^<]+)<\/span>/g)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
+  const chipsOf = (view) => [...view.extra.matchAll(/<span data-c="([^"]+)"[^>]*><b>([^<]+)<\/b>([^<]+)<\/span>/g)]
+    .map((m) => `${m[1]} ${m[2]} ${m[3]}`);
+  const twoPlans = JSON.stringify(["#111111 10:00 Созвон", "#222222 15:00 Врач"]);
   // Политика страницы (widget.html: style-src 'self') молча выбрасывает style="…" из разметки — цвет плашек пропадал (стенд, 19.11.2026).
   check(!/style="/.test(v.extra), "в разметке ряда карточки style=\"…\" — политика страницы его выбросит");
-  check(JSON.stringify(chips) === JSON.stringify(["#111111 10:00 Созвон", "#222222 15:00 Врач", "#b59bff 19:00 Кино"]), `утро, плашки — три ближайших со временем, цвет плана: ${chips.join(" | ")}`);
-  check(/class="mini-plans"/.test(v.extra), "утро: нет ряда .mini-plans");
+  for (const part of ["morning", "day", "evening", "night"]) {
+    const view = V(part, {});
+    check(/class="mini-plans"/.test(view.extra) && JSON.stringify(chipsOf(view)) === twoPlans,
+      `${part}: ожидались две ближайшие плашки со временем и цветом плана, получено ${chipsOf(view).join(" | ")}`);
+  }
   v = V("morning", { late: 2 });
   check(v.lines.every((s) => s.includes("2 просрочены")), `утро с просрочкой — просрочка пропала: ${v.lines.join(" | ")}`);
   ctx.data.events = ctx.data.events.map((e) => ({ ...e, _in: e.time ? -200 : e._in })); // все планы со временем уже прошли
@@ -96,12 +102,19 @@ if (ctx.view) {
   ctx.data.events = [ev(1, "10:00", 'Тег <b>"x"</b>', 60)];
   check(!/<b>"x"/.test(V("morning", {}).extra), "название плана в плашке не экранировано");
 
-  // День — как было.
+  // День: шапка с ближайшим планом и отсчётом, плашки под ней.
   ctx.data = base();
   v = V("day", { plan: { time: "15:00", title: "Врач", rel: "через 40 мин", soon: false }, late: 2, left: 5 });
-  check(/<b>15:00<\/b> Врач/.test(v.line1) && v.lines[0] === "через 40 мин · 2 просрочены · осталось 5 из 8" && v.extra === "", `день: ${v.line1} / ${v.lines[0]} / ${v.extra}`);
+  check(/<b>15:00<\/b> Врач/.test(v.line1) && v.lines[0] === "через 40 мин · 2 просрочены · осталось 5 из 8" && JSON.stringify(chipsOf(v)) === twoPlans, `день: ${v.line1} / ${v.lines[0]} / ${v.extra}`);
+  ctx.data.events = [
+    ev(1, "10:00", "Прошёл", -10), ev(2, "14:00", "Уже начался", 0), ev(3, "15:00", "Отменён", 60, { status: "cancelled" }),
+    ev(4, null, "Без времени", null), ev(5, "17:00", "Забрать заказ", 180),
+  ];
+  check(JSON.stringify(chipsOf(V("day", {}))) === JSON.stringify(["#b59bff 17:00 Забрать заказ"]),
+    "плашки показывают только предстоящие активные планы с указанным временем");
+  ctx.data.events.pop();
   v = V("day", { left: 7 });
-  check(v.line1 === "Задачи · 7" && v.lines.length === 0, `день без планов: ${v.line1} / ${v.lines.join(" | ")}`);
+  check(v.line1 === "Задачи · 7" && v.lines.length === 0 && v.extra === "", `день без предстоящих планов со временем: ${v.line1} / ${v.lines.join(" | ")}`);
 
   // Вечер.
   ctx.data = base();
@@ -114,15 +127,16 @@ if (ctx.view) {
   check(v.lines.every((s) => s.includes("2 просрочены")), `вечер с просрочкой: ${v.lines.join(" | ")}`);
   const stars = [...V("evening", {}).extra.matchAll(/<button type="button" class="rate-star( on)?" data-v="(\d+)"/g)];
   check(stars.length === 10 && stars.every((m, i) => Number(m[2]) === i + 1 && !m[1]), `вечер: десять пустых звёзд 1…10 (${stars.length})`);
+  check(v.extra.indexOf('class="mini-rate"') > v.extra.indexOf('class="mini-plans"'), "вечер: звёзды ниже плашек");
   check(/id="miniStars"/.test(V("evening", {}).extra) && !/rated/.test(V("evening", {}).extra), "вечер: ряд звёзд не оценён");
   ctx.data.metrics = [{ key: "rating_day", value: 7, source: "evening" }];
   v = V("evening", {});
-  check(v.extra === "", `день уже оценён — ряда звёзд в свёрнутой карточке нет (остался: ${v.extra.slice(0, 60)})`);
+  check(!/miniStars/.test(v.extra) && JSON.stringify(chipsOf(v)) === twoPlans, "день уже оценён: плашки остаются, звёзды скрыты");
   check(ctx.rating() === 7, "dayRating не читает rating_day из data.metrics");
   ctx.data.metrics = [];
   ctx.setRated({ day: "2026-11-19", v: 4 });
   check(ctx.rating() === 4, "оценка, поставленная с карточки, не видна, пока данные не обновились");
-  check(V("evening", {}).extra === "", "оценили с карточки — ряд уходит сразу, не дожидаясь новых данных");
+  check(!/miniStars/.test(V("evening", {}).extra), "оценили с карточки — звёзды уходят сразу, не дожидаясь новых данных");
   ctx.setRated({ day: "2026-11-18", v: 4 });
   check(ctx.rating() === null, "вчерашняя оценка с карточки считается сегодняшней");
   ctx.setRated(null);
@@ -132,8 +146,11 @@ if (ctx.view) {
   // Ночь.
   ctx.data = base();
   v = V("night", { late: 3 });
-  check(v.line1 === "Спокойной ночи" && v.extra === "", `ночь: ${v.line1} / ${v.extra}`);
-  check(JSON.stringify(v.lines) === JSON.stringify(["завтра 10:00 · Созвон"]), `ночь: без просрочки, только завтра — ${v.lines.join(" | ")}`);
+  check(v.line1 === "Спокойной ночи" && !/miniStars/.test(v.extra), `ночь: ${v.line1} / ${v.extra}`);
+  check(JSON.stringify(v.lines) === JSON.stringify(["завтра 10:00 · Созвон"]), `ночь: вторая строка — ${v.lines.join(" | ")}`);
+  ctx.data.events = [];
+  check(V("night", {}).extra === "", "ночь: завтрашние планы не попадают в плашки сегодняшнего дня");
+  ctx.data = base();
   // После полуночи data.day уже новый: «завтра» — ближайший план сегодняшнего дня из data.events.
   v = ctx.view("night", { plan: null, late: 0, left: 5, done: 3, now: at(1, 15) });
   check(v.lines[0] === "завтра 10:00 · Созвон", `ночь после полуночи: ${v.lines[0]}`);
@@ -194,7 +211,7 @@ check(/draggable\(\$\("#mini"\), \(e\) => e\.target\.closest\("[^"]*\.mini-stars
   vm.createContext(c2);
   try { vm.runInContext(`${sd}\nthis.sync = syncDrawer;`, c2); } catch (e) { check(false, `syncDrawer не разобрался: ${e?.message ?? e}`); }
   if (c2.sync) {
-    for (const h of [68, 116, 146, 162]) {
+    for (const h of [68, 116, 146, 162, 186]) {
       props["--lift"] = `${380 - h}px`;
       natural = 270; box.style = {}; c2.sync();
       const bottom = parseFloat(box.style.bottom);

@@ -1,5 +1,5 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
-// отметка привычки, вторая строка свёрнутой карточки. Рисуются теми же классами .wv-* (web/src/styles.css), что и в «Настройки → Виджет».
+// отметка привычки, вторая строка и планы свёрнутой карточки. Рисуются общими классами .wv-* (web/src/styles.css).
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 
 /** Вторая строка свёрнутой карточки — варианты от полного к короткому, как miniSubLines в desktop/renderer/mini.js (в копиях
@@ -20,6 +20,24 @@ export function MiniSub({ lines }: { lines: string[] }) {
     if (el && el.clientWidth && el.scrollWidth > el.clientWidth && i < lines.length - 1) setAt({ all, i: i + 1 });
   });
   return <small ref={ref}>{lines[i] ?? ""}</small>;
+}
+
+type MiniPlan = { time: string; title: string; color: string };
+
+/** До двух предстоящих планов с временем из списка дня, как в настольном виджете. */
+export function MiniPlans({ plans, clock }: { plans: readonly MiniPlan[]; clock: string }) {
+  const ahead = plans.filter((plan) => plan.time > clock).slice(0, 2);
+  if (!ahead.length) return null;
+
+  return (
+    <span className="wv-mini-plans">
+      {ahead.map(({ time, title, color }, i) => (
+        <span key={`${time}:${title}:${i}`} title={`${time} ${title}`} style={{ "--c": color } as CSSProperties}>
+          <b>{time}</b>{title}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /** Залитая отметка привычки — как HABIT_TICK в desktop/renderer/habitmark.js. */

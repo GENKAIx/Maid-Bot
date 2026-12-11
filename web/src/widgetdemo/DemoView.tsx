@@ -6,7 +6,7 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayou
 import { CARD_KIND, type Card, type LpKind } from "./demos";
 import { planCount, type AlRow, type Bubble, type DemoState, type Habit, type Lp, type Menu, type Plan } from "./engine";
 import { MAID_W, typeTimes, WIDGET_ACCENT } from "./look";
-import { GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniSub, miniSubLines, groupVar } from "./parts";
+import { GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniPlans, MiniSub, miniSubLines, groupVar } from "./parts";
 
 /** Размеры сцены: широкая — с левой панелью рядом (как окно виджета 620 px), узкая — одна панель, левая выезжает поверх неё. */
 export const STAGE = { wide: { w: 620, h: 730 }, solo: { w: 400, h: 760 } };
@@ -461,7 +461,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
           <span className="wv-grip" aria-hidden="true" />
         </div>
         {/* Свёрнутая карточка — как .mini программы (mini.js miniView, miniSubLines, miniRing): ближайший план первой строкой,
-            под ним отсчёт и «осталось N из M» (не влезает — короче, как fitMiniSub); справа кольцо «сделано из всего» без цифр. */}
+            под ним отсчёт и «осталось N из M»; справа кольцо «сделано из всего» без цифр, ниже до двух плашек. */}
         <div className="wv-mini">
           <span className="mc">{s.clock}</span>
           <span className="mt">
@@ -469,6 +469,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
             <MiniSub lines={miniSubLines(hero ? s.sub : "", left, total)} />
           </span>
           <span className="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5" /><circle className="arc" cx="20" cy="20" r="16.5" strokeDasharray={`${((total ? (total - left) / total : 0) * RING).toFixed(2)} ${RING.toFixed(2)}`} /></svg></span>
+          <MiniPlans plans={s.plans} clock={s.clock} />
         </div>
       </div>
       {s.menu && <div ref={menu} key={s.menu.id} className={cx("wd-menu", s.menu.kind === "repeat" && "wd-rp")}>

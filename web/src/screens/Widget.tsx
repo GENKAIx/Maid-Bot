@@ -3,7 +3,7 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
 import { refusedPrefs, shownChip } from "../widgetprefs";
 import { MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
-import { HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniSub, miniSubLines } from "../widgetdemo/parts";
+import { HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniPlans, MiniSub, miniSubLines } from "../widgetdemo/parts";
 import { type GroupLook, GroupRow } from "../widgetdemo/parts";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
@@ -323,7 +323,9 @@ interface Scene { name: SceneName; id: number; loud: boolean }
 /** Кнопки сцен над виджетом. */
 const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["sleep", "Уснуть"], ["plans", "Планы дня"]];
 
+const EX_CLOCK = "10:40";
 const EX_PLANS: [string, string, string][] = [["11:30", "Врач", "#b79cff"], ["14:30", "Созвон", "#3987e5"], ["16:00", "Забрать посылку", "#c98500"], ["19:00", "Йога", "#199e70"], ["21:00", "Позвонить маме", "#d55181"]];
+const EX_MINI_PLANS = EX_PLANS.map(([time, title, color]) => ({ time, title, color }));
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
 const EX_HABITS = [{ id: "h1", t: "Зарядка" }, { id: "h2", t: "Пить воду", n: 5, need: 8 }, { id: "h3", t: "Витамины", done: true }];
 /** Пример группы привычек (шаг 60): одна строка по своему часу, свёрнута; её привычки входят в счёт «Привычки N/M». */
@@ -550,7 +552,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
           </div>
           <div ref={panel} className={`wv-w${p.xpBar === "event" ? " xp-event" : p.xpBar === "off" ? " xp-off" : ""}${st.xpShow ? " xp-show" : ""}`}>
             <div className="wv-head">
-              <span className="wv-clock">10:40</span>
+              <span className="wv-clock">{EX_CLOCK}</span>
               <span className="wv-date"><span className="wv-day">{day}</span><span className="wv-chips">{chip && <span className="wv-wx">🌧 +2°</span>}<span className={`wv-hol${holHot ? " hot" : ""}${st.arrive === "pins" ? " arrive" : ""}`}>🎂 {hol}</span></span></span>
               {HEAD_GEARS}
               <span className="wv-xp-tag">ур. 7</span><i className="wv-xp-bar"><b style={{ width: st.fly ? "68%" : "62%" }} /></i>
@@ -606,9 +608,10 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             <span className="wv-grip" aria-hidden="true" />
           </div>
           <div className="wv-mini">
-            <span className="mc">10:40</span>
+            <span className="mc">{EX_CLOCK}</span>
             <span className="mt"><span className="mp"><b>11:30</b> Врач</span><MiniSub lines={miniSubLines("через 50 мин", miniLeft, miniAll)} /></span>
             <span className="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5" /><circle className="arc" cx="20" cy="20" r="16.5" strokeDasharray={`${(((miniAll - miniLeft) / miniAll) * 103.67).toFixed(2)} 103.67`} /></svg></span>
+            <MiniPlans plans={EX_MINI_PLANS} clock={EX_CLOCK} />
           </div>
         </div>
       </div>

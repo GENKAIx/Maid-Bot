@@ -249,7 +249,7 @@ test("реплики и кнопки облачка — дословно как 
 });
 
 // Свёрнутая карточка — как .mini программы (desktop/renderer/mini.js, style.css): план первой строкой, кольцо без цифр.
-test("свёрнутый вид (rina8): первая строка — ближайший план, вторая — отсчёт и «осталось N из M», кольцо без числа", () => {
+test("свёрнутый вид (rina8): отсчёт, кольцо без числа и до двух плашек", () => {
   const sc = script("rina8");
   let s = sc.start;
   for (const st of sc.steps) { s = applyStep(s, st); if (s.folded) break; }
@@ -258,7 +258,12 @@ test("свёрнутый вид (rina8): первая строка — ближ�
   const mini = out.slice(out.indexOf('<div class="wv-mini">'), out.indexOf("</div>", out.indexOf('<div class="wv-mini">')));
   assert.match(mini, /<span class="mc">14:28<\/span><span class="mt"><span class="mp"><b>14:30<\/b> Созвон<\/span><small>через 2 мин · осталось 4 из 5<\/small><\/span>/);
   // Кольцо: одна сделанная привычка из пяти дел — дуга на пятую часть окружности (2π·16,5 = 103,67), цифр нет.
-  assert.match(mini, /<span class="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5"><\/circle><circle class="arc" cx="20" cy="20" r="16.5" stroke-dasharray="20.73 103.67"><\/circle><\/svg><\/span>$/);
+  assert.match(mini, /<span class="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.5"><\/circle><circle class="arc" cx="20" cy="20" r="16.5" stroke-dasharray="20.73 103.67"><\/circle><\/svg><\/span>/);
+  const chips = mini.slice(mini.indexOf('<span class="wv-mini-plans">'));
+  assert.deepEqual(Array.from(chips.matchAll(/title="([^"]+)"/g), (match) => match[1]), ["14:30 Созвон", "16:00 Забрать посылку"]);
+  const later = html({ ...s, clock: "18:00" });
+  assert.match(later, /<span class="wv-mini-plans"><span title="19:00 Йога"/);
+  assert.doesNotMatch(html({ ...s, clock: "19:00" }), /class="wv-mini-plans"/);
   // Плана нет — «Задачи · N», как miniView; всё сделано — «Всё на сегодня ✨».
   assert.match(html({ ...s, plans: [] }), /<span class="mt">Задачи · 4<small><\/small><\/span>/);
   assert.match(html({ ...s, plans: [], tasks: [], habits: [{ t: "Чтение", done: true }] }), /<span class="mt">Всё на сегодня ✨<small><\/small><\/span>/);
@@ -272,12 +277,14 @@ test("свёрнутый вид (rina8): первая строка — ближ�
   assert.ok(site.includes(".wv-mini .ring circle { fill: none; stroke: #3f3852; stroke-width: 3.5; }"));
   assert.ok(prog.includes(".stage.folded .perch { --peek: calc(var(--maid-w, 196px) * .4); }"));
   assert.ok(site.includes(".wv-win.folded .wv-perch { --peek: calc(var(--maid-w, 196px) * .4); bottom: calc(68px - var(--peek)); }"));
+  assert.ok(site.includes(".wv-win.folded:has(.wv-mini-plans) .wv-perch { bottom: calc(68px + 48px - var(--peek)); }"));
   const mjs = readFileSync(new URL("../../desktop/renderer/mini.js", import.meta.url), "utf8");
   assert.match(mjs, /\? `<span class="mini-plan\$\{plan\.soon \? " soon" : ""\}"><b>\$\{esc\(plan\.time\)\}<\/b> \$\{esc\(plan\.title\)\}<\/span>`\s*: left > 0 \? `Задачи · \$\{left\}` : "Всё на сегодня ✨",/);
   assert.match(mjs, /left > 0 \? `осталось \$\{left\} из \$\{total\}` : "всё сделано"/);
   // Копия «Настройки → Виджет» рисует карточку той же разметкой.
   const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
   assert.match(widget, /<span className="mt"><span className="mp"><b>11:30<\/b> Врач<\/span><MiniSub lines=\{miniSubLines\("через 50 мин", miniLeft, miniAll\)\} \/><\/span>/);
+  assert.match(widget, /<MiniPlans plans=\{EX_MINI_PLANS\} clock=\{EX_CLOCK\} \/>/);
   // Вторая строка — варианты от полного к короткому (mini.js miniSubLines); ставится первый, что влезает (fitMiniSub).
   assert.deepEqual(miniSubLines("через 2 мин", 4, 5), ["через 2 мин · осталось 4 из 5", "через 2 мин · 4 из 5", "через 2 мин"]);
   assert.deepEqual(miniSubLines("через 2 мин", 0, 5), ["через 2 мин · всё сделано", "через 2 мин"]);
@@ -480,6 +487,6 @@ test("отметок «Уже пробовали» в копии нет; сти�
   for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.wd(?:[ .]|$)/, `правило без .wd: ${one.trim()}`);
   // Экран «Виджет» берёт общие части из widgetdemo, а не держит свою копию.
   const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
-  assert.match(widget, /import \{ HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniSub, miniSubLines \} from "\.\.\/widgetdemo\/parts";/);
+  assert.match(widget, /import \{ HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniPlans, MiniSub, miniSubLines \} from "\.\.\/widgetdemo\/parts";/);
   assert.ok(!widget.includes("const HABIT_TICK ="));
 });
