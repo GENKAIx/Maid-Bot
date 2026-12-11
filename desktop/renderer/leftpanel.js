@@ -352,10 +352,10 @@ function lpSize() {
   const box = lpBox();
   box.classList.toggle("at-top", !lp.folded);
   if (lp.folded) return void (box.style.top = "");
-  const st = box.parentElement.getBoundingClientRect(), w = $("#w").getBoundingClientRect();
-  const top = Math.max(8, w.top - st.top);
+  // Оба блока стоят в #stage. offsetTop не меняется от transform анимации разворота.
+  const top = Math.max(8, $("#w").offsetTop);
   box.style.top = `${top}px`;
-  box.style.maxHeight = `${st.height - top - 8}px`;
+  box.style.maxHeight = `${box.parentElement.clientHeight - top - 8}px`;
 }
 /** Полоска внизу: сколько осталось до возврата (12 с) — только на последнем шаге, открытом само. Без движения — рывками раз в секунду. */
 function lpBar() {

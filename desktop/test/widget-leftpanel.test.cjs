@@ -183,7 +183,28 @@ check(/n\.kind === "evening" && \/\^<b>Итог дня\//.test(read("inbox.js"))
 check(/\.lp-srow \{ display: grid;/.test(css) && /prefers-reduced-motion: reduce\) \{ \.lp-srow \{ animation: none; \} \}/.test(css), "строки итога: сетка, без движения — сразу");
 // Траты в ящике (решение владельца 01.12.2026): «Траты сегодня», сумма за сегодня, справа «за 7 дней» словами — без столбиков.
 check(panel.includes('folded && p.mode === "money" ? "Траты сегодня"') && panel.includes('<div class="lp-cside"><small>за 7 дней</small>') && panel.includes('${side || (graph ?') && /\.lp-cside \{/.test(css), "ящик трат: сегодня крупно, за 7 дней справа");
-check(/const top = Math\.max\(8, w\.top - st\.top\);/.test(panel) && /\.lp\.at-top \{ bottom: auto;/.test(css) && /\.observe\(\$\("#w"\)\)/.test(panel), "панель — верхом вровень с карточкой и следует за ней");
+check(/\.lp\.at-top \{ bottom: auto;/.test(css) && /\.observe\(\$\("#w"\)\)/.test(panel), "панель — верхом вровень с карточкой и следует за ней");
+{
+  const classes = new Set();
+  const stage = { clientHeight: 760, getBoundingClientRect: () => ({ top: 18, height: stage.clientHeight }) };
+  const main = { offsetTop: 94, getBoundingClientRect: () => ({ top: 534 }) };
+  const box = { style: {}, parentElement: stage, classList: { toggle: (cls, on) => on ? classes.add(cls) : classes.delete(cls) } };
+  const lp = { folded: false };
+  const fx = { $: () => main, lpBox: () => box, lp };
+  vm.createContext(fx);
+  vm.runInContext(fn(panel, "lpSize"), fx);
+  fx.lpSize();
+  check(box.style.top === "94px" && box.style.maxHeight === "658px" && classes.has("at-top"),
+    `в ходе разворота панель держит верх полного виджета (${box.style.top}, ${box.style.maxHeight})`);
+  stage.clientHeight = 800;
+  main.offsetTop = 128;
+  main.getBoundingClientRect = () => ({ top: 18 + main.offsetTop });
+  fx.lpSize();
+  check(box.style.top === "128px" && box.style.maxHeight === "664px", "панель следует за новой высотой развёрнутого виджета");
+  lp.folded = true;
+  fx.lpSize();
+  check(box.style.top === "" && !classes.has("at-top"), "у свёрнутого виджета панель остаётся ящиком");
+}
 check((widget.match(/afterTyping\(\(\) => \{ lpOpen\(r\); sleepAskMount\(r\); \}\)/g) ?? []).length === 2 && /function afterTyping\(fn\) \{\n  if \(!typing\) return fn\(\);/.test(widget), "панель выезжает после печати облачка");
 // Без движения: панель без сдвигов, анимации внутри выключены, полоска — рывками раз в секунду.
 check(/@media \(prefers-reduced-motion: reduce\) \{\n  \.lp, \.lp\.hidden \{ transition: opacity \.2s; transform: none; \}\n  \.lp \*, \.lp \*::before, \.lp \*::after \{ animation: none !important; transition: none !important; \}/.test(css), "меньше движения — CSS");
