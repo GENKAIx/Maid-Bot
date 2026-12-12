@@ -5,6 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { addMissingGames, createTracker, foreground, isSkipped, localDay, siteOf } = require("../src/activity.js");
+const { rmTemp } = require("./stress/harness.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -99,7 +100,7 @@ try {
 } catch (e) {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 } finally {
-  fs.rmSync(dir, { recursive: true, force: true });
+  rmTemp(dir);
 }
 // 0.1.117 (01.12.2026): время по часам суток и сайты из списка по заголовку окна браузера (заголовок не хранится).
 {
@@ -121,7 +122,7 @@ try {
     const raw = fs.readFileSync(path.join(d2, `${localDay(new Date(s2.t))}.json`), "utf8");
     check(JSON.parse(raw).hours?.Code?.[9] === 120, "часы не записаны в файл дня");
   } finally {
-    fs.rmSync(d2, { recursive: true, force: true });
+    rmTemp(d2);
   }
   check(siteOf("chrome", "Лучшие моменты - YouTube - Google Chrome") === "YouTube", "YouTube в Chrome не узнан");
   check(siteOf("msedge", "Стрим — Twitch") === "Twitch", "Twitch в Edge не узнан");
@@ -193,7 +194,7 @@ try {
     go(12);
     check(sec(tr.summary(today()), "Code") === 150, `после паузы: Code ${sec(tr.summary(today()), "Code")} вместо 150`);
   } finally {
-    fs.rmSync(d3, { recursive: true, force: true });
+    rmTemp(d3);
   }
   check(isSkipped(["chrome", undefined], ["Chrome.exe"]) && !isSkipped(["Code"], []) && !isSkipped(["Code"], ["Codex"]), "isSkipped");
 }
