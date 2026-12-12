@@ -75,6 +75,28 @@ test("у верхнего края заново измеряем карточк�
   assert(measured);
 });
 
+test("ручной список прокручивается к делу без повторной вспышки, обычный сохраняет её", () => {
+  const calls = [];
+  const row = {
+    scrollIntoView: ({ block }) => calls.push(block),
+    classList: { add: (name) => calls.push(name), remove() {} },
+  };
+  const ctx = { miniPlanId: 10, $: () => ({ querySelector: () => row }), setTimeout() {} };
+  vm.runInNewContext(fn(clock, "spotCard"), ctx);
+  ctx.spotCard('[data-id="10"]');
+  assert.deepEqual(calls, ["nearest"]);
+  ctx.miniPlanId = null;
+  ctx.spotCard('[data-id="10"]');
+  assert.deepEqual(calls, ["nearest", "nearest", "spot"]);
+});
+
+test("под свёрнутой карточкой при просмотре планов скрыт ввод, прокрутка не сдвигает отметки", () => {
+  const css = read("style.css");
+  assert.match(css, /\.stage\.folded:has\(#planClock\.mini-manual\) \.mini-ask \{ display: none; \}/);
+  assert.match(css, /#planClock\.mini-manual \.pl-list \{[^}]*scrollbar-gutter: stable;[^}]*margin-right: -4px;/);
+  assert.match(css, /\.mini-manual \.pl-card\[aria-current="true"\] \{ background: linear-gradient\(/);
+});
+
 test("старая плашка и отключённые планы не открывают ящик", () => {
   for (const patch of [{ status: "done" }, { id: 8 }, { time: null }, { date_iso: "2026-12-14" }]) {
     const { ctx, classes } = setup();

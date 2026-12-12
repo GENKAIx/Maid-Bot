@@ -181,8 +181,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
   position: absolute; z-index: 1; right: 0; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
   width: 30px; height: 32px; padding: 0; background: none; border: 0; opacity: 0; pointer-events: none;
 }
-/* Одиночное дело — на оси кольца в 21 px от правого края. У плашки 1 px занимает рамка. */
-.mini-current-slot:has(+ .mini-extra:empty) > .mini-check { right: 6px; }
+/* На всю ширину — по оси кольца в 21 px от правого края содержимого. У плашки 1 px занимает рамка. */
+.mini-current-slot > .mini-check { right: 6px; }
 .mini-chip.near:only-child > .mini-check { right: 5px; }
 .mini-check svg {
   width: 18px; height: 18px; border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 5px;
@@ -238,21 +238,19 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Под свёрнутой карточкой оставлено место под строку вопроса (36 + 10 px): при наведении карточка растёт вниз в это место,
    её верх и горничная над ней не двигаются. Полоса планов под карточкой стоит над этим местом и съезжает вниз вместе с ней.
    Ещё 30 px внизу всегда — под тень карточки, иначе край окна срезает её ровной линией. В режиме «вниз» — как раньше. */
-.stage.folded::after { content: ""; flex: none; height: 76px; }
-.stage.folded .plan-clock { bottom: 84px; }
-.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown))::after { height: 30px; }
-.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)) .plan-clock { bottom: 38px; }
-/* При переходе от плашки к ручному ящику строка ввода остаётся на месте, иначе кнопки под мышью скачут на 46 px. */
-.stage.folded:has(#planClock.mini-manual)::after { height: 30px; }
-.stage.folded:has(#planClock.mini-manual) .mini-ask { display: flex; }
-.stage.folded #planClock.mini-manual { bottom: 38px; }
+.stage.folded { --mini-reserve: 76px; }
+.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)):not(:has(#planClock.mini-manual)) { --mini-reserve: 30px; }
+.stage.folded::after { content: ""; flex: none; height: var(--mini-reserve); }
+.stage.folded .plan-clock { bottom: calc(8px + var(--mini-reserve)); }
+/* Вручную открытый день примыкает к делам. Черновик остаётся в поле и возвращается при закрытии. */
+.stage.folded:has(#planClock.mini-manual) .mini-ask { display: none; }
 .stage.folded.down::after { display: none; }
 /* Щелчок по значку в главном окне: содержимое спрятано, пока окно переезжает к главному (widget.js beside-hide, besideEnter). */
 .stage.beside-hide { opacity: 0; }
 .mini-ask input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); color: var(--text); font: inherit; font-size: 13.5px; }
 .mini-ask input:focus { outline: none; border-color: var(--accent); }
 /* Белый значок — на тёмном варианте акцента, как .main облачка (ревью Д-09): на светлом акценте было 1,6–2,3:1. */
-.mini-mic { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; cursor: pointer; flex: none; }
+.mini-mic { display: grid; place-items: center; width: 36px; height: 36px; margin-right: 3px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; cursor: pointer; flex: none; }
 .mini-mic:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); }
 .mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .mini-open { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 11px; border: 0; background: var(--panel-2); color: var(--text); cursor: pointer; }
@@ -1224,16 +1222,17 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .stage.folded .plan-clock .pc-list { max-height: 170px; }
 .stage.folded .mini { margin-bottom: calc(8px + var(--drawer, 0px)); transition: margin-bottom .45s cubic-bezier(.3, 1.15, .5, 1); }
 .stage.folded .plan-clock .pl-list { max-height: 150px; }
-#planClock.mini-manual .pc-head { align-items: center; padding-inline: 2px; }
+/* Ось кольца в 36 px от края панели. До центра ✕: 1 + 10 + 12 + 13, отметки: 1 + 10 + 2 + 13 + 10. */
+#planClock.mini-manual .pc-head { align-items: center; padding-inline: 2px 12px; }
+#planClock.mini-manual .pl-card { padding-right: 13px; }
 #planClock .pc-close { margin-left: auto; color: var(--muted); }
 #planClock .pc-close svg { width: 14px; height: 14px; margin: 0; }
 .stage.fold-anim .plan-clock { display: none; }
 /* Режим «вниз» (у верха экрана): карточка на месте верха панели (--lift), выдвижная панель — под ней (clock.js syncDrawer),
    облачко — слева от карточки и растёт вниз. Голову горничной срезает своя обрезка: у ряда горничной обрезки нет, иначе облачко срезалось бы. */
 .stage.folded.down .mini { margin-bottom: calc(8px + var(--lift, 0px)); transition: none; }
-/* У верхнего края под карточку и планы может остаться всего 380 px. Пока открыт день, отдаём списку место под плашками.
-   Текст черновика сохраняется в поле, строка и звёзды вернутся при закрытии. */
-.stage.folded.down:has(#planClock.mini-manual) :is(.mini-ask, .mini-rate) { display: none; }
+/* У верхнего края на карточку и планы может остаться всего 380 px. Отдаём списку и место вечерней оценки. */
+.stage.folded.down:has(#planClock.mini-manual) .mini-rate { display: none; }
 .stage.folded.down #planClock.mini-manual { padding-block: 8px; }
 .stage.folded.down #planClock.mini-manual .pc-head { padding-bottom: 0; }
 .stage.folded.down #planClock.mini-manual .pc-strip + .pl-list { margin-top: 5px; }
@@ -1318,11 +1317,12 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-when { color: var(--c, var(--accent)); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pl-dash { display: inline-block; margin: 0 .12em; transform: translateY(-.08em); }
 .pl-card.past { opacity: .55; }
-.pl-card.now { background: color-mix(in srgb, var(--c) 16%, rgba(255, 255, 255, .04)); }
-/* План, раздел «Без времени», задача и кнопка добавления помещаются без прокрутки. */
-#planClock.mini-manual .pl-list { grid-auto-rows: max-content; max-height: 166px; }
-.mini-manual .pl-card[aria-current="true"] { background: color-mix(in srgb, var(--c) 18%, var(--panel)); outline: 1px solid color-mix(in srgb, var(--c) 45%, transparent); outline-offset: -1px; }
-.mini-manual .pl-card[aria-current="true"] .pl-text { -webkit-line-clamp: unset; overflow-wrap: anywhere; }
+/* При выборе в свёрнутом виде текущее дело уже выделено золотым сверху. В списке выделяем только выбранное. */
+.plan-clock:not(.mini-manual) .pl-card.now { background: color-mix(in srgb, var(--c) 16%, rgba(255, 255, 255, .04)); }
+/* План, задача и «+» помещаются без прокрутки. Полоса прокрутки добавляется снаружи, отметки остаются на месте. */
+#planClock.mini-manual .pl-list { grid-auto-rows: max-content; max-height: 166px; scrollbar-gutter: stable; margin-right: -4px; }
+.mini-manual .pl-card[aria-current="true"] { background: linear-gradient(95deg, color-mix(in srgb, var(--c) 20%, var(--panel)), var(--panel) 95%); }
+.mini-manual .pl-card[aria-current="true"] .pl-text { font-weight: 570; -webkit-line-clamp: unset; overflow-wrap: anywhere; }
 .pl-card.fresh { animation: plFresh 1.4s ease-out; }
 @keyframes plFresh { 0% { background: rgba(183, 156, 255, .3); } }
 .pl-card.done .pl-text, .pl-card.cancelled .pl-text, .pl-card.gone .pl-text { text-decoration: line-through; opacity: .5; }

@@ -1757,6 +1757,8 @@ function spotCard(sel) {
   const li = $("#planClock").querySelector(`.pl-card${sel}`);
   if (!li) return;
   li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  // Под свёрнутой карточкой выбор уже виден по aria-current и остаётся до переключения.
+  if (miniPlanId !== null) return;
   li.classList.remove("spot");
   void li.offsetWidth; // перезапуск анимации, если щёлкнули ещё раз
   li.classList.add("spot");

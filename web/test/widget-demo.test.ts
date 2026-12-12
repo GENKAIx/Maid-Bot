@@ -328,10 +328,10 @@ test("общие .wv-*: карточка растёт вместе с текущ
   assert.match(site, /\.wv-win\.folded :is\(\.wv-mini-current, \.wv-mini-plans > \.nearest\) \{[^}]*pointer-events: auto;/);
   assert.match(site, /\.wv-mini-check \{ display: none; position: absolute;[^}]*top: 50%;[^}]*width: 18px; height: 18px;/);
   assert.match(site, /:hover > \.wv-mini-check \{ display: block;/);
-  // Одно дело. Ось кольца в 21 px от края, кнопка ПК 30 px, значок копии 18 px, рамка плашки 1 px.
-  assert.match(prog, /\.mini-current-slot:has\(\+ \.mini-extra:empty\) > \.mini-check \{ right: 6px; \}/);
+  // Плашка на всю ширину. Ось кольца в 21 px от края, кнопка ПК 30 px, значок копии 18 px, рамка плашки 1 px.
+  assert.match(prog, /\.mini-current-slot > \.mini-check \{ right: 6px; \}/);
   assert.match(prog, /\.mini-chip\.near:only-child > \.mini-check \{ right: 5px; \}/);
-  assert.match(site, /\.wv-mini-current:last-child > \.wv-mini-check, \.wv-mini-plans > \.nearest:only-child > \.wv-mini-check \{ right: 11px; \}/);
+  assert.match(site, /\.wv-mini-current > \.wv-mini-check, \.wv-mini-plans > \.nearest:only-child > \.wv-mini-check \{ right: 11px; \}/);
 });
 
 // Отметки и лента планов — как в программе: кружок привычки 16 px, линия между точками — цвета акцента.

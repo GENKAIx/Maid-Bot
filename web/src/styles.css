@@ -2075,7 +2075,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-mini-check { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px;
   border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 5px; fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 1.6;
   stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.wv-mini-current:last-child > .wv-mini-check, .wv-mini-plans > .nearest:only-child > .wv-mini-check { right: 11px; }
+.wv-mini-current > .wv-mini-check, .wv-mini-plans > .nearest:only-child > .wv-mini-check { right: 11px; }
 :is(.wv-mini-current, .wv-mini-plans > .nearest):hover > .wv-mini-check { display: block; }
 .wv-mini-plans > .nearest:hover .wv-mini-title { margin-right: 22px; }
 .wv-mini-plans > .nearest:only-child:hover .wv-mini-title { margin-right: 27px; }
