@@ -892,6 +892,10 @@ function rememberWidget() {
 // Перетаскивание за шапку: окно идёт за курсором от точки, где его взяли.
 /** @type {any} */
 let drag = null;
+function stopWidgetDrag() {
+  clearInterval(drag?.timer);
+  drag = null;
+}
 ipcMain.on("widget-drag", (_e, phase) => {
   if (!widget || widget.isDestroyed()) return;
   const c = screen.getCursorScreenPoint();
@@ -903,10 +907,9 @@ ipcMain.on("widget-drag", (_e, phase) => {
   } else if (phase === "move" && drag) {
     followCursor();
   } else if (phase === "end" && drag) {
-    clearInterval(drag.timer);
     const b = widget.getBounds();
     if (b.x !== drag.b.x || b.y !== drag.b.y) countUse("widget.drag"); // окно сдвинулось (щелчок по горничной — не в счёт)
-    drag = null;
+    stopWidgetDrag();
     settleWidget();
   }
 });
@@ -1078,6 +1081,8 @@ function followCursor() {
   if (now.x === x && now.y === y) return;
   // setBounds с прежним размером: на экранах с разным масштабом setPosition у Windows меняет размер окна.
   widget.setBounds({ x, y, width: drag.b.width, height: drag.b.height });
+  // Передаём только сдвиг окна. Даже когда pointermove пропущен, Рина движется вместе с окном.
+  widget.webContents.send("drag-shift", { x: x - now.x, y: y - now.y });
 }
 // Вытянуть панель за правый нижний угол: тянешь вниз — длиннее, вверх — короче (не меньше исходной).
 // Верх панели стоит на месте, растёт низ; у нижнего края экрана расти некуда — тогда панель растёт вверх.
@@ -1216,10 +1221,20 @@ function createWidget() {
   // Включён щелчком по значку (ждёт отчёта окна — besideWait, или уже прячет содержимое — besideNext) — не показывать на прежнем
   // месте: покажет besideGo, уже рядом с главным окном.
   widget.once("ready-to-show", () => besideWait || besideNext || widget.showInactive());
-  widget.on("moved", rememberWidget);
+  // В режиме «Взять виджет» окно ведёт сама Windows. will-move приходит только при ручном переносе.
+  widget.on("will-move", (_e, next) => {
+    if (!grabbed || drag) return;
+    const prev = widget.getBounds();
+    widget.webContents.send("drag-shift", { x: next.x - prev.x, y: next.y - prev.y, native: true });
+  });
+  widget.on("moved", () => {
+    if (grabbed && !drag) widget.webContents.send("drag-shift", null);
+    rememberWidget();
+  });
   widget.on("focus", () => flog("win-focus"));
   widget.on("blur", () => flog("win-blur"));
   widget.on("closed", () => {
+    stopWidgetDrag();
     widget = null;
     // Закрыли посреди хода к главному окну — его флажки и таймер не должны достаться следующему окну, включённому обычным путём.
     besideWait = false;
@@ -1227,7 +1242,9 @@ function createWidget() {
     clearTimeout(besideTimer);
   });
   // Страница виджета упала или зависла — окно оставалось пустым и прозрачным, будто виджет пропал. Загружаем заново.
+  widget.webContents.on("did-start-loading", stopWidgetDrag);
   widget.webContents.on("render-process-gone", (_e, d) => {
+    stopWidgetDrag();
     maidLog("страница виджета упала:", d.reason, d.exitCode);
     if (d.reason !== "clean-exit" && widget && !widget.isDestroyed()) widget.reload();
   });

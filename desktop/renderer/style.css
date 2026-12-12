@@ -255,6 +255,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 
 /* --- горничная --- */
 .maid { position: relative; flex: none; width: var(--maid-w, 196px); aspect-ratio: 400 / 427; cursor: pointer; }
+#maidLean { position: absolute; inset: 0; pointer-events: none; transform-origin: 50% 78%; }
+@media (prefers-reduced-motion: reduce) { #maidLean { transform: none !important; } }
 .maid img { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; pointer-events: none; }
 @keyframes zz { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(10px, -16px); } }
 

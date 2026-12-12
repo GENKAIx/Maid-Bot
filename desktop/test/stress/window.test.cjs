@@ -35,6 +35,36 @@ function dragBy(h, dx, dy) {
   h.send("widget-drag", ["end"]);
 }
 
+test("наклон: без pointermove сдвиг приходит от followCursor, при остановке и после отпускания — тишина", async (t) => {
+  const h = await start(t);
+  const shifts = () => h.sent.filter((s) => s.channel === "drag-shift").map((s) => s.args[0]);
+  h.screen.cursor = { x: 30, y: 120 };
+  h.send("widget-drag", ["start"]);
+  h.screen.cursor = { x: -40, y: 114 };
+  await h.wait(80);
+  assert.deepEqual(shifts(), [{ x: -70, y: -6 }]);
+  h.send("widget-drag", ["move"]); // стоим
+  h.screen.cursor = { x: -10, y: 114 };
+  h.send("widget-drag", ["move"]);
+  h.send("widget-drag", ["end"]);
+  h.screen.cursor = { x: 1, y: 100 };
+  await h.wait(50);
+  assert.deepEqual(shifts(), [{ x: -70, y: -6 }, { x: 30, y: 0 }]);
+});
+
+test("наклон: ручное перемещение в режиме «Взять виджет», без эффекта при обычной перестановке", async (t) => {
+  const h = await start(t);
+  const w = h.widget(), b = w.getBounds();
+  const move = () => w.emit("will-move", {}, { ...b, x: b.x + 18 });
+  move();
+  h.send("grab", [true]);
+  move();
+  w.emit("moved");
+  h.send("grab", [false]);
+  move();
+  assert.deepEqual(h.sent.filter((s) => s.channel === "drag-shift").map((s) => s.args[0]), [{ x: 18, y: 0, native: true }, null]);
+});
+
 const SCREENS = { "1920×1080 (100 %)": [1920, 1080], "1280×720 (150 %)": [1280, 720], "960×540 (200 %)": [960, 540] };
 for (const [name, [w, hh]] of Object.entries(SCREENS)) {
   test(`экран ${name}: первый запуск — панель целиком на экране, в правом нижнем углу`, async (t) => {
@@ -125,7 +155,7 @@ test("Б-12: панель вытянули на большом экране, п�
   assert.ok(panelOf(h).y >= 0, `верх панели (шапка, за которую её двигают) на ${panelOf(h).y}`);
 });
 
-test("С-8: страница виджета перезагрузилась посреди перетаскивания — окно не остаётся приклеенным к курсору", { todo: "С-8: «end» не придёт, а будильник followCursor никто не остановит" }, async (t) => {
+test("С-8: страница виджета перезагрузилась посреди перетаскивания — окно не остаётся приклеенным к курсору", async (t) => {
   const h = await start(t, {});
   const b = h.widget().getBounds();
   h.screen.cursor = { x: b.x + 500, y: b.y + 400 };
