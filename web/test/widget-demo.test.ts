@@ -141,7 +141,7 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
       assert.deepEqual(s.lp.al, { rows: [{ t: "Отнести обувь в ремонт", when: "срок позавчера" }, { t: "Продлить полис", when: "срок вчера" }], focus: 0 });
       const out = html(s);
       assert.match(out, /<div class="wd-al-tabs"><span class="on">Вчера <i>2<\/i><\/span><span>Сегодня <i class="z">0<\/i><\/span><\/div>/);
-      assert.match(out, /<div class="wd-al-row on"><div class="wd-al-top" data-k="al:0"><span class="wd-al-nm"><span class="wd-al-wh">срок позавчера · <\/span>Отнести обувь в ремонт<\/span><span class="wd-al-ki" data-k="al:0:ki"><\/span><\/div><div class="wd-al-btns">/, "первый ряд раскрыт сразу");
+      assert.match(out, /<div class="wd-al-row on"><div class="wd-al-top" data-k="al:0"><span class="wd-al-wh">срок позавчера<\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-ki" data-k="al:0:ki"><\/span><\/div><div class="wd-al-btns">/, "первый ряд раскрыт сразу");
       assert.equal(out.split("wd-al-btns").length - 1, 1, "раскрыт только один ряд");
       // Решения 83 и 97: при двух неразобранных рядах внизу справа тихая «Прочитать все» — под рядами, как в программе.
       assert.match(out, /<\/div><\/div><div class="wd-al-foot"><span class="wd-al-all">Прочитать все<\/span><\/div>/);
@@ -158,8 +158,8 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   for (const solo of [false, true]) {
     const out = html(end, solo);
     assert.match(out, /Вчера <i>1<\/i>/);
-    assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-rs">сделано<\/span><span class="wd-al-un">↩<\/span><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span>/);
-    assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера · <\/span>Продлить полис<\/span><span class="wd-al-ki" data-k="al:1:ki"><\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
+    assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-rs">сделано<\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-un">↩<\/span><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span>/);
+    assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера<\/span><span class="wd-al-nm">Продлить полис<\/span><span class="wd-al-ki" data-k="al:1:ki"><\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
     // Остался один неразобранный ряд — «Прочитать все» нет (alSweepOn в программе: два и больше).
     assert.ok(!out.includes("wd-al-foot") && !out.includes("Прочитать все"));
     // Панель дел — ручная: полоски возврата и кнопки «на весь экран» у неё нет.
@@ -196,8 +196,12 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
     ".wd .wd-al-row { display: grid; gap: 6px; padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, .07); }");
   same(".al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }",
     ".wd .wd-al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }");
-  same(".al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }",
-    ".wd .wd-al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }");
+  same(".al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: right; text-wrap: balance; overflow-wrap: anywhere; }",
+    ".wd .wd-al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: right; text-wrap: balance; overflow-wrap: anywhere; }");
+  // Крестик и отметка на одной оси: 26 / 2 = 8 − 7 + 24 / 2.
+  same(".lp-btn { flex: none; display: grid; place-items: center; width: 26px;", ".wd .wd-lp-btn { flex: none; display: grid; place-items: center; width: 26px;");
+  same(".al-ki { flex: none; position: relative; display: grid; place-items: center; width: 24px;", ".wd .wd-al-ki { flex: none; position: relative; display: grid; place-items: center; width: 24px;");
+  same(".al-top > .al-ki { margin: -1px -7px -1px -2px; }", "height: 22px; margin: -1px -7px -1px -2px;");
   same(".al-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }",
     ".wd .wd-al-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }");
   same(".al-all { min-height: 24px; margin-right: -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }",

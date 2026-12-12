@@ -2105,11 +2105,13 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-tab:hover { color: var(--text); }
 .lp-tab.on { background: rgba(255, 255, 255, .12); color: var(--text); font-weight: 650; }
 /* Панель дел под ⏰ (alarmside.js, решение 80): шапка — вкладки «Вчера N · Сегодня N» (красный счётчик неразобранного, ноль — серый)
-   и ✕. Ряд (решение 98) — время · название (переносится целиком), справа итог с «↩» и значок вида. Под раскрытым рядом справа
+   и ✕. Ряд (решение 99) — слева время, срок, счёт или итог. Справа название, «↩» и значок под центром ✕. Под раскрытым рядом справа
    [Перенести] [Пропустить] [✕]. Значок: круг — привычка, квадрат — задача, круг с фиолетовой рамкой — план, кольцо — ×N; сделано —
    зелёная заливка с галочкой, «понятно» — фиолетовая, пропуск и удалено — бледный с минусом. Ряд «Вчера» панели привычки —
    те же значок и «↩» (.lp-yest). Никаких style= в разметке (CSP). */
 .al-head { gap: 6px; }
+/* Для полосы виджета (4 px) оставляем место за правым краем списка даже при смене вкладки. */
+.lp.alarm .lp-page.hab { margin-right: -4px; scrollbar-width: auto; scrollbar-gutter: stable; }
 .al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
 .al-tabs button { flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit;
   font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
@@ -2126,11 +2128,12 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .al-row:not(.res) .al-top { cursor: pointer; }
 .al-row.busy { opacity: .6; pointer-events: none; }
 .al-top { display: flex; align-items: center; gap: 8px; min-height: 20px; }
-.al-top > .al-ki { margin: -1px -4px -1px -2px; }
-.al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+/* Центр отметки от правого края — 8 − 7 + 24/2 = 13 px, как у .lp-x (26/2). */
+.al-top > .al-ki { margin: -1px -7px -1px -2px; }
+.al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: right; text-wrap: balance; overflow-wrap: anywhere; }
 .al-row.res .al-nm { color: var(--muted); font-weight: 500; }
 .al-wh, .al-rs { font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.al-wh { color: var(--muted); }
+.al-wh { flex: none; color: var(--muted); font-weight: 600; }
 .al-rs { flex: none; color: #cbc4de; }
 .al-rs.al-d { color: var(--accent-2); font-weight: 650; }
 .al-un { flex: none; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-size: 13px;

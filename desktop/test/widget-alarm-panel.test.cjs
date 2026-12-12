@@ -143,18 +143,21 @@ async function sim() {
   tab("y");
   check(/al-ki al-h/.test(page) && /al-ki al-t/.test(page) && /al-ki al-p/.test(page), "значки вида: круг, квадрат, план");
 
-  // Решение 98. Название вместе со временем или сроком слева, последний элемент строки — отметка.
+  // Решение 99. Время, срок, счёт или итог слева. Название справа, отметка под крестиком закрытия.
   const rowTop = (key) => page.split('data-alrow="' + key + '"><div class="al-top">')[1]?.split("</div>")[0] ?? "";
-  check(/^<span class="al-nm"><span class="al-wh">10:00 · <\/span>Встреча<\/span><button [^>]*data-al="mark"[^>]*><\/button>$/.test(rowTop("p:21")), "у плана время и название должны стоять перед отметкой");
-  check(/срок [^<]+ · <\/span>Отчёт<\/span><button [^>]*class="al-ki al-t"/.test(rowTop("t:10")), "у задачи срок и название должны стоять перед квадратом");
-  check(/\.al-btns\s*\{[^}]*justify-content:\s*flex-end\b/.test(read("renderer/style.css")), "кнопки раскрытого ряда должны быть справа");
+  check(/^<span class="al-wh">10:00<\/span><span class="al-nm">Встреча<\/span><button [^>]*data-al="mark"[^>]*><\/button>$/.test(rowTop("p:21")), "у плана время и название должны стоять перед отметкой");
+  check(/^<span class="al-wh">срок [^<]+<\/span><span class="al-nm">Отчёт<\/span><button [^>]*class="al-ki al-t"/.test(rowTop("t:10")), "у задачи срок и название должны стоять перед квадратом");
+  const alarmCss = read("renderer/style.css");
+  check(/\.al-nm\s*\{[^}]*text-align:\s*right\b/.test(alarmCss), "название должно быть выровнено справа");
+  check(/\.al-btns\s*\{[^}]*justify-content:\s*flex-end\b/.test(alarmCss), "кнопки раскрытого ряда должны быть справа");
+  check(/\.lp\.alarm \.lp-page\.hab\s*\{[^}]*scrollbar-gutter:\s*stable\b/.test(alarmCss), "полоса прокрутки не должна сдвигать отметки");
 
   // 3. Значок на нераскрытом ряду — сделано: привычка с минусом полуночи шлёт seen { skipped, 0 }.
   s.reply = (_m, url) => (/habits\/1\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 101 } : /habits\/2\/mark/.test(url) ? { status: null, count: 2, need: 3, undo: 102 } : { undo: 201 });
   check(A.al.focus === "h:3:2026-12-06", "при открытии не раскрыт первый неразобранный ряд");
   await tap("h:1:2026-12-06", "mark");
   const m1 = calls.find((c) => c[1] === "/api/habits/1/mark");
-  check(/Зарядка<\/span><span class="al-rs al-d">сделано<\/span><button [^>]*data-al="undo"[^>]*>↩<\/button><span class="al-ki al-h al-d"/.test(rowTop("h:1:2026-12-06")), "итог и отмена должны появляться слева от галочки");
+  check(/^<span class="al-rs al-d">сделано<\/span><span class="al-nm">Зарядка<\/span><button [^>]*data-al="undo"[^>]*>↩<\/button><span class="al-ki al-h al-d"/.test(rowTop("h:1:2026-12-06")), "итог и отмена должны появляться слева от галочки");
   check(m1 && m1[2].day === Y && m1[2].status === "done" && JSON.stringify(m1[2].seen) === JSON.stringify({ status: "skipped", count: 0 }), "значок привычки: не day вчера или seen минуса");
   check(row("h:1:2026-12-06").res?.s === "done" && /сделано/.test(page) && /data-al="undo"/.test(page), "отмеченный ряд без итога и «↩»");
   await tap("t:10", "mark");
@@ -166,7 +169,7 @@ async function sim() {
   await tap("h:2:2026-12-07", "mark");
   check(calls.at(-1)[2].step === 1 && JSON.stringify(calls.at(-1)[2].seen) === JSON.stringify({ status: null, count: 1 }), "×N: не step 1 с seen");
   check(!row("h:2:2026-12-07").res && row("h:2:2026-12-07").count === 2 && /2 из 3/.test(page), "×N: не обновился счёт или ряд закрылся раньше нормы");
-  check(/2 из 3 · <\/span>Вода<\/span><button [^>]*data-al="undo"[^>]*>↩<\/button><button [^>]*class="al-ki al-n"/.test(rowTop("h:2:2026-12-07")), "у ×N отмена должна появляться слева от кольца");
+  check(/^<span class="al-wh">2 из 3<\/span><span class="al-nm">Вода<\/span><button [^>]*data-al="undo"[^>]*>↩<\/button><button [^>]*class="al-ki al-n"/.test(rowTop("h:2:2026-12-07")), "у ×N отмена должна появляться слева от кольца");
   // Будущий план — «понятно», без запроса.
   const before = calls.length;
   await tap("p:20", "mark");
