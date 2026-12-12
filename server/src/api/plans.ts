@@ -300,6 +300,8 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       // Лист плана на сайте (Д-15): правит только то, что ещё в планах. Убрали или отметили где-то ещё, пока лист был открыт, —
       // 409, старая копия не переписывает отметку и не правит план в корзине.
       if_active: z.literal(true).optional(),
+      // Галочка свёрнутого виджета относится к дате и времени, которые человек видел на карточке.
+      if_slot: z.object({ date_iso: Day, time: Time, end_time: Time.nullable() }).optional(),
     }), await readJson(req));
     if (!b.status && !b.date && b.time === undefined && !b.title && b.remind === undefined) throw new HttpError(400, "нужно status, date, time, title или remind");
     if (b.end_time !== undefined && !b.time) throw new HttpError(400, "end_time — только вместе с time");
@@ -311,6 +313,10 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (e.status === "deleted" && b.status === "done") throw new HttpError(409, "план уже удалён — вернуть его можно в «Корзине»");
     if (b.if_active && e.status !== "active") {
       throw new HttpError(409, e.status === "done" ? "план уже отмечен: состоялся" : "план уже убран — вернуть его можно в «Корзине»");
+    }
+    const slot = b.if_slot;
+    if (slot && (slot.date_iso !== e.date_iso || slot.time !== e.time || slot.end_time !== e.end_time)) {
+      throw new HttpError(409, "дата или время плана уже изменились");
     }
     const what = b.status === "done" ? "✓" : b.status === "cancelled" ? "✕" : b.status || b.title ? "✎" : "↪";
     const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {

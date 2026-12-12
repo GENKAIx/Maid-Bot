@@ -9,6 +9,9 @@ const MINI_EMPTY = ["Сегодня отдыхаем", "День без спеш
   "Сегодня без дел", "Можно выдохнуть", "На сегодня пусто", "День в своём ритме"];
 const MINI_DONE = ["Всё выполнено", "На сегодня всё", "Всё на сегодня", "День закрыт"];
 
+// Обе копии только показывают галочку. Нажатие ничего не меняет.
+const MINI_CHECK = <svg className="wv-mini-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>;
+
 /** Соседние даты выбирают из разных половин пула, как на ПК. */
 function miniDayPhrase(day: string, phrases: readonly string[]): string {
   const date = Date.parse(day) / 86_400_000;
@@ -54,14 +57,19 @@ export function MiniWidget({ plans, clock, day, habitDone, habitTotal }: MiniWid
       {current && <span className="wv-mini-current" title={current.title}>
         <b>{current.endTime ? `${current.time}–${current.endTime}` : current.time}</b>
         <span>{current.title}</span>
+        {MINI_CHECK}
       </span>}
       {ahead.length > 0 && <span className="wv-mini-plans">
-        {ahead.map(({ time, title, color }, i) => (
-          <span key={`${time}:${title}:${i}`} title={`${time} ${title}`} className={i === 0 && countdown ? "nearest" : undefined} style={{ "--c": color } as CSSProperties}>
-            <span className="wv-mini-when"><b>{time}</b>{i === 0 && countdown && <span>{countdown}</span>}</span>
-            <span className="wv-mini-title">{title}</span>
-          </span>
-        ))}
+        {ahead.map(({ time, title, color }, i) => {
+          const nearest = i === 0 && countdown;
+          return (
+            <span key={`${time}:${title}:${i}`} title={`${time} ${title}`} className={nearest ? "nearest" : undefined} style={{ "--c": color } as CSSProperties}>
+              <span className="wv-mini-when"><b>{time}</b>{nearest && <span>{countdown}</span>}</span>
+              <span className="wv-mini-title">{title}</span>
+              {nearest && MINI_CHECK}
+            </span>
+          );
+        })}
       </span>}
     </div>
   );

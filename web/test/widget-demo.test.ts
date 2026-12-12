@@ -296,6 +296,26 @@ test("свёрнутая копия показывает отдельный те
   assert.equal(phrase("2026-12-11"), phrase("2026-12-11"));
 });
 
+test("в свёрнутой копии галочка только у текущего плана или ближайшего с отсчётом, без действий", () => {
+  const plans = ["01:00", "01:10"].map((time, i) => ({ time, title: `План ${i + 1}`, color: "#b79cff" }));
+  const widget = (clock: string, done = false) => renderToStaticMarkup(createElement(MiniWidget, {
+    plans: [{ ...plans[0], done }, plans[1]], clock, day: "2026-12-13", habitDone: 0, habitTotal: 0,
+  }));
+  const mark = /<svg class="wv-mini-check"/g;
+  const near = widget("00:46");
+  assert.match(near, /<b>01:00<\/b><span>через 14 мин<\/span>.*План 1<\/span><svg class="wv-mini-check"/);
+  assert.equal(near.match(mark)?.length, 1);
+  assert.doesNotMatch(near, /<button|role="button"/);
+  assert.match(widget("00:00"), /через 1 ч.*План 1<\/span><svg class="wv-mini-check"/);
+  const current = widget("01:00");
+  assert.match(current, /class="wv-mini-current".*План 1<\/span><svg class="wv-mini-check"/);
+  assert.equal(current.match(mark)?.length, 1);
+  assert.doesNotMatch(current, /class="nearest"/);
+  assert.match(widget("01:00", true), /через 10 мин.*План 2<\/span><svg class="wv-mini-check"/);
+  assert.doesNotMatch(widget("00:09", true), /wv-mini-check|class="nearest"/); // до второго плана 61 минута
+  assert.doesNotMatch(widget("01:40"), /wv-mini-check/);
+});
+
 test("общие .wv-*: карточка растёт вместе с текущим планом и поднимает Рину", () => {
   const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
   assert.ok(prog.includes(".mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }"));
@@ -305,6 +325,9 @@ test("общие .wv-*: карточка растёт вместе с текущ
   assert.ok(site.includes(".wv-win.folded .wv-perch { --peek: calc(var(--maid-w, 196px) * .4); bottom: calc(100% - var(--peek)); }"));
   assert.match(site, /\.wv-win\.folded \.wv-mini \{ position: relative;/);
   assert.match(site, /\.wv-mini-current span \{[^}]*-webkit-line-clamp: 3;/);
+  assert.match(site, /\.wv-win\.folded :is\(\.wv-mini-current, \.wv-mini-plans > \.nearest\) \{[^}]*pointer-events: auto;/);
+  assert.match(site, /\.wv-mini-check \{ display: none; position: absolute;[^}]*top: 50%;[^}]*width: 18px; height: 18px;/);
+  assert.match(site, /:hover > \.wv-mini-check \{ display: block;/);
 });
 
 // Отметки и лента планов — как в программе: кружок привычки 16 px, линия между точками — цвета акцента.

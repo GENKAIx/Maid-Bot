@@ -521,29 +521,39 @@ function leaving(id) {
 }
 // Галочка — состоялся, × — убрать (отменён); оба заливаются и улетают, щелчок по отметке до улёта — вернуть в планы.
 // known — сам план, если меню открыли не в панели (ПКМ по ленте «Дальше»): панель тогда закрыта или на другом дне.
-async function setPlanStatus(id, status, known) {
-  const e = plansOf(clockDay).find((x) => x.id === id) ?? planDone.get(id)?.e ?? known;
+// ifSlot — отметка со свёрнутой карточки. Если время изменилось, оставляем решение за человеком.
+async function setPlanStatus(id, status, known, ifSlot = null) {
+  const e = ifSlot ? known : plansOf(clockDay).find((x) => x.id === id) ?? planDone.get(id)?.e ?? known;
   if (!e) return;
   clearTimeout(doneTimers.get(id));
   doneTimers.delete(id);
   if (status === "active") planDone.delete(id);
   else planDone.set(id, { e, status, at: Date.now() });
-  planCountdown(id);
-  lastPlans?.delete(id); // своё действие — не показывать его как «удалено где-то ещё»
+  if (!ifSlot) {
+    planCountdown(id);
+    lastPlans?.delete(id); // своё действие — не показывать его как «удалено где-то ещё»
+  }
   planClockDraw();
+  let result;
   try {
-    await maid.api("POST", `/api/events/${id}`, { status });
+    const body = ifSlot ? { status, if_active: true, if_slot: ifSlot } : { status };
+    result = await maid.api("POST", `/api/events/${id}`, body);
   } catch (err) {
     planDone.delete(id);
     planClockDraw();
+    if (ifSlot) throw err;
     const msg = String(err?.message ?? err);
     say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет отмечать планы — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => setPlanStatus(id, status, known), emotion: "worried", ms: 6000 });
     return;
   }
   if (status === "done") react?.("happy", 1800);
   farPlans.clear();
+  if (ifSlot) maid.changed();
   await load();
-  lastPlans?.delete(id);
+  // watchPlans должен увидеть свою отметку в planDone даже при медленном ответе.
+  if (ifSlot) planCountdown(id);
+  else lastPlans?.delete(id);
+  return result;
 }
 
 // Задача, отмеченная здесь, уходит как план: заливка DONE_FADE мс (пока можно вернуть — галочка при наведении ×), потом улёт.
