@@ -14,7 +14,7 @@ export const ALBUM_CARDS: AlbumCard[] = [
   { id: "offline", name: "Нет связи" },
   { id: "remind", name: "Колокольчик" },
   { id: "angry", name: "Недовольна" },
-  { id: "clean", name: "Метёт" },
+  { id: "clean", name: "Смахивает пыль" },
   { id: "hello", name: "Машет" },
   { id: "happy", name: "Радуется" },
   { id: "proud", name: "Гордится" },
@@ -51,6 +51,15 @@ export const ALBUM_CARDS: AlbumCard[] = [
   { id: "bedtime", name: "«Марш спать»" },
   { id: "blush", name: "Краснеет" },
   { id: "snooze", name: "Сопит" },
+  { id: "polish", name: "Чашка чая" },
+  { id: "clean-2", name: "С салфеткой" },
+  { id: "clean-3", name: "Подметает" },
+  { id: "clipboard-3", name: "Список проверен" },
+  { id: "deadpan-2", name: "Ну и что дальше?" },
+  { id: "fan-1", name: "С веером" },
+  { id: "flower-1", name: "Аромат цветка" },
+  { id: "flower-3", name: "Букет" },
+  { id: "idle-1", name: "На связи" },
 ];
 
 /** Сколько открыто из всего альбома. */

@@ -20,7 +20,6 @@ test("редактор Рины: вкладка по адресу /admin/rina/<�
   assert.equal(rinaTabOf("/admin/rina/phrases/poke"), "reactions");
   assert.equal(rinaTabOf("/admin/prompts/phrases"), "reactions");
   assert.equal(rinaTabPath("album"), "/admin/rina/album");
-  assert.equal(ALBUM_CARDS.length, 43, "43 позы — как MOODS программы и ALBUM сервера");
 });
 
 test("редактор Рины: видимые знаки фразы — без разметки [крик]…[/]; 90 — жёлтое, пусто и больше 200 — красное", () => {
@@ -57,17 +56,17 @@ test("редактор Рины: подписи звука, доли карти�
 test("редактор Рины: где используется поза — события (любой шаг) и фразы черновика", () => {
   const d = sample();
   const u = poseUses(bodyOf(d), d);
-  assert.equal(Object.keys(u).length, 43);
+  assert.deepEqual(Object.keys(u), ALBUM_CARDS.map((c) => c.id));
   assert.deepEqual(u.happy.events.map((e) => e.id), ["task_done"], "вторая картинка цепочки тоже в счёт");
   assert.deepEqual(u.happy.phrases, [{ key: "poke", title: "Тычок по голове", n: 1 }]);
   assert.deepEqual(u.snooze.events.map((e) => e.title), ["Спит"]);
   assert.deepEqual(u.tea.events.map((e) => e.id), ["bg_tea"]);
   assert.equal(u.tea.phrases[0].n, 1);
-  assert.deepEqual(u.bow, { events: [], phrases: [] });
+  assert.deepEqual(u["flower-1"], { events: [], phrases: [] });
   // Правка черновика меняет счёт: заменили позу — старая больше не используется.
-  const draft = applyEdit(bodyOf(d), { op: "pic", id: "bg_tea", step: 0, pic: 0, name: "bow" }, d);
+  const draft = applyEdit(bodyOf(d), { op: "pic", id: "bg_tea", step: 0, pic: 0, name: "flower-1" }, d);
   const u2 = poseUses(draft, d);
-  assert.deepEqual(u2.bow.events.map((e) => e.id), ["bg_tea"]);
+  assert.deepEqual(u2["flower-1"].events.map((e) => e.id), ["bg_tea"]);
   assert.deepEqual(u2.tea.events, []);
   // Событие, которого нет в теле черновика, берётся из умолчания.
   const partial = { v: 1, events: {}, phrases: {} };

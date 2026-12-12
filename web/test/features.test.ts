@@ -140,6 +140,7 @@ test("поиск: по названию, пользе, фразе и «Где»;
   assert.deepEqual(shownSections("tasks", "альбом"), [], "в разделе нет — пусто, экран предложит искать во всех");
   assert.deepEqual(shownSections(ALL, "альбом").map((s) => s.id), ["rina"]);
   assert.equal(matchCount(ALL, "альбом"), 1);
+  assert.match(FEATURE_ROWS.find((r) => r.id === "album")!.text, /^52 реакции Рины\./);
   assert.equal(matchCount("rina", "альбом"), 1);
   assert.equal(matchCount("tasks", "альбом"), 0);
   assert.equal(matchCount(ALL, ""), FEATURE_ROWS.length);

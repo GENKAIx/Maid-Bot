@@ -8,7 +8,8 @@ import type { Store } from "./db.ts";
 export const ALBUM = ["idle", "think", "sleep", "offline", "remind", "angry", "clean", "hello", "happy", "proud", "write", "done",
   "streak", "sad", "worried", "surprised", "neutral", "listen", "tea", "bow", "excited", "smitten", "giggle", "gasp", "smug",
   "refuse", "forget", "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout",
-  "shy", "shh", "bedtime", "blush", "snooze"] as const;
+  "shy", "shh", "bedtime", "blush", "snooze",
+  "polish", "clean-2", "clean-3", "clipboard-3", "deadpan-2", "fan-1", "flower-1", "flower-3", "idle-1"] as const;
 
 const albumKey = (userId: number) => `album:${userId}`;
 

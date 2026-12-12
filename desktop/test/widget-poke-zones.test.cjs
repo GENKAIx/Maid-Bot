@@ -51,7 +51,11 @@ try {
   check(busy() === "", "свободна — занятие должно быть пустым");
   ctx.night = true; check(busy() === "night", "после отбоя — night");
   ctx.mood = "tea"; ctx.moodUntil = ctx.clock + 3000; check(busy() === "tea", "пьёт чай — tea (сильнее ночи)");
-  ctx.mood = "clean"; check(busy() === "clean", "убирается — clean");
+  ctx.mood = "polish"; check(busy() === "tea", "готовит чай — tea");
+  for (const pose of ["clean", "clean-2", "clean-3"]) {
+    ctx.mood = pose;
+    check(busy() === "clean", pose + " — уборка");
+  }
   ctx.moodUntil = ctx.clock - 1; check(busy() === "night", "чай кончился — снова night");
   ctx.night = false;
   ctx.mood = "happy"; ctx.moodUntil = ctx.clock + 3000; check(busy() === "", "обычная реакция — не занятие");
@@ -73,6 +77,10 @@ try {
   ctx.mood = "tea"; ctx.moodUntil = ctx.clock + 60_000;
   check(poke("cap", fresh)[0] === "pokeTea", `первый тычок, пока пьёт чай: ${said}`);
   check(poke("cap")[0] === "pokeCap", `второй тычок подряд — уже по месту: ${said}`);
+  for (const [pose, key] of [["clean-2", "pokeClean"], ["clean-3", "pokeClean"], ["polish", "pokeTea"]]) {
+    ctx.mood = pose;
+    check(poke("cap", fresh)[0] === key, pose + " — своя реплика на первый тычок");
+  }
   ctx.moodUntil = 0;
   // Думает — поза остаётся «думает».
   ctx.state = "think";
@@ -137,7 +145,7 @@ check(/napWokeAt = Date\.now\(\);\s*pokedAwake = false;/.test(widget), "wakeUp �
 check(/const quiet = \(\) => napping \|\| \(pokedAwake && !news\.length\);\s*reactEv\("sleep_wake", \{ stop: quiet \}\);\s*setTimeout\(\(\) => \{\s*if \(quiet\(\)\) return;/.test(widget), "разбуженная тычком всё равно здоровается");
 
 // У каждого случая — хотя бы пять реплик, позы — из списка анимаций.
-const moods = new Set([...widget.match(/const MOODS = \[([^\]]+)\]/)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]));
+const moods = new Set([...widget.match(/const MOODS = \[([^\]]+)\]/)[1].matchAll(/"([\w-]+)"/g)].map((m) => m[1]));
 for (const key of ["pokeCap", "pokeBow", "pokeCheek", "pokeChest", "pokeTea", "pokeClean", "pokeThink", "pokeWoke", "pokeNight"]) {
   const set = vm.runInContext(`RINA_DEFAULT.phrases.${key}`, ctx) ?? [];
   const count = set.length;

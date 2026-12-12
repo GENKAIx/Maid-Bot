@@ -68,7 +68,10 @@ function pokeZoneAt(e) {
 function pokeBusy(now = Date.now()) {
   if (now - napWokeAt < 5000) return "woke";
   if (state === "think") return "think";
-  if (now < moodUntil && (mood === "tea" || mood === "clean")) return mood;
+  if (now < moodUntil) {
+    if (mood === "tea" || mood === "polish") return "tea";
+    if (mood === "clean" || mood === "clean-2" || mood === "clean-3") return "clean";
+  }
   return afterBedtime() ? "night" : "";
 }
 const POKE_KEY = { woke: "pokeWoke", think: "pokeThink", tea: "pokeTea", clean: "pokeClean", night: "pokeNight", cap: "pokeCap", bow: "pokeBow", cheek: "pokeCheek", chest: "pokeChest" };

@@ -42,6 +42,11 @@ const ctx = vm.createContext({ cfg: { mute: false, volume: 100, popSound: "bubbl
 const courseHead = course.slice(0, course.indexOf("// --- данные ---"));
 vm.runInContext(courseHead + "\n" + mood + "\nthis.api = { sfxLevel, sfxOut, sfxApply, popTone, bubbleSound, get actx() { return actx; } };", ctx);
 const a = ctx.api;
+const sounds = vm.runInContext("MOOD_SOUNDS", ctx);
+for (const [n, original] of [["clipboard-3", "excited"], ["deadpan-2", "deadpan"], ["flower-3", "happy"]]) {
+  check(typeof sounds[n] === "function" && sounds[n] === sounds[original], n + " — тот же звук, что у " + original);
+}
+for (const n of ["idle-1", "polish", "clean-2", "clean-3", "fan-1", "flower-1"]) check(!sounds[n], n + " — без звука");
 // Дошёл ли узел до громкости: идём по подключениям до узла sfxOut.
 const reaches = (node, target, seen = new Set()) => node === target || (!seen.has(node) && (seen.add(node), (node.to ?? []).some((x) => reaches(x, target, seen))));
 ctx.cfg.volume = 100;

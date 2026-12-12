@@ -15,7 +15,7 @@ export interface AnimInfo {
   emotions: string[];
   /** Сайт (web/public/maid): кадры, длительность круга, холст, вес файла. */
   frames: number; ms: number; w: number; h: number; bytes: number;
-  /** Программа на ПК (desktop/assets/maid): вдвое больше кадров и холст 400×427. */
+  /** Программа на ПК (desktop/assets/maid): все кадры и холст 400×427. Веб-версия берёт каждый второй кадр. */
   desk: { frames: number; w: number; h: number };
 }
 export interface Registry {

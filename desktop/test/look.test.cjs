@@ -244,7 +244,7 @@ for (const [name, frames, loop] of [["idle", 72, 0], ["forget", 132, 1]]) {
 {
   const list = (d) => fs.readdirSync(d).filter((f) => f.endsWith(".webp")).sort();
   const anims = list(maid), keeps = list(keepDir);
-  check(anims.length === 43, `анимаций ${anims.length}, ждали 43`);
+  check(anims.length === 52, `анимаций ${anims.length}, ждали 52`);
   check(JSON.stringify(anims) === JSON.stringify(keeps), `маски не на все анимации или лишние: ${anims.filter((f) => !keeps.includes(f)).concat(keeps.filter((f) => !anims.includes(f))).join(", ")}`);
   let total = 0;
   for (const f of anims.filter((x) => keeps.includes(x))) {
@@ -290,6 +290,7 @@ if (!hasPy) {
     const cases = [
       ["idle", 0, "gold", "green", true, 2000], ["tea", 24, "black", "amber", true, 2000], ["bedtime", 48, "silver", "blue", true, 2000],
       ["smitten", 30, "violet", "green", true, 2000], ["listen", 0, "brown", "violet", true, 2000], ["idle", 0, "black", "blue", false, 2000],
+      ["polish", 272, "gold", "green", true, 2000], ["idle-1", 50, "black", "blue", true, 2000],
       ["smitten", 50, "red", "green", true, 300], ["excited", 24, "red", "blue", true, 300],
     ];
     for (const [name, frame, hair, eyes, withKeep, least] of cases) {

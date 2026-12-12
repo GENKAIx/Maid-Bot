@@ -1,5 +1,5 @@
 // «Перекрасить Рину» в виджете: цвета волос и глаз выбираются на сайте (Настройки → Горничная, users.maid_hair / maid_eyes),
-// виджет узнаёт их из /api/today (lookSync из load в widget.js: правка на сайте меняет версию данных — за ~5 с) и перекрашивает все 43 анимации сам
+// виджет узнаёт их из /api/today (lookSync из load в widget.js: правка на сайте меняет версию данных — за ~5 с) и перекрашивает все анимации сам
 // (lookRender из look.js), в фоне, по кадру с паузой — окно не замирает. Пока набор не готов целиком, она в прежних
 // цветах; готов — подменяется разом. Готовые анимации лежат в userData/maid-look/<lookKey>/<имя>.webp (main.js, look:*):
 // следующий запуск берёт их оттуда за секунду; хранится только нынешний набор. Свои цвета — исходные файлы assets/maid.
@@ -10,15 +10,15 @@ let lookShown = ""; // ключ набора, что сейчас на экра�
 let lookFailed = ""; // ключ, на котором перекраска сломалась: не повторять при каждом опросе, пока цвет не сменят
 let lookJob = 0; // номер сборки: сменили цвет посреди — старая бросает работу
 let lookUrls = {}; // имя анимации → blob: URL перекрашенной
-let lookBlobs = {}; // имя → Blob (для forget: каждый показ — новый адрес, чтобы шла с первого кадра)
-let lookFresh = ""; // последний одноразовый адрес forget — отпустить при следующем
+let lookBlobs = {}; // имя → Blob (для forget и polish: каждый показ — новый адрес, чтобы шла с первого кадра)
+let lookFresh = ""; // последний одноразовый адрес — отпустить при следующем
 const LOOK_STOP = "перекраска отменена";
 
 /** Адрес анимации n: перекрашенная, если готова, иначе своя. */
 function maidSrc(n) {
   return lookUrls[n] ?? `../assets/maid/${n}.webp`;
 }
-/** То же, но адрес новый при каждом вызове — картинка начинается с первого кадра (forget). */
+/** То же, но адрес новый при каждом вызове — картинка начинается с первого кадра (forget, polish). */
 function maidSrcFresh(n) {
   const blob = lookBlobs[n];
   if (!blob) return `../assets/maid/${n}.webp?${Date.now()}`;
@@ -82,7 +82,7 @@ function lookSwap(blobs, job) {
   const old = Object.values(lookUrls);
   lookShown = lookWant;
   if (!old.length && !Object.keys(blobs).length) return; // свои и были — картинку не трогать
-  if (lookFresh) URL.revokeObjectURL(lookFresh); // forget уже загружена — адрес больше не нужен
+  if (lookFresh) URL.revokeObjectURL(lookFresh); // анимация уже загружена — адрес больше не нужен
   lookFresh = "";
   lookBlobs = blobs;
   lookUrls = {};
@@ -91,7 +91,7 @@ function lookSwap(blobs, job) {
   if (typeof faceWarmEarly === "function") faceWarmEarly(old);
   const face = /** @type {HTMLImageElement} */ (document.getElementById("face"));
   const now = typeof mood !== "undefined" ? mood || "idle" : "idle"; // ещё ничего не показано — в разметке idle
-  // forget доиграет свой раз, следующий — уже в новых; новая картинка встаёт, когда готова (faceShow) — без пустого кадра.
-  if (face && now !== "forget") { if (typeof faceShow === "function") faceShow(maidSrc(now)); else face.src = maidSrc(now); }
+  // forget и polish доиграют свой раз, следующий — уже в новых; новая картинка встаёт, когда готова (faceShow) — без пустого кадра.
+  if (face && now !== "forget" && now !== "polish") { if (typeof faceShow === "function") faceShow(maidSrc(now)); else face.src = maidSrc(now); }
   for (const u of old) URL.revokeObjectURL(u);
 }

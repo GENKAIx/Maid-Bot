@@ -227,8 +227,11 @@ test("белый список: доступ, первый запуск и Рин
   assert.ok(desktop.length <= USAGE_MAX_KEYS, `${desktop.length} имён программы > ${USAGE_MAX_KEYS}`);
   // Пачка программы принимает новые имена и отбрасывает серверные.
   resetFeatureEvents();
-  const r = acceptUsage({ id: 1, tz: TZ }, "widget", { "maid.react.happy": 3, "onboarding.tour.step.hello": 1, "maid.party.wave": 1, "gate.burst": 5, "onboarding.persona": 1, "maid.react.idle": 1 });
-  assert.deepEqual(r, { ok: true, accepted: 3, dropped: 3 });
+  const r = acceptUsage({ id: 1, tz: TZ }, "widget", {
+    "maid.react.happy": 3, "maid.react.idle-1": 1, "maid.react.clipboard-3": 1, "onboarding.tour.step.hello": 1, "maid.party.wave": 1,
+    "gate.burst": 5, "onboarding.persona": 1, "maid.react.idle": 1, "maid.react.idle-2": 1,
+  });
+  assert.deepEqual(r, { ok: true, accepted: 5, dropped: 4 });
   resetFeatureEvents();
 });
 

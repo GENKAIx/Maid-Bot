@@ -4,7 +4,7 @@ import { ALBUM_CARDS, albumCount } from "../album";
 import { Empty, Spinner } from "../components";
 import { humanDay, todayKey } from "../format";
 
-// Альбом реакций: 27 анимаций горничной. Те, что уже показал виджет на ПК, открыты и подписаны; остальные — силуэты «?»
+// Реакции, которые уже показал виджет на ПК, открыты и подписаны. Остальные — силуэты «?»
 // без подсказок. Отметки шлёт виджет (desktop/renderer/album.js → /api/album), сайт только читает.
 
 type Album = { seen: Record<string, string>; total: number };
@@ -35,7 +35,7 @@ export function Album({ version }: { version: number }) {
       <header className="alb-head">
         <div>
           <h2 className="screen-title">Альбом</h2>
-          <p className="alb-lead">Реакции горничной. Карточка открывается, когда вы впервые видите анимацию в программе на ПК.</p>
+          <p className="alb-lead">Реакции горничной. Карточка открывается, когда вы впервые видите анимацию в виджете на ПК.</p>
         </div>
         <div className="alb-count" aria-label={`Открыто ${open} из ${all}`}>
           <b>{open}</b><span>из {all}</span>

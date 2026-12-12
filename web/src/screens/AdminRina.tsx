@@ -17,7 +17,7 @@ import { AdminLost, Loading } from "./AdminSections";
 // Один общий черновик на сервере (server/src/rina.ts): правка сохраняется сама через ~800 мс (web/src/rinaSaver.ts), «Опубликовать» с причиной делает
 // новую версию — её берёт программа (rinaset.js), «История» возвращает любую версию в черновик, «как в коде» — версия 0.
 // Вкладки по адресу /admin/rina/<вкладка>: «Реакции» (события и их картинки, секунды, звук, шанс), «Фразы» (наборы LINES),
-// «Альбом» (43 позы и где каждая используется). Проверка — сервера (problems), клик по проблеме ведёт к месту.
+// «Альбом» (позы и где каждая используется). Проверка — сервера (problems), клик по проблеме ведёт к месту.
 // Фразы Рины — четвёртое исключение из правила «в админке без текстов»: это тексты владельца для программы, а не данные людей.
 
 const dt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -319,7 +319,7 @@ function NumInput({ value, onChange, min, max, label, disabled }: {
   );
 }
 
-/** Выбор позы из 43 миниатюрами. */
+/** Выбор позы по миниатюре. */
 function PosePicker({ poses, cur, onPick, onClose }: { poses: string[]; cur?: string; onPick: (n: string) => void; onClose: () => void }) {
   return (
     <div className="adm-re-picker" role="listbox" aria-label="Поза">

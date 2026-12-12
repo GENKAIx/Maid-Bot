@@ -49,7 +49,7 @@ function rinaEvent(id, e) {
   if (meta.chance && Number.isFinite(e.chance) && e.chance >= 0 && e.chance <= 1 && !fixed.includes("chance")) out.chance = e.chance;
   return out;
 }
-// Фраза: t — непустая строка до 200 знаков, m — поза из 43 или нет, h — [с, до) целыми 0…24, day — good / bad. Неверная — выпадает.
+// Фраза: t — непустая строка до 200 знаков, m — поза из meta.poses или нет, h — [с, до) целыми 0…24, day — good / bad. Неверная — выпадает.
 function rinaPhrase(p) {
   if (!rinaObj(p) || typeof p.t !== "string" || !p.t.trim() || p.t.length > 200) return null;
   if (p.m !== undefined && !rinaPose0(p.m)) return null;
@@ -69,6 +69,9 @@ function rinaMerge(body) {
   const ph = rinaObj(b.phrases) ? b.phrases : {};
   const events = {};
   for (const id of Object.keys(RINA_DEFAULT.events)) events[id] = rinaEvent(id, Object.hasOwn(ev, id) ? ev[id] : null);
+  // Прежний опубликованный утренний сценарий может содержать свой звук и несколько шагов.
+  // Его чай заменяем только при явном добавлении bg_polish в набор.
+  if (rinaObj(ev.bg_chores_morning) && !Object.hasOwn(ev, "bg_polish")) events.bg_polish.on = false;
   const phrases = {};
   for (const key of Object.keys(RINA_DEFAULT.phrases)) {
     const set = Object.hasOwn(ph, key) && Array.isArray(ph[key]) ? ph[key].map(rinaPhrase).filter(Boolean) : [];
@@ -148,6 +151,10 @@ const rinaFile = (id) => (RINA.events[id]?.sound?.startsWith("file:") ? RINA.eve
 // Основа (base_*): пока основа та же, картинка та же — выбирается заново, только когда основа сменилась (иначе при двух
 // вариантах она моргала бы на каждом settle). «Думает» и «спит» выбираются в setState (widget.js) — каждый раз заново.
 let baseEv = "", basePic = "";
+// Реакция, сон и раздумья обходят basePick. При возвращении из них ожидание выбираем заново.
+function leaveIdle() {
+  if (baseEv === "base_idle") baseEv = "";
+}
 function basePick(id, fallback) {
   if (!RINA.events[id]) return fallback;
   if (id !== baseEv || !basePic) { baseEv = id; basePic = rinaPick(id) ?? fallback; }

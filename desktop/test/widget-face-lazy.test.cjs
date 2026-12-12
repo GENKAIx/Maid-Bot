@@ -90,6 +90,19 @@ check(!/for \(const n of MOODS\) new Image\(\)/.test(widget), "все анима
   await done("salute");
   check(face.src === ctx.maidSrcFresh("forget"), "загрузившаяся после forget поза его не перебила");
 
+  // Сцена чаепития, как и forget, запускается заново и не копит одноразовые адреса в кэше.
+  let serial = 0;
+  ctx.maidSrcFresh = (x) => ctx.maidSrc(x) + "?" + ++serial;
+  ctx.moodUntil = Date.now() + 15000;
+  A.showMood("clean-2");
+  A.showMood("polish");
+  await done("clean-2");
+  check(face.src === ctx.maidSrc("polish") + "?1", "предыдущая загрузка не перебила чаепитие");
+  A.showMood("idle");
+  A.showMood("polish");
+  check(face.src === ctx.maidSrc("polish") + "?2", "следующий показ начинается с первого кадра");
+  check(![...A.faceCache.keys()].some((k) => k.includes("polish")), "одноразовые адреса остались в кэше");
+
   // 8. Память: частые плюс FACE_KEEP последних, не больше.
   for (const x of ["clean", "streak", "bow", "smitten", "giggle", "refuse", "smug", "gasp", "excited", "list", "present", "letter", "analysis", "deadpan", "facepalm"]) {
     A.faceShow(ctx.maidSrc(x));

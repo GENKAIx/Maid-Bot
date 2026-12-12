@@ -4,6 +4,9 @@
 // Настоящих данных список не трогает и к серверу не ходит. Новая возможность для человека — новая строка здесь.
 // Тексты — безлично или на «вы», «Рина»; проверка — web/test/features.test.ts.
 
+import { ALBUM_CARDS } from "./album";
+import { plural } from "./format";
+
 export type Place = "site" | "widget" | "telegram";
 export const PLACE_NAMES: Record<Place, string> = { site: "Сайт", widget: "Виджет", telegram: "Telegram" };
 
@@ -30,6 +33,7 @@ export interface FeatureRow {
 }
 export interface FeatureSection { id: string; title: string; lead: string; rows: FeatureRow[] }
 
+const albumSize = ALBUM_CARDS.length;
 export const SECTIONS: FeatureSection[] = [
   { id: "words", title: "Запись словами", lead: "Пишите как есть. Рина сама решит, куда это положить.", rows: [
     { id: "phrase-many", title: "Одна фраза, несколько записей", text: "План, задача и сон из одного сообщения лягут каждый на своё место.", say: "завтра в 15 врач, купить хлеб, спал 7 часов", res: "План на завтра в 15:00, задача «Купить хлеб» и запись о сне", on: ["site", "widget", "telegram"], demo: "words0", top: 1 },
@@ -105,7 +109,7 @@ export const SECTIONS: FeatureSection[] = [
     { id: "about-you", title: "О вас", text: "Город, подъём, отбой, день рождения и другое. По ним Рина знает ваше время и погоду.", where: "Рина → Персонализация", go: "/persona", on: ["site"] },
     { id: "allergies", title: "Аллергии и особенности", text: "Скажите один раз. Рина запомнит и предупредит, когда это важно.", say: "у меня аллергия на орехи", res: "Дебаф «Аллергия на орехи» в профиле", where: "Рина → Профиль", go: "/profile", on: ["site", "widget", "telegram"], demo: "rina7" },
     { id: "away", title: "Пока вас не было", text: "Без вас Рина спит, а потом пересказывает пропущенное одним списком.", where: "Виджет", on: ["widget"], pc: true, demo: "rina8" },
-    { id: "album", title: "Альбом", text: "43 реакции Рины. Карточка открывается, когда вы впервые увидели реакцию в виджете на ПК.", where: "Рина → Альбом", go: "/album", on: ["site", "widget"] },
+    { id: "album", title: "Альбом", text: `${albumSize} ${plural(albumSize, "реакция", "реакции", "реакций")} Рины. Карточка открывается, когда вы впервые видите реакцию в виджете на ПК.`, where: "Рина → Альбом", go: "/album", on: ["site", "widget"] },
   ] },
   { id: "modes", title: "Режимы", lead: "Виджет на время одного дела становится отдельным режимом, потом возвращается к списку.", rows: [
     { id: "widget-modes", title: "Режимы виджета", text: "На время одного дела виджет целиком занят им, Рина молчит до конца. Закрыть режим можно крестиком или Esc, виджет вернётся к обычному списку.", where: "Программа на компьютере", on: ["widget"], pc: true },

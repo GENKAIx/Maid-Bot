@@ -193,10 +193,16 @@ setInterval(() => {
   else if (afterBedtime()) {
     if (state === "idle" && online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_bedtime")) reactEv("bg_bedtime");
   }
-  // Изредка, пока ничего не происходит, — занимается своим: чай (утром чаще), уборка, поклон. Всё это — молча: событий нет.
+  // Изредка, пока ничего не происходит, — занимается своим: чай (утром чаще), веер, уборка, поклон. Всё это — молча: событий нет.
   // Шансы, позы и секунды — из набора Рины (bg_*; утром до 11 ч поза — по bg_chores_morning, бросок — тот же bg_chores).
-  else if (state === "idle" && online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_chores"))
-    reactEv(new Date().getHours() < 11 && RINA.events.bg_chores_morning?.on ? "bg_chores_morning" : "bg_chores");
+  else if (state === "idle" && online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_chores")) {
+    if (new Date().getHours() < 11 && rinaOn("bg_chores_morning")) {
+      // Дополнительный бросок только для уже выбранного чая. Не выпала сцена — оставляем исходный выбор.
+      const pose = rinaPick("bg_chores_morning");
+      if (pose === "tea" && rinaRoll("bg_polish")) reactEv("bg_polish");
+      else reactEv("bg_chores_morning", { pose });
+    } else reactEv("bg_chores");
+  }
   // День идёт хорошо — радуется чаще, сама по себе.
   else if (state === "idle" && online && dayMood === "good" && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_good_day"))
     reactEv("bg_good_day");

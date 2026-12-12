@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
+import { ALBUM } from "../src/album.ts";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { config } from "../src/config.ts";
@@ -222,7 +223,7 @@ function runStubDom(files: Record<string, string>) {
   return { ctx, loads, img: (on: boolean) => Object.assign(new HTMLImageElement(), { isConnected: on }) };
 }
 
-test("заглушка: карточка тянет только свою анимацию — предзагрузка всех 43 пропущена, адреса картинок и звуков — с меткой", { skip: existsSync(new URL("renderer/widget.js", DESK)) ? false : "нет desktop/" }, () => {
+test("заглушка: карточка тянет только свою анимацию — предзагрузка всего альбома пропущена, адреса картинок и звуков — с меткой", { skip: existsSync(new URL("renderer/widget.js", DESK)) ? false : "нет desktop/" }, () => {
   const widget = readFileSync(new URL("renderer/widget.js", DESK), "utf8");
   // Анимации грузятся по требованию (ревью С-01): частые заранее (faceWarmEarly), остальные — faceWarm в стороне, картинкой вне
   // страницы. Настоящий кусок widget.js (MAID_EARLY … faceWarmEarly();) — в песочнице: заглушка не грузит ни одной.
@@ -230,7 +231,7 @@ test("заглушка: карточка тянет только свою ани
   const pre = widget.match(/const MAID_EARLY = [\s\S]*?\nfaceWarmEarly\(\);/);
   assert.ok(moodsSrc && pre, "в widget.js нет MOODS и faceWarm той же формы — проверить заглушку");
   const moods = JSON.parse(moodsSrc![0].match(/\[[\s\S]*?\]/)![0].replace(/\s+/g, " ")) as string[];
-  assert.equal(moods.length, 43);
+  assert.deepEqual([...moods].sort(), [...ALBUM].sort(), "у виджета и альбома одни и те же позы");
   const files: Record<string, string> = { "assets/sounds/pop.wav": "a".repeat(16) };
   moods.forEach((n, i) => { files[`assets/maid/${n}.webp`] = i.toString(16).padStart(16, "0"); });
   const w = runStubDom(files);
@@ -239,11 +240,11 @@ test("заглушка: карточка тянет только свою ани
   assert.ok(early >= 4 && early <= 8, `частых поз заранее: ${early}`);
   vm.runInContext(`for (const n of ${JSON.stringify(moods)}) faceWarm(maidSrc(n));`, w.ctx);
   assert.deepEqual(w.loads, [], "загрузка анимаций в стороне в показе не грузит ничего");
-  assert.equal(new Set((w.ctx.__preview as { lazy: string[] }).lazy).size, 43);
+  assert.equal(new Set((w.ctx.__preview as { lazy: string[] }).lazy).size, ALBUM.length);
   // Фигурка на странице: её анимация — с меткой (из кэша браузера), forget со своей меткой времени — тоже.
   const face = w.img(true);
-  face.src = "../assets/maid/angry.webp";
-  assert.deepEqual(w.loads, [`http://maid.test/admin-preview/assets/maid/angry.webp?v=${files["assets/maid/angry.webp"]}`]);
+  face.src = "../assets/maid/clipboard-3.webp";
+  assert.deepEqual(w.loads, [`http://maid.test/admin-preview/assets/maid/clipboard-3.webp?v=${files["assets/maid/clipboard-3.webp"]}`]);
   face.src = "../assets/maid/forget.webp?1700000000000";
   assert.match(w.loads[1], new RegExp(`/assets/maid/forget\\.webp\\?1700000000000=&v=${files["assets/maid/forget.webp"]}$`));
   // Звук — с меткой; чужой файл и blob: — как есть; уже с меткой — не трогать.
@@ -253,13 +254,13 @@ test("заглушка: карточка тянет только свою ани
   face.src = "../assets/maid/nope.webp";
   face.src = "/admin-preview/assets/maid/idle.webp?v=0123";
   assert.deepEqual(w.loads.slice(3), ["blob:http://maid.test/1", "../assets/maid/nope.webp", "/admin-preview/assets/maid/idle.webp?v=0123"]);
-  assert.equal(w.loads.filter((u) => /\/assets\/maid\/(?!nope)/.test(u)).length, 3, "анимаций — только показанные: angry, forget и idle разметки");
+  assert.equal(w.loads.filter((u) => /\/assets\/maid\/(?!nope)/.test(u)).length, 3, "загрузились только clipboard-3, forget и idle из разметки");
 });
 
 test("кадр-превью: у каждой анимации — неподвижный первый кадр WebP, 20–60 КБ; испорченный файл — null", { skip: existsSync(new URL("assets/maid/idle.webp", DESK)) ? false : "нет desktop/assets/maid" }, async () => {
   const dir = new URL("assets/maid/", DESK);
   const names = (await import("node:fs")).readdirSync(dir).filter((n) => n.endsWith(".webp"));
-  assert.ok(names.length >= 43, `анимаций: ${names.length}`);
+  for (const mood of ALBUM) assert.ok(names.includes(`${mood}.webp`), `нет анимации ${mood}`);
   const files = new PreviewFiles();
   const list = await files.list();
   for (const n of names) {
@@ -273,6 +274,7 @@ test("кадр-превью: у каждой анимации — неподви
     assert.equal((b.toString("latin1").match(/ANMF/g) ?? []).length, 1, `${n}: один кадр`);
     assert.ok(b.length >= 10_000 && b.length <= 60_000, `${n}: ${b.length} байт`);
     assert.ok(b.length * 20 < anim.length, `${n}: превью много меньше анимации`);
+    assert.ok(list.some((f) => f.path === `assets/maid/${n}` && f.bytes === anim.length), `${n}: анимация в списке files.json`);
     assert.ok(list.some((f) => f.path === `poster/${n}` && f.bytes === b.length), `${n}: превью в списке files.json`);
   }
   assert.equal(webpFirstFrame(Buffer.from("not a webp at all, really")), null);
@@ -284,6 +286,7 @@ test("кадр-превью: у каждой анимации — неподви
 
 test("живой показ: белый список путей, вставка скриптов, пропуски по сроку", () => {
   for (const ok of ["renderer/widget.html", "renderer/wordfx.js", "renderer/bubblefx.css", "assets/maid/idle.webp", "assets/inbox/mail.png",
+    "assets/maid/clipboard-3.webp", "poster/clipboard-3.webp",
     "assets/fonts/onest-latin-wght-normal.woff2", "assets/sounds/pop.wav", "assets/star.png", "preview/stub.js", "preview/control.js"]) {
     assert.ok(previewFile(ok), ok);
   }

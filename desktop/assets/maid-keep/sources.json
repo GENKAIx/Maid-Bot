@@ -1,6 +1,6 @@
 {
  "about": "Пишет tools/maid-look/make_masks.py, руками не править: sha256 исходной анимации (src) и её маски (keep) и LOOK_VERSION из desktop/renderer/look.js, для которой маски сделаны.",
- "version": 5,
+ "version": 6,
  "files": {
   "analysis.webp": {
    "src": "8ccdbd61da386634cc9ff5deb83c57d659695008b151458f002be0b53ea8ccd1",
@@ -22,9 +22,25 @@
    "src": "cc384d714e9f5f2156dac578fbe591cdb6f830e076c3b23feb5129365a479c8b",
    "keep": "d9f56c9917675fa74c3f3631acb3faa6b083acc111a11f1949789eb8c8c23bfe"
   },
+  "clean-2.webp": {
+   "src": "d49916fb6688c7f4b987b15eb4f0c4f23072f1c29d9d656a5113f784e5647c9c",
+   "keep": "164897f583df2fe4ce38c9c2590b912160ce3c6ace4eb641ebb614d958cbff83"
+  },
+  "clean-3.webp": {
+   "src": "0db2e2482d76c5429572358c8d0a252af86f277350d9f55ed5f125986884b827",
+   "keep": "23f87a346a6e40f9bc15e781ed80394af634e4af46a5c4c87be31411bab7e7f0"
+  },
   "clean.webp": {
-   "src": "0e8e439fe11a7a3449db9816b818bee7556252fcf043132daa4202cee46f13e3",
-   "keep": "8b176273baeb11e4cb3e98289569f368f5e4c9d5731919784c2983db381c9a8c"
+   "src": "0dcee2baf1383519fb8d4fdd7da296ccd98fb2b0d05371e81d4d8eeae8c6d433",
+   "keep": "81bee5c86ff3b9713ebf1feb86bfde346d96bcd2a34a5e020cc7ab87208918e1"
+  },
+  "clipboard-3.webp": {
+   "src": "30260df0b70584a4abcd3f3ea96a85d4721fad6a333aaafdd3bb329fce155f6d",
+   "keep": "f31e125334fb5ee819264a88f2115c05dd7695a37048be8e2a9add49738f5417"
+  },
+  "deadpan-2.webp": {
+   "src": "6def1bf9408858e9d8ca310f0b975d8c4762fa4509669905ea1c6c53ce9ad959",
+   "keep": "e0c99a70ffac83841a029dd4c8f56cfbe2930c3bdf5c60f7c6b7d47757b4877b"
   },
   "deadpan.webp": {
    "src": "b648d757538e08d40075fee4a48fc5f5ea85a25ed47cfe8a15b5af6f7b3bfcca",
@@ -41,6 +57,18 @@
   "facepalm.webp": {
    "src": "0bff2e797dbeb5d2f496d96a876fd37014c0fd6193fb6dda7914fb6afff28561",
    "keep": "fae252223dfda3effe7beef41f0392e5f814689f7d406c5a9a09315af36ffd1a"
+  },
+  "fan-1.webp": {
+   "src": "685bde755e509b4cfea3c6364a5d3d3126b7cb91798368900410873f7631f57a",
+   "keep": "d4e4618128bb7bdaab930dc32a3690509f8d1eee73afb62a02d7c5e70b50ec14"
+  },
+  "flower-1.webp": {
+   "src": "d7a61cc064f4179c1bddfc78e1a2aed29938fe40ca77de5a9f412a5602019f82",
+   "keep": "983ed08a5ff2651b79c5a4c8c3fba83b70e4012bd0356aafe8ce40d146964fae"
+  },
+  "flower-3.webp": {
+   "src": "8a64b9bae40e5d8dfa0fd1a3a89736858ec19bada67d2901230a22a000c5a275",
+   "keep": "08a99e6953111fdef7a561d5efcbe7d2549b4fa2472774460a0184bc17d31472"
   },
   "forget.webp": {
    "src": "317a2874c0a44fb4601158bd70c8cc891afd799501ec6a3c17f9f6a66f8a158e",
@@ -61,6 +89,10 @@
   "hello.webp": {
    "src": "92c0a200ceea3378b131aac5204111699a3b0741bb2f33b161859dee092e843f",
    "keep": "854a01fdb43c3a15b3f6f8c3e6fc877f9004030b99a6d7a3c0855f489324800d"
+  },
+  "idle-1.webp": {
+   "src": "b226bc69f597c8bc1be549d88538b8fef79fb70614e06124489c42c77a58d969",
+   "keep": "320f0c23711f163ba1046964d71495aa8bced6d958caeae0624d7245ca5fc65c"
   },
   "idle.webp": {
    "src": "4370094ca8092baf815e3f27e2c5bab5451cdf5edcd9b54de0bb77ab5b1cf2b5",
@@ -85,6 +117,10 @@
   "offline.webp": {
    "src": "2b805f1ccb8edb78ead6952bf700a1e2c94e71c40bf839e457a69786e7899f7b",
    "keep": "76a16e10250a74d83627870110e869b4b5271f85e1095d7070d6a3522ad1d1b3"
+  },
+  "polish.webp": {
+   "src": "1ba5d3e03d71575b051682f471eaaeca4d4d1dac3a9adb6c9bfffab9e0804558",
+   "keep": "3057ec7f64e544d72ce858ab1578969c3c7cc2f1684a4998c857cc389a15d19a"
   },
   "pout.webp": {
    "src": "8fd3239dec300aa80d81b40e0f7c210acd52140390d62d451091cfd95380cd20",
@@ -119,8 +155,8 @@
    "keep": "e94b3e6f344361979075b7f29e2ab75537106d97520611e477b3de8479012079"
   },
   "shy.webp": {
-   "src": "68047518b44e834bffacd7e86244dfa7841face0d043249c1240811d5b3c1786",
-   "keep": "84404bb624fcf7672f7d13bc6d207a6ed15813fafa2faa4ce45673ec344ba079"
+   "src": "bb8006c01717c53ea83ffdf0c5758db7c3449d76f540971855a3743194406058",
+   "keep": "2b75cfb565429d8488ad37c5766b1536f5759a86a3391cd4953e96e7c7694d6d"
   },
   "sleep.webp": {
    "src": "45a7fd5d753972bbb196bda4f2fe5a7f66054e85af38d7043f68e656872ada35",
@@ -135,8 +171,8 @@
    "keep": "0bb5dee87c74a77e0fb5500214d0da7863668795b5cf23d59b1ca91ac09246c9"
   },
   "snooze.webp": {
-   "src": "9480b4a94b03bb8dd6cf2831ac86ba34c301bdc1cd5dbd70379d2f67ea9fc723",
-   "keep": "2a6dd1cc7c604249f73f205684b664bf1025239977a916a15681d1244b54e1c1"
+   "src": "8e1466daf2e75fbf2df6c6d447e7268fc5a3d0b827e8462877c08dede69e88c5",
+   "keep": "704143dc370df907dd2e55840c387110c8c267ebec863377e2fee9b24f138a79"
   },
   "streak.webp": {
    "src": "18ccc63a05cb4b01a97cbdc1d0c368f37ab4d1e216f50ca78c935d0a15838d72",
@@ -151,8 +187,8 @@
    "keep": "174da04d76d7781fc44d8a749f299e7f72eef7437c766896cf474343fe274209"
   },
   "think.webp": {
-   "src": "f8ac9ad41887925994e89cb8563c08e7430356e2e1e0efc89748deb05f2a0d92",
-   "keep": "acd326e102bb4a86c2b8e05911ab3c36b8478f105e07def1dd06ebb5f2ffe564"
+   "src": "de20da7e706b17af065995f259448f5088a8ddd5456cf2626b662c84aa63690f",
+   "keep": "5b009584034408a5cda4dab49be0df82127a6b08369b312543e1f61c9be514d1"
   },
   "think2.webp": {
    "src": "473fac564f61558b668c726001b4202fc304ada14159f37c4ae8dd9d19bc5c77",

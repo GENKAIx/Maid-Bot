@@ -72,7 +72,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
     check(p.maidSrc("idle") === "../assets/maid/idle.webp", "пока набор не готов — прежние цвета");
     await until(() => p.log.keep.length === 1, "набор gold/green собран");
     eq(p.log.render, ["gold/green:a-idle", "gold/green:a-think", "gold/green:a-forget"], "каждая анимация перекрашена один раз, из исходника assets");
-    eq(p.log.put, ["look5-gold-green/idle", "look5-gold-green/think", "look5-gold-green/forget"], "все три положены в кэш (ключ — lookKey с LOOK_VERSION)");
+    eq(p.log.put, ["look6-gold-green/idle", "look6-gold-green/think", "look6-gold-green/forget"], "все три положены в кэш (ключ — lookKey с LOOK_VERSION)");
     eq(p.log.keep, [p.log.put[0].split("/")[0]], "после сборки кэш оставляет только этот набор");
     check(/^blob:/.test(p.maidSrc("idle")) && /^blob:/.test(p.maidSrc("think")), "готово — адреса перекрашенных");
     check(/^blob:/.test(p.face.src), "картинка на экране (ещё ничего не показано — idle) сразу в новых цветах");
@@ -141,6 +141,12 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
     p.lookSync("gold", "violet");
     await until(() => p.log.keep.length === 2, "набор gold/violet собран");
     eq(p.face.src, was, "forget на экране доигрывает свой раз — не перебивается");
+    p.setMood("polish");
+    p.face.src = p.maidSrcFresh("polish");
+    const cup = p.face.src;
+    p.lookSync("red", "violet");
+    await until(() => p.log.keep.length === 3, "возврат к штатным цветам во время чаепития");
+    eq(p.face.src, cup, "смена внешности не начинает сцену с чашкой заново");
   }
 
   // --- сбой перекраски: прежние цвета, без повтора каждые 5 с, другой цвет — новая попытка ---
@@ -180,7 +186,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
   // --- первый опрос со своими цветами стирает набор, оставшийся с прошлого запуска (ревью) ---
   {
     const p = page();
-    p.disk.set("look5-gold-green/idle", new Uint8Array([1]));
+    p.disk.set("look6-gold-green/idle", new Uint8Array([1]));
     p.lookSync("red", "violet");
     await tick();
     eq(p.log.keep, [null], "первый опрос со своими цветами — кэш стирается");
@@ -221,10 +227,16 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
       for (const bad of ["../maid/idle", "..\\icon", "idle.webp", "", "IDLE", "a/b"]) eq(await h.invoke("look:asset", [bad, false]), null, `look:asset: имя «${bad}» не принимается`);
       eq(await h.invoke("look:asset", ["nosuch", false]), null, "look:asset: нет файла — null");
 
-      const set = "look5-gold-green";
+      const set = "look6-gold-green";
       const bytes = WEBP("data");
       eq(await h.invoke("look:get", [set, "idle"]), null, "look:get: пустой кэш — null");
       eq(await h.invoke("look:put", [set, "idle", bytes]), true, "look:put кладёт WebP");
+      for (const name of ["idle-1", "clipboard-3"]) {
+        for (const keep of [false, true]) check((await h.invoke("look:asset", [name, keep]))?.length > 12, "поза и маска с дефисом: " + name);
+        eq(await h.invoke("look:put", [set, name, bytes]), true, "новая поза в кэше");
+        check(Buffer.from(await h.invoke("look:get", [set, name])).equals(Buffer.from(bytes)), "прочитана поза с дефисом");
+      }
+      for (const bad of ["-idle", "a--b", "idle-", "abc-../x", "a".repeat(25)]) eq(await h.invoke("look:put", [set, bad, bytes]), false, "недопустимое имя: " + bad);
       const file = path.join(h.dir, "maid-look", set, "idle.webp");
       check(fs.existsSync(file) && !fs.existsSync(file + ".tmp"), "файл в userData/maid-look/<набор>/idle.webp, без .tmp");
       const got = await h.invoke("look:get", [set, "idle"]);
@@ -244,7 +256,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
       eq(await h.invoke("look:keep", [null], other), false, "look:keep из другого окна — отказ");
       check(fs.existsSync(file), "чужое окно ничего не стёрло");
 
-      await h.invoke("look:put", ["look5-black-blue", "idle", bytes]);
+      await h.invoke("look:put", ["look6-black-blue", "idle", bytes]);
       eq(await h.invoke("look:keep", [set]), true, "look:keep(набор)");
       eq(fs.readdirSync(path.join(h.dir, "maid-look")), [set], "look:keep оставил только нынешний набор");
       eq(await h.invoke("look:keep", ["../.."]), false, "look:keep: набор с путём — отказ");
@@ -267,7 +279,7 @@ function page({ store = true, fail = null, slow = 0 } = {}) {
         await gone;
 
         // Гонка: набор A занят, keep(B) начал его стирать с повторами; человек вернул A (сборка читает A, keep(A)) — A остаётся.
-        const A = "look5-gold-green", B = "look5-black-blue";
+        const A = "look6-gold-green", B = "look6-black-blue";
         await h.invoke("look:put", [A, "idle", bytes]);
         await h.invoke("look:put", [B, "idle", bytes]);
         const fa = path.join(h.dir, "maid-look", A, "idle.webp").replace(/'/g, "''");
