@@ -397,6 +397,7 @@ function lpOpen(r, { manual = false } = {}) {
   if (!steps.length || cfg.clock === "off" || napping) return false;
   // Привычка, открытая щелчком, — ваша: запись словами или ответ её не вытесняет (вопрос 7 ревью 07.12.2026, «открытое руками
   // остаётся»); она сама перечитается по новым данным (habitside.js).
+  if (!manual && miniPlanId !== null) return false;
   if (!manual && lpHabitOpenId() != null) return false;
   if (!manual && lp?.steps[0]?.alarm) return false; // панель дел ⏰ — тоже ваша (решение 80)
   if (!manual && ubOn()) return false; // идёт уборка списка (решение 87): график ответа не встаёт рядом с колодой

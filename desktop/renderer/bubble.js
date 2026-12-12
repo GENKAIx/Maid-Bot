@@ -500,7 +500,8 @@ function hideBubble() {
 let refoldTimer = 0;
 function openForMessage() {
   clearTimeout(refoldTimer);
-  if (!collapsed) return;
+  // Пока человек работает с планами под карточкой, ответ показываем у Рины и оставляем выбранный день открытым.
+  if (!collapsed || miniPlanId !== null) return;
   autoOpened = true;
   foldAnimated(false);
 }

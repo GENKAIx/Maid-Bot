@@ -97,6 +97,27 @@ test("кнопку пропускаем, до 4 px — щелчок, при пе
   assert.equal(blocked, 1);
 });
 
+test("плашка плана получает щелчок, перетаскивание свыше 4 px его гасит, клавиатура остаётся доступной", () => {
+  const t = stand(), mini = t.dom["#mini"];
+  let captured = null, blocked = 0;
+  const btn = { setPointerCapture(id) { captured = id; } };
+  const down = () => mini.pointerdown({ button: 0, pointerId: 7, screenX: 100, screenY: 200,
+    target: { closest: (sel) => sel === "[data-mini-open]" ? btn : null } });
+  const click = (detail) => mini.click({ detail, stopImmediatePropagation() { blocked++; }, preventDefault() {} });
+  down();
+  assert.equal(captured, 7);
+  mini.pointerup({ pointerId: 7, screenX: 103, screenY: 200 });
+  click(1);
+  assert.equal(blocked, 0);
+  down();
+  mini.pointerup({ pointerId: 7, screenX: 111, screenY: 200 });
+  click(0);
+  assert.equal(blocked, 0);
+  click(1);
+  assert.equal(blocked, 1);
+  assert.deepEqual(t.calls, ["start", "end", "start", "end"]);
+});
+
 test("потеряли захват на Рине до 4 px — отложенного поглаживания со звуком нет", () => {
   for (const event of ["blur", "lostpointercapture"]) {
     const t = stand();

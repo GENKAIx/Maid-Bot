@@ -445,12 +445,38 @@ $("#maid").addEventListener("dblclick", () => {
   foldAnimated(false);
 });
 $("#miniOpen").onclick = () => { maid.track?.("widget.fold"); autoOpened = false; foldAnimated(false); };
-// Выдвижная панель планов под свёрнутой карточкой: щелчок (по дню, по плану) разворачивает виджет сразу с «Планами» этого дня;
+// Свой выбор в нижнем ящике: второй щелчок по тому же делу закрывает, соседнее дело выбирает его карточку.
+function toggleMiniPlans(id) {
+  if (!collapsed || !data || cfg.clock === "off") return;
+  const e = data.events?.find((x) => x.id === id && x.date_iso === data.day && x.time && (!x.status || x.status === "active"));
+  if (!e || planDone.has(id)) return;
+  if (miniPlanId === id) return hideClock();
+  if (lp) lpClose({ quiet: true });
+  stopFly();
+  stripFrom = 0;
+  miniPlanId = id;
+  maid.track?.("widget.clock");
+  showClock(e.date_iso, { open: true, hand: true });
+  // В режиме «вниз» место под плашками отдали списку. Перемерить до первого кадра, пока ResizeObserver не сработал.
+  if ($("#stage").classList.contains("down")) syncLift();
+  syncMiniPlanLinks();
+  loadFar();
+  // Дать ящику выехать. При быстром переключении подсвечиваем только последний выбор.
+  setTimeout(() => {
+    if (miniPlanId === id && clockDay === e.date_iso) spotCard(`[data-id="${id}"]`);
+  }, 220);
+}
+// Открываем по click после фильтра перетаскивания в drag.js. У галочки отдельная кнопка.
+$("#mini").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-mini-open]");
+  if (btn && e.detail <= 1) toggleMiniPlans(Number(btn.dataset.miniOpen));
+});
+// Только автоматический показ записи: щелчок в ящике разворачивает виджет с «Планами» этого дня;
 // перетаскивать здесь нельзя. Решено 30.11.2026: развернули ради «Планов» — когда они уйдут, виджет свернётся обратно
 // (lpFoldBack, clock.js hideClock); взялись за саму панель — она ваша, как раньше (leftpanel.js).
-$("#planClock").addEventListener("pointerdown", (e) => { if (collapsed) e.stopImmediatePropagation(); }, true);
+$("#planClock").addEventListener("pointerdown", (e) => { if (collapsed && miniPlanId === null) e.stopImmediatePropagation(); }, true);
 $("#planClock").addEventListener("click", (e) => {
-  if (!collapsed) return;
+  if (!collapsed || miniPlanId !== null) return;
   e.stopImmediatePropagation();
   const day = clockDay;
   hideClock();

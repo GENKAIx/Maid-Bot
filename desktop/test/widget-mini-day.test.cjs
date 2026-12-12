@@ -107,6 +107,7 @@ if (ctx.view) {
   check(v.line1 === "Дела на сегодня" && v.lines[0] === "3 из 8" && JSON.stringify(chipsOf(v)) === twoPlans, `день: ${v.line1} / ${v.lines[0]} / ${v.extra}`);
   check(/<b>10:00<\/b><small>через 18 мин<\/small>/.test(v.extra) && [...v.extra.matchAll(/<small>/g)].length === 1,
     "отсчёт должен быть только рядом со временем ближайшего плана");
+  check(v.extra.match(/data-mini-open="\d+"/g)?.join() === 'data-mini-open="1",data-mini-open="2"', "обе плашки открывают свой план по номеру");
   check(v.extra.match(/data-mini-done="\d+"/g)?.join() === 'data-mini-done="1"', "галочка только у первой плашки с отсчётом");
   ctx.data.events[0]._in = 61;
   check(!V("day", {}).extra.includes("mini-check"), "у далёкого плана нет галочки");
@@ -121,9 +122,9 @@ if (ctx.view) {
   const plan = ctx.plan();
   check(plan.active && plan.e.id === 2, "начавшийся план не отделён от будущих");
   const card = ctx.card(plan.e);
-  check(/aria-expanded="false"/.test(card) && /time">14:00<\/span>/.test(card) && /название &lt;плана&gt;/.test(card)
+  check(/data-mini-open="2" aria-controls="planClock" aria-expanded="false"/.test(card) && /time">14:00<\/span>/.test(card) && /название &lt;плана&gt;/.test(card)
     && !/с 14:00|идёт|<svg/.test(card.split("</button>")[0]), `текущий план без времени окончания: ${card}`);
-  check(/<\/button><button [^>]*data-mini-done="2"/.test(card), "галочка текущего плана — отдельная кнопка рядом с раскрытием");
+  check(/<\/button><button [^>]*data-mini-done="2"/.test(card), "галочка текущего плана — отдельная кнопка рядом с открытием планов");
   ctx.data.events.at(-1)._in = 7;
   check(!V("day", {}).extra.includes("mini-check"), "есть текущий план — у ближайшего галочки нет");
   ctx.data.events.at(-1)._in = 180;

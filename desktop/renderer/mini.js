@@ -97,7 +97,7 @@ function miniSlot(e) {
 
 function miniPlanCard(e) {
   const when = e.end_time ? `${e.time}–${e.end_time}` : e.time;
-  return `<button type="button" class="mini-current" aria-expanded="false" title="${esc(e.title)}"><span class="mini-current-time">${esc(when)}</span><span class="mini-current-title">${esc(e.title)}</span></button>${miniCheck(e)}`;
+  return `<button type="button" class="mini-current" data-mini-open="${e.id}" aria-controls="planClock" aria-expanded="false" title="${esc(e.title)}"><span class="mini-current-time">${esc(when)}</span><span class="mini-current-title">${esc(e.title)}</span></button>${miniCheck(e)}`;
 }
 
 function miniPlanRow(plan) {
@@ -106,7 +106,7 @@ function miniPlanRow(plan) {
   const chips = ahead.map((e, i) => {
     const d = plan && !plan.active && i === 0 && plan.e === e ? plan.d : 0;
     const count = d > 0 && d <= MINI_NEAR ? (d === 60 ? "через 1 ч" : `через ${d} мин`) : "";
-    return `<span class="mini-chip${count ? " near" : ""}" data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><span class="mini-chip-meta"><b>${esc(e.time)}</b>${count ? `<small>${count}</small>` : ""}</span><span class="mini-chip-title">${esc(e.title)}</span>${count ? miniCheck(e) : ""}</span>`;
+    return `<span class="mini-chip${count ? " near" : ""}" data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><span class="mini-chip-meta"><b>${esc(e.time)}</b>${count ? `<small>${count}</small>` : ""}</span><span class="mini-chip-title">${esc(e.title)}</span><button type="button" class="mini-plan-open" data-mini-open="${e.id}" aria-controls="planClock" aria-expanded="false" aria-label="Планы дня, ${esc(e.time)} · ${esc(e.title)}"></button>${count ? miniCheck(e) : ""}</span>`;
   });
   return chips.length ? `<div class="mini-plans">${chips.join("")}</div>` : "";
 }
@@ -145,11 +145,14 @@ function renderMini(now) {
   mini.classList.toggle("night", part === "night");
   const current = plan?.active ? miniPlanCard(plan.e) : "";
   const focused = document.activeElement?.closest(".mini-check")?.dataset.miniDone;
+  const opened = document.activeElement?.closest("[data-mini-open]")?.dataset.miniOpen;
   if (current !== miniCurrentHtml) $("#miniCurrent").innerHTML = miniCurrentHtml = current;
   if (view.extra !== miniExtraHtml && !miniRateBusy) {
     $("#miniExtra").innerHTML = miniExtraHtml = view.extra;
     for (const s of $("#miniExtra").querySelectorAll("[data-c]")) s.style.setProperty("--c", s.dataset.c);
   }
+  syncMiniPlanLinks();
+  if (opened && !mini.contains(document.activeElement)) mini.querySelector(`[data-mini-open="${opened}"]`)?.focus({ preventScroll: true });
   const check = mini.querySelector(".mini-check");
   if (check) {
     check.disabled = miniSaving;
@@ -247,10 +250,6 @@ function miniOfferUndo(e, undo) {
   miniUndoTimer = setTimeout(() => { back.hidden = true; }, DONE_FADE);
 }
 
-$("#miniCurrent").addEventListener("click", (ev) => {
-  const card = ev.target.closest(".mini-current");
-  if (card) card.setAttribute("aria-expanded", String(card.getAttribute("aria-expanded") !== "true"));
-});
 // Въезд доигран — класс снять: копия карточки при развороте (foldAnimated, cloneNode) иначе проиграла бы его заново и стояла пустой.
 for (const el of [$("#mini .mini-text"), $("#miniExtra")]) el.addEventListener("animationend", (e) => { if (e.animationName === "miniSwap") el.classList.remove("swap"); });
 // Звёзды вечерней карточки: та же оценка дня, что под вечерним итогом, — POST /api/rate за день с сервера (data.day),
