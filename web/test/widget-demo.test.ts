@@ -204,7 +204,8 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   const feats = readFileSync(new URL("../src/features.ts", import.meta.url), "utf8");
   const row = feats.match(/\{ id: "task-overdue"[^\n]*/)?.[0] ?? "";
   assert.match(row, /where: "Виджет, панель дел под будильником"/);
-  assert.match(row, /щелчок по значку — сделано, по строке — перенести, пропустить или удалить/);
+  assert.match(row, /В свёрнутом виджете панель открывается под карточкой/);
+  assert.match(row, /Щелчок по значку — сделано, по строке — перенести, пропустить или удалить/);
   assert.ok(!/три значка|не буду делать|список под будильником/.test(row));
 });
 

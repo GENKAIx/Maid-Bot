@@ -5,6 +5,7 @@
 // (точка цвета режима, название, ⤢ «Открыть полностью», ✕), график, два-три числа с чипом и полоска таймера.
 // Свёрнутый виджет: вместо панели — ящик из-под карточки (как «Планы» в clock.js: syncDrawer, --drawer), только изменение,
 // без ⤢ и ✕; щелчок по ящику или чипу в облачке разворачивает виджет в этом режиме, ✕ потом сворачивает обратно (lpFoldBack).
+// Панель дел ⏰ в ящике сохраняет вкладки, действия и ✕. Щелчки внутри обрабатываются без разворота.
 
 const LP_SHOWN = 12_000; // открылось само — через 12 с назад (полоска 2 px внизу)
 const LP_AFTER_HOVER = 4_000; // курсор ушёл с панели — ещё не меньше 4 с
@@ -288,12 +289,13 @@ function lpDraw(dir = 0) {
   const folded = lp.folded;
   box.classList.toggle("folded-box", folded);
   box.classList.toggle("manual", lp.manual);
-  box.title = folded ? "Щелчок — развернуть панель" : "";
+  box.classList.toggle("alarm", Boolean(p.alarm));
+  box.title = folded && !p.alarm ? "Щелчок — развернуть панель" : "";
   box.setAttribute("aria-label", lp.steps.length > 1 ? `Шаг ${lp.i + 1} из ${lp.steps.length}: ${p.title}` : p.title);
   const old = box.querySelector(".lp-page");
   const scroll = !dir && old ? old.scrollTop : 0; // перерисовка на месте (отметка, сверка) не сбрасывает прокрутку
   const page = document.createElement("div");
-  page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}${(p.habit || p.alarm) && !folded ? " hab" : ""}`;
+  page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}${p.alarm || (p.habit && !folded) ? " hab" : ""}`;
   page.innerHTML = lpPageHtml(p, folded);
   const head = box.querySelector(".lp-head");
   const oldTitle = head?.querySelector(".lp-title")?.textContent;
@@ -527,7 +529,7 @@ lpBoxEl.addEventListener("pointerdown", (e) => { if (lp?.folded) e.stopPropagati
 lpBoxEl.addEventListener("click", (e) => {
   if (!lp) return;
   e.stopPropagation();
-  if (lp.folded) return lpExpand(lp.i);
+  if (lp.folded && !lp.steps[lp.i].alarm) return lpExpand(lp.i);
   if (e.target.closest(".lp-x")) return lpClose({ user: true });
   const full = e.target.closest(".lp-full");
   if (full) {
@@ -555,7 +557,7 @@ lpBoxEl.addEventListener("click", (e) => {
   lpBar();
 });
 document.addEventListener("keydown", (e) => {
-  if (!lp || lp.folded) return;
+  if (!lp || (lp.folded && !lp.steps[lp.i].alarm)) return;
   if (e.target.closest?.("input, textarea, [contenteditable]")) return;
   if (e.key === "Escape") { e.preventDefault(); return lpClose({ user: true }); }
   if (lp.steps.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {

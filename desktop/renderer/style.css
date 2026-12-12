@@ -1928,6 +1928,9 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp.at-top { bottom: auto; transform-origin: right top; }
 .stage.folded .lp { right: 8px; bottom: 84px; width: 324px; padding: 8px 12px 9px; border-radius: 18px; gap: 4px; cursor: pointer; transform-origin: 50% 0;
   transition: opacity .3s, transform .45s cubic-bezier(.3, 1.2, .5, 1); }
+/* Под карточкой — прокручиваемая панель дел. Вычитаем резерв под ввод и тень (76 px) и зазор ящика (6 px).
+   У верха экрана syncDrawer уже ограничивает высоту по свободному месту снизу. */
+.stage.folded .lp.alarm { max-height: max(0px, calc(var(--lift, 380px) - 82px)); cursor: auto; }
 .stage.folded .lp.hidden { transform: translateY(-16px) scaleY(.88); }
 .stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)) .lp { bottom: 38px; }
 .stage.fold-anim .lp { display: none; }

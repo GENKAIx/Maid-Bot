@@ -10,10 +10,11 @@ const MV_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const MV_CAL = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>`;
 
 /** Выбор дня (и времени у плана) в облачке. o: { title, label, from — день, где лежит сейчас, day — выбранный сначала,
- *  time — время плана (строка; undefined — задача, поля нет), go(day, time) — перенести, back() — «← Назад» (нет — без кнопки), mood — поза Рины }. */
+ *  time — время плана (строка; undefined — задача, поля нет), go(day, time) — перенести, back() — «← Назад» (нет — без кнопки),
+ *  mood — поза Рины, stay — оставить виджет свёрнутым }. */
 function moveAsk(o) {
   const st = { o, day: o.day, view: o.day > dayAfter(data.day, DAYS_AHEAD) ? "month" : "week", month: o.day.slice(0, 7) };
-  say(`Куда перенести «${o.title}»?`, { ms: 0, label: o.label, mood: o.mood ?? null, buttons: [
+  say(`Куда перенести «${o.title}»?`, { ms: 0, label: o.label, mood: o.mood ?? null, stay: o.stay, buttons: [
     { text: "Перенести", keep: true, run: () => moveSave(st) },
     ...(o.back ? [{ text: "← Назад", keep: true, run: o.back }] : []),
   ] });

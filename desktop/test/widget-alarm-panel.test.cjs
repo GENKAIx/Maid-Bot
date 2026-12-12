@@ -38,7 +38,7 @@ check(/rinaHush \|\|/.test(read("renderer/fun.js")) && /&& !rinaHush\) \{ reactE
 
 // --- vm ---
 const T = "2026-12-07", Y = "2026-12-06";
-const cnt = { say: 0, react: 0, answered: 0, load: 0, hide: 0 };
+const cnt = { say: 0, react: 0, answered: 0, load: 0, hide: 0, fold: 0 };
 const said = [], calls = [];
 let lp = null, page = "", head = "", tick = null, click = null, asked = null;
 const store = {};
@@ -67,7 +67,8 @@ const s = {
   $: (q) => (q === "#inbox" ? box : q === "#bubble" ? bubble : q === "#modePanel" ? { addEventListener: (_e, fn) => { click = fn; } } : null),
   setInterval: (fn) => { tick = fn; return 1; }, setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
   matchMedia: () => ({ matches: false }),
-  cfg: { clock: "on" }, rinaHush: false, ubOn: () => false, napping: false, collapsed: false, lpKeep: false, autoOpened: false, lpFoldBack: false, foldAnimated() {},
+  cfg: { clock: "on" }, rinaHush: false, ubOn: () => false, napping: false, collapsed: false, lpKeep: false, autoOpened: false, lpFoldBack: false,
+  foldAnimated(on) { cnt.fold++; s.collapsed = on; },
   lastJson: "a", daySyncSeen: "1", data: null,
   farPlans: new Map(), plansOf: (d) => (s.farPlans.has(d) ? s.farPlans.get(d) : [...(s.data.events ?? []), ...(s.data.upcoming ?? [])].filter((e) => e.date_iso === d)),
   loadRange: async (from) => { s.farPlans.set(from, s.yPlans.filter((e) => e.date_iso === from)); }, yPlans: [],
@@ -83,8 +84,8 @@ const s = {
   LP_ICON_X: "x", say: (t, o) => { cnt.say++; said.push([t, o]); }, react() { cnt.react++; }, answeredInList() { cnt.answered++; },
   hideBubble() { cnt.hide++; }, load: async () => { cnt.load++; }, startButtonsHook: null, lpWeekday: () => "пн", lpSummaryFetch() {},
   moveAsk: (o) => { asked = o; return {}; },
-  lpOpen: (r, o) => { if (s.lp && s.lp.steps[0].onClose) s.lp.steps[0].onClose({ quiet: true }); s.lp = { steps: [r.panel], folded: false, manual: o?.manual }; s.lpDraw(0); return true; },
-  lpDraw: () => { const p = s.lp.steps[0]; head = p.head(false); page = p.html(false); },
+  lpOpen: (r, o) => { if (s.lp && s.lp.steps[0].onClose) s.lp.steps[0].onClose({ quiet: true }); s.lp = { steps: [r.panel], folded: s.collapsed, manual: o?.manual }; s.lpDraw(0); return true; },
+  lpDraw: () => { const p = s.lp.steps[0]; head = p.head(s.lp.folded); page = p.html(s.lp.folded); },
   lpClose: (o) => { const was = s.lp; s.lp = null; was?.steps[0].onClose?.(o); },
   maid: { track() {}, changed() {}, api: async (m, url, body) => { calls.push([m, url, body]); return s.reply(m, url, body); } },
   reply: () => ({}),
@@ -1035,6 +1036,24 @@ async function sim() {
   const tb = A.startButtons(q(9, T, 1)).map((b) => b.data);
   check(!yb.some((d) => /:later$/.test(d)) && yb.length === 1, "вчерашний вопрос с «⏰ Позже»");
   check(tb.some((d) => /:later$/.test(d)), "у сегодняшнего вопроса пропала «⏰ Позже»");
+
+  // 21. Свёрнутая карточка: та же панель в нижнем ящике, со вкладками и действиями.
+  setup();
+  s.collapsed = true;
+  const folds = cnt.fold;
+  A.open(); await flush();
+  check(s.collapsed && s.lp?.folded && s.lp.manual && cnt.fold === folds, "⏰ развернул свёрнутый виджет");
+  check(/class="lp-btn lp-x"/.test(head) && tabN("y") === 4, "в ящике пропали крестик или вкладки");
+  tab("t");
+  check(A.al.tab === "t" && /Врач/.test(page) && !/Встреча/.test(page), "вкладки под свёрнутой карточкой не перерисовались");
+  tab("y"); tap("t:10", "move");
+  check(asked?.stay === true && /День выбирается в облачке/.test(page), "перенос из ящика должен оставить карточку свёрнутой");
+  asked?.back();
+  s.reply = () => ({ status: "skipped", undo: 1 });
+  await tap(H3, "skip");
+  check(row(H3).res?.s === "skipped" && /Пропущено|пропуск/i.test(page), "отметка в ящике не показала итог");
+  A.open();
+  check(!s.lp && !A.al && s.collapsed && cnt.fold === folds && said.at(-1)?.[1].stay === true, "второй щелчок по ⏰ меняет свёрнутость");
 }
 
 sim().catch((e) => check(false, `vm: ${e?.stack ?? e}`)).finally(() => {

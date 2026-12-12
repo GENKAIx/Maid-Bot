@@ -1,5 +1,6 @@
 // Панель дел под ⏰ (решение 80, вариант В ревью docs/review/ревью-входящие-вопросы-привычек-2026-12-07.html, 07.12.2026).
-// Щелчок по ⏰ во входящих открывает слева ручную левую панель (leftpanel.js, режим alarm, 270 px) с вкладками «Вчера N · Сегодня N»
+// Щелчок по ⏰ во входящих открывает ручную панель (leftpanel.js, режим alarm) слева от виджета или под свёрнутой карточкой
+// с вкладками «Вчера N · Сегодня N»
 // (первая — «Вчера», если там есть неразобранное). Внутри — то же, что было под ⏰: пришедшие напоминания (вопросы привычек,
 // напоминания планов) и просроченные задачи (хвосты). Задачи со сроком сегодня сюда не кладутся (решение владельца: «как сейчас»).
 // Ряд: значок вида (круг — привычка, квадрат — задача, круг с фиолетовой рамкой — план, кольцо — привычка ×N), название
@@ -58,13 +59,6 @@ function alOpen() {
   }
   if (cfg.clock === "off" || napping || !data) return false;
   if (ubOn()) return true; // идёт уборка списка (решение 87): ⏰ не открывается (нажатие пропадает), старого списка в облачке тоже нет
-  if (collapsed) {
-    // Как lpSummaryShow: развернуть ради панели, ✕ свернёт обратно.
-    lpKeep = true;
-    autoOpened = true;
-    try { foldAnimated(false); } finally { autoOpened = false; lpKeep = false; }
-    lpFoldBack = true;
-  }
   // Облачко-вопрос (о привычке, хвосте, письмо группы привычек — dataset.hg, groupask.js) уходит молча: ответ будет в панели,
   // «вижу-вижу» не нужно. Письмо группы остаётся в ящике и встаёт в панель рядами.
   const b = $("#bubble");
@@ -434,7 +428,7 @@ function alRowHtml(r) {
   return `<div class="al-row${on ? " on" : ""}${s ? " res" : ""}${r.busy ? " busy" : ""}" data-alrow="${esc(r.key)}"><div class="al-top">${ki}<span class="al-nm">${title}</span>${right}</div>${btns}${err}</div>`;
 }
 function alRedraw() {
-  if (lp?.steps[0]?.alarm && !lp.folded) lpDraw(0);
+  if (lp?.steps[0]?.alarm) lpDraw(0);
   alDoneCheck();
 }
 /** Разбирать больше нечего: в панели было неразобранное, а теперь на обеих вкладках пусто, ничего не в пути, день переноса не
@@ -609,7 +603,7 @@ function alMove(row) {
   alRedraw();
   moveAsk({
     title: row.title, label: "Перенос", from: row.k === "t" ? row.due : row.day, day: row.tab === "y" ? data.day : dayAfter(data.day, 1),
-    time: row.k === "t" || !row.ev?.time ? undefined : row.ev.time, mood: null,
+    time: row.k === "t" || !row.ev?.time ? undefined : row.ev.time, mood: null, stay: collapsed,
     back: () => {
       hideBubble();
       if (!al) return;
@@ -800,15 +794,14 @@ function alClosed({ user = false } = {}) {
   if (s.ses?.acts) load(); // салют привычек ждал закрытия (habitparty.js hpAfterRender)
   if (!user || !txt) return;
   const sayIt = () => say(txt, { mood: null, ms: 6000, stay: collapsed });
-  // Развернули ради панели (alOpen): lpClose следом свернёт виджет, а свёртка прячет облачко (fold.js foldAnimated) — итог
-  // говорится после неё, над свёрнутой карточкой.
+  // Если виджет временно развернули до открытия ⏰, lpClose свернёт его обратно. Итог прозвучит после свёртки.
   if (lpFoldBack && !collapsed) setTimeout(() => { if (!al) sayIt(); }, 1150);
   else sayIt();
 }
 
 // Щелчки в панели: вкладки, «Убрать все» и «↩ Вернуть», значок и кнопки ряда, раскрыть или свернуть ряд (leftpanel.js ловит ✕ и «руками»).
 $("#modePanel").addEventListener("click", (e) => {
-  if (!al || !lp?.steps[0]?.alarm || lp.folded) return;
+  if (!al || !lp?.steps[0]?.alarm) return;
   const tab = e.target.closest("[data-altab]");
   if (tab) {
     const to = tab.dataset.altab === "y" ? "y" : "t";
