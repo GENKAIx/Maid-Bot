@@ -2075,8 +2075,10 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-mini-check { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px;
   border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 5px; fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 1.6;
   stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.wv-mini-current:last-child > .wv-mini-check, .wv-mini-plans > .nearest:only-child > .wv-mini-check { right: 11px; }
 :is(.wv-mini-current, .wv-mini-plans > .nearest):hover > .wv-mini-check { display: block; }
 .wv-mini-plans > .nearest:hover .wv-mini-title { margin-right: 22px; }
+.wv-mini-plans > .nearest:only-child:hover .wv-mini-title { margin-right: 27px; }
 .wv-mini-plans > .nearest:hover:not(:only-child) .wv-mini-when { flex-wrap: nowrap; column-gap: 3px; white-space: nowrap; }
 .wv-pc { position: absolute; z-index: 2; right: 342px; bottom: 8px; width: 270px; padding: 10px 8px; border-radius: 22px; background: rgba(29, 24, 48, var(--wop, .92)); border: 1px solid rgba(255, 255, 255, .09);
   backdrop-filter: blur(14px); box-shadow: 0 14px 22px -14px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .2); opacity: 0; transform: translateX(30px); visibility: hidden;

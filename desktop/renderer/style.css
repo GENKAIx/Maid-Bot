@@ -179,6 +179,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
   position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
   width: 30px; height: 32px; padding: 0; background: none; border: 0; opacity: 0; pointer-events: none;
 }
+/* Одиночное дело — на оси кольца в 21 px от правого края. У плашки 1 px занимает рамка. */
+.mini-current-slot:has(+ .mini-extra:empty) > .mini-check { right: 6px; }
+.mini-chip.near:only-child > .mini-check { right: 5px; }
 .mini-check svg {
   width: 18px; height: 18px; border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 5px;
   fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
@@ -187,6 +190,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-check:is(:hover, :focus-visible) svg { border-color: var(--accent-2); background: var(--accent-2); stroke: var(--ink); }
 .mini-check:disabled { cursor: progress; }
 .mini-chip.near:is(:hover, :has(:focus-visible)) .mini-chip-title { margin-right: 22px; }
+.mini-chip.near:only-child:is(:hover, :has(:focus-visible)) .mini-chip-title { margin-right: 27px; }
 .mini-chip.near:is(:hover, :has(:focus-visible)):not(:only-child) .mini-chip-meta { flex-wrap: nowrap; column-gap: 3px; white-space: nowrap; }
 .mini-text:has(#miniUndo:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .mini-text:has(#miniUndo:not([hidden])) .mini-tasks { grid-column: 1 / -1; }
