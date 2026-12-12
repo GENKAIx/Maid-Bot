@@ -33,7 +33,8 @@ const kinds = [...read("../server/src/notices.ts").match(/export const NOTICE_KI
 const said = [], opened = [], asked = [];
 const store = {};
 const el = () => ({ html: "", insertAdjacentHTML(_, h) { this.html = h; }, set innerHTML(v) { this.html = v; }, querySelectorAll: () => [] });
-const nodes = { "#bubbleText": el(), "#bubbleCards": el() };
+const bubble = { dataset: {}, classList: { contains: () => false } };
+const nodes = { "#bubble": bubble, "#bubbleText": el(), "#bubbleCards": el() };
 const ctx = vm.createContext({
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   $: (s) => nodes[s] ?? null, // #inbox нет — drawInbox выходит сразу, рисование проверяется в браузере
@@ -42,7 +43,7 @@ const ctx = vm.createContext({
     tasks: [{ id: 7, title: "Сдать отчёт", due_date: "2026-11-12" }, { id: 5, title: "Оплатить интернет", due_date: "2026-11-16" },
       { id: 9, title: "На потом", due_date: "2026-11-20" }, { id: 3, title: "Без срока", due_date: null }],
   },
-  say: (text, o) => said.push({ text, o }),
+  say: (text, o) => { bubble.dataset.notice = String(o.notice ?? ""); said.push({ text, o }); },
   startButtons: (x) => x.buttons ?? [],
   askTail: (t) => asked.push(t.id),
   maid: { openSection: (p) => opened.push(p), installUpdate: () => opened.push("install") },
@@ -79,6 +80,10 @@ t.inboxAdd({ id: 2, text: "🎮 Уже 2 ч в играх", emotion: "angry", bu
 t.openGroup("warn");
 check(said.at(-1).text === "🎮 Уже 2 ч в играх" && said.at(-1).o.notice === 2, "единственное оповещение раздела не открылось сразу");
 
+check(!t.groupItems("warn").length && !JSON.parse(store["maid.inbox"]).some((x) => x.id === 2),
+  "игровое письмо после открытия через ⚠ осталось в ящике");
+t.inboxAdd({ id: 6, text: "Наблюдение", emotion: "neutral", buttons: [], kind: "note" });
+
 // Письма: последнее, «ещё N не прочитано», кнопка в «Историю».
 t.inboxAdd({ id: 3, text: "☀️ Доброе утро", emotion: "happy", buttons: [], kind: "morning" });
 t.openGroup("mail");
@@ -97,6 +102,8 @@ check(t.groupItems("mail").length === 0 && t.groupItems("warn").length === 1 && 
 // У других разделов такой кнопки нет.
 t.openGroup("warn");
 check(!said.at(-1).o.buttons.some((b) => /Прочитать все/.test(b.text)), "кнопка «Прочитать все письма» есть не только у писем");
+
+check(t.groupItems("warn")[0]?.notice.id === 6, "простое открытие наблюдения погасило его как игру");
 
 // Прочитанное письмо уходит из раздела, хвосты остаются.
 t.inboxRead(1);

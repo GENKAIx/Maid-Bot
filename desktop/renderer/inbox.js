@@ -8,7 +8,7 @@
 // Значка нет, пока в разделе пусто; больше одного — число на значке. Щелчок: одно оповещение — горничная говорит его с
 // кнопками; несколько — список в облачке, щелчок по строке открывает её. У писем иначе: сразу последнее письмо, «ещё N не
 // прочитано» и кнопка «Прочитать все письма» — она открывает «Историю» в полной версии и гасит значок.
-// Прочитано — нажата кнопка, ✕ или курсор задержался на облачке без кнопок. Раздел письму ставит сервер (notices.kind).
+// Игровое предупреждение прочитано и при ручном открытии из ⚠. Общие правила — кнопка, ✕ или наведение на облачко без кнопок.
 // Письма хранятся здесь же (localStorage) и переживают перезапуск; хвосты берутся из данных дня. Грузится до widget.js.
 // Напоминания (24.11.2026): у каждого свой день (вопрос про привычку — день из кнопки, остальное — когда пришло). В списке —
 // вкладки [Вчера N] [Сегодня N] на месте заголовка (один день — одна вкладка); старше вчерашнего гаснет само. Внизу слева
@@ -284,6 +284,13 @@ function openNotice(n, extra = []) {
   if (n.buttons?.some((b) => /^hgroup:/.test(b.data ?? "")) && hgSay(n, n.emotion, extra)) return;
   const own = startButtons(n);
   say(ibShown(n), { buttons: [...own, ...extra], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
+  // Через ⚠ человек сам открыл предупреждение. Автоматический показ идёт отдельно через sayNotice.
+  if (n.kind === "game") {
+    const b = $("#bubble");
+    if (b.classList.contains("hidden") || b.dataset.notice !== String(n.id)) return; // сон или экскурсия
+    ibList = null; // таймер ✕ соседней строки больше не должен перерисовывать список
+    inboxRead(n.id);
+  }
 }
 /** Первая строка письма без разметки — для списка. */
 function ibLine(text) {
@@ -389,7 +396,16 @@ function ibReadAll() {
   saveInbox();
   saveHidden();
   drawInbox();
-  const back = () => { inbox = inboxWas; ibHidden = hiddenWas; saveInbox(); saveHidden(); drawInbox(); openGroup(g.id); };
+  const back = () => {
+    inbox = inboxWas;
+    ibHidden = hiddenWas;
+    saveInbox();
+    saveHidden();
+    drawInbox();
+    // В списке могла остаться одна игра. «Вернуть» восстанавливает строку, открывать её должен сам человек.
+    if (gone.length === 1 && gone[0].notice?.kind === "game") return openList(g, groupItems(g.id));
+    openGroup(g.id);
+  };
   const rest = groupItems(g.id);
   if (!rest.length) return say(`Прочитано: ${gone.length}.`, { ms: IB_UNDO_MS, buttons: [{ text: "↩ Вернуть", run: back }] });
   openList(g, rest);

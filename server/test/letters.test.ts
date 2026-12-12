@@ -152,6 +152,7 @@ test("игры раз в неделю: предупреждение не чащ�
   const play = (day: string, sec: number) => recordActivity(store, u, { day, source: "pc", active_sec: sec, afk_sec: 0, apps: [], games: [{ name: "Dota", sec }] }, send as never);
   await play("2030-05-10", 3 * 3600);
   assert.equal(sent.length, 1);
+  assert.equal((await store.noticesAfter(u.id, 0))[0]?.kind, "game", "виджет распознаёт предупреждение об игре по виду письма");
   await play("2030-05-11", 3 * 3600);
   assert.equal(sent.length, 1, "на другой день той же недели — нет");
   await store.close();
