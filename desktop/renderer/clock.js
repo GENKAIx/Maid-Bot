@@ -435,7 +435,7 @@ function drawPlanList(box) {
     return `<li class="pl-card pl-task${x ? ` done leaving${x.fly ? " fly" : ""}` : ""}${clockFresh.has(`t${t.id}`) ? " fresh" : ""}${clockDay < data.day ? " late" : ""}" data-task="${t.id}">
       <span class="pl-text" title="Двойной щелчок — переименовать">${esc(t.title)}</span>${tools}</li>`;
   };
-  const card = (e) => {
+  const card = (e, beforeLoose = false) => {
     const st = e._st ?? "";
     const start = minutesOf(e.time);
     let end = minutesOf(e.end_time);
@@ -445,17 +445,18 @@ function drawPlanList(box) {
     const tools = st === "gone" ? "" : `${st ? "" : `<button type="button" class="pl-x" data-act="cancelled" title="Убрать из планов">×</button>`}
       <button type="button" class="pl-check${st === "done" ? " on" : st === "cancelled" ? " on off" : ""}" data-act="${st ? "active" : "done"}" title="${st ? "Отменить — вернуть в планы" : "Состоялось"}">${st === "done" ? "<i>✓</i><b>×</b>" : st === "cancelled" ? "<i>×</i><b>↺</b>" : ""}</button>`;
     const selected = !st && e.id === miniPlanId ? ' aria-current="true"' : "";
-    return `<li class="pl-card${st ? ` ${st}` : ""}${e._out ? " out" : ""}${e._mv ? " mv" : ""}${past ? " past" : ""}${now ? " now" : ""}${clockEdits.has(e.id) ? " edit" : clockFresh.has(e.id) ? " fresh" : ""}${leaving(e.id)}" data-id="${e.id}"${selected} data-c="${(clockEdits.get(e.id) ?? e).time ? colorOf(e) : UNTIMED_COLOR}">
+    return `<li class="pl-card${st ? ` ${st}` : ""}${e._out ? " out" : ""}${e._mv ? " mv" : ""}${past ? " past" : ""}${now ? " now" : ""}${clockEdits.has(e.id) ? " edit" : clockFresh.has(e.id) ? " fresh" : ""}${leaving(e.id)}${beforeLoose ? " pl-before-loose" : ""}" data-id="${e.id}"${selected} data-c="${(clockEdits.get(e.id) ?? e).time ? colorOf(e) : UNTIMED_COLOR}">
       <span class="pl-text" title="Двойной щелчок — переименовать">${planLabel(clockEdits.get(e.id) ?? e)}</span>${tools}</li>`;
   };
-  // Сначала планы со временем по порядку, потом отдельно — без времени и задачи; внизу одна кнопка «+» (добавить план).
+  // Сначала планы по часам, затем задачи и планы без часа. Между группами только отступ.
   // Под свёрнутой карточкой (перелёт) — как раньше, только карточки.
   const fullList = () => {
     const timed = list.filter((e) => (clockEdits.get(e.id) ?? e).time), untimed = list.filter((e) => !timed.includes(e));
-    const rest = [...tasks.map(taskCard), ...untimed.map(card)];
-    return `<ul class="pl-list">${shownPins.map(pinCard).join("")}${timed.map(card).join("")}`
+    const rest = [...tasks.map(taskCard), ...untimed.map((e) => card(e))];
+    const boundary = rest.length ? timed.length - 1 : -1;
+    return `<ul class="pl-list">${shownPins.map(pinCard).join("")}${timed.map((e, i) => card(e, i === boundary)).join("")}`
       + (!timed.length && !rest.length && !shownPins.length ? `<li class="pl-empty">Свободный день.</li>` : "")
-      + (rest.length ? `<li class="pl-sect">Без времени</li>${rest.join("")}` : "")
+      + rest.join("")
       + (past ? "" : `<li class="pl-add-row"><button type="button" class="pl-add" data-add title="Добавить план" aria-label="Добавить план"></button></li>`) + "</ul>";
   };
   box.innerHTML = `
@@ -467,7 +468,7 @@ function drawPlanList(box) {
     </div>
     ${hold ? `<ul class="pl-list">${'<li class="pl-card pl-hold"></li>'.repeat(hold)}</ul>`
     : !(collapsed && foldFly) && (!past || list.length || tasks.length || pins.length) ? fullList()
-    : shown.length || shownPins.length || tasks.length || pad ? `<ul class="pl-list">${shownPins.map(pinCard).join("")}${tasks.map(taskCard).join("")}${shown.map(card).join("")}${'<li class="pl-card pl-hold"></li>'.repeat(pad)}</ul>` : `<p class="pl-empty">Свободный день.</p>`}`;
+    : shown.length || shownPins.length || tasks.length || pad ? `<ul class="pl-list">${shownPins.map(pinCard).join("")}${tasks.map(taskCard).join("")}${shown.map((e) => card(e)).join("")}${'<li class="pl-card pl-hold"></li>'.repeat(pad)}</ul>` : `<p class="pl-empty">Свободный день.</p>`}`;
   // Цвет полоски карточки — через CSSOM: строгая политика окна не пускает атрибуты style в разметке.
   for (const li of box.querySelectorAll(".pl-card[data-c]")) li.style.setProperty("--c", li.dataset.c);
   // Заливка продолжает идти с того же места, хотя список перерисован.
@@ -2050,7 +2051,7 @@ async function retimePlan(e, start, end, r) {
   }
 }
 
-// Убрать время: план становится задачей без времени на тот же день (раздел «Без времени»), не уходит в корзину.
+// Убрать время: план становится задачей без времени на тот же день и остаётся внизу списка, в корзину не уходит.
 const turnedTask = new Set(); // id планов, ставших задачами здесь, — их уход из планов не показывать как удаление
 async function clearPlanTime(e) {
   try {

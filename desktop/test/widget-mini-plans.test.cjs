@@ -97,6 +97,43 @@ test("под свёрнутой карточкой при просмотре п�
   assert.match(css, /\.mini-manual \.pl-card\[aria-current="true"\] \{ background: linear-gradient\(/);
 });
 
+test("список дня в обеих панелях отделяет дела без часа только от последнего плана со временем", () => {
+  const box = { style: {}, parentElement: { clientHeight: 760 }, querySelectorAll: () => [] };
+  const ctx = {
+    data: { day: "2026-12-13" }, clockDay: "2026-12-13", $: () => null,
+    clockGone: [], clockFresh: new Set(), planDone: new Map(), taskDone: new Map(), clockEdits: new Map(),
+    foldFly: null, miniPlanId: null, NO_END_MIN: 30, UNTIMED_COLOR: "", datesOf: () => [], layout: () => [],
+    minutesOf: (s) => s ? Number(s.slice(0, 2)) * 60 : null, planLabel: (e) => e.title, esc: String,
+    headHtml: () => "", dayStrip: () => "", colorOf: () => "", leaving: () => "", planWord: () => "", taskWord: () => "",
+  };
+  vm.runInNewContext(fn(clock, "drawPlanList"), ctx);
+  const a = { id: 1, title: "Утро", time: "09:00" }, b = { id: 2, title: "Вечер", time: "19:00" };
+  const c = { id: 3, title: "Заказ", time: null }, task = { id: 4, title: "Страховка" };
+  function render(plans, tasks) {
+    ctx.plansOf = () => plans;
+    ctx.tasksOn = () => tasks;
+    ctx.drawPlanList(box);
+    assert.doesNotMatch(box.innerHTML, /Без времени|pl-sect/);
+    assert.match(box.innerHTML, /pl-add-row/);
+    // Плюс после id обозначает добавочный отступ под этой карточкой.
+    return [...box.innerHTML.matchAll(/<li class="(pl-card[^"]*)" data-(?:id|task)="(\d+)"/g)]
+      .map(([, cls, id]) => id + (cls.includes("pl-before-loose") ? "+" : ""));
+  }
+  for (const collapsed of [true, false]) {
+    ctx.collapsed = collapsed;
+    assert.deepEqual(render([b, c, a], [task]), ["1", "2+", "4", "3"]);
+    assert.deepEqual(render([a], [task]), ["1+", "4"]);
+    assert.deepEqual(render([a, c], []), ["1+", "3"]);
+    assert.deepEqual(render([b, a], []), ["1", "2"]);
+    assert.deepEqual(render([c], [task]), ["4", "3"]);
+    assert.deepEqual(render([], []), []);
+  }
+  const css = read("style.css");
+  const gap = css.match(/\n\.pl-list \{[^}]*\bgap: (\d+)px/)?.[1];
+  const extra = css.match(/\n\.pl-before-loose \{[^}]*margin-bottom: (\d+)px/)?.[1];
+  assert.equal(Number(gap) + Number(extra), 12);
+});
+
 test("старая плашка и отключённые планы не открывают ящик", () => {
   for (const patch of [{ status: "done" }, { id: 8 }, { time: null }, { date_iso: "2026-12-14" }]) {
     const { ctx, classes } = setup();

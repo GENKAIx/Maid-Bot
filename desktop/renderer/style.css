@@ -1311,6 +1311,8 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; list-style: none; margin: 0; padding: 0 2px 2px; display: grid; gap: 7px; align-content: start; }
 .pl-card { position: relative; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 8px 6px 14px; border-radius: 11px;
   background: rgba(255, 255, 255, .055); font-size: 13px; overflow: hidden; transition: opacity .25s, background .2s; }
+/* На границе планов по часам и дел без времени 12 px вместе с зазором сетки в 7 px. */
+.pl-before-loose { margin-bottom: 5px; }
 .pl-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--accent)); }
 .pl-card:hover { background: rgba(255, 255, 255, .085); }
 .pl-text { flex: 1; min-width: 0; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
@@ -1344,6 +1346,9 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-card.fly { animation: plFly .38s cubic-bezier(.5, 0, .9, .4) forwards; transition: height .22s ease, min-height .22s ease, padding .22s ease, margin .22s ease; }
 .pl-card.fly.shut { height: 0 !important; min-height: 0; padding-top: 0; padding-bottom: 0; }
 .pl-card.pull { margin-top: -7px; transition: margin-top .22s ease; }
+/* Если уходит единственная карточка в одной из групп, вместе с ней плавно убираем добавочные 5 px. */
+.pl-before-loose.shut:first-child, .pl-date + .pl-before-loose.shut { margin-bottom: 0; }
+.pl-before-loose:has(+ .shut:last-child, + .shut + .pl-add-row) { margin-bottom: 0; transition: margin-bottom .22s ease; }
 @keyframes plFill { to { transform: scaleX(1); } }
 @keyframes plFly { to { transform: translateX(115%); opacity: 0; } }
 .pl-check i, .pl-check b { font-style: normal; font-weight: 400; }
@@ -1364,6 +1369,8 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-x:hover { color: #ff8f8f; background: rgba(255, 120, 120, .12); }
 .pl-empty { margin: 10px 6px; color: var(--muted); font-size: 12.5px; }
 .pl-add-row { list-style: none; margin-top: 2px; }
+/* Когда уходит последняя карточка, «+» тоже подтягивается на шаг сетки (2 − 7). */
+.pl-add-row.pull { margin-top: -5px; transition: margin-top .22s ease; }
 .pl-add { width: 100%; padding: 8px; border-radius: 11px; border: 1px dashed rgba(255, 255, 255, .22); background: none; color: var(--muted);
   position: relative; display: block; height: 34px; padding: 0; cursor: pointer; }
 /* «+» рисуется двумя полосками — знак шрифта стоит не точно по центру кнопки. */
@@ -1371,7 +1378,6 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
   transform: translate(-50%, -50%); }
 .pl-add::after { transform: translate(-50%, -50%) rotate(90deg); }
 .pl-add:hover { color: var(--text, #fff); border-color: var(--accent); background: rgba(183, 156, 255, .08); }
-.pl-sect { margin: 6px 4px 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .pl-newplan { display: flex; gap: 6px; }
 .pl-newplan .np-title { flex: 1; min-width: 0; }
 .pl-newplan .np-time { flex: none; width: 82px; }
