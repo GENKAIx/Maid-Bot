@@ -141,7 +141,7 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
       assert.deepEqual(s.lp.al, { rows: [{ t: "Отнести обувь в ремонт", when: "срок позавчера" }, { t: "Продлить полис", when: "срок вчера" }], focus: 0 });
       const out = html(s);
       assert.match(out, /<div class="wd-al-tabs"><span class="on">Вчера <i>2<\/i><\/span><span>Сегодня <i class="z">0<\/i><\/span><\/div>/);
-      assert.match(out, /<div class="wd-al-row on"><div class="wd-al-top" data-k="al:0"><span class="wd-al-ki" data-k="al:0:ki"><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-wh">срок позавчера<\/span><\/div><div class="wd-al-btns">/, "первый ряд раскрыт сразу");
+      assert.match(out, /<div class="wd-al-row on"><div class="wd-al-top" data-k="al:0"><span class="wd-al-nm"><span class="wd-al-wh">срок позавчера · <\/span>Отнести обувь в ремонт<\/span><span class="wd-al-ki" data-k="al:0:ki"><\/span><\/div><div class="wd-al-btns">/, "первый ряд раскрыт сразу");
       assert.equal(out.split("wd-al-btns").length - 1, 1, "раскрыт только один ряд");
       // Решения 83 и 97: при двух неразобранных рядах внизу справа тихая «Прочитать все» — под рядами, как в программе.
       assert.match(out, /<\/div><\/div><div class="wd-al-foot"><span class="wd-al-all">Прочитать все<\/span><\/div>/);
@@ -158,8 +158,8 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   for (const solo of [false, true]) {
     const out = html(end, solo);
     assert.match(out, /Вчера <i>1<\/i>/);
-    assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-rs">сделано<\/span><span class="wd-al-un">↩<\/span>/);
-    assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера<\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
+    assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-rs">сделано<\/span><span class="wd-al-un">↩<\/span><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span>/);
+    assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера · <\/span>Продлить полис<\/span><span class="wd-al-ki" data-k="al:1:ki"><\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
     // Остался один неразобранный ряд — «Прочитать все» нет (alSweepOn в программе: два и больше).
     assert.ok(!out.includes("wd-al-foot") && !out.includes("Прочитать все"));
     // Панель дел — ручная: полоски возврата и кнопки «на весь экран» у неё нет.
@@ -187,9 +187,13 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   same(".al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }",
     ".wd .wd-al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }");
   // Кнопки раскрытого ряда встают перерисовкой, без анимации (решение 82: ряд раскрывается и сам).
-  same(".al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }", ".wd .wd-al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }");
-  same(".al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }",
-    ".wd .wd-al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }");
+  same(".al-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }",
+    ".wd .wd-al-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }");
+  same(".al-lb.al-del { margin-left: 3px;", ".wd .wd-al-lb.del { margin-left: 3px;");
+  same(".al-top { display: flex; align-items: center; gap: 8px; min-height: 20px; }",
+    ".wd .wd-al-top { display: flex; align-items: center; gap: 8px; min-height: 20px; }");
+  same(".al-row { display: grid; gap: 6px; padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, .07); }",
+    ".wd .wd-al-row { display: grid; gap: 6px; padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, .07); }");
   same(".al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }",
     ".wd .wd-al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }");
   same(".al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }",

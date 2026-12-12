@@ -3,9 +3,9 @@
 // с вкладками «Вчера N · Сегодня N»
 // (первая — «Вчера», если там есть неразобранное). Внутри — то же, что было под ⏰: пришедшие напоминания (вопросы привычек,
 // напоминания планов) и просроченные задачи (хвосты). Задачи со сроком сегодня сюда не кладутся (решение владельца: «как сейчас»).
-// Ряд: значок вида (круг — привычка, квадрат — задача, круг с фиолетовой рамкой — план, кольцо — привычка ×N), название
-// (переносится), время или срок. Щелчок по значку — сделано (прошлый план — «состоялся», будущий — «понятно», кольцо — +1), и на
-// нераскрытом ряду. Щелчок по ряду раскрывает под ним [Перенести] [Пропустить] … [✕]: «Пропустить» везде (задаче — failed,
+// Ряд (решение 98) — время или срок перед названием, справа значок вида (круг — привычка, квадрат — задача, круг с фиолетовой
+// рамкой — план, кольцо — привычка ×N). Щелчок по значку — сделано (прошлый план — «состоялся», будущий — «понятно», кольцо — +1),
+// и на нераскрытом ряду. Щелчок по ряду раскрывает под ним справа [Перенести] [Пропустить] [✕]. «Пропустить» везде (задаче — failed,
 // плану — только здесь: у плана нет статуса «пропущен», решение 44), ✕ «Удалить» — у задач (deleted) и планов (cancelled).
 // Раскрытие ведёт разбор сверху вниз (решение 82): панель и вкладка открываются с раскрытым первым неразобранным рядом; ряд
 // разобрали (здесь или с телефона) — раскрыт следующий неразобранный ниже, нет ниже — первый сверху (alFocusFrom, alFocusHeal,
@@ -406,11 +406,12 @@ function alRowHtml(r) {
   const clone = r.res?.s === "moved" ? al.rows.find((x) => x.clone === r.key) : null;
   const canUndo = s && !r.res.ext && !(clone && clone.res);
   const undoTip = s === "deleted" ? "Вернуть" : s === "moved" ? "Отменить перенос" : "Снять отметку";
+  const when = r.k === "n" ? `${r.count} из ${r.need}` : r.when;
+  const prefix = !s && when ? `<span class="al-wh">${esc(when)} · </span>` : "";
   const right = s
     ? `<span class="al-rs${s === "done" || (r.res.ext && s !== "moved" && s !== "deleted" && s !== "skipped" && s !== "failed") ? " al-d" : ""}">${esc(alResText(r))}</span>`
       + (canUndo ? `<button type="button" class="al-un" data-al="undo" title="${undoTip}" aria-label="${undoTip}: ${title}">↩</button>` : "")
-    : `<span class="al-wh">${esc(r.k === "n" ? `${r.count} из ${r.need}` : r.when ?? "")}</span>`
-      + (r.k === "n" && r.undo ? `<button type="button" class="al-un" data-al="undo" title="Снять последнюю отметку" aria-label="Снять последнюю отметку: ${title}">↩</button>` : "");
+    : r.k === "n" && r.undo ? `<button type="button" class="al-un" data-al="undo" title="Снять последнюю отметку" aria-label="Снять последнюю отметку: ${title}">↩</button>` : "";
   let btns = "";
   if (on && al.pick === r.key) btns = `<div class="al-btns"><span class="al-pick">День выбирается в облачке →</span></div>`;
   else if (on) {
@@ -425,7 +426,7 @@ function alRowHtml(r) {
     if (inner) btns = `<div class="al-btns">${inner}</div>`;
   }
   const err = r.err ? `<div class="al-err" role="alert">Не получилось</div>` : "";
-  return `<div class="al-row${on ? " on" : ""}${s ? " res" : ""}${r.busy ? " busy" : ""}" data-alrow="${esc(r.key)}"><div class="al-top">${ki}<span class="al-nm">${title}</span>${right}</div>${btns}${err}</div>`;
+  return `<div class="al-row${on ? " on" : ""}${s ? " res" : ""}${r.busy ? " busy" : ""}" data-alrow="${esc(r.key)}"><div class="al-top"><span class="al-nm">${prefix}${title}</span>${right}${ki}</div>${btns}${err}</div>`;
 }
 function alRedraw() {
   if (lp?.steps[0]?.alarm) lpDraw(0);
