@@ -75,14 +75,15 @@ test("вариант В: плюс на линии открывает други�
   assert.deepEqual([...seen], ["1/false", "1/true", "2/true", "3/true"]);
 });
 
-test("цвет ближайшего плана меняется вместе с ним, часы остальных справа от названия", () => {
+test("цвет ближайшего плана меняется вместе с ним, время каждого плана справа", () => {
   const state = baseState();
   for (const p of [...state.plans]) {
     const out = html(state);
     const rows = out.match(/<div class="wv-row[^>]*>.*?<\/div>/g) ?? [];
     assert.equal(rows.length, state.plans.length);
     assert.ok(rows[0].includes(`style="--c:${p.color}"`));
-    assert.ok(rows[0].indexOf(p.time) < rows[0].indexOf(`>${p.title}</span>`));
+    assert.ok(rows[0].includes(`>${p.title}</span><em`));
+    assert.ok(rows[0].endsWith(`</em></span><b>${p.time}</b></div>`));
     rows.slice(1).forEach((row, i) => {
       assert.doesNotMatch(row, /--c:|wv-hero/);
       assert.ok(row.includes(`>${state.plans[i + 1].title}</span><b>${state.plans[i + 1].time}</b>`));
@@ -91,6 +92,18 @@ test("цвет ближайшего плана меняется вместе с 
   }
   assert.doesNotMatch(html(state), /wv-next/);
   assert.match(html(finalState("habits2")), /wv-course[^>]*title="Пройдено дней курса · 0 из 30".*?0\/30/);
+});
+
+test("полное название ближайшего плана переносится, отсчёт остаётся под ним", () => {
+  const state = baseState();
+  const title = "Сделать анимацию с Риной для " + "оченьдлинногопроекта".repeat(3);
+  state.plans[0].title = title;
+  assert.ok(html(state).includes(`>${title}</span><em>через 50 мин</em></span><b>11:30</b>`));
+  const site = read("../styles.css");
+  assert.match(site, /\.wv-row \{[^}]*grid-template-columns: 20px minmax\(0, 1fr\) max-content;/);
+  assert.doesNotMatch(site, /\.wv-row\.wv-hero \{[^}]*grid-template-columns/);
+  assert.match(site, /\.wv-hero > span > span \{[^}]*white-space: normal; overflow-wrap: anywhere;/);
+  assert.doesNotMatch(site, /\.wv-hero > span(?: > span)? \{[^}]*(?:ellipsis|line-clamp|overflow: hidden)/);
 });
 
 test("каждый сценарий проигрывается до конца и рисуется на каждом шаге — в широком и узком виде", () => {
@@ -533,8 +546,8 @@ test("копия — как программа: подсказка строки 
   const out = html(baseState());
   assert.match(out, /Скажи горничной…/);
   assert.ok(!out.includes("Скажите Рине"));
-  // Ближайший план: час, название и «через 50 мин» под названием — та же разметка, что в «Настройки → Виджет».
-  assert.match(out, /class="wv-row wv-hero"[^>]*><i><\/i><b>11:30<\/b><span><span[^>]*>Врач<\/span><em>через 50 мин<\/em><\/span>/);
+  // Ближайший план: отсчёт под названием, время справа — та же разметка, что в «Настройки → Виджет».
+  assert.match(out, /class="wv-row wv-hero"[^>]*><i><\/i><span><span[^>]*>Врач<\/span><em>через 50 мин<\/em><\/span><b>11:30<\/b>/);
   // Карточка записи: значок вида, название вида, название записи и подробность второй строкой (bubble.js, bubbleCard).
   const card = html(finalState("words0"));
   assert.match(card, /<span class="wd-card-icon">📅<\/span><div class="wd-card-body"><b>План<\/b> Врач<em>завтра в 15:00<\/em><\/div>/);

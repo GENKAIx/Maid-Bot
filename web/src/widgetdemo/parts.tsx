@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { toMin } from "../timechart";
 import type { Plan } from "./engine";
 
-/** Вариант В. Только у ближайшего плана время перед названием и залитая точка цвета плана. */
+/** У всех планов время справа. У ближайшего полное название, отсчёт под ним и залитая точка цвета плана. */
 export function PlanRows({ plans, sub, now, hover }: { plans: Plan[]; sub: string; now?: boolean; hover?: string | null }) {
   if (!plans.length) return null;
   return <div className="wv-next"><div className="wv-rows">
@@ -16,8 +16,8 @@ export function PlanRows({ plans, sub, now, hover }: { plans: Plan[]; sub: strin
       return (
         <div key={`${p.title}|${p.time}`} className={cls} data-k={k} style={current ? { "--c": p.color } as CSSProperties : undefined}>
           <i />
-          {current ? <><b>{p.time}</b><span>{title}<em className={now ? "now" : /\sч/.test(sub) ? "far" : undefined}>{sub}</em></span></>
-            : <>{title}{p.time && <b>{p.time}</b>}</>}
+          {current ? <span>{title}<em className={now ? "now" : /\sч/.test(sub) ? "far" : undefined}>{sub}</em></span> : title}
+          {p.time && <b>{p.time}</b>}
         </div>
       );
     })}

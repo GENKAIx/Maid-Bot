@@ -59,7 +59,7 @@ test("порядок строк, другие дни одной плашкой, 
   assert.equal((html.match(/class="nx-dot nx-ring"/g) ?? []).length, 5);
   assert.doesNotMatch(html, /nx-day|<button|прошёл|nx-in|hero-bar/);
   assert.match(html, /nx-missed"[^>]+><i class="nx-dot nx-ring"><\/i><span class="nx-title">Звонок<\/span><b class="nx-t">19:00<\/b>/);
-  assert.match(html, /hero-dot"[^>]+><\/i><b class="hero-tm">21:00<\/b><span class="hero-tx"><span class="hero-txt">Звонок<\/span><span class="hero-when">через 12 мин/);
+  assert.match(html, /hero-dot"[^>]+><\/i><span class="hero-tx"><span class="hero-txt">Звонок<\/span><span class="hero-when">через 12 мин<\/span><\/span><b class="hero-tm">21:00<\/b>/);
   assert.match(html, /nx-title">Звонок<\/span><b class="nx-t">21:30<\/b>/);
   assert.match(html, /data-day="2026-12-14" data-id="5">[^]*?<b class="nx-t nx-date">Завтра 09:30<\/b>/);
   assert.equal(dot(html), ctx.color(events[1]));
@@ -104,20 +104,30 @@ test("план за полночь обозначен и в компактном
   const later = [plan(8, "00:20", tomorrow)];
   const far = ctx.at("20:00", [], later);
   assert.match(far, /nx-lead.*nx-label">Звонок.*nx-in">через 4 ч.*nx-t nx-date">Завтра 00:20/);
+  assert.match(css, /\.nx-lead \.nx-title \{[^}]*white-space: normal;/);
+  assert.match(css, /\.nx-label \{[^}]*overflow-wrap: anywhere;/);
   const close = ctx.at("22:20", [], later);
-  assert.match(close, /nx-hero far.*hero-tm">00:20.*hero-when">Завтра · через 2 ч/);
+  assert.match(close, /nx-hero far.*hero-when">Завтра · через 2 ч.*hero-tm">00:20/);
   assert.equal(dot(close), dot(far));
   assert.match(css, /\.nx-hero\.far \.hero-when \{ color: var\(--muted\)/);
 });
 
-test("ближайший план в виджете и превью оставляет крупный час слева", () => {
+test("ближайший план в виджете и превью сохраняет полное название и крупный час справа", () => {
+  const title = "Сделать анимацию с Риной и подготовить материалы к завтрашней встрече";
+  const html = feed().at("20:48", [{ ...plan(1, "21:00"), title }]);
+  assert.ok(html.includes('class="hero-txt">' + title + '</span>'));
+  assert.match(css, /\.nx-row \{[^}]*grid-template-columns: 20px minmax\(0, 1fr\) max-content;/);
+  assert.doesNotMatch(css, /\.nx-hero \{[^}]*grid-template-columns/);
   assert.match(css, /\.nx-hero \{[^}]*--dot-y: 15px; --dot-r: 5px;/);
   assert.match(css, /\.hero-dot \{ width: 10px; height: 10px;/);
   assert.match(css, /\.hero-tm \{ font-size: 18px;/);
   assert.match(css, /\.hero-txt \{[^}]*font-size: 15px;/);
+  assert.match(css, /\.hero-txt \{[^}]*overflow-wrap: anywhere;/);
+  assert.doesNotMatch(css, /\.hero-txt \{[^}]*(?:ellipsis|nowrap|line-clamp)/);
   assert.match(css, /\.nx-row \+ \.nx-row::before \{ top: 0; bottom: calc\(100% - var\(--dot-y\) \+ var\(--dot-r\)\)/);
   const site = read("../../web/src/screens/Widget.tsx");
   const siteCss = read("../../web/src/styles.css");
   assert.match(site, /<PlanRows plans=\{EX_PLANS\} sub="через 50 мин"/);
-  assert.match(siteCss, /\.wv-row\.wv-hero \{[^}]*grid-template-columns: 20px 54px minmax\(0, 1fr\);/);
+  assert.match(siteCss, /\.wv-row \{[^}]*grid-template-columns: 20px minmax\(0, 1fr\) max-content;/);
+  assert.doesNotMatch(siteCss, /\.wv-row\.wv-hero \{[^}]*grid-template-columns/);
 });

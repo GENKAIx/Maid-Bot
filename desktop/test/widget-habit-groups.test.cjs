@@ -24,7 +24,7 @@ const read_ = read; // ниже имя read заняты списками про
 const src = { hg: read("renderer/habitgroup.js"), ask: read("renderer/groupask.js"), panel: read("renderer/panel.js"), inbox: read("renderer/inbox.js"),
   notices: read("renderer/notices.js"), alarm: read("renderer/alarmside.js"), side: read("renderer/habitside.js"), nap: read("renderer/nap.js"),
   bubble: read("renderer/bubble.js"), view: read("renderer/bubbleview.js"), mark: read("renderer/habitmark.js"), css: read("renderer/style.css"), main: read("src/main.js"),
-  html: read("renderer/widget.html"), fx: read("renderer/rowfx.js"), leave: read("renderer/rowleave.js") };
+  html: read("renderer/widget.html"), fx: read("renderer/rowfx.js") };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const DAY = "2026-12-09", Y = "2026-12-08";
@@ -142,10 +142,10 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   check(f.hgLaterWhen(G({ due: false, next: "2026-12-11" }), DAY, W, M) === "Пт, 11 дек" && f.hgLaterWhen(G({ due: false, next: "2026-12-25" }), DAY, W, M) === "Пт, 25 дек" && f.hgLaterWhen(G({ due: false }), DAY, W, M) === "", "день недели / число / пусто");
   // счёт — поштучный, как был
   check(/`Привычки\$\{daily\.length \? ` · \$\{daily\.filter\(\(h\) => h\.status\)\.length\}\/\$\{daily\.length\}` : ""\}`/.test(src.panel), "счёт «Привычки N/M» — по привычкам дня");
-  check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\);/.test(src.panel), "остаток (мини-карточка, «ещё N») — по привычкам, а не по строкам групп");
+  check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\);/.test(src.panel), "остаток в мини-карточке считается по привычкам");
   check(/li\.dataset\.group \? `g\$\{li\.dataset\.group\}`/.test(src.fx) && /li\.dataset\.glater \? `gl\$\{li\.dataset\.glater\}`/.test(src.fx), "ключи строк g<id> / gl<id> для анимаций");
   check(/"data-group".*"data-other-days"/.test(src.panel.match(/const FOCUS_KEYS = [^\n]*/)[0]), "фокус строки группы переживает пересборку");
-  check(/li\.dataset\.otherGroup/.test(src.fx) && /\.leaving, \.grow, \.glater, \.other-days\)/.test(src.leave), "FLIP знает строку группы; «ещё N привычек» её не считает");
+  check(/li\.dataset\.otherGroup \? `more\$\{li\.dataset\.otherGroup\}`/.test(src.fx), "у строки «Ещё N в другие дни» свой ключ для анимации");
 }
 // --- письмо группы: правило «отвечено» ---
 const letter = (day = DAY, ids = [11, 12, 13, 14], id = 7) => ({ id, kind: "habit", text: "🔁 Утро — 4 привычки.", at: Date.now(),

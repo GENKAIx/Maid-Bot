@@ -260,8 +260,8 @@ function render() {
   $("#day").textContent = wxDay(data.day);
   $("#miniClock").title = miniDay(data.day);
   // Вариант В. В ленте планы на сутки вперёд, планы недели вне суток — в «Задачах» (soonPlans).
-  // У ближайшего плана цветная точка. До трёх часов и во время самого плана — крупное время перед названием.
-  // У остальных — колечко, название и время справа. Щелчок открывает выбранную запись на её дне.
+  // Время справа у всех. У ближайшего плана цветная точка, за три часа до начала и во время плана время крупнее.
+  // У остальных — колечко. Щелчок открывает выбранную запись на её дне.
   const today = data.events.filter((e) => e.time && minutesUntil(e) > -30);
   const loose = dayLoose(data.events, sec.next ? data.tasks : [], data.day, doneNow);
   const week = data.upcoming.filter((e) => daysFrom(data.day, e.date_iso) <= 6);
@@ -297,10 +297,11 @@ function render() {
       const flashing = flash && Date.now() - flash.at < HERO_FLASH ? ` ${flash.kind}` : "";
       const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — точка с дыханием и «сейчас»
       const far = m > 60; // до начала больше часа — «через 2 ч» тихим цветом
-      // К3: крупный час слева в колонке часа, справа название и под ним «через 3 мин» / «сейчас». Полоски и кнопок нет.
+      // Общая сетка планов. У ближайшего полное название, под ним отсчёт, крупное время справа.
       rows.push(`<div class="nx nx-row nx-hero${live ? " live" : ""}${far ? " far" : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
-        + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i><b class="hero-tm">${esc(h.time)}</b>`
-        + `<span class="hero-tx"><span class="hero-txt">${esc(h.title)}</span><span class="hero-when">${esc(when)}</span></span></div>`);
+        + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i>`
+        + `<span class="hero-tx"><span class="hero-txt">${esc(h.title)}</span><span class="hero-when">${esc(when)}</span></span>`
+        + `<b class="hero-tm">${esc(h.time)}</b></div>`);
     }
     rest.forEach((e, i) => rows.push(row(e, !hero && i === 0 ? "nx-lead" : "")));
   }

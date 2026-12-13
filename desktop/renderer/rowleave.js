@@ -1,6 +1,6 @@
 // Строки списка, что уходят (К-03, вынесено из widget.js как есть): задачи, отменённые или удалённые не здесь, — черта и
 // полёт в корзину (flyTasksToBin); сделанное в режиме «прятать» — заливка, улёт и «↶ Вернуть» (startLeave, rowCommit…);
-// края и подсказки «ещё 3 задачи ↓» (scrollEdges), подгонка высоты панели (fitPanel). Грузится перед widget.js.
+// затухание краёв при прокрутке (scrollEdges), подгонка высоты панели (fitPanel). Грузится перед widget.js.
 
 // --- Задачи, отменённые или удалённые не здесь (в чате, в Telegram, с телефона) ---
 // Как у планов (clock.js, ejectGone): строку перечёркивает красная черта, копия улетает в корзину, что выезжает под списком задач;
@@ -106,49 +106,16 @@ const showingDone = () => Date.now() < showDoneUntil;
 const rowLeaving = (x) => `leaving${x.fly ? " fly" : ""}${x.pausedAt ? " hold" : ""}`;
 const rowEl = (key) => $("#body").querySelector(`li[data-key="${key}"]`);
 // Растворение у края ленты и списка: есть что листать выше или ниже — край тает (style.css, .more-above / .more-below).
-// Ниже края есть целые скрытые строки — подсказка «ещё 3 задачи ↓» над краем (ревью Д-02), щелчок прокручивает.
-const MORE_BOXES = [["#next", "#nextMore"], ["#body", "#bodyMore"]];
-/** Подпись подсказки по скрытым строкам: лента — «ещё 4 дела ↓», список — «ещё 2 привычки и 3 задачи ↓». Пусто — "". */
-function moreHintText(box, habits, tasks) {
-  if (box === "#next") return tasks ? `ещё ${tasks} ${plural(tasks, "дело", "дела", "дел")} ↓` : "";
-  const parts = [habits ? `${habits} ${plural(habits, "привычка", "привычки", "привычек")}` : "", tasks ? `${tasks} ${plural(tasks, "задача", "задачи", "задач")}` : ""].filter(Boolean);
-  return parts.length ? `ещё ${parts.join(" и ")} ↓` : "";
+function scrollEdges(box) {
+  box.classList.toggle("more-above", box.scrollTop > 2);
+  box.classList.toggle("more-below", box.scrollTop + box.clientHeight < box.scrollHeight - 2);
 }
-/** Сколько строк ниже видимого края box (строка, у которой видно меньше половины, считается скрытой). */
-function hiddenBelow(b, sel) {
-  const edge = b.getBoundingClientRect().bottom;
-  let habits = 0, tasks = 0;
-  for (const el of b.querySelectorAll(sel)) {
-    const r = el.getBoundingClientRect();
-    if (!r.height || r.top + r.height / 2 <= edge) continue;
-    if (el.closest(".habit-list")) habits++;
-    else tasks++;
-  }
-  return { habits, tasks };
-}
-function scrollEdges() {
-  const w = $("#w").getBoundingClientRect();
-  for (const [id, hintId] of MORE_BOXES) {
-    const b = $(id), hint = $(hintId);
-    const below = b.scrollTop + b.clientHeight < b.scrollHeight - 2;
-    b.classList.toggle("more-above", b.scrollTop > 2);
-    b.classList.toggle("more-below", below);
-    const n = below && b.offsetParent ? hiddenBelow(b, id === "#next" ? ".nx[data-id]" : ".list > li:not(.did, .more-tasks, .undo-row, .bin-out, .leaving, .grow, .glater, .other-days)") : null;
-    const text = n ? moreHintText(id, n.habits, n.tasks) : "";
-    hint.classList.toggle("hidden", !text);
-    if (!text) continue;
-    if (hint.textContent !== text) hint.textContent = text;
-    hint.style.top = `${Math.round(b.getBoundingClientRect().bottom - w.top - 24)}px`;
-  }
-}
-for (const [id, hintId] of MORE_BOXES) {
-  $(id).addEventListener("scroll", scrollEdges, { passive: true });
-  new ResizeObserver(scrollEdges).observe($(id));
-  new MutationObserver(() => requestAnimationFrame(scrollEdges)).observe($(id), { childList: true, subtree: true });
-  $(hintId).addEventListener("click", () => {
-    const b = $(id);
-    b.scrollBy({ top: Math.max(40, b.clientHeight * 0.7), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  });
+for (const id of ["#next", "#body"]) {
+  const box = $(id);
+  const update = () => scrollEdges(box);
+  box.addEventListener("scroll", update, { passive: true });
+  new ResizeObserver(update).observe(box);
+  new MutationObserver(() => requestAnimationFrame(update)).observe(box, { childList: true, subtree: true });
 }
 // Высота панели по содержимому (ревью Д-02): сколько панели нужно под все строки ленты и списков — main.js (fitWidget) растит
 // окно до 540 px панели, пока высоту не задали ручкой. Первый раз за запуск — и вверх, и вниз; дальше только вверх, чтобы панель

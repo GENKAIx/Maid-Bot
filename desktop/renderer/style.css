@@ -855,8 +855,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w.hist-open .scroll { display: none; }
 .w .scroll.hidden, .w .next.hidden { display: none; }
 .w .clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-/* В. У всех строк центр отметки на 8 px, начало названия — на 26 px.
-   Только у ближайшего крупное время остаётся перед названием. */
+/* В. У всех строк центр отметки на 8 px, начало названия на 26 px, часы у правого края. */
 /* Лента не выталкивает привычки, задачи и строку ввода (ревью Д-01, 04.12.2026): не выше половины панели, дальше — своя прокрутка;
    строки не прячутся (решение 57, лимита строк нет). Поля 6 / 8 px с отрицательным отступом — место свечению точки ближайшего,
    которое иначе срезала бы прокрутка; строки стоят там же, где стояли. */
@@ -878,12 +877,12 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-dot { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; justify-self: start; background: var(--plan-color, var(--accent)); }
 .w .next .nx-t { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .w .next .nx-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .82); }
-/* Ближайший (К3): крупный час в колонке часа, справа название и под ним «через 3 мин» / «сейчас»; без полоски и кнопок. */
-.w .next .nx-hero { grid-template-columns: 20px 54px minmax(0, 1fr); align-items: start; padding: 4px 0 5px; cursor: pointer; --dot-y: 15px; --dot-r: 5px; }
+/* Точка и время остаются на первой строке, когда название переносится. */
+.w .next .nx-hero { align-items: start; padding: 4px 0 5px; cursor: pointer; --dot-y: 15px; --dot-r: 5px; }
 .w .next .hero-dot { width: 10px; height: 10px; margin: 6px 0 0 3px; }
-.w .next .hero-tm { font-size: 18px; line-height: 22px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.w .next .hero-tx { display: grid; min-width: 0; }
-.w .next .hero-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 15px; line-height: 22px; }
+.w .next .hero-tm { font-size: 18px; line-height: 22px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
+.w .next .hero-tx { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.w .next .hero-txt { white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; font-weight: 650; font-size: 15px; line-height: 22px; }
 .w .next .nx-hero:hover .hero-txt { color: #fff; }
 .w .next .hero-when { color: var(--accent); font-size: 12px; font-weight: 600; line-height: 1.3; }
 .w .next .nx-hero.far .hero-when { color: var(--muted); font-weight: 500; } /* до начала больше часа — «через 2 ч» тихо */
@@ -902,9 +901,10 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-ring { background: transparent; box-shadow: inset 0 0 0 1.5px #8f86a8; }
 .w .next .nx-loose { grid-template-columns: 20px minmax(0, 1fr); }
 /* Ближайший план за пределами трёх часов остаётся компактным. */
-.w .next .nx-lead { font-size: 14px; }
-.w .next .nx-lead .nx-title { color: var(--text); font-weight: 600; }
-.w .next .nx-label { display: block; overflow: hidden; text-overflow: ellipsis; }
+.w .next .nx-lead { font-size: 14px; align-items: start; --dot-y: 12px; }
+.w .next .nx-lead .nx-dot { margin-top: 5px; }
+.w .next .nx-lead .nx-title { color: var(--text); font-weight: 600; white-space: normal; }
+.w .next .nx-label { display: block; line-height: 18px; overflow-wrap: anywhere; text-wrap: pretty; }
 .w .next .nx-in { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; font-weight: 500; }
 /* Прошедший неотмеченный план — бледная первая строка на общей линии, ярче под мышью. */
 .w .next .nx-missed { opacity: .55; transition: opacity .15s; }
@@ -944,13 +944,6 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .grip:hover::before, .w .grip.on::before { opacity: 1; width: 44px; }
 .w > .chat { margin-bottom: 6px; }
 .stage.folded .grip { display: none; }
-/* «ещё 3 задачи ↓» у нижнего края ленты и списка справа (названия слева не закрывает), когда там есть скрытые строки
-   (widget.js, scrollEdges); щелчок — прокрутить. */
-.w .more-hint { position: absolute; z-index: 3; right: 24px; height: 20px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line);
-  background: var(--panel-2); color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
-.w .more-hint:hover { color: var(--text); border-color: var(--accent); }
-.w .more-hint.hidden, .w.hist-open .more-hint { display: none; }
 .w .bar { display: none; gap: 6px; }
 .w.grab .bar { display: flex; }
 
