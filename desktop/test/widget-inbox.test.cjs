@@ -33,7 +33,8 @@ const kinds = [...read("../server/src/notices.ts").match(/export const NOTICE_KI
 const said = [], opened = [], asked = [];
 const store = {};
 const el = () => ({ html: "", insertAdjacentHTML(_, h) { this.html = h; }, set innerHTML(v) { this.html = v; }, querySelectorAll: () => [] });
-const nodes = { "#bubbleText": el(), "#bubbleCards": el() };
+const bubble = { hidden: false, dataset: {}, classList: { contains: (name) => name === "hidden" && bubble.hidden } };
+const nodes = { "#bubble": bubble, "#bubbleText": el(), "#bubbleCards": el() };
 const ctx = vm.createContext({
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   $: (s) => nodes[s] ?? null, // #inbox нет — drawInbox выходит сразу, рисование проверяется в браузере
@@ -42,7 +43,10 @@ const ctx = vm.createContext({
     tasks: [{ id: 7, title: "Сдать отчёт", due_date: "2026-11-12" }, { id: 5, title: "Оплатить интернет", due_date: "2026-11-16" },
       { id: 9, title: "На потом", due_date: "2026-11-20" }, { id: 3, title: "Без срока", due_date: null }],
   },
-  say: (text, o) => said.push({ text, o }),
+  say(text, o) {
+    said.push({ text, o });
+    bubble.dataset.notice = String(bubble.pinned ?? o.notice ?? "");
+  },
   startButtons: (x) => x.buttons ?? [],
   askTail: (t) => asked.push(t.id),
   maid: { openSection: (p) => opened.push(p), installUpdate: () => opened.push("install") },
@@ -74,10 +78,28 @@ check(asked.at(-1) === 5, "строка хвоста открыла вопрос
 t.inboxAdd({ id: 1, text: "⏰ Через 1 ч: Врач", emotion: "neutral", buttons: [], kind: "plan" });
 check(t.groupItems("alarm").map((x) => x.key).join() === "n1,t7,t5", "под будильником порядок не «письма, потом хвосты»");
 
-// В разделе одно оповещение — открывается сразу, без списка.
+// Игровое предупреждение прочитано, только если ручное открытие действительно показало его.
+const saved = (id) => JSON.parse(store["maid.inbox"]).some((notice) => notice.id === id);
 t.inboxAdd({ id: 2, text: "🎮 Уже 2 ч в играх", emotion: "angry", buttons: [], kind: "game" });
+bubble.hidden = true;
+t.openGroup("warn");
+check(t.groupItems("warn").length === 1 && saved(2), "скрытое облачко погасило игровое предупреждение");
+bubble.hidden = false;
+bubble.pinned = 1;
+t.openGroup("warn");
+check(t.groupItems("warn").length === 1 && saved(2), "облачко с другим письмом погасило игровое предупреждение");
+delete bubble.pinned;
 t.openGroup("warn");
 check(said.at(-1).text === "🎮 Уже 2 ч в играх" && said.at(-1).o.notice === 2, "единственное оповещение раздела не открылось сразу");
+check(!t.groupItems("warn").length && !saved(2) && saved(1), "прочитанная игра осталась в ящике или погасила напоминание о плане");
+
+// Список не гасит предупреждения. Открытие игры из списка оставляет соседнее наблюдение непрочитанным.
+t.inboxAdd({ id: 6, text: "Наблюдение за неделю", kind: "note" });
+t.inboxAdd({ id: 7, text: "🎮 Уже 3 ч в играх", kind: "game" });
+t.openGroup("warn");
+check(t.groupItems("warn").length === 2 && saved(7), "список важного сам прочитал игру");
+t.openItem(t.groupItems("warn").find((it) => it.key === "n7"));
+check(t.groupItems("warn").map((it) => it.key).join() === "n6" && !saved(7) && saved(6), "после открытия игры в списке остались неверные строки");
 
 // Письма: последнее, «ещё N не прочитано», кнопка в «Историю».
 t.inboxAdd({ id: 3, text: "☀️ Доброе утро", emotion: "happy", buttons: [], kind: "morning" });
@@ -97,6 +119,16 @@ check(t.groupItems("mail").length === 0 && t.groupItems("warn").length === 1 && 
 // У других разделов такой кнопки нет.
 t.openGroup("warn");
 check(!said.at(-1).o.buttons.some((b) => /Прочитать все/.test(b.text)), "кнопка «Прочитать все письма» есть не только у писем");
+check(saved(6), "открытие обычного наблюдения погасило его сразу");
+
+// После закрытия соседней строки в списке осталась одна игра. Отмена «Прочитать все» возвращает её без открытия.
+t.inboxAdd({ id: 8, text: "🎮 Уже 4 ч в играх", kind: "game" });
+t.openGroup("warn");
+t.inboxRead(6);
+said.at(-1).o.buttons.find((b) => b.text === "Прочитать все")?.run();
+check(!saved(8), "«Прочитать все» оставила игру в ящике");
+said.at(-1).o.buttons.find((b) => b.text.includes("Вернуть"))?.run();
+check(saved(8) && said.at(-1).text === "Важное" && nodes["#bubbleCards"].html.includes('data-key="n8"'), "«Вернуть» не восстановила список с одной игрой");
 
 // Прочитанное письмо уходит из раздела, хвосты остаются.
 t.inboxRead(1);

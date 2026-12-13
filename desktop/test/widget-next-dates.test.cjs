@@ -47,7 +47,7 @@ try {
 }
 
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
-check(!/nx-date/.test(render) && !/feedDates/.test(widget), "даты всё ещё строками в ленте");
+check(!/nx-row nx-date/.test(render) && !/feedDates/.test(widget), "важные даты всё ещё строками в ленте");
 check(/holChip\(data\.dates \?\? \[\], data\.day, Number\(cfg\.dateLead \?\? 1\), hiddenDates\)/.test(render) && /drawHolChip\(hol\)/.test(render), "render не рисует значок праздников");
 check(!/class="pin"/.test(render), "в сам день снова плашка над планами (решение 56: только значок в шапке)");
 check(!/Скоро/.test(render) && !/sec\.soon/.test(render), "раздел «Скоро» всё ещё рисуется");
@@ -60,11 +60,11 @@ check(/\.w \.head\.wx-on \.hd-date, \.w \.head\.hol-on \.hd-date \{ align-self: 
 check(/\.w \.head \.hol-chip:hover \.hol-pop/.test(css), "наведение на значок не показывает список");
 check(/\$\("#holChip"\)\?\.addEventListener\("click"[^]*?togglePlansOn\(el\.dataset\.day, `\[data-date=/.test(widget), "щелчок по значку не открывает панель дня даты");
 check(/if \(el\.dataset\.sig === sig\) return;/.test(widget), "опрос раз в 5 с пересобирает открытый список праздников");
-// Ближайший план — крупная строка без плашки: час справа, «через N мин» и полоска; горит — ✓ и ⏰ вместо часа.
+// Ближайший план — крупная строка без плашки, час слева и «через N мин» под названием.
 check(/<b class="hero-tm">\$\{esc\(h\.time\)\}<\/b>/.test(render) && /<span class="hero-when">/.test(render) && !/hero-bar/.test(widget), "у ближайшего плана нет крупного часа или «через», или вернулась полоска (К3 — без неё)");
 // Решение 53: кнопок ✓ и ⏰ у ближайшего нет и когда он горит — действия в панели планов по щелчку; линия — от его точки.
 check(!/hero-acts|data-act="snooze"/.test(render), "у ближайшего плана снова ✓ и ⏰");
-check(/\.w \.next \.nx-hero:not\(:last-child\)::after \{[^}]*top: 20px; bottom: 7px;/.test(css), "линия от точки ближайшего не доходит до строк");
+check(/\.w \.next \.nx-row:not\(:last-child\)::after \{[^}]*top: calc\(var\(--dot-y\) \+ var\(--dot-r\)\); bottom: 0;/.test(css), "линия от точки ближайшего не доходит до строк");
 // Шапка без подсказки «Тащите, чтобы передвинуть» (она всплывала над значком праздников); список праздников — во всю ширину.
 check(!/Тащите, чтобы передвинуть/.test(html), "у шапки снова подсказка «Тащите…»");
 check(/\.w \.head \.hol-pop \{[^}]*left: 8px; right: 8px;/.test(css), "список праздников узкий — имена обрезаются");
@@ -74,7 +74,7 @@ check(/localStorage\.setItem\("maid\.folded"/.test(widget) && /\.w h4\.folded \+
 check(!/\.w \.next \.nx-hero \{[^}]*background:/.test(css), "у ближайшего плана снова подложка");
 // Решение 55: «горения» у строки нет — ни искр, ни колец, ни цвета углей; начался без ответа — как идущий.
 check(!/heatSparks|emberRing|emberDot|nx-hero\.heat|nx-hero\.burn/.test(css) && !/heat \$\{heat\.level\}/.test(render), "у ближайшего снова «горение»");
-check(/class="nx nx-row nx-hero/.test(render) && /\.w \.next \.nx-row \{[^}]*grid-template-columns: 20px 54px minmax\(0, 1fr\);/.test(css), "строка ближайшего не в колонках ленты (К3: 20 · 54 · название)");
+check(/class="nx nx-row nx-hero/.test(render) && /\.w \.next \.nx-hero \{[^}]*grid-template-columns: 20px 54px minmax\(0, 1fr\);/.test(css), "час ближайшего не в колонке 54 px");
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

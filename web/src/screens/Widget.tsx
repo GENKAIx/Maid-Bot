@@ -3,9 +3,8 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
 import { todayKey } from "../format";
 import { refusedPrefs, shownChip } from "../widgetprefs";
-import { MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
-import { HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget } from "../widgetdemo/parts";
-import { type GroupLook, GroupRow } from "../widgetdemo/parts";
+import { EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
+import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows } from "../widgetdemo/parts";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
 // docs/review/ревью-настроек-виджета-2026-12-01.html, вариант А): группы карточками слева, в них каждая настройка — одна строка
@@ -325,14 +324,13 @@ interface Scene { name: SceneName; id: number; loud: boolean }
 const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["sleep", "Уснуть"], ["plans", "Планы дня"]];
 
 const EX_CLOCK = "10:40";
-const EX_PLANS: [string, string, string][] = [["11:30", "Врач", "#b79cff"], ["14:30", "Созвон", "#3987e5"], ["16:00", "Забрать посылку", "#c98500"], ["19:00", "Йога", "#199e70"], ["21:00", "Позвонить маме", "#d55181"]];
-const EX_MINI_PLANS = EX_PLANS.map(([time, title, color]) => ({ time, title, color }));
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
-const EX_HABITS = [{ id: "h1", t: "Зарядка" }, { id: "h2", t: "Пить воду", n: 5, need: 8 }, { id: "h3", t: "Витамины", done: true }];
-/** Пример группы привычек (шаг 60): одна строка по своему часу, свёрнута; её привычки входят в счёт «Привычки N/M». */
-const EX_GROUP: GroupLook = { t: "Вечер", color: 3, at: "21:30", done: 1, total: 3 };
+const EX_HABITS = [{ id: "h1", t: "Зарядка", time: "11:00" }, { id: "h2", t: "Пить воду", n: 5, need: 8 },
+  { id: "h3", t: "Витамины", time: "09:00", done: true, course: 30, days: 12 }];
+/** Пример свёрнутой группы привычек (шаг 60). Её привычки входят в счёт «Привычки N/M». */
+const EX_GROUP: GroupLook = { t: "Вечер", color: 3, done: 1, total: 3, streak: 5 };
 const EX_TASKS: { t: string; due?: string; near?: boolean; later?: boolean }[] = [{ t: "Купить хлеб" }, { t: "Оплатить свет", due: "завтра", near: true },
-  { t: "Записаться к стоматологу" }, { t: "Вернуть книгу в библиотеку" }, { t: "Помыть окна", due: "пт" }];
+  { t: "Записаться к стоматологу", due: "пт 20:00" }, { t: "Вернуть книгу в библиотеку" }, { t: "Помыть окна", due: "пт" }];
 const EX_DONE = "Пить Аевит";
 
 // Отметка привычки (HABIT_TICK, HabitRing), значки шапки и строки ввода — общие с копией на «Возможностях»: widgetdemo/parts.tsx.
@@ -536,7 +534,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
         <div className={`wv-pc${st.plans ? " on" : ""}`}>
           <div className="wv-pc-head"><b>Планы дня</b><span>{wd}, {now.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</span></div>
           <div className="wv-pc-days">{week.map((d, i) => <i key={i} className={d.toDateString() === now.toDateString() ? "on" : ""}>{["пн", "вт", "ср", "чт", "пт", "сб", "вс"][i]}<br />{d.getDate()}</i>)}</div>
-          <ul>{EX_PLANS.map(([t, w, c], i) => <li key={t} className={i === 0 ? "now" : ""} style={{ "--c": c } as CSSProperties}><b>{t}</b>{w}</li>)}</ul>
+          <ul>{EX_PLANS.map((plan, i) => <li key={plan.time} className={i === 0 ? "now" : ""} style={{ "--c": plan.color } as CSSProperties}><b>{plan.time}</b>{plan.title}</li>)}</ul>
         </div>
         <div className="wv-col">
           <div className="wv-perch">
@@ -557,11 +555,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
               {st.fly > 0 && <span className="wv-xp-fly" key={st.fly}>+10 ✦</span>}
             </div>
             <div className="wv-zoom" style={{ zoom: TEXT_ZOOM[p.textSize] }}>
-              {s.next !== false && <div className="wv-next">
-                <div className="wv-rows">
-                <div className="wv-row wv-hero"><i /><b>11:30</b><span><span>Врач</span><em>через 50 мин</em></span></div>
-                {EX_PLANS.slice(1).map(([t, w, c]) => <div key={t} className="wv-row" style={{ "--c": c } as CSSProperties}><i /><b>{t}</b><span>{w}</span></div>)}</div>
-              </div>}
+              {s.next !== false && <PlanRows plans={EX_PLANS} sub="через 50 мин" />}
               {s.habits !== false && <>
                 <h4>Привычки · {hDone.length + EX_GROUP.done}/{habits.length + EX_GROUP.total}</h4>
                 <ul className="wv-list">{hList.map((h) => {
@@ -571,6 +565,8 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                     <li key={h.id} className={`${cls}${h.id === "h1" && st.arrive === "habit" ? " arrive" : ""}`}>
                       <span className={`wv-mark${checked ? " done" : h.need ? " multi" : ""}`}>{checked ? HABIT_TICK : h.need ? <HabitRing n={h.n} need={h.need} /> : null}</span>
                       <span className="t">{h.t}{h.need && <span className="wv-n">{h.n}/{h.need}</span>}</span>
+                      {h.course && <CourseMeter days={h.days} total={h.course} />}
+                      {h.time && <span className="wv-mtm">{h.time}</span>}
                     </li>
                   );
                 })}<GroupRow g={EX_GROUP} /></ul>
@@ -605,7 +601,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             {/* Ручка высоты панели, как #grip виджета (ревью Д-02): полоска 36×4 внизу по центру; в копии не тянется. */}
             <span className="wv-grip" aria-hidden="true" />
           </div>
-          <MiniWidget plans={EX_MINI_PLANS} clock={EX_CLOCK} day={todayKey(now)} habitDone={hDone.length + EX_GROUP.done} habitTotal={habits.length + EX_GROUP.total} />
+          <MiniWidget plans={EX_PLANS} clock={EX_CLOCK} day={todayKey(now)} habitDone={hDone.length + EX_GROUP.done} habitTotal={habits.length + EX_GROUP.total} />
         </div>
       </div>
     </div>

@@ -5,6 +5,15 @@ export const WIDGET_ACCENT: Record<"violet" | "blue" | "green" | "pink" | "amber
 export const MAID_W = { s: 160, m: 196, l: 236 };
 export const TEXT_ZOOM = { s: 0.9, m: 1, l: 1.12 };
 
+// Примеры идут в порядке времени. Цвет каждого плана остаётся с ним при смене ближайшего (clock.js, ARC_COLORS).
+export const EX_PLANS = [
+  { time: "11:30", title: "Врач", color: "#6fb6ff" },
+  { time: "14:30", title: "Созвон", color: "#ffa25c" },
+  { time: "16:00", title: "Забрать посылку", color: "#7fe0b0" },
+  { time: "19:00", title: "Йога", color: "#ff7fa6" },
+  { time: "21:00", title: "Позвонить маме", color: "#ffd45c" },
+];
+
 /** Мельче этого широкая сцена копии на «Возможностях» не сжимается: дальше текст 10,5 px нечитаем — включается узкий вид. */
 export const MIN_SCALE = 0.8;
 /** Сколько высоты окна занято не сценой: шапка сайта, поля, заголовок и подпись карточки, строка ввода сайта. */

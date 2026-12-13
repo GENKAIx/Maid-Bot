@@ -259,15 +259,13 @@ function habitTmHtml(h) {
   const all = Array.isArray(h.times) && h.times.length > 1 ? ` title="${esc(h.times.join(" · "))}"` : "";
   return `<b class="h-tm${st ? ` ${st}` : ""}"${all}>${esc(t)}</b>`;
 }
-// Привычка не своего дня (решение 58): внизу «Привычек» бледно, кружок залит серым (не нажимается), справа — когда она в
-// следующий раз, как срок у задачи: «завтра», «пн» в пределах недели, дальше «10 дек». Данные — habits_later из /api/today.
-function habitLaterHtml(h) {
-  const n = daysFrom(data.day, h.next);
-  const [, m, d] = h.next.split("-").map(Number);
-  const when = n === 1 ? "завтра" : n > 1 && n < 7 ? WD_SHORT[wdOf(h.next)] : `${d} ${MONTH_SHORT[m - 1]}`;
-  const t = Array.isArray(h.times) && h.times[0] ? `<b class="h-tm">${esc(h.times[0])}</b>` : "";
-  return `<li class="habit later" data-later="${h.id}"><span class="mark off" title="Сегодня не её день"></span>${t}<span class="t">${esc(h.title)}</span>`
-    + `<span class="due" title="Следующий раз: ${esc(humanDay(h.next))}">${esc(when)}</span></li>`;
+// В группе и вне её у будущей привычки один срок справа. Строка открывает детали, отметки на будущее нет.
+function habitLaterHtml(h, g = null) {
+  const when = hgLaterWhen(h, data.day, WD_SHORT, LP_MON_SHORT);
+  const time = Array.isArray(h.times) ? h.times[0] : null;
+  const mark = '<span class="future-dot" aria-hidden="true"></span>';
+  return `<li class="${g ? "mem " : ""}habit later${hgColorClass(g)}" data-later="${h.id}" role="button" tabindex="0">${mark}<span class="t">${esc(h.title)}</span>`
+    + `<span class="due" title="Следующий раз: ${esc(humanDay(h.next))}">${esc(when)}${time ? " " + esc(time) : ""}</span></li>`;
 }
 const habitNeed = (h) => (Number.isInteger(h?.need) && h.need > 1 ? h.need : 1);
 const habitCount = (h) => (h?.status === "done" ? habitNeed(h) : h?.status === "skipped" ? 0 : Math.max(0, Math.min(habitNeed(h), Math.floor(Number(h?.count) || 0))));

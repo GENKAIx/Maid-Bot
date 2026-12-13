@@ -125,9 +125,6 @@ const BACK = {
   "widget.html habitmark.js → rowfx.js": [
     "habitDoneAt",
   ],
-  "widget.html habitmark.js → widget.js": [
-    "MONTH_SHORT",
-  ],
   "widget.html habitparty.js → bubble.js": [
     "say",
   ],

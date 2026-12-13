@@ -1,7 +1,7 @@
 // Движок сценариев копии виджета на «Возможностях»: чистая логика без DOM. Сценарий — список шагов «когда → что поменять
 // в состоянии»; WidgetDemo.tsx играет их таймерами, а при prefers-reduced-motion сразу берёт итог (finalState).
 // Курсор, меню и нажатия здесь — имена целей (data-k в разметке), место на экране считает отрисовка (DemoView.tsx).
-import { typeTimes } from "./look";
+import { EX_PLANS, typeTimes } from "./look";
 import { DEMOS, type Card, type Demo, type Fx, type HabitMore, type LpKind } from "./demos";
 
 export interface Plan { time: string; title: string; color: string; fresh?: boolean }
@@ -45,8 +45,12 @@ export interface Lp { kind: LpKind; n: number; spot?: boolean; done?: boolean;
   /** Панель дел (kind "alarm"): ряды вкладки «Вчера» и номер раскрытого ряда. */
   al?: { rows: AlRow[]; focus: number | null } }
 
-/** Группа привычек в примере (сценарий hgroup): строка группы и её привычки. */
-export interface DemoGroup { t: string; color: number; at: string; open: boolean; rows: { t: string; done?: boolean }[] }
+/** В счётчики дня и группы входят только rows. У остальных привычек вместо отметки видна ближайшая дата. */
+export interface DemoGroup {
+  t: string; color: number; at: string; open: boolean; laterOpen: boolean; streak: number;
+  rows: { t: string; at?: string; done?: boolean }[];
+  later: { t: string; at?: string; when: string }[];
+}
 
 export interface DemoState {
   /** Счётчик для ключей облачка, меню, курсора, искр. */
@@ -80,13 +84,10 @@ export interface DemoState {
   xp: { lvl: number; pct: number; show: boolean; tag: string | null; glow: number; fly: { k: string; text: string; n: number } | null };
 }
 
-/** Пример дел: те же планы и цвета, что в копии «Настройки → Виджет» (screens/Widget.tsx, EX_PLANS). */
-export const PLAN_COLORS = ["#b79cff", "#3987e5", "#c98500", "#199e70", "#d55181"];
 export function baseState(): DemoState {
   return {
     seq: 1, clock: "10:40", sub: "через 50 мин", now: false,
-    plans: [{ time: "11:30", title: "Врач", color: PLAN_COLORS[0] }, { time: "14:30", title: "Созвон", color: PLAN_COLORS[1] },
-      { time: "16:00", title: "Забрать посылку", color: PLAN_COLORS[2] }, { time: "19:00", title: "Йога", color: PLAN_COLORS[3] }],
+    plans: EX_PLANS.slice(0, 4).map((p) => ({ ...p })),
     habits: [{ t: "Чтение" }, { t: "Английский", done: true }],
     group: null,
     tasks: [{ t: "Оплатить свет", due: "завтра" }, { t: "Записаться к стоматологу" }, { t: "Помыть окна", due: "пт" }],
@@ -140,8 +141,17 @@ export function script(key: string | null): Script {
     return { steps, total: 0, start };
   }
   applyFx(start, r.pre, true);
-  // Группа привычек «Вечер»: одна строка по своему часу, одна привычка из трёх уже сделана.
-  if (r.sc === "hgroup") start.group = { t: "Вечер", color: 3, at: "21:30", open: false, rows: [{ t: "Растяжка", done: true }, { t: "Дневник" }, { t: "План на завтра" }] };
+  if (r.sc === "hgroup") {
+    // Оставляем место под раскрытую группу в узком и широком примерах.
+    start.plans = start.plans.slice(0, 1);
+    start.habits = start.habits.filter((h) => h.done);
+    start.tasks = start.tasks.slice(0, 1);
+    start.group = {
+      t: "Вечер", color: 3, at: "21:30", open: false, laterOpen: false, streak: 5,
+      rows: [{ t: "Растяжка", at: "21:30", done: true }, { t: "Дневник", at: "21:40" }, { t: "План на завтра" }],
+      later: [{ t: "Маска для лица", at: "21:45", when: "Завтра" }, { t: "Пилинг", when: "Ср, 9 дек" }],
+    };
+  }
 
   let tm = 0;
   const at = (ms: number, fn: Fn) => { tm += ms; steps.push({ at: tm, fn }); };
@@ -279,7 +289,7 @@ export function script(key: string | null): Script {
     // Вопрос — server/src/clash.ts clashLine; «Созвон» без конца, поэтому сдвиг на час после него (POINT_MINUTES): 15:30.
     // Кнопки — desktop/renderer/chat.js clashButtons; итог — pipeline.ts decideClash.
     reply({ pose: "salute", text: "Записала.\n⚠ В 14:30 у тебя уже «Созвон». Сдвинуть «Стрижка» на 15:30?", cards: [{ kind: "event", title: "Стрижка", detail: "сегодня в 14:30" }], acts: ["➜ Сдвинуть на 15:30", "Оставить"], undo: true });
-    at(250, (d) => { d.plans.splice(2, 0, { time: "14:30", title: "Стрижка", color: PLAN_COLORS[4], fresh: true }); });
+    at(250, (d) => { d.plans.splice(2, 0, { time: "14:30", title: "Стрижка", color: EX_PLANS[4].color, fresh: true }); });
     press("bub:act0", 1000);
     at(350, (d) => {
       d.plans = d.plans.map((p) => (p.title === "Стрижка" ? { ...p, time: "15:30", fresh: true } : p));
@@ -298,12 +308,12 @@ export function script(key: string | null): Script {
     at(320, (d) => { d.bubble = null; d.hit = null; d.pose = "streak"; tick(d, "habit", "Чтение"); });
     xpLand(XP_HABIT);
   } else if (sc === "hgroup") {
-    // Строка группы раскрывается щелчком; привычки отмечаются как обычно. Последняя отметка закрывает группу: кольцо становится
-    // галочкой, Рина говорит одну тихую строку (server/src/personas.ts groupDone) — отдельного уведомления нет.
+    // Последняя отметка дня продлевает серию группы. У счётчика появляется галочка, Рина подводит итог.
     const gtick = (d: DemoState, name: string) => {
       const row = d.group?.rows.find((x) => x.t === name);
       if (!row) return;
       row.done = true;
+      if (d.group?.rows.every((h) => h.done)) d.group.streak++;
       const k = `gmem:${name}:mark`;
       d.pressed = k;
       d.burst = { k, n: ++d.seq };
@@ -313,6 +323,9 @@ export function script(key: string | null): Script {
     const line: Omit<Bubble, "id" | "type"> = { text: "„Вечер“: 3 из 3, всё сделано.", close: true };
     go("group:row", 700, 0.3);
     hit((d) => { if (d.group) d.group.open = true; });
+    go("group:later", 950);
+    hit((d) => { if (d.group) d.group.laterOpen = true; });
+    hold(850);
     for (const name of ["Дневник", "План на завтра"]) {
       go(`gmem:${name}:mark`, 900);
       hit((d) => gtick(d, name));

@@ -1,7 +1,5 @@
-// Решение 58 (03.12.2026; ревью docs/review/ревью-привычек-время-и-дни-2026-12-03.html, В1 + П2 + Н1 + «не свой день»):
-// час привычки — её напоминание, в колонке часа, как у планов; неотмеченные со временем — по часу сверху; прошедший час бледнеет,
-// за 30 мин — цветом акцента; у ×N — час следующей неотмеченной доли; привычка не своего дня — внизу бледно, кружок серый,
-// справа — когда в следующий раз.
+// Время привычки справа — напоминание, у ×N это час следующей доли.
+// В другой день показываем дату и время одной плашкой, без отметки.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -21,7 +19,8 @@ try {
     pick(/\nconst habitNeed = .*/), pick(/\nconst habitCount = .*/),
     pick(/\nfunction habitTime\([^]*?\n\}/), pick(/\nfunction habitTimeOrder\([^]*?\n\}/),
     pick(/\nconst HABIT_SOON = .*/), pick(/\nfunction habitTimeState\([^]*?\n\}/), pick(/\nfunction habitTmHtml\([^]*?\n\}/),
-    pick(/\nfunction habitLaterHtml\([^]*?\n\}/), pick(/\nconst MONTH_SHORT = .*/),
+    pick(/\nfunction habitLaterHtml\([^]*?\n\}/), pick(/\nfunction hgLaterWhen\([^]*?\n\}/, read("habitgroup.js")),
+    pick(/\nconst hgColorClass = .*/, read("habitgroup.js")), pick(/\nconst LP_MON_SHORT = .*/, read("leftpanel.js")),
     pick(/\nfunction daysFrom\([^]*?\n\}/, clock), pick(/\nconst WD_SHORT = .*/, clock), pick(/\nconst wdOf = .*/, clock),
     "function humanDay(d) { return d; }",
     "let NOW = 18 * 60 + 50; function minutesUntil(e) { return e.time ? Number(e.time.slice(0, 2)) * 60 + Number(e.time.slice(3)) - NOW : null; }",
@@ -41,22 +40,23 @@ try {
   check(!/past|soon/.test(A.habitTmHtml({ ...water, status: "done", count: 4 })), "у отмеченной час без состояния");
   check(/title="09:00 · 13:00 · 17:00 · 21:00"/.test(A.habitTmHtml(water)), "все часы ×N — не в подсказке");
   const later = (next, times = []) => A.habitLaterHtml({ id: 7, title: "Бег", times, next });
-  check(/>завтра<\/span>/.test(later("2026-12-04", ["07:30"])) && /<b class="h-tm">07:30<\/b>/.test(later("2026-12-04", ["07:30"])), "завтра и час");
-  check(/>пн<\/span>/.test(later("2026-12-07")), `в пределах недели — день недели: ${later("2026-12-07")}`);
-  check(/>12 дек<\/span>/.test(later("2026-12-12")), "дальше недели — дата, как у задач");
-  check(/<span class="mark off"[^>]*><\/span>/.test(later("2026-12-04")) && !/data-habit=/.test(later("2026-12-04")), "кружок не своего дня нажимается");
+  check(/>Завтра 07:30<\/span>/.test(later("2026-12-04", ["07:30"])) && !/h-tm/.test(later("2026-12-04", ["07:30"])), "завтра и час в одной плашке");
+  check(/>Пн, 7 дек<\/span>/.test(later("2026-12-07")), "день недели рядом с датой");
+  check(/>Сб, 12 дек<\/span>/.test(later("2026-12-12")), "дальше недели — дата с днём недели");
+  check(/class="future-dot"/.test(later("2026-12-04")) && !/data-habit=/.test(later("2026-12-04")), "будущая привычка без отметки");
+  check(A.habitTmHtml({ group_id: 1, times: [] }) === "", "у привычки без времени нет прочерка");
 } catch (e) {
   check(false, `оборвалось: ${e?.stack ?? e}`);
 }
 
 const render = pick(/\nfunction render\(\) \{[^]*?\n\}\n/);
 check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\)/.test(render), "неотмеченные не по часу");
-check(/\.\.\.\(sec\.habits \? data\.habits_later \?\? \[\] : \[\]\)\.map\(habitLaterHtml\)/.test(render), "нет привычек не своего дня внизу");
+check(/\.\.\.\(sec\.habits \? data\.habits_later \?\? \[\] : \[\]\)\.map\(\(h\) => habitLaterHtml\(h\)\)/.test(render), "нет привычек не своего дня внизу");
 check(/Привычки\$\{daily\.length \? ` · \$\{daily\.filter/.test(render), "счёт «Привычки N/M» с привычками не своего дня");
 // С 04.12.2026 (ревью Д-08) кружок — кнопка tickBtn с подписью «Сделано: …».
-check(/tickBtn\(`mark \$\{habitMarkClass\(h\)\}`, `data-habit="\$\{h\.id\}"`, lbl, habitMarkHtml\(h\), tip\)\}\$\{habitTmHtml\(h\)\}\$\{name\}/.test(render), "час не между кружком и названием");
-check(/\.w \.list li \.h-tm \{ flex: none; width: 50px;/.test(css), "колонка часа не 50 + 10 px (как 54 у планов)");
-check(/\.w \.list li\.habit\.later \.mark\.off \{ background: var\(--muted\)/.test(css), "кружок не своего дня не серый");
+check(/tickBtn\(\x60mark \$\{habitMarkClass\(h\)\}.*?tip\)\}\$\{name\}.*?\$\{habitTmHtml\(h\)\}<\/li>/.test(render), "час не справа от названия");
+check(/\.w \.list li \.h-tm \{[^}]*text-align: right/.test(css), "час не прижат к правому краю");
+check(/\.future-dot::before \{[^}]*background: var\(--muted\)/.test(css), "точка не своего дня не серая");
 check(!/at_time/.test(pick(/\nfunction habitTmHtml\([^]*?\n\}/)), "время отметки вернулось (убрано 27.11.2026)");
 
 // Щелчок по привычке не своего дня — то же, что по названию обычной: с 07.12.2026 её панель слева в виджете (habitside.js,

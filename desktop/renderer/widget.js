@@ -356,6 +356,7 @@ const listy = (text) => (String(text).match(/^\s*(?:[•\-–—]|\d+[.)])\s/gm)
 
 document.fonts?.ready.then(fitMiniSub);
 maid.on("grab", (on) => {
+  dragTilt.reset();
   grabbed = on;
   $("#stage").classList.toggle("grab", on);
 });

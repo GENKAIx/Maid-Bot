@@ -88,6 +88,12 @@ $("#body").addEventListener("click", (e) => {
   const id = Number(later?.dataset.later ?? name?.closest("li").querySelector("[data-habit]")?.dataset.habit);
   if (id) hsOpen(id);
 });
+$("#body").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  if (!e.target.matches?.("li.habit.later[data-later]")) return;
+  e.preventDefault();
+  hsOpen(Number(e.target.dataset.later));
+});
 
 // --- ряд «Сегодня» и строки панели ---
 $("#modePanel").addEventListener("click", (e) => {

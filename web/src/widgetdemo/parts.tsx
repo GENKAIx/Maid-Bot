@@ -1,7 +1,35 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
-// отметка привычки и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
+// строки планов, отметка привычки, прогресс курса и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
 import type { CSSProperties } from "react";
 import { toMin } from "../timechart";
+import type { Plan } from "./engine";
+
+/** Вариант В. Только у ближайшего плана время перед названием и залитая точка цвета плана. */
+export function PlanRows({ plans, sub, now, hover }: { plans: Plan[]; sub: string; now?: boolean; hover?: string | null }) {
+  if (!plans.length) return null;
+  return <div className="wv-next"><div className="wv-rows">
+    {plans.map((p, index) => {
+      const current = index === 0;
+      const k = `plan:${p.title}`;
+      const cls = ["wv-row", current && "wv-hero", p.fresh && "arrive", hover === k && "hov"].filter(Boolean).join(" ");
+      const title = <span data-k={`${k}:t`}>{p.title}</span>;
+      return (
+        <div key={`${p.title}|${p.time}`} className={cls} data-k={k} style={current ? { "--c": p.color } as CSSProperties : undefined}>
+          <i />
+          {current ? <><b>{p.time}</b><span>{title}<em className={now ? "now" : /\sч/.test(sub) ? "far" : undefined}>{sub}</em></span></>
+            : <>{title}{p.time && <b>{p.time}</b>}</>}
+        </div>
+      );
+    })}
+  </div></div>;
+}
+
+/** Дни курса считаются отдельно от повторов за сегодня. */
+export function CourseMeter({ days, total }: { days: number; total: number }) {
+  return <span className={`wv-course${days === total ? " done" : ""}`} title={`Пройдено дней курса · ${days} из ${total}`}>
+    <span><i style={{ width: `${100 * days / total}%` }} /></span>{days}/{total}
+  </span>;
+}
 
 type MiniPlan = { time: string; endTime?: string; title: string; color: string; done?: boolean };
 type MiniWidgetProps = { plans: readonly MiniPlan[]; clock: string; day: string; habitDone: number; habitTotal: number };
@@ -80,26 +108,22 @@ export function HabitRing({ n, need }: { n: number; need: number }) {
   );
 }
 
-/** Группа привычек в примере (шаг 60): цвет 0..5 (токены --hgrp-N), час строки, сделано из скольких, порог, серия, раскрыта ли. */
-export interface GroupLook { t: string; color: number; at?: string; done: number; total: number; need?: number; streak?: number; open?: boolean }
+/** Группа привычек в примере (шаг 60): цвет 0..5 (токены --hgrp-N), сделано из скольких, порог, серия, раскрыта ли. */
+export interface GroupLook { t: string; color: number; done: number; total: number; need?: number; streak?: number; open?: boolean }
 /** Цвет группы для строк примера — переменная --gc. */
 export const groupVar = (color: number) => ({ "--gc": color >= 1 && color <= 5 ? `var(--hgrp-${color})` : undefined }) as CSSProperties;
-/** Строка группы — как li.grow в desktop/renderer/panel.js (groupItem): кольцо долями в цвете группы (засчитана — галочка),
- *  час, название, «2/4», при пороге «достаточно N», серия и шеврон. Кружка «отметить всю группу» в строке нет. */
+/** Заголовок группы в обеих копиях виджета. Галочка у счётчика означает зачёт группы, порог есть в подсказке. */
 export function GroupRow({ g, k, cls = "" }: { g: GroupLook; k?: string; cls?: string }) {
   const need = g.need && g.need < g.total ? g.need : g.total;
   const closed = g.total > 0 && g.done >= need;
   return (
-    <li className={`wv-grow${g.open ? " open" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)} title={`${g.t}: сделано ${g.done} из ${g.total}`}>
-      <span className={`wv-mark ${closed ? "done" : "multi"}`}>{closed ? HABIT_TICK : <HabitRing n={Math.min(g.done, g.total)} need={Math.max(1, g.total)} />}</span>
-      {g.at && <b className="wv-gtm">{g.at}</b>}
-      <span className="t"><b>{g.t}</b></span>
-      <span className="wv-gmeta">
-        <span>{g.done}/{g.total}</span>
-        {!closed && need < g.total && <span>достаточно {need}</span>}
-        {(g.streak ?? 0) >= 2 && <span>🔥{g.streak}</span>}
+    <li className={`wv-grow${g.open ? " open" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)}
+      title={`${g.t}: сделано ${g.done} из ${g.total}${need < g.total ? `, достаточно ${need}` : ""}`}>
+      <span className="t"><b>{g.t}</b>{(g.streak ?? 0) >= 2 && <span className="wv-flame">🔥{g.streak}</span>}</span>
+      <span className={closed ? "wv-gmeta done" : "wv-gmeta"}>
+        {closed && HABIT_TICK}{g.done}/{g.total}
       </span>
-      <span className="wv-chev" aria-hidden="true">▾</span>
+      <svg className="wv-chev" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg>
     </li>
   );
 }

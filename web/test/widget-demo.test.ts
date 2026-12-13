@@ -32,6 +32,67 @@ test("сценариев 38, ключи — как в макете; у сцен�
   assert.equal(DEMOS.stats8.say, "сколько я играл на этой неделе?");
 });
 
+test("вариант В: плюс на линии открывает другие дни, счётчик и подсветка учитывают только сегодняшние привычки", () => {
+  const { start, steps } = script("habits7");
+  let state = start;
+  const folded = html(start);
+  assert.doesNotMatch(folded, /wv-mem/);
+  assert.doesNotMatch(folded.match(/<li class="wv-grow.*?<\/li>/)?.[0] ?? "", /\d{1,2}:\d{2}/);
+  const seen = new Set<string>();
+  for (const step of steps) {
+    state = applyStep(state, step);
+    if (!state.group?.open) continue;
+    const n = state.group.rows.filter((h) => h.done).length;
+    const key = `${n}/${state.group.laterOpen}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const view = html(state);
+    const head = view.match(/<li class="wv-grow.*?<\/li>/)?.[0] ?? "";
+    assert.doesNotMatch(head, /\d{1,2}:\d{2}/, "время появляется только в самих привычках");
+    assert.match(view, /Растяжка<\/span><span class="wv-mtm">21:30<\/span>/);
+    assert.match(view, /Дневник<\/span><span class="wv-mtm">21:40<\/span>/);
+    assert.match(view, /План на завтра<\/span><\/li>/, "у шага без времени нет прочерка");
+    assert.ok(head.includes(`<b>Вечер</b><span class="wv-flame">🔥${n === 3 ? 6 : 5}</span>`));
+    assert.ok(head.includes(`${n}/3</span>`));
+    assert.equal(head.includes('class="wv-gmeta done"><svg'), n === 3);
+    assert.ok(view.includes(`>${n + 1}/4</span></h4>`));
+    const next = [...view.matchAll(/data-k="gmem:([^"]+)" data-next="true"/g)].map((m) => m[1]);
+    assert.deepEqual(next, n === 1 ? ["Дневник"] : n === 2 ? ["План на завтра"] : []);
+    const later = view.match(/<li class="wv-mem wv-later".*?<\/li>/g) ?? [];
+    assert.match(view, /class="wv-switch" data-k="group:later"/);
+    if (!state.group.laterOpen) {
+      assert.match(view, /Ещё 2 в другие дни/);
+      assert.equal(later.length, 0);
+      assert.doesNotMatch(view, /Пилинг|Маска для лица/);
+      continue;
+    }
+    assert.match(view, /Скрыть другие дни/);
+    assert.equal(later.length, 2);
+    assert.match(later[0], /wv-dot.*Маска для лица.*wv-when">Завтра 21:45<\/span>/);
+    assert.match(later[1], /wv-dot.*Пилинг.*wv-when">Ср, 9 дек<\/span>/);
+    assert.doesNotMatch(later.join(""), /wv-mark|data-next|:mark/);
+  }
+  assert.deepEqual([...seen], ["1/false", "1/true", "2/true", "3/true"]);
+});
+
+test("цвет ближайшего плана меняется вместе с ним, часы остальных справа от названия", () => {
+  const state = baseState();
+  for (const p of [...state.plans]) {
+    const out = html(state);
+    const rows = out.match(/<div class="wv-row[^>]*>.*?<\/div>/g) ?? [];
+    assert.equal(rows.length, state.plans.length);
+    assert.ok(rows[0].includes(`style="--c:${p.color}"`));
+    assert.ok(rows[0].indexOf(p.time) < rows[0].indexOf(`>${p.title}</span>`));
+    rows.slice(1).forEach((row, i) => {
+      assert.doesNotMatch(row, /--c:|wv-hero/);
+      assert.ok(row.includes(`>${state.plans[i + 1].title}</span><b>${state.plans[i + 1].time}</b>`));
+    });
+    state.plans.shift();
+  }
+  assert.doesNotMatch(html(state), /wv-next/);
+  assert.match(html(finalState("habits2")), /wv-course[^>]*title="Пройдено дней курса · 0 из 30".*?0\/30/);
+});
+
 test("каждый сценарий проигрывается до конца и рисуется на каждом шаге — в широком и узком виде", () => {
   for (const k of KEYS) {
     const sc = script(k);
@@ -302,11 +363,15 @@ test("общие .wv-*: карточка растёт вместе с текущ
 // Отметки и лента планов — как в программе: кружок привычки 16 px, линия между точками — цвета акцента.
 test("общие .wv-*: отметка привычки 16×16 с svg 18×18 на 1 px наружу; линия ленты планов — акцентом", () => {
   const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
-  assert.match(site, /\.wv-mark \{ position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1\.5px solid var\(--muted\); flex: none; transform: translateY\(2px\); \}/);
-  assert.match(site, /\.wv-check \{ width: 16px; height: 16px; border: 1\.5px solid var\(--muted\); border-radius: 4px; flex: none; transform: translateY\(2px\);/);
+  assert.match(site, /\.wv-mark \{ position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1\.5px solid var\(--muted\); flex: none; \}/);
+  assert.match(site, /\.wv-check \{ width: 16px; height: 16px; border: 1\.5px solid var\(--muted\); border-radius: 4px; flex: none; display: grid;/);
   assert.deepEqual(site.match(/^\.wv-mark svg \{[^}]*\}/gm), [".wv-mark svg { position: absolute; inset: -1px; width: 18px; height: 18px; overflow: visible; }"]);
   assert.match(prog, /\.w \.mark svg\.mk \{ position: absolute; inset: -1px; width: calc\(100% \+ 2px\); height: calc\(100% \+ 2px\);/);
-  assert.ok(site.includes('.wv-row + .wv-row::before { content: ""; position: absolute; left: 7px; top: -7px; width: 2px; height: 14px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 35%, transparent); }'));
+  assert.match(site, /\.wv-row:not\(:last-child\)::after \{[^}]*left: 7px; width: 2px; background: color-mix\(in srgb, var\(--accent\) 35%, transparent\);/);
+  assert.match(site, /\.wv-row i \{ width: 8px; height: 8px; margin-left: 4px;[^}]*box-shadow: inset/);
+  assert.match(site, /\.wv-row\.wv-hero i \{ width: 10px; height: 10px; margin: 6px 0 0 3px;[^}]*background: var\(--c\);/);
+  assert.match(site, /\.wv-switch \{[^}]*place-items: center; width: 16px; height: 16px;/);
+  assert.match(site, /li \+ li\.wv-grow::after \{[^}]*border-top: 1px solid/);
   assert.ok((prog.match(/background: color-mix\(in srgb, var\(--accent\) 35%, transparent\)/g) ?? []).length >= 1, "в программе линия ленты — акцентом");
 });
 
@@ -491,6 +556,6 @@ test("отметок «Уже пробовали» в копии нет; сти�
   for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.wd(?:[ .]|$)/, `правило без .wd: ${one.trim()}`);
   // Экран «Виджет» берёт общие части из widgetdemo, а не держит свою копию.
   const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
-  assert.match(widget, /import \{ HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget \} from "\.\.\/widgetdemo\/parts";/);
+  assert.match(widget, /import \{ CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows \} from "\.\.\/widgetdemo\/parts";/);
   assert.ok(!widget.includes("const HABIT_TICK ="));
 });

@@ -1,5 +1,4 @@
-// Лента «Дальше»: у плана без времени вместо часа прочерк. 19.11.2026: он стоял у левого края колонки времени,
-// а «17:43» занимает её почти всю — прочерк выглядел сдвинутым. Теперь он по центру колонки.
+// Вариант В. У дела без времени своя строка без прочерка и лишней колонки.
 const fs = require("fs");
 const path = require("path");
 const { widgetSrc } = require("./helpers/widget-src.cjs");
@@ -9,7 +8,8 @@ const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const js = widgetSrc();
 const css = fs.readFileSync(path.join(__dirname, "..", "renderer", "style.css"), "utf8");
 
-check(/class="nx-t\$\{e\.time \? "" : " none"\}"/.test(js), "у прочерка нет своего класса nx-t none");
-check(/\.w \.next \.nx-t\.none \{[^}]*text-align: center/.test(css), "прочерк не центрирован (.nx-t.none text-align: center)");
+const loose = js.match(/const looseRows = \[[^]*?\n  \];/)?.[0];
+check(loose && !/nx-t"|—/.test(loose), "у дела без времени осталась колонка часа или прочерк");
+check(/\.w \.next \.nx-loose \{ grid-template-columns: 20px minmax\(0, 1fr\);/.test(css) && !/\.nx-t\.none/.test(css), "строка дела без времени должна содержать точку и название");
 console.log(`${n - bad}/${n} проверок`);
 if (bad) process.exit(1);

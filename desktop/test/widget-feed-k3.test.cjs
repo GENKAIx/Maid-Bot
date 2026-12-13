@@ -1,54 +1,123 @@
-// Лента планов по ревью v4 (решение 55, 02.12.2026; docs/review/ревью-ленты-планов-v4-2026-12-02.html, К3 + З1 + У1):
-// одна сетка «точка · час 54 px · название» и одна линия для всех строк; у ближайшего — крупный час слева, название и «через 3 мин»;
-// перед первым планом следующего дня — черта «Завтра, чт 3»; дела дня без времени — над ней; «горения» у строки нет.
-const fs = require("fs");
-const path = require("path");
-const vm = require("vm");
-const { widgetSrc } = require("./helpers/widget-src.cjs");
+// Верхняя лента виджета, вариант В. Исполняем сборку строк из panel.js с фиксированными локальными часами.
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { RENDERER } = require("./helpers/widget-src.cjs");
+const read = (file) => fs.readFileSync(path.join(RENDERER, file), "utf8");
+const panel = read("panel.js");
+const clock = read("clock.js");
+const css = read("style.css");
+const day = "2026-12-13", tomorrow = "2026-12-14";
+const plan = (id, time, date_iso = day) => ({ id, title: "Звонок", date_iso, time });
 
-let bad = 0, n = 0;
-const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
-const root = path.join(__dirname, "..");
-const widget = widgetSrc();
-const clock = fs.readFileSync(path.join(root, "renderer", "clock.js"), "utf8");
-const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8");
-const site = fs.readFileSync(path.join(root, "..", "web", "src", "screens", "Widget.tsx"), "utf8");
-const siteCss = fs.readFileSync(path.join(root, "..", "web", "src", "styles.css"), "utf8");
-
-// Подпись черты дня.
-const src = widget.match(/\nfunction daySep\([^]*?\n\}\r?\n/)?.[0];
-check(src, "в widget.js нет daySep");
-try {
-  const ctx = {};
-  vm.createContext(ctx);
-  const helpers = [/\nfunction daysFrom\([^]*?\n\}/, /\nconst WD_SHORT = .*/, /\nconst wdOf = .*/].map((r) => clock.match(r)?.[0] ?? "").join("\n");
-  vm.runInContext(`${helpers}\n${src ?? ""}\nthis.f = daySep;`, ctx);
-  check(ctx.f("2026-12-03", "2026-12-02") === "Завтра, чт 3", `завтра: ${ctx.f("2026-12-03", "2026-12-02")}`);
-  check(ctx.f("2026-12-04", "2026-12-02") === "пт 4", `послезавтра: ${ctx.f("2026-12-04", "2026-12-02")}`);
-} catch (e) {
-  check(false, `daySep оборвался: ${e?.stack ?? e}`);
+function feed() {
+  let now;
+  const ctx = vm.createContext({
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    },
+    sec: { next: true }, doneNow: new Set(), planAcks: {}, napping: false, $: () => ({ dataset: {} }),
+  });
+  const fn = (s, name) => s.match(new RegExp(`\\nfunction ${name}\\([^]*?\\n\\}`))[0];
+  const line = (s, name) => s.match(new RegExp(`\\n(?:const|let) ${name} = .*`))[0];
+  const start = panel.indexOf("  const today = data.events.filter(");
+  const end = panel.indexOf("  const hol = holChip(", start);
+  assert.ok(start > 0 && end > start);
+  vm.runInContext([
+    line(read("common.js"), "esc"),
+    ...["ARC_COLORS", "clockColors", "feedColors", "WD_SHORT", "wdOf"].map((n) => line(clock, n)),
+    ...["daysFrom", "syncFeedColors", "colorOf"].map((n) => fn(clock, n)),
+    ...["HERO_FAR", "NEXT_WINDOW", "heatSeen", "heroFlash", "HERO_FLASH", "HEAT_SMOLDER", "ackKey"].map((n) => line(panel, n)),
+    ...["planStart", "minutesUntil", "dayLoose", "feedDay", "planHeat", "missedPlan"].map((n) => fn(panel, n)),
+    `function draw(data) {${panel.slice(start, end)}\nreturn nextHtml; }`,
+  ].join("\n"), ctx);
+  return {
+    at(time, events, upcoming = [], tasks = []) {
+      now = +new Date(day + "T" + time);
+      return ctx.draw({ day, events, upcoming, tasks });
+    },
+    color: ctx.colorOf,
+    openClock: () => vm.runInContext("clockColors = new Map([[2, ARC_COLORS[5]]]);", ctx),
+  };
 }
+const dot = (html) => {
+  const colors = [...html.matchAll(/data-c="(#[0-9a-f]{6})"/g)];
+  assert.equal(colors.length, 1, "цветная точка только у ближайшего плана");
+  return colors[0][1];
+};
 
-const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
-// Порядок: прошедший → ближайший → планы дня → дела без времени → черта → планы завтра; всё в одном .nx-rows.
-check(/feed\.unshift\(\{ day: data\.day, html: `<div class="nx nx-row nx-missed"/.test(render), "прошедший план не первой строкой общей ленты");
-check(/if \(x\.day !== lastDay\) rows\.push\(`<div class="nx-row nx-day"[^`]*daySep\(x\.day, data\.day\)/.test(render), "нет черты дня перед планами следующего дня");
-check(/if \(rows\.length\) nextHtml = `<div class="nx-rows">\$\{rows\.join\(""\)\}<\/div>/.test(render) && (render.match(/class="nx-rows"/g) ?? []).length === 1, "лента собрана не одним списком");
-// Ближайший (К3): крупный час в колонке часа, справа название и «через»; без полоски; «через 2 ч» — тихо (far).
-check(/<i class="nx-dot hero-dot"[^`]*?<\/i><b class="hero-tm">/.test(render) && /<span class="hero-tx"><span class="hero-txt">/.test(render), "у ближайшего час не слева от названия");
-check(/const far = m > 60;/.test(render) && /\.nx-hero\.far \.hero-when \{ color: var\(--muted\)/.test(css), "«через 2 ч» не тихим цветом");
-check(/\.w \.next \.hero-tm \{ font-size: 18px;/.test(css), "час ближайшего не крупный");
-// Дела без времени — название с колонки часа (без пустой колонки).
-check(/\.w \.next \.nx-loose \{ grid-template-columns: 20px minmax\(0, 1fr\); \}/.test(css) && !/nx-ring"><\/i><b class="nx-t"><\/b>/.test(render), "у дел без времени снова пустая колонка часа");
-// Без «горения»: идущий и начавшийся без ответа выглядят одинаково (тёплая точка и «сейчас»); горничная всё так же волнуется.
-check(!/heat \$\{heat\.level\}|lit \?/.test(render) && /reactEv\("plan_burn"\)/.test(render), "строка снова «горит» или пропала реакция горничной");
-check(/\.w \.next \.nx-hero\.live \.hero-dot \{ background: #ff9a4d/.test(css), "идущий план не тёплый");
-// Линия под ближайшим кончается за 7 px до края — там начинается ::before следующей строки; наложение полупрозрачных кусков
-// было видно пятном на линии (03.12.2026).
-check(/\.nx-hero:not\(:last-child\)::after \{[^}]*top: 20px; bottom: 7px;/.test(css) && /\.nx-row \+ \.nx-row::before \{[^}]*top: -7px;/.test(css), "линия под ближайшим снова заходит на линию следующей строки");
-// Копия на сайте — тоже К3.
-check(/className="wv-row wv-hero"><i \/><b>11:30<\/b><span><span>Врач<\/span><em>через 50 мин<\/em><\/span>/.test(site), "копия на сайте не в виде К3");
-check(/\.wv-row \{[^}]*grid-template-columns: 20px 54px minmax\(0, 1fr\);/.test(siteCss), "копия на сайте не в колонке часа 54 px");
+test("порядок строк, другие дни одной плашкой, у пропущенного и следующих планов только контур", () => {
+  const ctx = feed();
+  const events = [plan(1, "19:00"), plan(2, "21:00"), plan(3, "21:30"), plan(4, null)];
+  const later = [plan(5, "09:30", tomorrow), plan(6, "21:00", tomorrow)];
+  const html = ctx.at("20:48", events, later, [{ id: 8, due_date: day, title: "Купить чай" }]);
+  assert.deepEqual([...html.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]), ["1", "2", "3", "4", "t8", "5"]);
+  assert.equal((html.match(/class="nx-rows"/g) ?? []).length, 1);
+  assert.equal((html.match(/class="nx-dot nx-ring"/g) ?? []).length, 5);
+  assert.doesNotMatch(html, /nx-day|<button|прошёл|nx-in|hero-bar/);
+  assert.match(html, /nx-missed"[^>]+><i class="nx-dot nx-ring"><\/i><span class="nx-title">Звонок<\/span><b class="nx-t">19:00<\/b>/);
+  assert.match(html, /hero-dot"[^>]+><\/i><b class="hero-tm">21:00<\/b><span class="hero-tx"><span class="hero-txt">Звонок<\/span><span class="hero-when">через 12 мин/);
+  assert.match(html, /nx-title">Звонок<\/span><b class="nx-t">21:30<\/b>/);
+  assert.match(html, /data-day="2026-12-14" data-id="5">[^]*?<b class="nx-t nx-date">Завтра 09:30<\/b>/);
+  assert.equal(dot(html), ctx.color(events[1]));
+  const untimed = ctx.at("20:48", [plan(4, null)]);
+  assert.doesNotMatch(untimed, /data-c|nx-hero|nx-t"|—/);
+  assert.match(untimed, /nx-loose.*nx-ring.*Звонок/);
+  assert.match(ctx.at("20:48", []), /class="next-add" data-addplan/);
+});
 
-console.log(`${n - bad}/${n}`);
-process.exit(bad ? 1 : 0);
+test("цвет не зависит от одинаковых названий, открытия часов и отметки предыдущего плана", () => {
+  const ctx = feed();
+  const a = plan(1, "21:00"), b = plan(2, "21:30"), c = plan(3, "22:15");
+  const first = dot(ctx.at("20:48", [a, b, c]));
+  const second = ctx.color(b), third = ctx.color(c);
+  assert.notEqual(first, second);
+  assert.notEqual(second, third);
+  const middle = plan(4, "21:20");
+  assert.equal(dot(ctx.at("20:48", [a, middle, b, c])), first);
+  assert.notEqual(ctx.color(middle), first);
+  assert.notEqual(ctx.color(middle), second);
+  assert.equal(ctx.color(b), second);
+  assert.equal(ctx.color(c), third);
+  ctx.openClock();
+  assert.equal(ctx.color(b), second);
+  const soon = ctx.at("20:51", [a, b, c]);
+  assert.match(soon, /nx-hero soon/);
+  assert.equal(dot(soon), first);
+  const live = ctx.at("21:00", [a, b, c]);
+  assert.match(live, /nx-hero live.*hero-when">сейчас/);
+  assert.equal(dot(live), first);
+  assert.equal(dot(ctx.at("21:15", [b, c])), second);
+  assert.equal(dot(ctx.at("22:05", [b, c])), third);
+  assert.equal(dot(ctx.at("22:05", [c])), third);
+  assert.match(panel, /setProperty\("--plan-color", d\.dataset\.c\)/);
+  assert.match(css, /\.nx-dot \{[^}]*background: var\(--plan-color/);
+  assert.doesNotMatch(css, /\.nx-hero\.live \.hero-dot \{[^}]*background/);
+  assert.match(panel, /reactEv\("plan_burn"\)/);
+});
+
+test("план за полночь обозначен и в компактном, и в крупном виде", () => {
+  const ctx = feed();
+  const later = [plan(8, "00:20", tomorrow)];
+  const far = ctx.at("20:00", [], later);
+  assert.match(far, /nx-lead.*nx-label">Звонок.*nx-in">через 4 ч.*nx-t nx-date">Завтра 00:20/);
+  const close = ctx.at("22:20", [], later);
+  assert.match(close, /nx-hero far.*hero-tm">00:20.*hero-when">Завтра · через 2 ч/);
+  assert.equal(dot(close), dot(far));
+  assert.match(css, /\.nx-hero\.far \.hero-when \{ color: var\(--muted\)/);
+});
+
+test("ближайший план в виджете и превью оставляет крупный час слева", () => {
+  assert.match(css, /\.nx-hero \{[^}]*--dot-y: 15px; --dot-r: 5px;/);
+  assert.match(css, /\.hero-dot \{ width: 10px; height: 10px;/);
+  assert.match(css, /\.hero-tm \{ font-size: 18px;/);
+  assert.match(css, /\.hero-txt \{[^}]*font-size: 15px;/);
+  assert.match(css, /\.nx-row \+ \.nx-row::before \{ top: 0; bottom: calc\(100% - var\(--dot-y\) \+ var\(--dot-r\)\)/);
+  const site = read("../../web/src/screens/Widget.tsx");
+  const siteCss = read("../../web/src/styles.css");
+  assert.match(site, /<PlanRows plans=\{EX_PLANS\} sub="через 50 мин"/);
+  assert.match(siteCss, /\.wv-row\.wv-hero \{[^}]*grid-template-columns: 20px 54px minmax\(0, 1fr\);/);
+});

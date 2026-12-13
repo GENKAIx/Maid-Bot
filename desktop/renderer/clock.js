@@ -24,6 +24,7 @@ let clockFresh = new Set(); // id планов, которые только чт
 let clockGone = []; // только что удалённые — тают на своих местах
 let clockEdits = new Map(); // id → план до правки (время, название поменяли не здесь): карточка показывает старое, пока не «впечатается» новое
 let clockColors = new Map(); // id плана → цвет: по порядку времени, чтобы соседние планы не совпадали
+let feedColors = new Map(); // планы ленты сохраняют свой цвет при отметке соседа и при открытии часов на другой день
 let lastPlans = null; // id → JSON плана, чтобы заметить изменения
 let lastFar = null; // то же для далёких планов, записанных недавно (data.far_fresh)
 let lastGoneFresh = null; // id планов, отменённых или удалённых недавно (data.gone_fresh): новый в списке — запись уходит в чип дня
@@ -35,7 +36,25 @@ const minutesOf = (t) => {
   const m = /^(\d{1,2}):(\d{2})/.exec(t ?? "");
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
+// /api/today возвращает планы по дате и времени. Соседи должны различаться и до первого открытия часов,
+// и после удаления или переноса плана между ними. Храним только цвета текущего списка.
+function syncFeedColors(plans) {
+  const timed = plans.filter((e) => e.time);
+  const colors = new Map();
+  let prev;
+  for (const [i, e] of timed.entries()) {
+    const saved = feedColors.get(e.id);
+    const next = feedColors.get(timed[i + 1]?.id);
+    let color = saved ?? clockColors.get(e.id) ?? ARC_COLORS[i % ARC_COLORS.length];
+    // Вставку между старыми планами отличаем сразу от обоих, не перекрашивая следующие.
+    if (color === prev || (!saved && color === next)) color = ARC_COLORS.find((c) => c !== prev && c !== next);
+    colors.set(e.id, color);
+    prev = color;
+  }
+  feedColors = colors;
+}
 function colorOf(e) {
+  if (feedColors.has(e.id)) return feedColors.get(e.id);
   if (clockColors.has(e.id)) return clockColors.get(e.id);
   let h = 0;
   for (const ch of e.title) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

@@ -1,5 +1,5 @@
 // Панель виджета — список дня (К-03, вынесено из widget.js как есть): лента «Дальше» (ближайший план, «горение» плана —
-// planHeat, quench, ackStarted; значок праздников — holChip, drawHolChip; дела дня без времени — dayLoose, daySep;
+// planHeat, quench, ackStarted; значок праздников — holChip, drawHolChip; дела дня без времени — dayLoose;
 // пропущенный план — missedPlan), галочка задачи дня (doneDayTask), сворачивание «Привычек» и «Задач» (folded, toggleFold),
 // фокус кнопок списка при пересборке (focusKeyIn, focusKeyBack) и сама перерисовка панели render (строки групп привычек —
 // groupItem, memItem, groupLaterItem; правила — habitgroup.js). Грузится перед widget.js.
@@ -70,10 +70,10 @@ function dayLoose(events, tasks, day, done) {
     tasks: (tasks ?? []).filter((t) => t.due_date === day && !done.has(t.id)),
   };
 }
-/** Подпись черты дня в ленте (решение 55, З1): «Завтра, чт 3», дальше — «пт 4». */
-function daySep(iso, day) {
-  const wd = `${WD_SHORT[wdOf(iso)]} ${Number(iso.slice(8))}`;
-  return daysFrom(day, iso) === 1 ? `Завтра, ${wd}` : wd;
+// У обычных планов время стоит справа, у планов другого дня — в одной плашке с днём.
+function feedDay(iso, day) {
+  if (iso === day) return "";
+  return daysFrom(day, iso) === 1 ? "Завтра" : `${WD_SHORT[wdOf(iso)]} ${Number(iso.slice(8))}`;
 }
 const HEAT_SMOLDER = 5, HEAT_BURN = 15, HEAT_SOON = 10;
 let planAcks = {};
@@ -172,7 +172,7 @@ const foldBtn = (key, text) => `<button type="button" class="fold-t" data-fold-b
 // Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
 // в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
 // вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
-const FOCUS_KEYS = ["data-habit", "data-done", "data-reopen", "data-plan", "data-fold-btn", "data-undo", "data-group", "data-ub"];
+const FOCUS_KEYS = ["data-habit", "data-done", "data-reopen", "data-plan", "data-fold-btn", "data-undo", "data-group", "data-glater", "data-other-days", "data-later", "data-ub"];
 const FOCUS_KBD_MS = 8000;
 let bodyFocus = null; // последняя кнопка списка в фокусе: { sel, at }
 let kbdAt = 0;
@@ -210,6 +210,15 @@ function toggleGroupFold(id) {
   try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
   render();
   return true;
+}
+
+// «Другие дни» раскрываются независимо от самой группы. Опрос сохраняет выбор в пределах дня.
+const hgShownDays = new Set();
+let hgShownDay = "";
+function toggleGroupDays(id) {
+  if (!hgOf(id)) return;
+  if (!hgShownDays.delete(id)) hgShownDays.add(id);
+  render();
 }
 
 function render() {
@@ -250,14 +259,9 @@ function render() {
   }
   $("#day").textContent = wxDay(data.day);
   $("#miniClock").title = miniDay(data.day);
-  // Ближайшие планы — одним списком на сутки вперёд: сегодняшние (не начавшиеся больше 30 мин назад) и планы со временем
-  // из следующих дней в пределах NEXT_WINDOW ч. Ближайший, если до него не больше HERO_FAR мин или он идёт, — первой строкой
-  // крупнее (решение 52, без плашки): название, справа час, под ним «через 44 мин» / «сейчас» и полоска до начала; дальше
-  // HERO_FAR — первой строкой ленты с тихим «через 9 ч». Остальные — лентой «● 16:00 Название», без подписи дня. Всего до
-  // ограничения на число строк нет (настройка «Ближайшие планы» убрана 03.12.2026). Планы недели вне суток — в «Задачах» (решение 57, soonPlans). Щелчок — панель планов на этот день.
-  // Важных дат в ленте нет: значок в шапке (holChip), в сам день — «🎂 сегодня» там же.
-  // Дела дня без времени (dayLoose) — планы без часа и задачи со сроком «сегодня» — в конце планов дня:
-  // пустая точка-колечко, без часа и без галочки; ✓ справа при наведении (задача — сделано, план — состоялся), ПКМ — меню.
+  // Вариант В. В ленте планы на сутки вперёд, планы недели вне суток — в «Задачах» (soonPlans).
+  // У ближайшего плана цветная точка. До трёх часов и во время самого плана — крупное время перед названием.
+  // У остальных — колечко, название и время справа. Щелчок открывает выбранную запись на её дне.
   const today = data.events.filter((e) => e.time && minutesUntil(e) > -30);
   const loose = dayLoose(data.events, sec.next ? data.tasks : [], data.day, doneNow);
   const week = data.upcoming.filter((e) => daysFrom(data.day, e.date_iso) <= 6);
@@ -266,20 +270,23 @@ function render() {
   $("#next").dataset.day = (shown[0] ?? week[0])?.date_iso ?? "";
   const inMin = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`);
   const inHours = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч`);
-  // Решение 55 (ревью ленты v4, К3 + З1 + У1): вся лента — одна сетка «точка · час 54 px · название» и одна линия: прошедший
-  // неотмеченный план, ближайший (крупный час), планы дня, дела дня без времени, черта «Завтра, чт 3», планы следующего дня.
-  const row = (e, lead) => `<div class="nx nx-row${lead ? " nx-lead" : ""}" data-day="${esc(e.date_iso)}" data-id="${e.id}">`
-    + `<i class="nx-dot" data-c="${e.time ? colorOf(e) : UNTIMED_COLOR}"></i><b class="nx-t${e.time ? "" : " none"}">${esc(e.time ?? "—")}</b><span class="nx-title">${esc(e.title)}</span>`
-    + `${lead && e.time ? `<span class="nx-in">через ${esc(inHours(minutesUntil(e)))}</span>` : ""}</div>`;
-  const feed = []; // { day, html } по порядку ленты; черта дня встаёт перед первым планом не сегодня
-  let hero = null;
+  syncFeedColors([...data.events, ...data.upcoming]);
+  const row = (e, kind = "") => {
+    const day = feedDay(e.date_iso, data.day);
+    const lead = kind === "nx-lead";
+    const dot = lead ? `<i class="nx-dot" data-c="${colorOf(e)}"></i>` : '<i class="nx-dot nx-ring"></i>';
+    const title = lead ? `<span class="nx-label">${esc(e.title)}</span><span class="nx-in">через ${esc(inHours(minutesUntil(e)))}</span>` : esc(e.title);
+    return `<div class="nx nx-row${kind ? " " + kind : ""}" data-day="${esc(e.date_iso)}" data-id="${e.id}">`
+      + `${dot}<span class="nx-title">${title}</span><b class="nx-t${day ? " nx-date" : ""}">${day ? esc(day) + " " : ""}${esc(e.time)}</b></div>`;
+  };
+  const rows = [];
   if (shown.length) {
     const m = minutesUntil(shown[0]);
-    hero = m !== null && m <= HERO_FAR ? shown[0] : null;
+    const hero = m !== null && m <= HERO_FAR ? shown[0] : null;
     const rest = hero ? shown.slice(1) : shown;
     if (hero) {
       const h = hero;
-      const when = m <= 0 ? "сейчас" : `через ${inMin(m)}`;
+      const when = [feedDay(h.date_iso, data.day), m <= 0 ? "сейчас" : `через ${inMin(m)}`].filter(Boolean).join(" · ");
       const heat = planHeat(h);
       const was = heatSeen.get(h.id);
       heatSeen.set(h.id, heat?.level ?? null);
@@ -288,38 +295,27 @@ function render() {
       if (heat?.level === "soon" && was !== "soon") heroFlash.set(h.id, { kind: "soon", at: Date.now() });
       const flash = heroFlash.get(h.id);
       const flashing = flash && Date.now() - flash.at < HERO_FLASH ? ` ${flash.kind}` : "";
-      const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — тёплая точка с дыханием и «сейчас»
+      const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — точка с дыханием и «сейчас»
       const far = m > 60; // до начала больше часа — «через 2 ч» тихим цветом
       // К3: крупный час слева в колонке часа, справа название и под ним «через 3 мин» / «сейчас». Полоски и кнопок нет.
-      feed.push({ day: h.date_iso, html: `<div class="nx nx-row nx-hero${live ? " live" : ""}${far ? " far" : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
+      rows.push(`<div class="nx nx-row nx-hero${live ? " live" : ""}${far ? " far" : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
         + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i><b class="hero-tm">${esc(h.time)}</b>`
-        + `<span class="hero-tx"><span class="hero-txt">${esc(h.title)}</span><span class="hero-when">${esc(when)}</span></span></div>` });
+        + `<span class="hero-tx"><span class="hero-txt">${esc(h.title)}</span><span class="hero-when">${esc(when)}</span></span></div>`);
     }
-    rest.forEach((e, i) => feed.push({ day: e.date_iso, html: row(e, !hero && i === 0) }));
+    rest.forEach((e, i) => rows.push(row(e, !hero && i === 0 ? "nx-lead" : "")));
   }
-  // Дела дня без времени — сразу за сегодняшними планами, перед чертой «Завтра» (У1). Колечко, название — с колонки часа
-  // (без пустой колонки), кнопок нет (решение 53): отметить — ПКМ (меню) или в панели планов по щелчку.
+  // Дела дня без времени — сразу за сегодняшними планами. Отметить можно в контекстном меню или в панели планов.
   const looseRows = [
     ...loose.plans.map((e) => `<div class="nx nx-row nx-loose" data-day="${esc(e.date_iso)}" data-id="${e.id}">`
       + `<i class="nx-dot nx-ring"></i><span class="nx-title">${esc(e.title)}</span></div>`),
     ...loose.tasks.map((t) => `<div class="nx nx-row nx-loose nx-task" data-day="${esc(data.day)}" data-id="t${t.id}" data-task="${t.id}">`
       + `<i class="nx-dot nx-ring"></i><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></div>`),
   ];
-  const todayEnd = feed.filter((x) => x.day === data.day).length;
-  feed.splice(todayEnd, 0, ...looseRows.map((html) => ({ day: data.day, html })));
+  rows.splice(today.length, 0, ...looseRows);
   // Прошедший неотмеченный план — первой бледной строкой на той же линии, без кнопок (решение 54): отметить — в панели
   // планов по щелчку или правым щелчком (меню плана). Надписи «прошёл» нет — её принимали за кнопку.
   const missed = missedPlan(data.events, planAcks);
-  if (missed) feed.unshift({ day: data.day, html: `<div class="nx nx-row nx-missed" data-day="${esc(missed.date_iso)}" data-id="${missed.id}">`
-    + `<i class="nx-dot" data-c="${colorOf(missed)}"></i><b class="nx-t">${esc(missed.time)}</b><span class="nx-title">${esc(missed.title)}</span></div>` });
-  // Черта дня (З1): перед первым планом следующего дня — «Завтра, чт 3» (дальше — «пт 4»), линия ленты идёт сквозь неё.
-  const rows = [];
-  let lastDay = data.day;
-  for (const x of feed) {
-    if (x.day !== lastDay) rows.push(`<div class="nx-row nx-day" data-day="${esc(x.day)}"><i class="nx-dot nx-ring"></i><span>${esc(daySep(x.day, data.day))}</span></div>`);
-    lastDay = x.day;
-    rows.push(x.html);
-  }
+  if (missed) rows.unshift(row(missed, "nx-missed"));
   let nextHtml = "";
   // Планов на сутки нет — «+ План»: панель дня на сегодня с формой нового плана (clock.js, addPlanToday). Строки «Дальше: …»
   // больше нет (решение 57): план ближайшей недели стоит в «Задачах» с меткой дня.
@@ -331,7 +327,7 @@ function render() {
   const nextKey = (el) => el.dataset.id;
   const nextWas = snapRows($("#next"), ".nx[data-id]", nextKey, "next");
   $("#next").innerHTML = nextHtml;
-  for (const d of $("#next").querySelectorAll(".nx-dot[data-c]")) d.style.background = d.dataset.c; // style="" запрещает CSP
+  for (const d of $("#next").querySelectorAll(".nx-dot[data-c]")) d.style.setProperty("--plan-color", d.dataset.c);
   settleRows($("#next"), ".nx[data-id]", nextKey, nextWas, { name: "next" });
   // Блик бежит по краю без рывков при перерисовке: фаза анимации — от часов, а не от момента сборки плашки.
   const heroEl = $("#next").querySelector(".nx-hero");
@@ -350,45 +346,47 @@ function render() {
     // «уже сделано»); у обычной привычки — серия 🔥 после названия.
     const st = i >= 0 ? stats(h) : null;
     const sub = st
-      ? `<span class="course-meter" title="Сделано ${st.done} из ${st.total} · день ${i + 1} из ${h.course.length}"><span class="cm-bar"><i data-w="${Math.round((st.done / Math.max(1, st.total)) * 100)}"></i></span>${st.done}/${st.total}</span>`
+      ? `<span class="course-meter${st.finished ? " complete" : ""}" title="Сделано ${st.done} из ${st.total} · день ${i + 1} из ${h.course.length}"><span class="cm-bar"><i data-w="${Math.round((st.done / Math.max(1, st.total)) * 100)}"></i></span>${st.done}/${st.total}</span>`
       : flameHtml(h); // огонёк серии с возрастом 7 / 30 / 100 (habitparty.js)
     const go = leavingRows.get(`h${h.id}`);
     if (go?.gone) return `<li class="undo-row${undoFresh(go)}" data-key="h${h.id}"><button type="button" class="undo-back" data-undo="h${h.id}">↶ Вернуть</button></li>`;
     // ×N — «3/5» сразу за названием (улетающая строка — уже «5/5»).
     const n = habitNHtml(go ? { ...h, status: "done" } : h);
     const name = i >= 0 ? `<span class="t">${esc(h.title)}${n}</span>${sub}` : `<span class="t">${esc(h.title)}${n}${sub}</span>`;
-    if (go) return `<li class="habit ${rowLeaving(go)}" data-key="h${h.id}">${tickBtn("mark done", `data-habit="${h.id}"`, `Отменить: ${h.title}`, `<i>${HABIT_TICK}</i><b>×</b>`, "Отменить")}${habitTmHtml({ ...h, status: "done" })}${name}</li>`;
+    if (go) return `<li class="habit ${rowLeaving(go)}" data-key="h${h.id}">${tickBtn("mark done", `data-habit="${h.id}"`, `Отменить: ${h.title}`, `<i>${HABIT_TICK}</i><b>×</b>`, "Отменить")}${name}${habitTmHtml({ ...h, status: "done" })}</li>`;
     const fresh = habitArriving(h) ? ` arrive" data-arrive="h${h.id}` : "";
     const tip = habitNeed(h) > 1 && !h.status ? `Отмечено ${habitCount(h)} из ${habitNeed(h)} · правый щелчок по кольцу — снять одну` : "";
     const lbl = h.status ? `Снять отметку: ${h.title}` : habitNeed(h) > 1 ? `Сделано: ${h.title}, ${habitCount(h)} из ${habitNeed(h)}` : `Сделано: ${h.title}`;
-    return `<li class="habit${h.status ? " did" : ""}${i < 0 ? flameRowClass(h) : ""}${fresh}">${tickBtn(`mark ${habitMarkClass(h)}`, `data-habit="${h.id}"`, lbl, habitMarkHtml(h), tip)}${habitTmHtml(h)}${name}${i < 0 ? flameTagHtml(h) : ""}</li>`;
+    return `<li class="habit${h.status ? " did" : ""}${i < 0 ? flameRowClass(h) : ""}${fresh}">${tickBtn(`mark ${habitMarkClass(h)}`, `data-habit="${h.id}"`, lbl, habitMarkHtml(h), tip)}${name}${i < 0 ? flameTagHtml(h) : ""}${habitTmHtml(h)}</li>`;
   };
-  // Группы привычек (habitgroup.js): группа «в расписании» — одной строкой li.grow по своему часу: кольцо долями в цвете группы
-  // (засчитана — галочка), час (решение 58: прошёл — бледнеет, за 30 мин — акцентом), название, «2/4», при пороге «достаточно N»,
-  // серия группы и шеврон. Щелчок сворачивает и раскрывает (groupask.js → toggleGroupFold); «Всегда раскрыта» — без шеврона
-  // и не кнопка. Кружка «отметить всю группу» в строке нет. Привычки группы — обычные строки dayItem с полосой её цвета (mem).
+  // В. Час группы задаёт порядок в hgLayout. Время показываем только у привычек.
+  const groupName = (g) => {
+    const fire = g.streak >= 2 ? ` <span class="flame a${hpAge(g.streak)}" title="Серия группы: ${g.streak} ${hpDays(g.streak)} подряд"><em>🔥</em><b>${g.streak}</b></span>` : "";
+    return `<span class="t"><b>${esc(g.title)}</b>${fire}</span>`;
+  };
+  const groupToggle = (open) => ` role="button" tabindex="0" aria-expanded="${open}"`;
+  const groupChevron = `<svg class="chev" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>`;
   const groupItem = (g, open) => {
     const fixed = g.show === "open";
-    const st = g.over ? "" : habitTimeState(g.at);
-    const tm = g.at ? `<b class="h-tm${st ? ` ${st}` : ""}">${esc(g.at)}</b>` : "";
-    const need = !g.closed && g.need_today < g.total ? `<span class="g-need">достаточно ${g.need_today}</span>` : "";
-    const fire = g.streak >= 2 ? ` <span class="flame a${hpAge(g.streak)}" title="Серия группы: ${g.streak} ${hpDays(g.streak)} подряд"><em>🔥</em><b>${g.streak}</b></span>` : "";
-    const tip = `${g.title}: сделано ${g.done} из ${g.total}${need ? `, достаточно ${g.need_today}` : ""}`;
+    const tip = `Сделано ${g.done} из ${g.total}${g.need_today < g.total ? `, достаточно ${g.need_today}` : ""}`;
     return `<li class="grow${g.over ? " over" : ""}${open ? " open" : ""}${fixed ? " fixed" : ""}${hgColorClass(g)}" data-group="${g.id}"`
-      + `${fixed ? "" : ` role="button" tabindex="0" aria-expanded="${open ? "true" : "false"}"`} aria-label="${esc(`Группа ${tip}`)}">`
-      + `<span class="mark gring ${g.closed ? "done" : "multi"}" title="Сделано ${g.done} из ${g.total}">${g.closed ? HABIT_TICK : habitRing(Math.min(g.done, g.total), Math.max(1, g.total))}</span>`
-      + `${tm}<span class="t"><b>${esc(g.title)}</b></span><span class="gmeta"><span class="habit-n">${g.done}/${g.total}</span>${need}${fire}</span>`
-      + `${fixed ? "" : `<span class="chev" aria-hidden="true">▾</span>`}</li>`;
+      + `${fixed ? "" : groupToggle(open)} aria-label="${esc(`Группа ${g.title}. ${tip}`)}">`
+      + `${groupName(g)}<span class="gmeta${g.closed ? " counted" : ""}" title="${esc(tip)}">${g.closed ? HABIT_TICK : ""}${g.done}/${g.total}</span>`
+      + `${fixed ? "" : groupChevron}</li>`;
   };
-  const memItem = (h, g) => dayItem(h).replace(/^<li class="/, `<li class="mem${hgColorClass(g)} `);
-  // Группа «не сегодня» или на паузе — одна бледная строка внизу вместо строк её привычек: «Зал · 3 привычки», справа «завтра» /
-  // «ср» / «пауза до 20 дек». В счёт «Привычки N/M» не входит, не нажимается; правый щелчок — «Изменить…».
-  const groupLaterItem = (g) => {
-    const k = g.members.length;
+  const memItem = (h, g, nextUp) => dayItem(h).replace(/^<li class="/, `<li class="mem${hgColorClass(g)}${nextUp ? " next-up" : ""} `);
+  const otherDaysItem = (g, count, open) => {
+    const text = open ? "Скрыть другие дни" : `Ещё ${count} в другие дни`;
+    return `<li class="mem other-days${hgColorClass(g)}" data-other-group="${g.id}">`
+      + `<button type="button" class="g-more" data-other-days="${g.id}" aria-expanded="${open}" aria-label="${text} · ${esc(g.title)}">`
+      + `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5"/><path d="M4.5 8h7${open ? "" : "M8 4.5v7"}"/></svg>${text}</button></li>`;
+  };
+  // В выходной можно раскрыть список дат. Пауза и группа без ближайших занятий остаются статичными.
+  const groupLaterItem = (g, open, expandable) => {
+    const toggle = expandable && g.show !== "open";
     const when = hgLaterWhen(g, data.day, WD_SHORT, LP_MON_SHORT);
-    return `<li class="glater${hgColorClass(g)}" data-glater="${g.id}" title="${g.paused ? "Группа на паузе" : "Сегодня не её день"}"><span class="mark off"></span>`
-      + `<span class="t"><b>${esc(g.title)}</b><span class="g-sub"> · ${k} ${plural(k, "привычка", "привычки", "привычек")}</span></span>`
-      + `${when ? `<span class="due">${esc(when)}</span>` : ""}</li>`;
+    return `<li class="glater${open ? " open" : ""}${hgColorClass(g)}" data-glater="${g.id}"${toggle ? groupToggle(open) : ""}>`
+      + `${groupName(g)}${when ? `<span class="g-when">${esc(when)}</span>` : ""}${toggle ? groupChevron : ""}</li>`;
   };
   const allTasks = taskRows();
   const later = allTasks.filter(asleep).sort((a, b) => a.due_date.localeCompare(b.due_date));
@@ -416,23 +414,28 @@ function render() {
   const todo = daily.filter((h) => !h.status).sort(habitTimeOrder); // решение 58: со временем — по часу сверху
   const hiding = cfg.doneTasks === "hide";
   // Привычки и курсы — своим списком под заголовком «Привычки · отмечено/всего» сразу под планами (отмеченные — бледным внизу или не видны, cfg.doneHabits); задачи — ниже, под «Задачи».
-  // С группами (habit_groups с сервера) порядок строк — hgLayout: привычки без группы и строки групп по часу, под раскрытой
-  // группой — её привычки; внизу бледные строки: привычки не своего дня (без тех, чья группа сегодня не в расписании) и
-  // такие группы. Счёт «Привычки N/M» — поштучный, как был: по всем привычкам дня, и в свёрнутых группах тоже.
+  // Счёт «Привычки N/M» по-прежнему только по daily, включая свёрнутые группы.
   const groups = sec.habits ? hgList() : [];
+  if (hgShownDay !== data.day) {
+    hgShownDays.clear();
+    hgShownDay = data.day;
+  }
   if (groups.length && hgFoldTidy(folded)) { try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {} }
-  const laterHid = groups.length ? hgLaterHidden() : null;
-  const habitItems = groups.length ? [
-    ...hgLayout(daily, groups, { hideDone: cfg.doneHabits === "hide", fold: folded, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0 })
-      .map((x) => (x.k === "g" ? groupItem(x.g, x.open) : x.k === "m" ? memItem(x.h, x.g) : dayItem(x.h))),
-    ...(data.habits_later ?? []).filter((h) => !laterHid.has(h.id)).map(habitLaterHtml),
-    ...hgLaterGroups().map(groupLaterItem),
-  ] : [
+  const habitItems = groups.length ? hgLayout(daily, groups, {
+    later: data.habits_later ?? [], hideDone: cfg.doneHabits === "hide", fold: folded, otherDays: hgShownDays, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0,
+  }).map((x) => {
+    if (x.k === "g") return groupItem(x.g, x.open);
+    if (x.k === "gl") return groupLaterItem(x.g, x.open, x.expandable);
+    if (x.k === "m") return memItem(x.h, x.g, x.nextUp);
+    if (x.k === "more") return otherDaysItem(x.g, x.count, x.open);
+    if (x.k === "l") return habitLaterHtml(x.h, x.g);
+    return dayItem(x.h);
+  }) : [
     ...todo.map(dayItem),
     // Отмеченные: только что отмеченная здесь — первой среди них, сразу под неотмеченными, чтобы строка сдвигалась как можно меньше.
     ...(cfg.doneHabits === "hide" ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
     // Не свой день — в самом низу бледно, с днём справа (решение 58). В счёте «Привычки · N/M» их нет.
-    ...(sec.habits ? data.habits_later ?? [] : []).map(habitLaterHtml),
+    ...(sec.habits ? data.habits_later ?? [] : []).map((h) => habitLaterHtml(h)),
   ];
   const items = [
     // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
@@ -477,10 +480,7 @@ function render() {
     ? `<button type="button" class="ub-entry" data-ub="1" title="Разобрать давние задачи по одной" aria-label="Разобрать давние задачи: ${staleN}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5l-7.2 7.2"/><path d="M12.8 11.2l-6 2.3a2.5 2.5 0 00-1.5 1.6L4 19.8l4.7-1.3a2.5 2.5 0 001.6-1.5l2.3-6"/><path d="M7.3 16.7l2-2"/></svg>Разобрать · ${staleN}</button>`
     : "";
   const habitWas = habitRects();
-  // Ключ строки: привычка — её номер, «не сегодня» — l<id>; строка группы — g<id>, бледная строка группы — gl<id> (не совпадают
-  // с номерами привычек: свёрнутая группа прячет свои строки без «призрака» — уходят только удалённые, habitsGone).
-  const habitKey = (li) => li.querySelector("[data-habit]")?.dataset.habit ?? (li.dataset.later ? `l${li.dataset.later}` : li.dataset.group ? `g${li.dataset.group}` : li.dataset.glater ? `gl${li.dataset.glater}` : undefined);
-  const habitSnap = snapRows($("#body"), ".habit-list li", habitKey, "habits");
+  const habitSnap = snapRows($("#body"), ".habit-list li", habitFlipKey, "habits");
   const focusWas = focusKeyIn($("#body")); // фокус с клавиатуры — на ту же кнопку после пересборки (ревью Д-08)
   $("#body").innerHTML =
     (habitItems.length ? `<h4 class="fold-h${folded.habits ? " folded" : ""}" data-fold="habits">${foldBtn("habits", `Привычки${daily.length ? ` · ${daily.filter((h) => h.status).length}/${daily.length}` : ""}`)}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
@@ -490,7 +490,7 @@ function render() {
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
   focusKeyBack($("#body"), focusWas);
   flipHabits(habitWas);
-  settleRows($("#body"), ".habit-list li", habitKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });
+  settleRows($("#body"), ".habit-list li", habitFlipKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });
   for (const x of $("#body").querySelectorAll(".cm-bar i")) x.style.width = `${x.dataset.w}%`; // style="" в разметке запрещает CSP
   fitHistory(); // планы сверху могли стать выше или ниже
   for (const li of $("#body").querySelectorAll("li.arrive")) {

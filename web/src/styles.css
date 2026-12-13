@@ -1962,36 +1962,38 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-pins { display: grid; gap: 6px; }
 .wv-pin { background: rgba(255, 196, 92, .1); border-left: 3px solid #ffc45c; border-radius: 4px 10px 10px 4px; padding: 7px 10px; font-size: 13px; }
 .wv-pin b { color: #ffc45c; font-weight: 700; }
-.wv-next { display: grid; gap: 6px; }
-/* Ближайший план без плашки (решение 52): крупная первая строка, справа час, под ней «через 50 мин» и полоска до начала. */
-.wv-hero { align-items: start; padding: 4px 0 5px; }
-.wv-row.wv-hero i { width: 10px; height: 10px; margin: 6px 0 0 3px; }
-.wv-row.wv-hero b { font-size: 18px; line-height: 22px; font-weight: 750; }
-.wv-hero > span { display: grid; }
-.wv-hero > span > span { font-weight: 650; font-size: 15px; line-height: 22px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wv-hero em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); }
-.wv-hero + .wv-row::before { top: -16px; height: 23px; }
-.wv-rows { display: grid; padding-right: 6px; }
-.wv-row { position: relative; display: grid; grid-template-columns: 20px 54px minmax(0, 1fr); align-items: center; column-gap: 6px; padding: 3px 0; font-size: 13px; }
-.wv-row + .wv-row::before { content: ""; position: absolute; left: 7px; top: -7px; width: 2px; height: 14px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
-.wv-row i { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: var(--c, var(--accent)); }
+/* Ось отметок — 8 px от края. У ближайшего плана сохранена крупная строка виджета. */
+.wv-rows { display: grid; grid-template-columns: minmax(0, 1fr); padding-right: 6px; }
+.wv-row { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) max-content; align-items: center; column-gap: 6px; padding: 3px 0; font-size: 13px; }
+.wv-row + .wv-row::before, .wv-row:not(:last-child)::after {
+  content: ""; position: absolute; left: 7px; width: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.wv-row + .wv-row::before { top: 0; bottom: calc(50% + 4px); }
+.wv-row:not(:last-child)::after { top: calc(50% + 4px); bottom: 0; }
+.wv-row i { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .wv-row b { font-weight: 650; font-variant-numeric: tabular-nums; }
-.wv-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .82); }
+.wv-row > span { min-width: 0; color: rgba(255, 255, 255, .82); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-row.wv-hero { grid-template-columns: 20px 54px minmax(0, 1fr); align-items: start; padding: 4px 0 5px; }
+.wv-row.wv-hero::after { top: 20px; }
+.wv-row.wv-hero i { width: 10px; height: 10px; margin: 6px 0 0 3px; box-shadow: none; background: var(--c); }
+.wv-row.wv-hero b { font-size: 18px; line-height: 22px; font-weight: 750; letter-spacing: -.01em; }
+.wv-hero > span { display: grid; grid-template-columns: minmax(0, 1fr); color: inherit; }
+.wv-hero > span > span { font-weight: 650; font-size: 15px; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-hero em { font-style: normal; font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--accent); }
 .wv-w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .wv-count { font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: 99px; background: rgba(255, 255, 255, .08); color: #f1eef8; }
 .wv-count.bump { animation: wvBump .5s cubic-bezier(.3, 1.6, .5, 1); }
 @keyframes wvBump { 40% { transform: scale(1.3); background: color-mix(in srgb, var(--accent-2) 45%, transparent); } }
-.wv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
-.wv-list li { position: relative; display: flex; gap: 10px; align-items: baseline; padding: 1px 0; }
-.wv-list .t { flex: 1; min-width: 0; }
-.wv-check { width: 16px; height: 16px; border: 1.5px solid var(--muted); border-radius: 4px; flex: none; transform: translateY(2px); display: grid; place-items: center; font-size: 11px; font-style: normal; font-weight: 900; color: var(--ink); }
+.wv-list { list-style: none; margin: 0; padding: 0 6px 0 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.wv-list li { position: relative; display: flex; gap: 10px; align-items: center; min-height: 18px; padding: 1px 0; }
+.wv-list .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wv-check { width: 16px; height: 16px; border: 1.5px solid var(--muted); border-radius: 4px; flex: none; display: grid; place-items: center; font-size: 11px; font-style: normal; font-weight: 900; color: var(--ink); }
 .wv-check.done { background: var(--accent-2); border-color: var(--accent-2); animation: wvCheck .4s cubic-bezier(.3, 1.8, .5, 1); }
 @keyframes wvCheck { 50% { transform: translateY(2px) scale(1.3); } }
 .wv-list li.did { opacity: .5; }
 .wv-list li.did .t { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .35); }
 .wv-list li.did .wv-check { animation: none; }
 /* Отметка привычки — 16×16, как квадратик задачи (.w .check, .w .mark программы); svg 18×18 выступает на 1 px, круг r 8 — на месте рамки. */
-.wv-mark { position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; transform: translateY(2px); }
+.wv-mark { position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; }
 .wv-mark svg { position: absolute; inset: -1px; width: 18px; height: 18px; overflow: visible; }
 .wv-mark.done, .wv-mark.multi { border: 0; }
 .wv-mark .bg { fill: var(--accent-2); }
@@ -1999,19 +2001,54 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-mark .on { fill: none; stroke: var(--accent-2); stroke-width: 2.6; }
 .wv-mark .off { fill: none; stroke: var(--muted); stroke-width: 1.3; }
 .wv-n { margin-left: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.wv-list li.hdone { opacity: .45; }
-/* Группа привычек в копиях виджета (как li.grow и li.mem в desktop/renderer/style.css): кольцо долями и галочка — в цвете
-   группы (--gc), справа «2/4», «достаточно N», серия и шеврон; привычки группы — с полосой её цвета слева. */
-.wv-list li.wv-grow { cursor: default; }
-.wv-grow .wv-mark .on { stroke: var(--gc, var(--accent-2)); }
-.wv-grow .wv-mark .bg { fill: var(--gc, var(--accent-2)); }
-.wv-grow .t { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wv-grow .t b { font-weight: 650; }
-.wv-gtm { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
-.wv-gmeta { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.wv-chev { flex: none; width: 10px; text-align: center; font-size: 10px; color: var(--muted); opacity: .7; transition: transform .15s; }
+.wv-list li.hdone .t { opacity: .75; }
+.wv-mtm { flex: none; text-align: right; white-space: nowrap; font-weight: 650; font-variant-numeric: tabular-nums; }
+.wv-list li:is(.hdone, .did) .wv-mtm { color: var(--muted); font-weight: 500; }
+.wv-list:has(.wv-course) { container: wv-habits / inline-size; }
+.wv-list li:has(.wv-course) { display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content 40px; grid-template-areas: "mark name meter time"; row-gap: 3px; }
+.wv-list li:has(.wv-course) .wv-mark { grid-area: mark; }
+.wv-list li:has(.wv-course) .t { grid-area: name; }
+.wv-list li:has(.wv-course) .wv-mtm { grid-area: time; }
+.wv-course { grid-area: meter; display: grid; grid-template-columns: 48px max(32px, 3.15em); align-items: center; column-gap: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+@container wv-habits (width < 21em) {
+  .wv-list li:has(.wv-course) { grid-template-columns: 16px minmax(0, 1fr) 40px; grid-template-areas: "mark name time" "mark meter time"; padding-block: 2px; }
+}
+.wv-course.done { color: var(--accent-2); }
+.wv-course > span { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.wv-course i { display: block; height: 100%; background: var(--accent-2); }
+/* Группа отделена линией от соседнего блока. Часов в её заголовке нет. */
+.wv-list li:is(.wv-grow, .wv-mem) { --group-color: var(--gc, var(--muted)); align-items: center; }
+.wv-list li.wv-grow { --group-ink: color-mix(in srgb, var(--group-color) 66%, currentColor);
+  min-height: 30px; padding: 6px 5px 6px 0; border-radius: 7px; cursor: default;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--group-color) 13%, transparent), transparent); }
+.wv-list li.wv-grow::before { content: ""; flex: none; width: 3px; height: 15px; margin-inline: 6.5px; border-radius: 4px; background: var(--group-color); }
+.wv-list li + li.wv-grow { margin-top: 11px; }
+.wv-list li + li.wv-grow::after { content: ""; position: absolute; inset: -9px 0 auto; border-top: 1px solid color-mix(in srgb, var(--muted) 24%, transparent); }
+.wv-grow .t { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.wv-grow .t b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.wv-grow .wv-flame { flex: none; font-size: .9em; color: var(--muted); }
+.wv-gmeta { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .92em; font-weight: 700; color: var(--group-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wv-gmeta.done { color: var(--accent-2); }
+.wv-gmeta svg { width: 16px; height: 16px; }
+.wv-gmeta .bg { fill: currentColor; opacity: .14; }
+.wv-gmeta .fg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.wv-chev { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); transition: transform .15s; }
 .wv-grow:not(.open) .wv-chev { transform: rotate(-90deg); }
-.wv-list li.wv-mem::before { content: ""; position: absolute; left: -5px; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: var(--gc, var(--muted)); pointer-events: none; }
+/* Две половины линии сходятся у края отметки. У будущих привычек линия пунктирная и доходит до точки. */
+.wv-list li.wv-mem { --node: 8px; --link: solid; min-height: 22px; padding: 0; }
+.wv-list li.wv-mem[data-next] { background: color-mix(in srgb, var(--group-color) 12%, transparent); }
+.wv-mem[data-next] .wv-mtm { color: var(--accent); }
+.wv-mem + .wv-mem::before, .wv-mem:has(+ .wv-mem)::after {
+  content: ""; position: absolute; left: 7.5px; pointer-events: none; border-left: 1px var(--link) color-mix(in srgb, var(--group-color) 65%, transparent); }
+.wv-mem + .wv-mem::before { top: -3px; bottom: calc(50% + var(--node)); }
+.wv-mem:has(+ .wv-mem)::after { top: calc(50% + var(--node)); bottom: 0; }
+.wv-mem:has(+ .wv-later)::after { border-left-style: dashed; }
+.wv-list li.wv-other { min-height: 26px; font-size: .92em; color: var(--muted); }
+.wv-switch { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px currentColor; }
+.wv-switch svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.wv-list li.wv-later { --node: 3px; --link: dashed; min-height: 19px; color: var(--muted); }
+.wv-later .wv-dot { flex: none; width: 6px; height: 6px; margin-inline: 5px; background: currentColor; border-radius: 50%; }
+.wv-later .wv-when { flex: none; font-size: .85em; line-height: 16px; padding: 1px 7px; border-radius: 8px; background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .wv-chev { transition: none; } }
 .wv-due { margin-left: auto; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, .06); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
 .wv-due.near { color: #ffd76a; }

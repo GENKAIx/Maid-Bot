@@ -159,17 +159,19 @@ hgBubbleSync = () => {
 
 // --- Строка группы в списке «Привычки»: щелчок и Enter / пробел — свернуть или раскрыть; правый щелчок — меню ---
 $("#body").addEventListener("click", (e) => {
-  const li = e.target.closest("li.grow[data-group]");
-  if (li && !li.classList.contains("fixed")) toggleGroupFold(Number(li.dataset.group));
+  const more = e.target.closest("button[data-other-days]");
+  if (more) return toggleGroupDays(Number(more.dataset.otherDays));
+  const li = e.target.closest("li.grow[aria-expanded], li.glater[aria-expanded]");
+  if (li) toggleGroupFold(Number(li.dataset.group ?? li.dataset.glater));
 });
 $("#body").addEventListener("keydown", (e) => {
   if (e.key !== "Enter" && e.key !== " ") return;
-  const li = e.target.closest?.("li.grow[data-group]");
-  if (!li || e.target !== li || li.classList.contains("fixed")) return;
+  const li = e.target.closest?.("li.grow[aria-expanded], li.glater[aria-expanded]");
+  if (!li || e.target !== li) return;
   e.preventDefault();
-  toggleGroupFold(Number(li.dataset.group));
+  toggleGroupFold(Number(li.dataset.group ?? li.dataset.glater));
 });
-/** Меню строки группы: «Свернуть» / «Развернуть» (не у «всегда раскрыта» и не у бледной строки) и «Изменить…» — лист группы на сайте. */
+/** Меню строки группы: «Свернуть» / «Развернуть» у раскрываемых групп, «Изменить…» — лист группы на сайте. */
 function openGroupMenu(g, x, y, { fold = true } = {}) {
   closePlanMenu();
   const menu = document.createElement("div");
@@ -191,5 +193,5 @@ $("#body").addEventListener("contextmenu", (e) => {
   const g = li && hgOf(Number(li.dataset.group ?? li.dataset.glater));
   if (!g) return;
   e.preventDefault();
-  openGroupMenu(g, e.clientX, e.clientY, { fold: li.classList.contains("grow") });
+  openGroupMenu(g, e.clientX, e.clientY, { fold: li.hasAttribute("aria-expanded") });
 });

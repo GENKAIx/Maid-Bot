@@ -14,7 +14,6 @@
 .wd .wv-row.arrive { animation: wdArrive .55s cubic-bezier(.2, .9, .3, 1.25) both; }
 .wd .wv-hero em.now { color: #ffb87a; }
 .wd .wv-hero em.far { color: var(--muted); font-weight: 500; }
-.wd .wv-hero.now i { background: #ff9a4d; }
 /* Заголовок раздела сворачивается — стрелка «▾», как .w h4.fold-h. */
 .wd h4.wd-fold { gap: 0; white-space: pre; }
 .wd h4.wd-fold::after { content: "▾"; display: inline-block; margin-left: 5px; font-size: 10px; opacity: .55; }
@@ -43,12 +42,7 @@
 /* Отмеченная привычка не зачёркивается и не бледнеет вся: тише только название (.w .list li.habit.did .t). */
 .wd.wd .wv-list li.wd-habit.did { opacity: 1; }
 .wd.wd .wv-list li.wd-habit.did .t { opacity: .75; text-decoration: none; }
-.wd .wd-habit.did .wd-htm { opacity: .6; }
-.wd .wd-htm { flex: none; width: 50px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .wd .wd-habit .wv-n { margin-left: 6px; }
-.wd .wd-course { align-self: center; display: grid; grid-template-columns: 48px 32px; align-items: center; column-gap: 6px; margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
-.wd .wd-course > span { width: 48px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
-.wd .wd-course i { display: block; height: 100%; border-radius: inherit; background: var(--accent-2); }
 /* Срок задачи (.w .list .due). */
 .wd .wd-due { margin-left: auto; flex: none; padding: 1px 7px; border-radius: 8px; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--muted); background: rgba(255, 255, 255, .07); }
 .wd .wd-due.flash { animation: wdDue 1.2s ease-out; }

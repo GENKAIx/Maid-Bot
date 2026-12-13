@@ -66,8 +66,10 @@ function ghostRow(box, old) {
 // Привычки, отмеченные в этом окне, — когда (для порядка отмеченных). Перестройка списка привычек — плавная: строка едет
 // со старого места на новое (FLIP: запомнить места до перерисовки, после — сдвинуть обратно и отпустить).
 const habitDoneAt = new Map();
-/** Ключ строки для переезда: привычка — её номер, строка группы привычек — g<id> (едет вместе со своими привычками). */
-const habitFlipKey = (li) => li.querySelector("[data-habit]")?.dataset.habit ?? (li.dataset.group ? `g${li.dataset.group}` : undefined);
+/** Раздельные ключи сегодняшних и будущих строк. При переезде группа движется вместе со своими привычками. */
+const habitFlipKey = (li) => li.querySelector("[data-habit]")?.dataset.habit
+  ?? (li.dataset.otherGroup ? `more${li.dataset.otherGroup}` : undefined)
+  ?? (li.dataset.later ? `l${li.dataset.later}` : li.dataset.group ? `g${li.dataset.group}` : li.dataset.glater ? `gl${li.dataset.glater}` : undefined);
 function habitRects() {
   const out = new Map();
   for (const li of $("#body").querySelectorAll(".habit-list li")) {

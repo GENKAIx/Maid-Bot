@@ -515,13 +515,15 @@ test("«Возможности»: строка о группах в «Привы
   assert.equal(row.demo, "habits7");
   assert.match(row.where!, /«\+ Группа»/);
   assert.deepEqual(row.on, ["site", "widget", "telegram"]);
-  // Пример: строка группы раскрывается, две отметки закрывают группу — кольцо становится галочкой, Рина говорит одну строку.
+  // Пример: строка группы раскрывается, две отметки закрывают группу и продлевают серию, Рина говорит одну строку.
   const sc = script("habits7");
   assert.equal(sc.start.group?.open, false);
   assert.equal(sc.start.group?.rows.filter((h) => h.done).length, 1);
+  assert.equal(sc.start.group?.streak, 5);
   const end = finalState("habits7");
   assert.equal(end.group?.open, true);
   assert.ok(end.group?.rows.every((h) => h.done));
+  assert.equal(end.group?.streak, 6);
   assert.equal(end.bubble?.text, "„Вечер“: 3 из 3, всё сделано.");
   assert.equal(finalState("habits0").group, null, "в остальных примерах групп нет");
 });
@@ -533,7 +535,7 @@ test("цвета групп — свои токены --hgrp-1..5 в обеих 
   assert.match(dark.slice(0, dark.indexOf("}")), /--hgrp-1: #e0b34a; --hgrp-2: #4fb7c9; --hgrp-3: #8f8cf0; --hgrp-4: #d98bc8; --hgrp-5: #7fc46b;/, "тёмная");
   // Виджет всегда тёмный: его копии берут тёмную пару при любой теме сайта.
   assert.match(css, /\.wv-win \{[^}]*--hgrp-1: #e0b34a;[^}]*\}/);
-  const rules = css.split("\n").filter((l) => /^\.(hg-g|hg-gbtn|hg-gdot|hg-tune|hg-gsub|hg-gempty|hgs|hgt|he-inh|he-own|wv-grow|wv-gmeta|wv-chev|wv-gtm)\b/.test(l) || /^\.hg-cell\.hg-gc|^\.hg-title\.hg-in|^\.wv-list li\.wv-(grow|mem)/.test(l));
+  const rules = css.split("\n").filter((l) => /^\.(hg-g|hg-gbtn|hg-gdot|hg-tune|hg-gsub|hg-gempty|hgs|hgt|he-inh|he-own|wv-grow|wv-gmeta|wv-chev|wv-mem|wv-later)\b/.test(l) || /^\.hg-cell\.hg-gc|^\.hg-title\.hg-in|^\.wv-list li\.wv-(grow|mem|later)/.test(l));
   assert.ok(rules.length > 40, `правил групп: ${rules.length}`);
   for (const l of rules) assert.doesNotMatch(l, /#[0-9a-f]{3,8}\b|rgba?\(/i, l);
   // Красного и «не выполнено» у групп нет.
@@ -613,9 +615,8 @@ test("обе копии виджета показывают строку гру�
   assert.match(widget, /<GroupRow g=\{EX_GROUP\} \/>/);
   assert.match(widget, /<h4>Привычки · \{hDone\.length \+ EX_GROUP\.done\}\/\{habits\.length \+ EX_GROUP\.total\}<\/h4>/, "привычки группы — в счёте поштучно");
   assert.match(demo, /\{s\.group && <GroupRow /);
-  assert.match(demo, /className=\{cx\("wd-habit wv-mem", h\.done && "did"\)\}/, "привычки группы — с полосой её цвета");
-  // Кружка «отметить всю группу» в строке нет: кольцо — не кнопка.
-  assert.doesNotMatch(parts.slice(parts.indexOf("export function GroupRow"), parts.indexOf("/** Две кнопки шапки")), /<button|onClick/);
+  assert.match(demo, /className=\{cx\("wd-habit wv-mem", h\.done && "did"\)\}/, "привычки группы на линии дня");
+  assert.doesNotMatch(parts.slice(parts.indexOf("export function GroupRow"), parts.indexOf("/** Две кнопки шапки")), /<button|onClick|HabitRing/);
 });
 
 test("листы рисуются: «Группа» (живая, на паузе, новая) и привычка в группе с «Как у группы»", async () => {

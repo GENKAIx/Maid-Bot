@@ -3,7 +3,7 @@
 // desktop/test/typecheck.test.cjs сверяет имена методов и каналов maid.on с preload.js.
 
 type MaidChannel =
-  | "grab" | "changed" | "tracker" | "quick-open" | "quick-leave" | "thinking" | "reply" | "opacity" | "down" | "down-shown"
+  | "grab" | "drag-shift" | "changed" | "tracker" | "quick-open" | "quick-leave" | "thinking" | "reply" | "opacity" | "down" | "down-shown"
   | "beside-hide" | "beside-in" | "prefs" | "tour" | "update" | "updated" | "data" | "sound-test";
 
 interface MaidBridge {

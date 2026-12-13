@@ -35,7 +35,7 @@ const mk = (extra = {}) => {
   const ctx = { console, data: null, esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
     plural: (k, a, b, c) => (k % 10 === 1 && k % 100 !== 11 ? a : k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 10 || k % 100 >= 20) ? b : c), ...extra };
   vm.createContext(ctx);
-  vm.runInContext(`${src.hg}\nthis.hg = { HG_BTN, hgList, hgOf, hgOfHabit, hgRows, hgDayState, hgLetterOf, hgLetterSettled, hgInWindow, hgIsOpen, hgToggle, hgFoldTidy, hgLayout, hgLaterGroups, hgLaterHidden, hgLaterWhen, hgLetterText, hgBubbleRows, hgColorClass };`, ctx);
+  vm.runInContext(`${src.hg}\nthis.hg = { HG_BTN, hgList, hgOf, hgOfHabit, hgRows, hgDayState, hgLetterOf, hgLetterSettled, hgInWindow, hgIsOpen, hgToggle, hgFoldTidy, hgLayout, hgLaterWhen, hgLetterText, hgBubbleRows, hgColorClass };`, ctx);
   return ctx;
 };
 const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
@@ -57,10 +57,33 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   const g4 = G({ id: 4, at: null, members: [41, 42], total: 2, done: 1, marked: 1, need: 1, need_today: 1, closed: true, over: true, left: [42] });
   const thr = f.hgLayout([H(41, { group_id: 4, status: "done" }), H(42, { group_id: 4 })], [g4], { hideDone: true, fold: { g4: false }, now: at(10) }).map(key);
   check(same(thr, ["G4+", "m42"]), `порог: засчитанная группа с неотмеченным видна: ${thr}`);
-  // группа не в расписании строк не даёт; её привычка в списке дня (своё расписание) — обычной строкой
-  const off = f.hgLayout([H(51, { group_id: 5 })], [G({ id: 5, due: false, members: [51] })], {}).map(key);
-  check(same(off, ["h51"]), `группа не сегодня: ${off}`);
+  const off = f.hgLayout([H(51, { group_id: 5 })], [G({ id: 5, due: false, members: [51] })]);
+  check(off.length === 2 && off[0].h.id === 51 && off[1].k === "gl" && !off[1].expandable, "свой день и строка группы без будущих занятий");
   check(same(f.hgLayout([H(1)], [], {}).map(key), ["h1"]), "без групп — как было");
+}
+{
+  // В: привычки на другие дни видны под своей группой по плюсу, не меняют счёт и не дублируются.
+  const f = mk().hg;
+  const mixed = G({ members: [12, 11, 13, 14, 15], total: 3, done: 1, need_today: 2 });
+  const daily = [H(11, { group_id: 1 }), H(12, { group_id: 1, status: "done" }), H(13, { group_id: 1 })];
+  const off = G({ id: 2, due: false, over: true, members: [21, 22] });
+  const pause = G({ id: 3, due: false, over: true, paused: true, members: [31] });
+  const future = (id, day = 10) => ({ id, next: `2026-12-${day}`, times: [], title: `П${id}` });
+  const later = [future(14, 12), future(15), future(90), future(22), future(21), future(31), future(12), future(15)];
+  const rows = (fold, hideDone = false, otherDays = new Set()) => f.hgLayout(daily, [mixed, off, pause, G({ id: 4, due: false, members: [] })], { fold, hideDone, otherDays, later });
+  const keys = (list) => list.map((x) => `${x.k}${x.h?.id ?? x.g.id}${x.nextUp ? "*" : ""}`);
+  const opened = rows({ g1: false, g2: false, g3: false });
+  check(same(keys(opened), ["g1", "m12", "m11*", "m13", "more1", "l90", "gl2", "l21", "l22", "gl3"]), `В: порядок и первая неотмеченная: ${keys(opened)}`);
+  check(opened[4].g === mixed && !opened[4].open && opened[4].count === 2 && !opened[5].g && !opened.at(-1).expandable && !opened.at(-1).open, "счёт без дублей, свободная строка и пауза");
+  const show = new Set([1]);
+  const revealed = rows({ g1: false, g2: true }, false, show);
+  check(revealed[4].open && same(keys(revealed), ["g1", "m12", "m11*", "m13", "more1", "l15", "l14", "l90", "gl2", "gl3"]), "плюс показывает только привычки своей группы в порядке дат");
+  check(same(keys(rows({ g1: true, g2: true }, false, show)), ["g1", "l90", "gl2", "gl3"]), "сворачивание скрывает и будущие занятия");
+  check(same(keys(rows({ g1: false }, true, show)), ["g1", "m11*", "m13", "more1", "l15", "l14", "l90", "gl2", "gl3"]), "при скрытых отметках остаются даты");
+  const finished = { ...mixed, over: true, closed: true, done: 3, show: "open" };
+  const hidden = f.hgLayout(daily.map(h => ({ ...h, status: "done" })), [finished], { later: [future(15)], hideDone: true });
+  check(same(keys(hidden), ["g1", "more1"]) && hidden[1].count === 1 && hidden[0].g.total === 3, "выполненная группа с будущим занятием остаётся, счёт прежний");
+  check(same(keys(f.hgLayout([], [{ ...off, show: "open" }], { later: [future(21)] })), ["gl2", "l21"]), "группа с настройкой «Всегда раскрыта» в выходной");
 }
 // --- сворачивание, память, окно ---
 {
@@ -84,39 +107,45 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
 }
 // --- вид строк (panel.js) ---
 {
-  const part = (name) => src.panel.match(new RegExp(`  const ${name} = \\([^)]*\\) => [^]*?\\n  \\};|  const ${name} = \\([^)]*\\) => [^\\n]*;`))?.[0] ?? "";
-  const gi = part("groupItem"), mi = src.panel.match(/  const memItem = .*;/)?.[0] ?? "", li = part("groupLaterItem");
-  check(gi && mi && li, "в panel.js нет groupItem / memItem / groupLaterItem");
-  const c = mk({ habitTimeState: (t) => (t < "10:00" ? "past" : ""), habitRing: (a, b) => `<ring ${a}/${b}>`, HABIT_TICK: "<tick>", hpAge: () => 0, hpDays: () => "дня",
+  const markup = src.panel.slice(src.panel.indexOf("  const groupName ="), src.panel.indexOf("  const allTasks = taskRows();"));
+  const c = mk({ HABIT_TICK: "<tick>", hpAge: () => 0, hpDays: () => "дня",
     WD_SHORT: ["вс", "пн", "вт", "ср", "чт", "пт", "сб"], LP_MON_SHORT: ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"],
+    daysFrom: (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5, wdOf: (iso) => new Date(iso).getUTCDay(), humanDay: (iso) => iso,
     dayItem: (h) => `<li class="habit"><button data-habit="${h.id}"></button></li>` });
   c.data = { day: DAY };
-  vm.runInContext(`${gi}\n${mi}\n${li}\nthis.p = { groupItem, memItem, groupLaterItem };`, c);
-  const row = c.p.groupItem(G({ done: 2, marked: 2, need: 3, need_today: 3, streak: 4 }), false);
+  c.MONTH_SHORT = c.LP_MON_SHORT;
+  vm.runInContext(`${markup}\n${src.mark.match(/function habitLaterHtml\([^]*?\n\}/)[0]}\nthis.p = { groupItem, memItem, groupLaterItem, otherDaysItem, habitLaterHtml };`, c);
+  const row = c.p.groupItem(G({ title: "Утро <1>", done: 2, marked: 2, need: 3, need_today: 3, streak: 4 }), false);
   check(/^<li class="grow gc1" data-group="1" role="button" tabindex="0" aria-expanded="false"/.test(row), `строка группы — кнопка с цветом: ${row.slice(0, 120)}`);
-  check(/<span class="mark gring multi"[^>]*><ring 2\/4><\/span>/.test(row), "кольцо долями 2 из 4");
-  check(/<b class="h-tm past">08:00<\/b>/.test(row) && /<span class="habit-n">2\/4<\/span><span class="g-need">достаточно 3<\/span>/.test(row), "час, «2/4», «достаточно 3»");
-  check(/class="flame a0"[^>]*><em>🔥<\/em><b>4<\/b>/.test(row) && /<span class="chev"/.test(row), "серия и шеврон");
-  check(!/data-habit/.test(row), "в строке группы нет кружка «отметить всё»");
+  check(!/h-tm|08:00/.test(row) && /title="Сделано 2 из 4, достаточно 3">2\/4/.test(row), "в свёрнутой группе нет времени, счёт и порог сохранены");
+  check(/<b>Утро &lt;1><\/b> <span class="flame a0"[^>]*><em>🔥<\/em><b>4<\/b>/.test(row) && /class="chev"/.test(row), "серия сразу после названия и шеврон");
+  check(!/data-habit|gring|g-need|Всё сделано/.test(row), "нет общего кружка и подписи под названием");
   const done = c.p.groupItem(G({ done: 4, marked: 4, closed: true, over: true }), true);
-  check(/class="grow over open gc1"/.test(done) && /<tick>/.test(done) && !/g-need/.test(done) && /aria-expanded="true"/.test(done) && !/h-tm past/.test(done), "засчитана — галочка, без «достаточно», час не «прошёл»");
+  check(/class="grow over open gc1"/.test(done) && /<tick>4\/4/.test(done) && /aria-expanded="true"/.test(done) && !/h-tm|08:00|Всё сделано/.test(done), "в раскрытой группе галочка рядом со счётом, без времени и подзаголовка");
   const fixed = c.p.groupItem(G({ show: "open", color: 0 }), true);
-  check(/class="grow open fixed"/.test(fixed) && !/chev|role="button"|gc\d/.test(fixed), "«Всегда раскрыта»: без шеврона и не кнопка; без цвета — без gcN");
-  check(c.p.memItem(H(11), G({ color: 3 })) === `<li class="mem gc3 habit"><button data-habit="11"></button></li>`, "привычка группы — обычная строка с полосой цвета");
-  const later = c.p.groupLaterItem(G({ id: 3, title: "Зал", color: 5, due: false, next: "2026-12-10", members: [1, 2, 3] }));
-  check(/^<li class="glater gc5" data-glater="3"/.test(later) && /<b>Зал<\/b><span class="g-sub"> · 3 привычки<\/span>/.test(later) && /<span class="due">завтра<\/span>/.test(later), `бледная строка: ${later}`);
+  check(/class="grow open fixed"/.test(fixed) && !/chev|role="button"|gc\d/.test(fixed), "«Всегда раскрыта»: без шеврона и не кнопка, без цвета — без gcN");
+  check(c.p.memItem(H(11), G({ color: 3 }), true) === `<li class="mem gc3 next-up habit"><button data-habit="11"></button></li>`, "первая неотмеченная — обычная кнопка с подсветкой");
+  const later = c.p.groupLaterItem(G({ id: 3, title: "Зал", color: 5, due: false, next: "2026-12-10", members: [1, 2, 3] }), false, true);
+  check(/^<li class="glater gc5" data-glater="3"/.test(later) && /aria-expanded="false"/.test(later) && /<b>Зал<\/b>.*Завтра.*chev/.test(later) && !/g-symbol/.test(later), `выходной: ${later}`);
+  const pause = c.p.groupLaterItem(G({ paused: true }), false, false);
+  check(/пауза/.test(pause) && !/aria-expanded|chev/.test(pause), "паузу не раскрываем");
+  const more = c.p.otherDaysItem(G({ title: "Утро <1>" }), 2, false);
+  check(/data-other-days="1" aria-expanded="false"/.test(more) && /Утро &lt;1>/.test(more) && /M8 4.5v7.*Ещё 2 в другие дни/.test(more), "плюс и число других дней");
+  const less = c.p.otherDaysItem(G({}), 2, true);
+  check(/aria-expanded="true".*Скрыть другие дни/.test(less) && !/M8 4.5v7|data-habit/.test(less), "минус без отметки");
+  const tomorrow = c.p.habitLaterHtml({ id: 25, title: "Крем <1>", next: "2026-12-10" }, G({}));
+  check(/data-later="25"/.test(tomorrow) && /future-dot.*Крем &lt;1>.*Завтра/.test(tomorrow) && !/data-habit|<button|—/.test(tomorrow), "подпись «Завтра», без времени, открывает детали без отметки");
+  const next = c.p.habitLaterHtml({ id: 26, title: "Пилинг", times: ["21:20"], next: "2026-12-14" }, G({}));
+  check(/Пилинг.*>Пн, 14 дек 21:20<\/span>/.test(next), "время и дата будущей привычки в одной плашке");
   const f = c.hg, W = c.WD_SHORT, M = c.LP_MON_SHORT;
   check(f.hgLaterWhen(G({ paused: true, paused_until: "2026-12-20" }), DAY, W, M) === "пауза до 20 дек" && f.hgLaterWhen(G({ paused: true }), DAY, W, M) === "пауза", "пауза до …");
-  check(f.hgLaterWhen(G({ due: false, next: "2026-12-11" }), DAY, W, M) === "пт" && f.hgLaterWhen(G({ due: false, next: "2026-12-25" }), DAY, W, M) === "25 дек" && f.hgLaterWhen(G({ due: false }), DAY, W, M) === "", "день недели / число / пусто");
-  const d = { habit_groups: [G({}), G({ id: 3, due: false, members: [31, 32] }), G({ id: 4, paused: true, members: [41] }), G({ id: 5, due: false, members: [] })] };
-  check(same(f.hgLaterGroups(d).map((g) => g.id), [3, 4]) && same([...f.hgLaterHidden(d)], [31, 32, 41]), "бледные строки — не сегодня и пауза; их привычки своими строками не стоят");
-  check(/\.filter\(\(h\) => !laterHid\.has\(h\.id\)\)\.map\(habitLaterHtml\)/.test(src.panel) && /\.\.\.hgLaterGroups\(\)\.map\(groupLaterItem\)/.test(src.panel), "panel.js: бледная строка группы вместо строк её привычек");
+  check(f.hgLaterWhen(G({ due: false, next: "2026-12-11" }), DAY, W, M) === "Пт, 11 дек" && f.hgLaterWhen(G({ due: false, next: "2026-12-25" }), DAY, W, M) === "Пт, 25 дек" && f.hgLaterWhen(G({ due: false }), DAY, W, M) === "", "день недели / число / пусто");
   // счёт — поштучный, как был
   check(/`Привычки\$\{daily\.length \? ` · \$\{daily\.filter\(\(h\) => h\.status\)\.length\}\/\$\{daily\.length\}` : ""\}`/.test(src.panel), "счёт «Привычки N/M» — по привычкам дня");
   check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\);/.test(src.panel), "остаток (мини-карточка, «ещё N») — по привычкам, а не по строкам групп");
-  check(/li\.dataset\.group \? `g\$\{li\.dataset\.group\}`/.test(src.panel) && /li\.dataset\.glater \? `gl\$\{li\.dataset\.glater\}`/.test(src.panel), "ключи строк g<id> / gl<id> для анимаций");
-  check(/"data-group"/.test(src.panel.match(/const FOCUS_KEYS = [^\n]*/)[0]), "фокус строки группы переживает пересборку");
-  check(/habitFlipKey/.test(src.fx) && /\.leaving, \.grow, \.glater\)/.test(src.leave), "FLIP знает строку группы; «ещё N привычек» её не считает");
+  check(/li\.dataset\.group \? `g\$\{li\.dataset\.group\}`/.test(src.fx) && /li\.dataset\.glater \? `gl\$\{li\.dataset\.glater\}`/.test(src.fx), "ключи строк g<id> / gl<id> для анимаций");
+  check(/"data-group".*"data-other-days"/.test(src.panel.match(/const FOCUS_KEYS = [^\n]*/)[0]), "фокус строки группы переживает пересборку");
+  check(/li\.dataset\.otherGroup/.test(src.fx) && /\.leaving, \.grow, \.glater, \.other-days\)/.test(src.leave), "FLIP знает строку группы; «ещё N привычек» её не считает");
 }
 // --- письмо группы: правило «отвечено» ---
 const letter = (day = DAY, ids = [11, 12, 13, 14], id = 7) => ({ id, kind: "habit", text: "🔁 Утро — 4 привычки.", at: Date.now(),
@@ -506,7 +535,7 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
   check(light.every((v, i) => new RegExp(`\\.bubble \\{[^}]*--hgrp-${i + 1}: ${v};`).test(src.css)), "токены --hgrp-1..5 для белого облачка");
   const noTok = src.css.replace(/--hgrp-\d: #[0-9a-f]{6};/g, "");
   check(![...dark, ...light].some((v) => noTok.includes(v)), "цвета групп — только токенами");
-  check(/@media \(prefers-reduced-motion: reduce\) \{ \.w \.list li\.grow \.chev \{ transition: none; \} \}/.test(src.css), "«меньше движения»: шеврон без перехода");
+  check(/@media \(prefers-reduced-motion: reduce\) \{ \.w \.list li:is\(\.grow, \.glater\) \.chev \{ transition: none; \} \}/.test(src.css), "«меньше движения»: шеврон без перехода");
 
   console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок: группы привычек в виджете`);
   finished = true;

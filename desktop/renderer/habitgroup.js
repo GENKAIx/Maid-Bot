@@ -124,51 +124,76 @@ function hgFoldTidy(fold, d = data) {
  *  Сверху — неотмеченные привычки без группы и группы, что ещё не отвечены (не over), одним списком по часу (у группы — at
  *  с сервера); без часа — ниже, среди равных — как пришли (привычки раньше групп). Ниже — отвеченные группы и отмеченные
  *  привычки (только что отмеченная — первой, doneAt). Под раскрытой группой — её привычки в порядке группы (сервера).
- *  hideDone («отмеченные: прятать»): отмеченных строк нет; отвеченная группа остаётся, только если в ней есть неотмеченное
- *  (засчитана по порогу). daily — привычки дня (без дней отдыха курса); timeOf(h) — час привычки или null. */
-function hgLayout(daily, groups, { hideDone = false, fold = {}, now = new Date(), timeOf = (_h) => null, doneAt = (_id) => 0 } = {}) {
-  const live = new Map(groups.filter(hgDue).map((g) => [g.id, { g, rows: [] }]));
+ *  "l" — будущая привычка с датой, "gl" — группа без занятий сегодня. "more" раскрывает другие дни в смешанной группе.
+ *  В habits_later нет group_id, поэтому
+ *  принадлежность берём из members. При hideDone остаются и неотмеченные после порога, и будущие занятия. */
+function hgLayout(daily, groups, { later = [], hideDone = false, fold = {}, otherDays = new Set(), now = new Date(), timeOf = (_h) => null, doneAt = (_id) => 0 } = {}) {
+  const all = new Map(groups.map((g) => [g.id, { g, rows: [], future: [] }]));
+  const owner = new Map();
+  for (const slot of all.values()) for (const id of slot.g.members ?? []) owner.set(id, slot);
   const free = [];
   for (const h of daily) {
-    const slot = h.group_id == null ? null : live.get(h.group_id);
-    if (slot) slot.rows.push(h); else free.push(h);
+    const slot = h.group_id == null ? null : all.get(h.group_id);
+    if (slot && hgDue(slot.g)) slot.rows.push(h); else free.push(h);
   }
-  for (const s of live.values()) {
+  const freeLater = [];
+  const seen = new Set(daily.map((h) => h.id));
+  for (const h of later) {
+    if (seen.has(h.id)) continue;
+    seen.add(h.id);
+    const slot = owner.get(h.id);
+    if (slot) slot.future.push(h); else freeLater.push(h);
+  }
+  for (const s of all.values()) {
     const pos = new Map((s.g.members ?? []).map((id, i) => [id, i]));
-    s.rows = s.rows.map((h, i) => ({ h, at: pos.get(h.id) ?? 1000 + i })).sort((a, b) => a.at - b.at).map((x) => x.h);
+    s.rows.sort((a, b) => (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity));
+    s.future.sort((a, b) => a.next.localeCompare(b.next) || a.id - b.id);
   }
-  const slots = [...live.values()].filter((s) => s.rows.length);
+  const slots = [...all.values()].filter((s) => s.rows.length);
   const byTime = (a, b) => (a.t ? 0 : 1) - (b.t ? 0 : 1) || (a.t && b.t ? a.t.localeCompare(b.t) : 0);
   const top = [
     ...free.filter((h) => !h.status).map((h) => ({ h, s: null, t: timeOf(h) })),
     ...slots.filter((s) => !s.g.over).map((s) => ({ h: null, s, t: s.g.at || null })),
   ].sort(byTime);
-  const overSlots = slots.filter((s) => s.g.over && !(hideDone && s.rows.every((h) => h.status)));
+  const overSlots = slots.filter((s) => s.g.over && (!hideDone || s.future.length || s.rows.some((h) => !h.status)));
   const doneFree = hideDone ? [] : free.filter((h) => h.status).sort((a, b) => doneAt(b.id) - doneAt(a.id));
-  /** @type {{ k: string, h?: any, g?: any, open?: boolean }[]} */
+  /** @type {{ k: string, h?: any, g?: any, open?: boolean, expandable?: boolean, nextUp?: boolean, count?: number }[]} */
   const out = [];
   const group = (s) => {
     const open = hgIsOpen(s.g, fold, now);
     out.push({ k: "g", g: s.g, open });
-    if (open) for (const h of s.rows) if (!(hideDone && h.status)) out.push({ k: "m", h, g: s.g });
+    if (!open) return;
+    const first = s.rows.find((h) => !h.status);
+    for (const h of s.rows) if (!(hideDone && h.status)) out.push({ k: "m", h, g: s.g, nextUp: h === first });
+    if (s.future.length) {
+      const expanded = otherDays.has(s.g.id);
+      out.push({ k: "more", g: s.g, count: s.future.length, open: expanded });
+      if (expanded) for (const h of s.future) out.push({ k: "l", h, g: s.g });
+    }
   };
   for (const x of top) if (x.s) group(x.s); else out.push({ k: "h", h: x.h });
   overSlots.forEach(group);
   for (const h of doneFree) out.push({ k: "h", h });
+  for (const h of freeLater) out.push({ k: "l", h });
+  for (const { g, future } of all.values()) {
+    if (hgDue(g) || !g.members?.length) continue;
+    const expandable = !g.paused && future.length > 0;
+    const open = expandable && hgIsOpen(g, fold, now);
+    out.push({ k: "gl", g, open, expandable });
+    if (open) for (const h of future) out.push({ k: "l", h, g });
+  }
   return out;
 }
-/** Группы «не сегодня» и «на паузе» для бледной строки внизу: не в расписании и не пустые. Их привычки строками не стоят. */
-const hgLaterGroups = (d = data) => hgList(d).filter((g) => !hgDue(g) && (g.members ?? []).length > 0);
-/** Номера привычек, что стоят не своей бледной строкой, а внутри бледной строки своей группы. */
-const hgLaterHidden = (d = data) => new Set(hgLaterGroups(d).flatMap((g) => g.members));
-/** Что справа в бледной строке группы: «пауза до 20 дек» / «пауза» / «завтра» / «ср» / «12 дек»; дня нет — "".
+/** Подпись группы или привычки: «пауза до 20 дек» / «пауза» / «Завтра» / «Ср, 12 дек»; дня нет — "".
  *  wd — короткие дни недели с воскресенья, mon — короткие месяцы (их объявляют clock.js и leftpanel.js). */
 function hgLaterWhen(g, day, wd, mon) {
   const short = (iso) => `${Number(iso.slice(8))} ${mon[Number(iso.slice(5, 7)) - 1]}`;
   if (g.paused) return g.paused_until ? `пауза до ${short(g.paused_until)}` : "пауза";
   if (!g.next) return "";
   const n = Math.round((Date.parse(`${g.next}T12:00:00Z`) - Date.parse(`${day}T12:00:00Z`)) / 864e5);
-  return n === 1 ? "завтра" : n > 1 && n < 7 ? wd[new Date(`${g.next}T12:00:00Z`).getUTCDay()] : short(g.next);
+  if (n === 1) return "Завтра";
+  const weekday = wd[new Date(`${g.next}T12:00:00Z`).getUTCDay()];
+  return `${weekday[0].toUpperCase()}${weekday.slice(1)}, ${short(g.next)}`;
 }
 
 /** Текст облачка письма группы за сегодня по данным (макет ревью): ещё ничего не отмечено — «🔁 Утро — 4 привычки.» и при

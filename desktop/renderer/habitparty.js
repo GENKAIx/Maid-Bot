@@ -181,7 +181,7 @@ function hpMarkFx(marks, alone) {
 
 // --- «Волна по отметкам» ---
 function hpWave(n) {
-  const rows = [...$("#body").querySelectorAll(".habit-list li.habit")]; // отмеченные спрятаны (cfg.doneHabits) — сразу финал
+  const rows = [...$("#body").querySelectorAll(".habit-list li.habit:not(.later)")]; // отмеченные спрятаны (cfg.doneHabits) — сразу финал
   const still = hpStill();
   animUntil = Math.max(animUntil, Date.now() + rows.length * 125 + 1100); // список не перерисовывать, пока идёт волна
   rows.forEach((li, i) => setTimeout(() => {
@@ -205,7 +205,7 @@ function hpWave(n) {
 // --- «Салют из искр» ---
 // Все привычки дня в день рубежа серии: брызги от каждой отметки.
 function hpSalute(top) {
-  const marks = [...$("#body").querySelectorAll(".habit-list li.habit .mark")];
+  const marks = [...$("#body").querySelectorAll(".habit-list li.habit:not(.later) .mark")];
   if (!$("#face")) return hpWave(marks.length);
   hpSaluteFrom(marks, () => {
     if ($("#bubble").classList.contains("hidden")) say(line(top ? "habitsSalute" : "habitsAll", { n: top, what: HP_TIERS[top] ?? "" }), { ms: 7000, mood: rinaMood("party_salute_say") });
