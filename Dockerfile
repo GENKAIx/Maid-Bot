@@ -20,6 +20,8 @@ RUN $(command -v nice >/dev/null && echo nice -n 19) npm --workspace web run bui
 # (.github/workflows/check.yml: те же typecheck и test сервера) для этого коммита прошла: 5+ минут тестов не грузят боевую машину (К-09).
 FROM build AS check
 ARG SKIP_CHECKS=0
+# server/test/catalog.test.ts проверяет, как справочник попадает в окончательный образ.
+COPY Dockerfile ./
 COPY server server
 # Тест живого показа (server/test/preview.test.ts): заглушка window.maid сверяется с preload.js и скриптами виджета.
 COPY desktop/renderer desktop/renderer

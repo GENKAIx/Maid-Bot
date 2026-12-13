@@ -16,8 +16,14 @@ def git(repo, *args):
     return p.stdout.splitlines()
 
 
-def history(ref):
-    return set(git(ROOT, "rev-list", "--end-of-options", ref, "--")) if ref else set()
+def history(repo, ref):
+    return set(git(repo, "rev-list", "--end-of-options", ref, "--")) if ref else set()
+
+
+def from_github(repo):
+    remote = git(repo, "remote", "get-url", "origin")[0].lower().rstrip("/").removesuffix(".git")
+    return remote.endswith(("/github.com/genkaix/maid-bot", "@github.com/genkaix/maid-bot",
+                            "@github.com:genkaix/maid-bot"))
 
 
 def report(args):
@@ -28,18 +34,24 @@ def report(args):
                      for s in config.read_text(encoding="utf-8-sig").splitlines() if s.strip()]
     if len(set(dirs)) < 2:
         raise SystemExit("Нужны две разные рабочие копии.")
-    main = history("refs/remotes/origin/main")
-    base = history(args.base)
-    if not base <= main:
-        raise SystemExit("Базовая версия отсутствует в origin/main.")
-    server, pc = history(args.server), history(args.pc)
-    lines = ["# Статус выпуска", "", datetime.now().astimezone().isoformat(timespec="minutes"), "",
-             "GitHub по локальному снимку origin/main `" + git(ROOT, "rev-parse", "--short", "origin/main")[0] + "`.",
-             f"Сервер `{args.server or 'не проверен'}`. Обновление ПК `{args.pc or 'не проверено'}`.", ""]
-    commits = {}
+    # У maid-review origin указывает на другую локальную папку. Её HEAD может опережать GitHub.
     for repo in dirs:
         if not (repo / ".git").exists():
             raise SystemExit(f"Рабочая копия недоступна: {repo}")
+    sources = [repo for repo in dirs if from_github(repo)]
+    if not sources:
+        raise SystemExit("Ни одна копия не связана с GENKAIx/Maid-Bot на GitHub.")
+    source = sources[0]
+    main = history(source, "refs/remotes/origin/main")
+    base = history(source, args.base)
+    if not base <= main:
+        raise SystemExit("Базовая версия отсутствует в origin/main.")
+    server, pc = history(source, args.server), history(source, args.pc)
+    lines = ["# Статус выпуска", "", datetime.now().astimezone().isoformat(timespec="minutes"), "",
+             f"GitHub по снимку origin/main в «{source.name}» `" + git(source, "rev-parse", "--short", "origin/main")[0] + "`.",
+             f"Сервер `{args.server or 'не проверен'}`. Обновление ПК `{args.pc or 'не проверено'}`.", ""]
+    commits = {}
+    for repo in dirs:
         local = git(repo, "log", "--format=%H%x09%ct%x09%s", "HEAD", "--branches", "--")
         pending = 0
         for line in local:
@@ -56,9 +68,11 @@ def report(args):
                   "", "| Коммит | GitHub main | Сервер | ПК | Изменение |", "|---|---|---|---|---|"])
     for sha, (_, title) in sorted(commits.items(), key=lambda item: item[1][0]):
         marks = ["да" if sha in refs else "нет" if refs else "?" for refs in (main, server, pc)]
-        if title.startswith("Выпуск ") and sha in main and git(ROOT, "diff-tree", "--no-commit-id", "-r",
-                                                               "--name-only", sha) == ["desktop/package.json"]:
+        files = git(source, "diff-tree", "--no-commit-id", "-r", "--name-only", sha) if sha in main else []
+        if files == ["desktop/package.json"]:
             marks[1] = "только номер ПК"
+        if pc and sha not in pc and files and not any(p.startswith("desktop/") for p in files):
+            marks[2] = "вне программы ПК"
         lines.append("| " + " | ".join([f"`{sha[:7]}`", *marks, title.replace("|", r"\|")]) + " |")
     if not commits:
         lines.append("\nЛокальных коммитов за пределами origin/main нет.")

@@ -68,6 +68,8 @@ test("справочник: папка — web/src/catalog; чужие файл�
 
 test("справочник: в образе Docker главы лежат рядом с сервером (иначе на боевом сервере справочник пуст)", () => {
   const docker = fs.readFileSync(path.resolve(import.meta.dirname, "../../Dockerfile"), "utf8");
+  const check = docker.split(/^FROM \S+ AS check\s*$/im)[1]?.split(/^(?:FROM|RUN) /im)[0] ?? "";
+  assert.match(check, /^COPY Dockerfile \.[/]?\s*$/m, "этап проверки должен получить Dockerfile для этого теста");
   const last = docker.slice(docker.lastIndexOf("\nFROM "));
   assert.match(last, /^COPY web\/src\/catalog\/\*\.md web\/src\/catalog\/$/m);
 });
