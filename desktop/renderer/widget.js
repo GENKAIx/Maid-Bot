@@ -128,13 +128,14 @@ function sectionOf(c, day = data?.day) {
   return { event: "/plans", task: "/plans", date: "/plans", money: "/stats/money", metric: "/health", habit: "/habits", mark: "/habits", trait: "/profile", note: "/notes" }[c.kind] ?? "/";
 }
 
-// --- горничная: 43 анимации (assets/maid/<имя>.webp, исходники — «А ПРИКОЛЫ/Маскот/Анимации», «…/Маскот/mascot2», «…/Маскот/3/forget»,
-// «…/Маскот/4/ХОРОШИЕ» и «…/Маскот/SEEDANCE» — оттуда по ИЗ_ВИДЕО_В_ВИДЖЕТ.md) ---
+// --- горничная: 52 анимации (assets/maid/<имя>.webp, исходники — «А ПРИКОЛЫ/Маскот/Анимации», «…/Маскот/mascot2», «…/Маскот/3/forget»,
+// «…/Маскот/4/ХОРОШИЕ», «…/Маскот/Виджет 43», «…/Маскот/АСТРА 6.3» и «…/Маскот/SEEDANCE» — оттуда по ИЗ_ВИДЕО_В_ВИДЖЕТ.md) ---
 // Основа — ждёт / думает / спит / нет связи; на события она на несколько секунд реагирует (react), потом возвращается к основе.
 const MOODS = ["idle", "think", "sleep", "happy", "proud", "angry", "sad", "worried", "surprised", "neutral",
   "hello", "listen", "write", "done", "remind", "clean", "tea", "streak", "offline", "bow",
   "smitten", "giggle", "refuse", "smug", "gasp", "excited", "forget",
-  "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout", "shy", "shh", "bedtime", "blush", "snooze"];
+  "think2", "analysis", "list", "present", "letter", "salute", "thumbsup", "wrench", "deadpan", "facepalm", "pout", "shy", "shh", "bedtime", "blush", "snooze",
+  "polish", "clean-2", "clean-3", "clipboard-3", "deadpan-2", "fan-1", "flower-1", "flower-3", "idle-1"];
 // Анимации — по требованию (ревью С-01, 04.12.2026): раньше при запуске читались все 43 (≈99 МБ с диска), показывается одна.
 // Заранее — только частые позы (MAID_EARLY, ≈11 МБ); остальные — когда понадобились: новая поза сначала загружается и
 // декодируется в стороне (faceWarm), а на экране до этого стоит прежняя — пустого кадра нет. Загруженные держатся в памяти
@@ -201,9 +202,15 @@ function showMood(n) {
   // Показанная анимация — в счётчик «Рины» (usage.js, пачкой): только смена картинки, «Ждёт» (основа) — не в счёт.
   if (n !== "idle" && (n !== mood || n === "forget")) maid.track?.(`maid.react.${n}`);
   if (n === "forget") return forgetFlash();
-  if (n === mood) return;
+  if (n === mood && (n !== "polish" || !moodUntil)) return;
   mood = n;
   clearTimeout(forgetTimer);
+  // Сцена с чашкой каждый раз начинается с первого кадра. Одноразовый адрес не попадает в кэш поз.
+  if (n === "polish") {
+    faceWant = "";
+    $("#face").src = maidSrcFresh(n);
+    return;
+  }
   faceShow(maidSrc(n)); // перекрашенная, если выбраны другие цвета (maidlook.js); не загружена — сначала загрузить (С-01)
 }
 // «Стираю память» (forget): поднимает прибор, 3 с на линзе горит огонёк, на 84-м кадре (3,5 с) щелчок — в этот миг
@@ -321,6 +328,7 @@ function zapTone() {
 function react(n, ms = 6000, silent = false) {
   if (n === "forget") ms = FORGET.loop; // ровно один показ: огонёк, щелчок, 2 с с прибором
   clearTimeout(moodTimer);
+  leaveIdle();
   moodOfBubble = false;
   moodUntil = Date.now() + ms;
   if (n !== mood && !silent) moodSound(n); // свой короткий звук у каждой реакции (moodsound.js)
@@ -328,12 +336,18 @@ function react(n, ms = 6000, silent = false) {
   moodTimer = setTimeout(() => { moodUntil = 0; showMood(baseMood()); }, ms);
 }
 function settle() {
+  // Чашка уступает место сну, потере связи и даже облачку без собственной позы.
+  if (mood === "polish" && !moodOfBubble && (!online || state !== "idle" || !$("#bubble").classList.contains("hidden"))) {
+    clearTimeout(moodTimer);
+    moodUntil = 0;
+  }
   if (Date.now() < moodUntil) return;
   showMood(baseMood());
 }
 
 // --- состояния ---
 function setState(s) {
+  if (s !== "idle") leaveIdle();
   state = s;
   // Думает — сразу, поверх любой реакции.
   // Какая картинка — из набора Рины (base_think, base_sleep; по умолчанию 50/50).
@@ -431,12 +445,38 @@ $("#maid").addEventListener("dblclick", () => {
   foldAnimated(false);
 });
 $("#miniOpen").onclick = () => { maid.track?.("widget.fold"); autoOpened = false; foldAnimated(false); };
-// Выдвижная панель планов под свёрнутой карточкой: щелчок (по дню, по плану) разворачивает виджет сразу с «Планами» этого дня;
+// Свой выбор в нижнем ящике: второй щелчок по тому же делу закрывает, соседнее дело выбирает его карточку.
+function toggleMiniPlans(id) {
+  if (!collapsed || !data || cfg.clock === "off") return;
+  const e = data.events?.find((x) => x.id === id && x.date_iso === data.day && x.time && (!x.status || x.status === "active"));
+  if (!e || planDone.has(id)) return;
+  if (miniPlanId === id) return hideClock();
+  if (lp) lpClose({ quiet: true });
+  stopFly();
+  stripFrom = 0;
+  miniPlanId = id;
+  maid.track?.("widget.clock");
+  showClock(e.date_iso, { open: true, hand: true });
+  // В режиме «вниз» место под плашками отдали списку. Перемерить до первого кадра, пока ResizeObserver не сработал.
+  if ($("#stage").classList.contains("down")) syncLift();
+  syncMiniPlanLinks();
+  loadFar();
+  // Дать ящику выехать. При быстром переключении подсвечиваем только последний выбор.
+  setTimeout(() => {
+    if (miniPlanId === id && clockDay === e.date_iso) spotCard(`[data-id="${id}"]`);
+  }, 220);
+}
+// Открываем по click после фильтра перетаскивания в drag.js. У галочки отдельная кнопка.
+$("#mini").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-mini-open]");
+  if (btn && e.detail <= 1) toggleMiniPlans(Number(btn.dataset.miniOpen));
+});
+// Только автоматический показ записи: щелчок в ящике разворачивает виджет с «Планами» этого дня;
 // перетаскивать здесь нельзя. Решено 30.11.2026: развернули ради «Планов» — когда они уйдут, виджет свернётся обратно
 // (lpFoldBack, clock.js hideClock); взялись за саму панель — она ваша, как раньше (leftpanel.js).
-$("#planClock").addEventListener("pointerdown", (e) => { if (collapsed) e.stopImmediatePropagation(); }, true);
+$("#planClock").addEventListener("pointerdown", (e) => { if (collapsed && miniPlanId === null) e.stopImmediatePropagation(); }, true);
 $("#planClock").addEventListener("click", (e) => {
-  if (!collapsed) return;
+  if (!collapsed || miniPlanId !== null) return;
   e.stopImmediatePropagation();
   const day = clockDay;
   hideClock();

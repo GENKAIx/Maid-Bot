@@ -149,18 +149,21 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-sub.net { color: var(--warn); }
 .mini-sub:empty { display: none; }
 .mini-current-slot:empty, .mini-extra:empty { display: none; }
+.mini-current-slot, .mini-chip { position: relative; }
+.mini-plan-open { position: absolute; inset: 0; border: 0; padding: 0; background: none; border-radius: inherit; }
+.mini-plan-open:disabled, .mini-current:disabled { pointer-events: none; }
+.mini-chip:has(.mini-plan-open:is(:hover, [aria-expanded="true"])) { border-color: color-mix(in srgb, var(--c) 55%, var(--bg)); }
 .mini-current {
-  display: block; width: 100%; margin-top: 7px; padding: 8px 10px 9px 11px; border-radius: 9px; text-align: left;
+  display: block; width: 100%; margin-top: 7px; padding: 8px 32px 9px 11px; border-radius: 9px; text-align: left;
   background: color-mix(in srgb, var(--warn) 7%, var(--bg)); border-color: color-mix(in srgb, var(--warn) 17%, var(--bg));
   box-shadow: inset 1px 0 color-mix(in srgb, var(--warn) 65%, var(--bg));
 }
-.mini-current:hover { border-color: color-mix(in srgb, var(--warn) 48%, var(--bg)); }
+.mini-current:hover, .mini-current[aria-expanded="true"] { border-color: color-mix(in srgb, var(--warn) 48%, var(--bg)); }
 .mini-current-time { display: block; margin-bottom: 3px; font-size: 11.5px; font-weight: 620; line-height: 1.15; color: var(--warn); font-variant-numeric: tabular-nums; }
 .mini-current-title {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
   overflow-wrap: anywhere; font-size: 13px; font-weight: 590; line-height: 1.3;
 }
-.mini-current[aria-expanded="true"] .mini-current-title { display: block; max-height: 7.8em; overflow-y: auto; }
 .mini-plans { display: flex; gap: 6px; margin-top: 8px; }
 .mini-chip {
   flex: 1; min-width: 0; padding: 4px 7px 4px 8px; border: 1px solid transparent; border-radius: 8px;
@@ -172,6 +175,29 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-chip-meta b { font-weight: 670; }
 .mini-chip-meta small { font-size: 9.5px; }
 .mini-chip-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Галочка и открытие планов — соседние кнопки, каждая со своим действием.
+   Место справа в текущем плане есть всегда, у однострочной плашки сдвигается только многоточие. */
+.mini-check {
+  position: absolute; z-index: 1; right: 0; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
+  width: 30px; height: 32px; padding: 0; background: none; border: 0; opacity: 0; pointer-events: none;
+}
+/* На всю ширину — по оси кольца в 21 px от правого края содержимого. У плашки 1 px занимает рамка. */
+.mini-current-slot > .mini-check { right: 6px; }
+.mini-chip.near:only-child > .mini-check { right: 5px; }
+.mini-check svg {
+  width: 18px; height: 18px; border: 1.5px solid rgba(255, 255, 255, .55); border-radius: 5px;
+  fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+}
+:is(.mini-current-slot, .mini-chip.near):hover > .mini-check, .mini-check:focus-visible { opacity: 1; pointer-events: auto; }
+.mini-check:is(:hover, :focus-visible) svg { border-color: var(--accent-2); background: var(--accent-2); stroke: var(--ink); }
+.mini-check:disabled { cursor: progress; }
+.mini-chip.near:is(:hover, :has(:focus-visible)) .mini-chip-title { margin-right: 22px; }
+.mini-chip.near:only-child:is(:hover, :has(:focus-visible)) .mini-chip-title { margin-right: 27px; }
+.mini-chip.near:is(:hover, :has(:focus-visible)):not(:only-child) .mini-chip-meta { flex-wrap: nowrap; column-gap: 3px; white-space: nowrap; }
+.mini-text:has(#miniUndo:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.mini-text:has(#miniUndo:not([hidden])) .mini-tasks { grid-column: 1 / -1; }
+#miniUndo { grid-column: 2; background: none; color: var(--accent); padding: 1px 3px; border: 0; font-size: 11.5px; }
+#miniUndo:hover { text-decoration: underline; }
 .mini-rate { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .mini-rate > span:first-child { white-space: nowrap; }
 .mini-stars { display: flex; }
@@ -212,17 +238,19 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Под свёрнутой карточкой оставлено место под строку вопроса (36 + 10 px): при наведении карточка растёт вниз в это место,
    её верх и горничная над ней не двигаются. Полоса планов под карточкой стоит над этим местом и съезжает вниз вместе с ней.
    Ещё 30 px внизу всегда — под тень карточки, иначе край окна срезает её ровной линией. В режиме «вниз» — как раньше. */
-.stage.folded::after { content: ""; flex: none; height: 76px; }
-.stage.folded .plan-clock { bottom: 84px; }
-.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown))::after { height: 30px; }
-.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)) .plan-clock { bottom: 38px; }
+.stage.folded { --mini-reserve: 76px; }
+.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)):not(:has(#planClock.mini-manual)) { --mini-reserve: 30px; }
+.stage.folded::after { content: ""; flex: none; height: var(--mini-reserve); }
+.stage.folded .plan-clock { bottom: calc(8px + var(--mini-reserve)); }
+/* Вручную открытый день примыкает к делам. Черновик остаётся в поле и возвращается при закрытии. */
+.stage.folded:has(#planClock.mini-manual) .mini-ask { display: none; }
 .stage.folded.down::after { display: none; }
 /* Щелчок по значку в главном окне: содержимое спрятано, пока окно переезжает к главному (widget.js beside-hide, besideEnter). */
 .stage.beside-hide { opacity: 0; }
 .mini-ask input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); color: var(--text); font: inherit; font-size: 13.5px; }
 .mini-ask input:focus { outline: none; border-color: var(--accent); }
 /* Белый значок — на тёмном варианте акцента, как .main облачка (ревью Д-09): на светлом акценте было 1,6–2,3:1. */
-.mini-mic { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; cursor: pointer; flex: none; }
+.mini-mic { display: grid; place-items: center; width: 36px; height: 36px; margin-right: 3px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; cursor: pointer; flex: none; }
 .mini-mic:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); }
 .mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .mini-open { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 11px; border: 0; background: var(--panel-2); color: var(--text); cursor: pointer; }
@@ -230,7 +258,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-tasks { min-width: 0; font-size: 13px; font-weight: 650; line-height: 1.22; color: var(--text); }
 .mini-tasks.quiet { color: var(--muted); font-weight: 470; }
 .stage.grab .mini { border-color: var(--accent); -webkit-app-region: drag; }
-.stage.grab .mini button { -webkit-app-region: no-drag; }
+.stage.grab .mini button:not([data-mini-open]) { -webkit-app-region: no-drag; }
 .stage.grab .w { border-color: var(--accent); -webkit-app-region: drag; }
 .stage.grab .w button, .stage.grab .w input, .stage.grab .w textarea, .stage.grab .check, .stage.grab .mark { -webkit-app-region: no-drag; }
 .stage.grab .maid { -webkit-app-region: drag; }
@@ -1229,10 +1257,20 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .stage.folded .plan-clock .pc-list { max-height: 170px; }
 .stage.folded .mini { margin-bottom: calc(8px + var(--drawer, 0px)); transition: margin-bottom .45s cubic-bezier(.3, 1.15, .5, 1); }
 .stage.folded .plan-clock .pl-list { max-height: 150px; }
+/* Ось кольца в 36 px от края панели. До центра ✕: 1 + 10 + 12 + 13, отметки: 1 + 10 + 2 + 13 + 10. */
+#planClock.mini-manual .pc-head { align-items: center; padding-inline: 2px 12px; }
+#planClock.mini-manual .pl-card { padding-right: 13px; }
+#planClock .pc-close { margin-left: auto; color: var(--muted); }
+#planClock .pc-close svg { width: 14px; height: 14px; margin: 0; }
 .stage.fold-anim .plan-clock { display: none; }
 /* Режим «вниз» (у верха экрана): карточка на месте верха панели (--lift), выдвижная панель — под ней (clock.js syncDrawer),
    облачко — слева от карточки и растёт вниз. Голову горничной срезает своя обрезка: у ряда горничной обрезки нет, иначе облачко срезалось бы. */
 .stage.folded.down .mini { margin-bottom: calc(8px + var(--lift, 0px)); transition: none; }
+/* У верхнего края на карточку и планы может остаться всего 380 px. Отдаём списку и место вечерней оценки. */
+.stage.folded.down:has(#planClock.mini-manual) .mini-rate { display: none; }
+.stage.folded.down #planClock.mini-manual { padding-block: 8px; }
+.stage.folded.down #planClock.mini-manual .pc-head { padding-bottom: 0; }
+.stage.folded.down #planClock.mini-manual .pc-strip + .pl-list { margin-top: 5px; }
 .stage.folded.down .perch { clip-path: none; }
 .stage.folded.down .maid { clip-path: inset(-400px -400px var(--peek, 26px) -400px); }
 .stage.folded.down:not(.bubble-up) .bubble { position: absolute; top: calc(100% - var(--peek, 26px)); right: 340px; margin: 0; }
@@ -1308,13 +1346,20 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; list-style: none; margin: 0; padding: 0 2px 2px; display: grid; gap: 7px; align-content: start; }
 .pl-card { position: relative; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 8px 6px 14px; border-radius: 11px;
   background: rgba(255, 255, 255, .055); font-size: 13px; overflow: hidden; transition: opacity .25s, background .2s; }
+/* На границе планов по часам и дел без времени 12 px вместе с зазором сетки в 7 px. */
+.pl-before-loose { margin-bottom: 5px; }
 .pl-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--accent)); }
 .pl-card:hover { background: rgba(255, 255, 255, .085); }
 .pl-text { flex: 1; min-width: 0; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .pl-when { color: var(--c, var(--accent)); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pl-dash { display: inline-block; margin: 0 .12em; transform: translateY(-.08em); }
 .pl-card.past { opacity: .55; }
-.pl-card.now { background: color-mix(in srgb, var(--c) 16%, rgba(255, 255, 255, .04)); }
+/* При выборе в свёрнутом виде текущее дело уже выделено золотым сверху. В списке выделяем только выбранное. */
+.plan-clock:not(.mini-manual) .pl-card.now { background: color-mix(in srgb, var(--c) 16%, rgba(255, 255, 255, .04)); }
+/* План, задача и «+» помещаются без прокрутки. Полоса прокрутки добавляется снаружи, отметки остаются на месте. */
+#planClock.mini-manual .pl-list { grid-auto-rows: max-content; max-height: 166px; scrollbar-gutter: stable; margin-right: -4px; }
+.mini-manual .pl-card[aria-current="true"] { background: linear-gradient(95deg, color-mix(in srgb, var(--c) 20%, var(--panel)), var(--panel) 95%); }
+.mini-manual .pl-card[aria-current="true"] .pl-text { font-weight: 570; -webkit-line-clamp: unset; overflow-wrap: anywhere; }
 .pl-card.fresh { animation: plFresh 1.4s ease-out; }
 @keyframes plFresh { 0% { background: rgba(183, 156, 255, .3); } }
 .pl-card.done .pl-text, .pl-card.cancelled .pl-text, .pl-card.gone .pl-text { text-decoration: line-through; opacity: .5; }
@@ -1336,6 +1381,9 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-card.fly { animation: plFly .38s cubic-bezier(.5, 0, .9, .4) forwards; transition: height .22s ease, min-height .22s ease, padding .22s ease, margin .22s ease; }
 .pl-card.fly.shut { height: 0 !important; min-height: 0; padding-top: 0; padding-bottom: 0; }
 .pl-card.pull { margin-top: -7px; transition: margin-top .22s ease; }
+/* Если уходит единственная карточка в одной из групп, вместе с ней плавно убираем добавочные 5 px. */
+.pl-before-loose.shut:first-child, .pl-date + .pl-before-loose.shut { margin-bottom: 0; }
+.pl-before-loose:has(+ .shut:last-child, + .shut + .pl-add-row) { margin-bottom: 0; transition: margin-bottom .22s ease; }
 @keyframes plFill { to { transform: scaleX(1); } }
 @keyframes plFly { to { transform: translateX(115%); opacity: 0; } }
 .pl-check i, .pl-check b { font-style: normal; font-weight: 400; }
@@ -1356,6 +1404,8 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-x:hover { color: #ff8f8f; background: rgba(255, 120, 120, .12); }
 .pl-empty { margin: 10px 6px; color: var(--muted); font-size: 12.5px; }
 .pl-add-row { list-style: none; margin-top: 2px; }
+/* Когда уходит последняя карточка, «+» тоже подтягивается на шаг сетки (2 − 7). */
+.pl-add-row.pull { margin-top: -5px; transition: margin-top .22s ease; }
 .pl-add { width: 100%; padding: 8px; border-radius: 11px; border: 1px dashed rgba(255, 255, 255, .22); background: none; color: var(--muted);
   position: relative; display: block; height: 34px; padding: 0; cursor: pointer; }
 /* «+» рисуется двумя полосками — знак шрифта стоит не точно по центру кнопки. */
@@ -1363,7 +1413,6 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
   transform: translate(-50%, -50%); }
 .pl-add::after { transform: translate(-50%, -50%) rotate(90deg); }
 .pl-add:hover { color: var(--text, #fff); border-color: var(--accent); background: rgba(183, 156, 255, .08); }
-.pl-sect { margin: 6px 4px 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .pl-newplan { display: flex; gap: 6px; }
 .pl-newplan .np-title { flex: 1; min-width: 0; }
 .pl-newplan .np-time { flex: none; width: 82px; }
@@ -2138,11 +2187,13 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-tab:hover { color: var(--text); }
 .lp-tab.on { background: rgba(255, 255, 255, .12); color: var(--text); font-weight: 650; }
 /* Панель дел под ⏰ (alarmside.js, решение 80): шапка — вкладки «Вчера N · Сегодня N» (красный счётчик неразобранного, ноль — серый)
-   и ✕; ряд — значок вида, название (переносится, не обрезается), время или итог с «↩»; под раскрытым рядом — [Перенести]
-   [Пропустить] … [✕]. Значок: круг — привычка, квадрат — задача, круг с фиолетовой рамкой — план, кольцо — ×N; сделано —
+   и ✕. Ряд (решение 99) — слева время, срок, счёт или итог. Справа название, «↩» и значок под центром ✕. Под раскрытым рядом справа
+   [Перенести] [Пропустить] [✕]. Значок: круг — привычка, квадрат — задача, круг с фиолетовой рамкой — план, кольцо — ×N; сделано —
    зелёная заливка с галочкой, «понятно» — фиолетовая, пропуск и удалено — бледный с минусом. Ряд «Вчера» панели привычки —
    те же значок и «↩» (.lp-yest). Никаких style= в разметке (CSP). */
 .al-head { gap: 6px; }
+/* Для полосы виджета (4 px) оставляем место за правым краем списка даже при смене вкладки. */
+.lp.alarm .lp-page.hab { margin-right: -4px; scrollbar-width: auto; scrollbar-gutter: stable; }
 .al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
 .al-tabs button { flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit;
   font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
@@ -2153,16 +2204,19 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
   font-variant-numeric: tabular-nums; }
 .al-tabs i.z { background: rgba(255, 255, 255, .1); color: var(--muted); }
 .al-list { display: flex; flex-direction: column; }
-.al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }
+.al-row { display: grid; gap: 6px; padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, .07); }
 .al-row:first-child, .al-row.on + .al-row { border-top-color: transparent; }
 .al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }
 .al-row:not(.res) .al-top { cursor: pointer; }
 .al-row.busy { opacity: .6; pointer-events: none; }
-.al-top { display: flex; align-items: flex-start; gap: 8px; min-height: 20px; }
-.al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.al-top { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+/* Центр отметки от правого края — 8 − 7 + 24/2 = 13 px, как у .lp-x (26/2). */
+.al-top > .al-ki { margin: -1px -7px -1px -2px; }
+.al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: right; text-wrap: balance; overflow-wrap: anywhere; }
 .al-row.res .al-nm { color: var(--muted); font-weight: 500; }
-.al-wh, .al-rs { flex: none; padding-top: 1px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.al-rs { color: #cbc4de; }
+.al-wh, .al-rs { font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.al-wh { flex: none; color: var(--muted); font-weight: 600; }
+.al-rs { flex: none; color: #cbc4de; }
 .al-rs.al-d { color: var(--accent-2); font-weight: 650; }
 .al-un { flex: none; width: 22px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-size: 13px;
   line-height: 20px; cursor: pointer; }
@@ -2191,23 +2245,23 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
 .al-ki.al-x { color: var(--muted); }
 .al-ki.al-x::before { opacity: .45; }
 .al-ki.al-n.al-x::before { width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--muted); }
-.al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.al-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }
 .al-lb { min-height: 28px; padding: 4px 10px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--text); font: inherit;
   font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .al-lb:hover { background: rgba(255, 255, 255, .14); }
 .al-lb:focus-visible { outline: 2px solid #b79cff; outline-offset: 0; }
-.al-lb.al-del { margin-left: auto; width: 28px; padding: 4px 0; background: none; color: var(--muted); font-size: 13px; }
+.al-lb.al-del { margin-left: 3px; width: 28px; padding: 4px 0; background: none; color: var(--muted); font-size: 13px; }
 .al-lb.al-del:hover { background: rgba(224, 86, 106, .18); color: #ff9aa8; }
 .al-err { padding: 3px 8px; border-radius: 7px; background: rgba(224, 86, 106, .16); color: #ff9aa8; font-size: 11.5px; font-weight: 600; }
 .al-pick { font-size: 12px; color: #cbc4de; }
 .al-empty { padding: 12px 6px 4px; text-align: center; }
-/* Низ панели дел, слева (решение 83): тихая «Убрать все» — мелкий серый текст без фона, не заметнее рядов; 5 с после неё на том
-   же месте «Убрано: N · ↩ Вернуть». */
-.al-foot { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.al-all { min-height: 24px; margin-left: -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+/* Низ панели дел, справа (решения 83 и 97): тихая «Прочитать все» — мелкий серый текст без фона, не заметнее рядов; 5 с после неё на том
+   же месте «Прочитано: N · ↩ Вернуть». */
+.al-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.al-all { min-height: 24px; margin-right: -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .al-all:hover { color: var(--text); }
 .al-all:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-.al-all.al-back { margin-left: 0; color: var(--accent); }
+.al-all.al-back { color: var(--accent); }
 .lp-yest .lp-ylab { flex: none; width: 52px; font-size: 12px; color: var(--muted); }
 .lp-yest .lp-tstate { flex: 1; }
 .lp-srows { display: flex; flex-direction: column; gap: 5px; }

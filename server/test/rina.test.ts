@@ -10,7 +10,7 @@ import { Store } from "../src/db.ts";
 import { Pipeline } from "../src/pipeline.ts";
 import {
   canonRina, checkRina, defaultBody, loadRina, markupOk, parseRinaDefault, refreshRina, resetRina, RINA_DEFAULT_FILE, RINA_RELOAD_MS,
-  rinaDefaults, rinaTag, visibleText, type RinaBody,
+  rinaDefaults, rinaPublic, rinaTag, rinaView, saveRinaDraft, visibleText, type RinaBody,
 } from "../src/rina.ts";
 
 // «Редактор Рины» (rina.ts, шаг 43): набор «как в коде» из desktop/renderer/rina-default.js, проверка, черновик, публикация,
@@ -30,6 +30,44 @@ test("умолчание: файл разбирается как строгий 
   assert.deepEqual(rinaDefaults(), d);
   assert.ok(!("meta" in defaultBody()));
   assert.throws(() => parseRinaDefault("var x = {};"), /RINA_DEFAULT/);
+});
+
+test("редактор: утренняя реакция и позы с дефисом в шагах и фразах", () => {
+  const d = rinaDefaults();
+  assert.equal(d.meta.events.bg_polish.kind, "react");
+  assert.equal(d.meta.events.bg_polish.chance, true);
+  assert.equal(d.events.bg_polish.chance, 0.1);
+  assert.equal(d.events.bg_polish.steps[0].pics[0].name, "polish");
+  const b = clone(defaultBody());
+  b.events.bg_polish.steps[0].pics = [{ name: "clean-2", chance: 1 }];
+  const key = Object.keys(b.phrases)[0];
+  b.phrases[key] = [{ t: "Готово", m: "clipboard-3" }];
+  assert.deepEqual(reds(b), []);
+  b.events.bg_polish.steps[0].pics[0].name = "clean-4";
+  assert.deepEqual(reds(b).map((p) => p.path), ["events.bg_polish.steps.0.pics.0.name"]);
+});
+
+test("редактор: открытие и сохранение старого набора сохраняют настройки без добавления bg_polish", async () => {
+  const store = await Store.open(":memory:");
+  try {
+    const old: RinaBody = {
+      v: 1, phrases: {},
+      events: { bg_chores_morning: { on: false, sound: "none", steps: [{ pics: [{ name: "clean", chance: 1 }], sec: 8 }] } },
+    };
+    await store.addRinaVersion({ body: canonRina(old), hash: "ab".repeat(32), at: "2026-11-30T10:00:00.000Z", by: 1, reason: "утро", source: "publish", from_version: null });
+    await loadRina(store);
+    const v = await rinaView(store, 1);
+    assert.ok(v.defaults.events.bg_polish);
+    assert.deepEqual(v.draft.body, old);
+    assert.deepEqual(reds(v.draft.body), []);
+    const saved = await saveRinaDraft(store, 1, { rev: v.draft.rev, body: v.draft.body });
+    assert.equal(saved.differs, false);
+    assert.deepEqual((await rinaView(store, 1)).draft.body, old);
+    assert.deepEqual(rinaPublic().body, old);
+  } finally {
+    resetRina();
+    await store.close();
+  }
 });
 
 test("canonRina: ключи по алфавиту, порядок массивов как есть", () => {

@@ -10,12 +10,11 @@ import { Pipeline } from "../src/pipeline.ts";
 // синхронизации (сайт и виджет перечитают), «Отменить» откатывает. План убрали или отметили в другом месте, пока лист открыт, —
 // 409, старая копия не воскрешает убранное и не переписывает чужую отметку.
 
-test("план руками на сайте: правка, удаление с «Отменить», отмеченное в другом месте не переписывается", async () => {
+async function setup() {
   const store = await Store.open(":memory:");
   const u = await store.ensureUser("100", "Тест", "Europe/Moscow");
   await store.updateUser(u.id, { login: "owner", password_hash: await hashPassword("secret-pass-1") });
   const add = (title: string) => store.addEvent({ user_id: u.id, title, date_iso: "2026-12-05", time: "15:00", end_time: "16:00", details: "", domain: "life", message_id: null });
-  const ev = await add("Врач");
 
   const pipe = new Pipeline(store, async () => "{}");
   const server = createApi({ store, pipeline: pipe }).listen(0);
@@ -28,8 +27,17 @@ test("план руками на сайте: правка, удаление с �
     });
     return { status: r.status, json: (await r.json()) as Record<string, unknown> };
   };
-  try {
+  const login = async () => {
     token = (await call("POST", "/api/login", { login: "owner", password: "secret-pass-1", label: "test" })).json.token as string;
+  };
+  return { store, add, call, login, close: async () => { server.close(); await store.close(); } };
+}
+
+test("план руками на сайте: правка, удаление с «Отменить», отмеченное в другом месте не переписывается", async () => {
+  const { store, add, call, login, close } = await setup();
+  try {
+    await login();
+    const ev = await add("Врач");
 
     // Правка: название, день, время с концом — одним запросом; версия синхронизации меняется.
     const v0 = (await call("GET", "/api/sync")).json.v;
@@ -98,7 +106,46 @@ test("план руками на сайте: правка, удаление с �
     await call("POST", "/api/undo", { messageId: del3.json.undo });
     assert.equal((await store.event(club))!.status, "active", "«Отменить» удаления вернул план");
   } finally {
-    server.close();
+    await close();
+  }
+});
 
+test("галочка свёрнутого виджета: отметка и отмена, защита от повтора, удаления и переноса", async () => {
+  const { store, add, call, login, close } = await setup();
+  try {
+    await login();
+    const id = await add("Встреча");
+    const path = `/api/events/${id}`;
+    const slot = { date_iso: "2026-12-05", time: "15:00", end_time: "16:00" };
+    const mark = (if_slot: unknown) => call("POST", path, { status: "done", if_active: true, if_slot });
+
+    const done = await mark(slot);
+    assert.equal(done.status, 200);
+    assert.equal(done.json.status, "done");
+    assert.equal((await mark(slot)).status, 409);
+    assert.equal((await store.event(id))!.status, "done");
+    assert.equal((await call("POST", "/api/undo", { messageId: done.json.undo })).status, 200);
+    assert.equal((await store.event(id))!.status, "active");
+
+    // Каждый раз меняется одно поле исходного интервала. Отказ не трогает план и версию синхронизации.
+    for (const patch of [
+      { date_iso: "2026-12-06" }, { time: "15:15" }, { end_time: "16:30" }, { end_time: null }, { time: null, end_time: null },
+      { status: "cancelled" }, { status: "deleted" },
+    ]) {
+      await store.updateEvent(id, { ...slot, status: "active", ...patch });
+      const before = await store.event(id);
+      const sync = (await call("GET", "/api/sync")).json.v;
+      assert.equal((await mark(slot)).status, 409, JSON.stringify(patch));
+      assert.deepEqual(await store.event(id), before);
+      assert.equal((await call("GET", "/api/sync")).json.v, sync);
+    }
+
+    // Время окончания может отсутствовать, но клиент должен явно передать null.
+    await store.updateEvent(id, { status: "active", end_time: null });
+    assert.equal((await mark({ date_iso: slot.date_iso, time: slot.time })).status, 400);
+    assert.equal((await mark({ ...slot, time: "25:00" })).status, 400);
+    assert.equal((await mark({ ...slot, end_time: null })).json.status, "done");
+  } finally {
+    await close();
   }
 });

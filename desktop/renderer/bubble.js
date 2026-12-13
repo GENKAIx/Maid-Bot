@@ -305,6 +305,7 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
       setTimeout(() => b.classList.remove("after-flash"), FORGET.click + 900);
     }
   }
+  if (mood === "polish" && !moodOfBubble) settle(); // сообщение без своей позы тоже прерывает утренний чай
   // Своего звука-файла нет — облачко появляется со своим звуком (настройка «Звук облачка»); у «…» (думает) — тихо.
   if (sound) play(sound);
   else if (text !== "…") bubbleSound();
@@ -499,7 +500,8 @@ function hideBubble() {
 let refoldTimer = 0;
 function openForMessage() {
   clearTimeout(refoldTimer);
-  if (!collapsed) return;
+  // Пока человек работает с планами под карточкой, ответ показываем у Рины и оставляем выбранный день открытым.
+  if (!collapsed || miniPlanId !== null) return;
   autoOpened = true;
   foldAnimated(false);
 }

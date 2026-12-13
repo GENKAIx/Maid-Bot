@@ -27,15 +27,22 @@ test("реестр свежий: файл совпадает с тем, что �
 test("реестр: анимации альбома с кадрами и группами, эффекты, меню, окна, команды бота, белый список", () => {
   const r = REGISTRY;
   assert.deepEqual(r.anims.map((a) => a.id), ALBUM_CARDS.map((c) => c.id));
-  assert.equal(r.anims.length, 43);
+  const fresh = new Set(["clean", "shy", "snooze", "think", "polish", "clean-2", "clean-3", "clipboard-3", "deadpan-2", "fan-1", "flower-1", "flower-3", "idle-1"]);
   for (const a of r.anims) {
     assert.ok(existsSync(new URL(`../public/maid/${a.id}.webp`, import.meta.url)), a.id);
-    assert.ok(a.frames >= 30 && a.ms >= 2500 && a.ms <= 6000, `${a.id}: ${a.frames} кадров, ${a.ms} мс`);
-    assert.equal(a.desk.frames, a.frames * 2, `${a.id}: в виджете кадров вдвое больше`);
+    if (fresh.has(a.id)) {
+      const ms = a.id === "polish" ? 15_000 : 5000;
+      assert.equal(a.ms, ms, a.id);
+      assert.equal(a.desk.frames, ms / 1000 * 25, `${a.id}: 25 кадров в секунду`);
+      assert.equal(a.frames, Math.ceil(a.desk.frames / 2), `${a.id}: веб-версия берёт каждый второй кадр с первого`);
+    } else {
+      assert.ok(a.frames >= 30 && a.ms >= 2500 && a.ms <= 6000, `${a.id}: ${a.frames} кадров, ${a.ms} мс`);
+      assert.equal(a.desk.frames, a.frames * 2, `${a.id}: в виджете кадров вдвое больше`);
+    }
     assert.deepEqual([a.w, a.h, a.desk.w, a.desk.h], [180, 192, 400, 427]);
   }
   const ids = (g: string) => r.anims.filter((a) => a.group === g).map((a) => a.id).sort();
-  assert.deepEqual(ids("base"), ["clean", "idle", "offline", "pout", "sleep", "think", "think2"]);
+  assert.deepEqual(ids("base"), ["clean", "idle", "idle-1", "offline", "pout", "sleep", "snooze", "think", "think2"]);
   assert.deepEqual(ids("once"), ["forget"]);
   assert.deepEqual(r.anims.filter((a) => a.due).map((a) => a.id), ["angry"]);
   assert.ok(r.anims.find((a) => a.id === "think")!.emotions.includes("thinking"));
@@ -143,9 +150,9 @@ const keysIn = (src: string, name: string) => {
 
 test("живой показ: карточки совпадают с анимациями и эффектами в коде виджета — новая не потеряется", () => {
   const moodsSrc = DESK("widget.js").match(/const MOODS = (\[[\s\S]*?\]);/)![1];
-  const moods = [...moodsSrc.matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  const moods = JSON.parse(moodsSrc) as string[];
   assert.deepEqual([...idsOf("anim")].sort(), [...moods].sort(), "анимации = MOODS в widget.js");
-  assert.equal(idsOf("anim").length, 43);
+  assert.equal(idsOf("anim").length, ALBUM_CARDS.length);
   assert.deepEqual([...idsOf("wordfx")].sort(), keysIn(DESK("wordfx.js"), "WORDFX").sort(), "слова = WORDFX в wordfx.js");
   const bfx = DESK("bubblefx.js");
   assert.deepEqual([...idsOf("bubble")].sort(), [...keysIn(bfx, "BUBBLEFX_KINDS"), ...keysIn(bfx, "BUBBLEFX_MARK")]
@@ -210,8 +217,9 @@ test("живой показ: у каждого показа — свой при�
 
 test("живой показ: поиск и фильтр, кто живой, масштаб, кадр окна", () => {
   assert.equal(filterCards(CARDS, "all", "").length, CARDS.length);
-  assert.equal(filterCards(CARDS, "anim", "").length, 43);
+  assert.equal(filterCards(CARDS, "anim", "").length, ALBUM_CARDS.length);
   assert.equal(filterCards(CARDS, "wordfx", "").length, REGISTRY.effects.wordfx.length);
+  assert.deepEqual(filterCards(CARDS, "anim", "clean-2").map((c) => c.key), ["anim:clean-2"]);
   assert.deepEqual(filterCards(CARDS, "all", "FORGET").map((c) => c.key), ["anim:forget"]);
   assert.equal(filterCards(CARDS, "all", "ещё").length, filterCards(CARDS, "all", "еще").length, "ё = е");
   assert.equal(filterCards(CARDS, "wordfx", "forget").length, 0, "фильтр и поиск вместе");
@@ -242,7 +250,7 @@ test("живой показ: раздел рисуется — группы, к�
   const withMood = CARDS.filter((c) => c.moods && c.group !== "holiday").length;
   assert.equal((html.match(/aria-label="Настроение реплики"/g) ?? []).length, withMood, "настроение — у слов и походки");
   assert.equal((html.match(/aria-label="Рубеж серии"/g) ?? []).length, 1);
-  assert.equal((html.match(/<img class="adm-live-poster" src="\/maid\/\w+\.webp"/g) ?? []).length, 43, "без пропуска — картинки сайта");
+  assert.equal((html.match(/<img class="adm-live-poster" src="\/maid\/[\w-]+\.webp"/g) ?? []).length, ALBUM_CARDS.length, "без пропуска — картинки сайта");
   assert.ok(!html.includes("<iframe"), "без пропуска виджетов нет");
   const still = CARDS.filter((c) => !c.poster).length;
   assert.equal((html.match(/<span class="adm-live-still">/g) ?? []).length, still, "у карточек без картинки — образец, а не голый id");
@@ -379,13 +387,13 @@ test("живой показ: с пропуском и списком файло�
   files.push({ path: "assets/maid/idle.webp", v: "f".repeat(16), bytes: 1_665_222 });
   const html = renderToStaticMarkup(createElement(LiveShow, { pass: "ok", files }));
   const posters = [...html.matchAll(/<img class="adm-live-poster" src="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
-  assert.equal(posters.length, 43);
+  assert.equal(posters.length, ALBUM_CARDS.length);
   for (const p of posters) assert.match(p, /^\/admin-preview\/poster\/[a-z0-9-]+\.webp\?v=[0-9a-f]{16}$/);
   assert.equal(posterOf(files, "idle"), `/admin-preview/poster/idle.webp?v=${files.find((f) => f.path === "poster/idle.webp")!.v}`);
   assert.equal(posterOf(files, "nope"), null);
   assert.ok(!html.includes("<iframe"), "пока ничего не играли — виджетов нет");
   assert.match(html, /⬇ Загрузить всё заранее/);
-  // Пропуск ещё ждём — ни картинок сайта, ни первых кадров (не тянуть 17 МБ анимаций сайта зря).
+  // Пока ждём пропуск, не загружаем ни анимации сайта, ни первые кадры.
   const wait = renderToStaticMarkup(createElement(LiveShow, { pass: "" }));
   assert.equal((wait.match(/adm-live-poster/g) ?? []).length, 0);
   assert.ok(!wait.includes("Загрузить всё заранее"));

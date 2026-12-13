@@ -488,7 +488,7 @@ function Swatches({ title, table, value, onChange }: { title: string; table: Rec
 
 type Decoded = { frames: ImageData[]; durations: number[] };
 const canDecode = () => typeof window !== "undefined" && "ImageDecoder" in window;
-// Разобранные анимации — несколько последних (кадр 180×192 — 138 КБ, анимация — до 9 МБ в памяти).
+// Храним несколько последних анимаций. Кадр 180×192 занимает 138 КБ, 188 кадров polish — около 26 МБ.
 const decoded = new Map<string, Promise<Decoded>>();
 function decodeAnim(id: string): Promise<Decoded> {
   const had = decoded.get(id);
@@ -545,7 +545,7 @@ function Player({ anim, hair, eyes }: { anim: AnimInfo; hair: string; eyes: stri
     return () => { alive = false; };
   }, [anim.id]);
 
-  // Кадры в выбранных цветах: копия исходных, перекрашенная целиком (36–66 кадров по 34 560 точек — доли секунды).
+  // Перекрашиваем копии кадров, чтобы оставить в кеше исходные цвета.
   const shown = useMemo(() => {
     if (!dec || recolorIsOwn(hair, eyes)) return dec?.frames ?? null;
     return dec.frames.map((f) => {

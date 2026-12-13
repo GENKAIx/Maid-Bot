@@ -24,6 +24,7 @@ function sandbox({ store = {}, rnd = [], api = null } = {}) {
     Math: Object.assign(Object.create(Math), { random: () => (rolls.length ? rolls.shift() : 0.5) }),
     Date: class extends Date { static now() { return clock; } },
     setTimeout: (f, ms) => { timers.push({ f, at: clock + ms }); return timers.length; },
+    clearTimeout: (id) => { if (id) timers[id - 1].done = true; },
     moodUntil: 0, state: "idle", mood: "",
     play: (n) => log.play.push(n),
     say: (t, o) => log.say.push({ t, o }),
@@ -255,19 +256,134 @@ test("фон: шансы и позы — как прежний таймер (б�
     [true, false, true, false, true, false, true, false]);
   s.run("RINA.events.bg_chores.on = false");
   assert.equal(s.run("rinaRoll('bg_chores')"), false);
-  // Уборка днём: [tea, clean, clean, bow][floor(r·4)]; утром — чай в половине случаев, иначе то же.
+  // Уборка в сумме по-прежнему занимает 50 % днём и 25 % утром. Веер только днём.
   const pick = (id, r) => sandbox({ rnd: [r] }).run(`rinaPick('${id}')`);
-  for (const [r, want] of [[0.1, "tea"], [0.3, "clean"], [0.7, "clean"], [0.8, "bow"]]) assert.equal(pick("bg_chores", r), want, `${r}`);
-  for (const [r, want] of [[0.6, "tea"], [0.7, "clean"], [0.9, "bow"]]) assert.equal(pick("bg_chores_morning", r), want, `${r}`);
-  // Хороший день — пять поз поровну.
-  const five = ["happy", "proud", "giggle", "bow", "excited"];
-  five.forEach((n, i) => assert.equal(pick("bg_good_day", i / 5 + 0.1), n));
+  for (const [r, want] of [[0.1, "tea"], [0.2, "fan-1"], [0.3, "clean"], [0.6, "clean-2"], [0.7, "clean-3"], [0.8, "bow"]]) assert.equal(pick("bg_chores", r), want, `${r}`);
+  for (const [r, want] of [[0.6, "tea"], [0.7, "clean"], [0.78, "clean-2"], [0.85, "clean-3"], [0.9, "bow"]]) assert.equal(pick("bg_chores_morning", r), want, `${r}`);
+  const good = ["happy", "proud", "giggle", "bow", "excited", "flower-1"];
+  good.forEach((n, i) => assert.equal(pick("bg_good_day", (i + 0.5) / good.length), n));
+  for (const [id, old, extra] of [["task_all_done_list", "excited", "clipboard-3"], ["party_wave", "happy", "flower-3"], ["poke_more", "deadpan", "deadpan-2"]]) {
+    assert.equal(pick(id, 0.49), old);
+    assert.equal(pick(id, 0.5), extra);
+  }
   // Основа: думает и спит — 50/50, как Math.random() < 0.5.
   assert.equal(pick("base_think", 0.49), "think"); assert.equal(pick("base_think", 0.5), "think2");
   assert.equal(pick("base_sleep", 0.49), "sleep"); assert.equal(pick("base_sleep", 0.5), "snooze");
   // «Вы закончили?» — через раз.
   assert.equal(sandbox({ rnd: [0.49] }).run("rinaRoll('poke_more')"), true);
   assert.equal(sandbox({ rnd: [0.5] }).run("rinaRoll('poke_more')"), false);
+});
+
+// Каждые 30 с проверяется фон, внутри одной проверки выбирается одно занятие.
+function background(hour, rnd, { night = false, bubble = false, dayMood = "ok" } = {}) {
+  const s = sandbox({ rnd });
+  s.ctx.Date.prototype.getHours = () => hour;
+  Object.assign(s.ctx, {
+    online: true, dayMood, restState: () => "idle", youAskTick: () => false, afterBedtime: () => night,
+    $: () => ({ classList: { contains: () => !bubble } }),
+    setInterval: (f, ms) => { assert.equal(ms, 30_000); s.fire = f; },
+  });
+  const nap = read("nap.js");
+  s.run(nap.slice(nap.lastIndexOf("\nsetInterval(")));
+  return s;
+}
+
+test("фон: сцена только вместо выпавшего до 11 ч чая, частота занятий прежняя", () => {
+  const fire = (...args) => {
+    const s = background(...args);
+    s.fire();
+    assert.deepEqual(s.log.play, []);
+    return clone(s.log.react);
+  };
+  assert.deepEqual(fire(10, [0.1, 0, 0]), []); // общий бросок не прошёл
+  assert.deepEqual(fire(10, [0, 0.6, 0.099]), [["polish", 15000, true]]);
+  assert.deepEqual(fire(10, [0, 0.6, 0.1]), [["tea", 6000, true]]);
+  assert.deepEqual(fire(10, [0, 0.8, 0]), [["clean-2", 6000, true]]);
+  assert.deepEqual(fire(11, [0, 0.1, 0]), [["tea", 6000, true]]);
+  assert.deepEqual(fire(11, [0, 0.2, 0]), [["fan-1", 6000, true]]);
+  assert.deepEqual(fire(11, [0.2, 0.1, 0.99], { dayMood: "good" }), [["flower-1", 5000, true]]);
+  assert.deepEqual(fire(10, [0, 0, 0], { night: true }), [["bedtime", 6000, true]]);
+  assert.deepEqual(fire(10, [0, 0, 0], { bubble: true }), []);
+  const s = background(10, [0, 0, 0]);
+  s.run("RINA.events.bg_polish.on = false");
+  s.fire();
+  assert.deepEqual(clone(s.log.react), [["tea", 6000, true]]);
+});
+
+test("опубликованный до появления bg_polish набор сохраняет свой чай, шаги, звук и основу", () => {
+  const s = background(9, [0, 0, 0]);
+  const body = { events: {
+    base_idle: { steps: [{ pics: [{ name: "idle", chance: 1 }] }] },
+    bg_chores_morning: { sound: "file:ding", steps: [
+      { pics: [{ name: "tea", chance: 1 }], sec: 8 },
+      { pics: [{ name: "bow", chance: 1 }], sec: 2 },
+    ] },
+  } };
+  s.ctx.moodSoundAt = 0;
+  s.ctx.body = body;
+  s.run('rinaApply(body, "3:old")');
+  s.fire();
+  s.tick(10_000);
+  assert.deepEqual(s.log.play, ["ding"]);
+  assert.deepEqual(clone(s.log.react), [["tea", 8000, true], ["bow", 2000, true]]);
+  const next = sandbox({ store: s.store, rnd: [0.99] });
+  assert.equal(next.run('rinaPick("base_idle")'), "idle");
+  assert.equal(next.run('rinaOn("bg_polish")'), null);
+  s.ctx.Math.random = () => 0;
+  s.run("body.events.bg_polish = { on: true, chance: 1 }; rinaApply(body)");
+  s.fire();
+  assert.deepEqual(clone(s.log.react.at(-1)), ["polish", 15000, true]);
+});
+
+test("ожидание стабильно до реакции, раздумий или сна. Чаепитие можно прервать", () => {
+  const s = sandbox();
+  let r = 0.8, bubble = false;
+  s.ctx.Math.random = () => r;
+  Object.assign(s.ctx, {
+    online: true, moodTimer: 0, moodOfBubble: false, thinkPick: "", napPick: "",
+    $: () => ({ classList: { contains: () => !bubble } }),
+    moodSound() {}, showMood: (pose) => { s.ctx.mood = pose; },
+  });
+  const widget = read("widget.js");
+  for (const name of ["baseMood", "react", "settle", "setState"]) {
+    s.run(widget.match(new RegExp("\\nfunction " + name + "\\([^]*?\\n\\}"))[0]);
+  }
+  s.run("settle()");
+  assert.equal(s.ctx.mood, "idle-1");
+  r = 0.79;
+  s.run('settle(); setState("idle"); settle()');
+  assert.equal(s.ctx.mood, "idle-1");
+  s.run('reactEv("bg_polish")');
+  s.tick(14999);
+  s.run("settle()");
+  assert.equal(s.ctx.mood, "polish");
+  s.tick(1);
+  assert.equal(s.ctx.mood, "idle");
+  r = 0.85;
+  s.run('setState("think"); setState("idle")');
+  assert.equal(s.ctx.mood, "idle-1");
+  r = 0.1;
+  s.run('setState("sleep"); setState("idle")');
+  assert.equal(s.ctx.mood, "idle");
+  s.run('reactEv("bg_polish"); setState("sleep")');
+  assert.equal(s.ctx.mood, "sleep");
+  s.run('setState("idle"); reactEv("bg_polish"); setState("think")');
+  assert.equal(s.ctx.mood, "think");
+  s.run('setState("idle"); reactEv("bg_polish"); online = false; settle()');
+  assert.equal(s.ctx.mood, "offline");
+  s.run('online = true; reactEv("bg_polish")');
+  bubble = true;
+  s.run("settle()");
+  assert.equal(s.ctx.mood, "idle");
+  assert.equal(s.ctx.moodUntil, 0);
+  bubble = false;
+  s.run('reactEv("bg_polish")');
+  s.tick(1000);
+  s.run('react("remind", 20000)');
+  s.tick(14000);
+  assert.equal(s.ctx.mood, "remind", "таймер сцены не должен закрыть напоминание");
+  s.tick(6000);
+  assert.equal(s.ctx.mood, "idle");
 });
 
 test("цепочка шагов: пробуждение 1,3 с → 4,5 с; другая реакция, «думает» или stop() обрывают", () => {
@@ -381,8 +497,8 @@ test("каждое событие из кода программы есть в �
   // В коде не осталось react("поза", мс) и say(…, { mood: "поза" }) с константой — всё через набор.
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js") && x !== "rina-default.js")) {
     const src = read(f);
-    assert.equal((src.match(/\breact\("\w+"/g) ?? []).length, 0, `${f}: react("поза", …)`);
-    assert.equal((src.match(/mood: "\w+"/g) ?? []).length, 0, `${f}: mood: "поза"`);
+    assert.equal((src.match(/\breact\("[\w-]+"/g) ?? []).length, 0, `${f}: react("поза", …)`);
+    assert.equal((src.match(/mood: "[\w-]+"/g) ?? []).length, 0, `${f}: mood: "поза"`);
   }
 });
 

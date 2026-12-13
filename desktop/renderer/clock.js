@@ -20,6 +20,14 @@ let clockDay = null; // какой день показан (YYYY-MM-DD)
 let planListDay = null; // день, чей список (.pl-list) нарисован сейчас: перерисовка того же дня держит прокрутку
 let clockHideTimer = 0;
 let clockHover = false;
+// Только вручную открытый ящик под свёрнутой карточкой. Автоматический показ записи живёт по прежним правилам.
+let miniPlanId = null;
+function syncMiniPlanLinks() {
+  for (const btn of document.querySelectorAll("#mini [data-mini-open]")) {
+    btn.setAttribute("aria-expanded", String(Number(btn.dataset.miniOpen) === miniPlanId));
+    btn.toggleAttribute("disabled", cfg.clock === "off");
+  }
+}
 let clockFresh = new Set(); // id планов, которые только что добавили или поменяли, — подсвечиваются
 let clockGone = []; // только что удалённые — тают на своих местах
 let clockEdits = new Map(); // id → план до правки (время, название поменяли не здесь): карточка показывает старое, пока не «впечатается» новое
@@ -446,7 +454,7 @@ function drawPlanList(box) {
     return `<li class="pl-card pl-task${x ? ` done leaving${x.fly ? " fly" : ""}` : ""}${clockFresh.has(`t${t.id}`) ? " fresh" : ""}${clockDay < data.day ? " late" : ""}" data-task="${t.id}">
       <span class="pl-text" title="Двойной щелчок — переименовать">${esc(t.title)}</span>${tools}</li>`;
   };
-  const card = (e) => {
+  const card = (e, beforeLoose = false) => {
     const st = e._st ?? "";
     const start = minutesOf(e.time);
     let end = minutesOf(e.end_time);
@@ -455,17 +463,19 @@ function drawPlanList(box) {
     const now = today && !st && start !== null && start <= nowMin && nowMin < end;
     const tools = st === "gone" ? "" : `${st ? "" : `<button type="button" class="pl-x" data-act="cancelled" title="Убрать из планов">×</button>`}
       <button type="button" class="pl-check${st === "done" ? " on" : st === "cancelled" ? " on off" : ""}" data-act="${st ? "active" : "done"}" title="${st ? "Отменить — вернуть в планы" : "Состоялось"}">${st === "done" ? "<i>✓</i><b>×</b>" : st === "cancelled" ? "<i>×</i><b>↺</b>" : ""}</button>`;
-    return `<li class="pl-card${st ? ` ${st}` : ""}${e._out ? " out" : ""}${e._mv ? " mv" : ""}${past ? " past" : ""}${now ? " now" : ""}${clockEdits.has(e.id) ? " edit" : clockFresh.has(e.id) ? " fresh" : ""}${leaving(e.id)}" data-id="${e.id}" data-c="${(clockEdits.get(e.id) ?? e).time ? colorOf(e) : UNTIMED_COLOR}">
+    const selected = !st && e.id === miniPlanId ? ' aria-current="true"' : "";
+    return `<li class="pl-card${st ? ` ${st}` : ""}${e._out ? " out" : ""}${e._mv ? " mv" : ""}${past ? " past" : ""}${now ? " now" : ""}${clockEdits.has(e.id) ? " edit" : clockFresh.has(e.id) ? " fresh" : ""}${leaving(e.id)}${beforeLoose ? " pl-before-loose" : ""}" data-id="${e.id}"${selected} data-c="${(clockEdits.get(e.id) ?? e).time ? colorOf(e) : UNTIMED_COLOR}">
       <span class="pl-text" title="Двойной щелчок — переименовать">${planLabel(clockEdits.get(e.id) ?? e)}</span>${tools}</li>`;
   };
-  // Сначала планы со временем по порядку, потом отдельно — без времени и задачи; внизу одна кнопка «+» (добавить план).
+  // Сначала планы по часам, затем задачи и планы без часа. Между группами только отступ.
   // Под свёрнутой карточкой (перелёт) — как раньше, только карточки.
   const fullList = () => {
     const timed = list.filter((e) => (clockEdits.get(e.id) ?? e).time), untimed = list.filter((e) => !timed.includes(e));
-    const rest = [...tasks.map(taskCard), ...untimed.map(card)];
-    return `<ul class="pl-list">${shownPins.map(pinCard).join("")}${timed.map(card).join("")}`
+    const rest = [...tasks.map(taskCard), ...untimed.map((e) => card(e))];
+    const boundary = rest.length ? timed.length - 1 : -1;
+    return `<ul class="pl-list">${shownPins.map(pinCard).join("")}${timed.map((e, i) => card(e, i === boundary)).join("")}`
       + (!timed.length && !rest.length && !shownPins.length ? `<li class="pl-empty">Свободный день.</li>` : "")
-      + (rest.length ? `<li class="pl-sect">Без времени</li>${rest.join("")}` : "")
+      + rest.join("")
       + (past ? "" : `<li class="pl-add-row"><button type="button" class="pl-add" data-add title="Добавить план" aria-label="Добавить план"></button></li>`) + "</ul>";
   };
   box.innerHTML = `
@@ -477,7 +487,7 @@ function drawPlanList(box) {
     </div>
     ${hold ? `<ul class="pl-list">${'<li class="pl-card pl-hold"></li>'.repeat(hold)}</ul>`
     : !(collapsed && foldFly) && (!past || list.length || tasks.length || pins.length) ? fullList()
-    : shown.length || shownPins.length || tasks.length || pad ? `<ul class="pl-list">${shownPins.map(pinCard).join("")}${tasks.map(taskCard).join("")}${shown.map(card).join("")}${'<li class="pl-card pl-hold"></li>'.repeat(pad)}</ul>` : `<p class="pl-empty">Свободный день.</p>`}`;
+    : shown.length || shownPins.length || tasks.length || pad ? `<ul class="pl-list">${shownPins.map(pinCard).join("")}${tasks.map(taskCard).join("")}${shown.map((e) => card(e)).join("")}${'<li class="pl-card pl-hold"></li>'.repeat(pad)}</ul>` : `<p class="pl-empty">Свободный день.</p>`}`;
   // Цвет полоски карточки — через CSSOM: строгая политика окна не пускает атрибуты style в разметке.
   for (const li of box.querySelectorAll(".pl-card[data-c]")) li.style.setProperty("--c", li.dataset.c);
   // Заливка продолжает идти с того же места, хотя список перерисован.
@@ -540,29 +550,39 @@ function leaving(id) {
 }
 // Галочка — состоялся, × — убрать (отменён); оба заливаются и улетают, щелчок по отметке до улёта — вернуть в планы.
 // known — сам план, если меню открыли не в панели (ПКМ по ленте «Дальше»): панель тогда закрыта или на другом дне.
-async function setPlanStatus(id, status, known) {
-  const e = plansOf(clockDay).find((x) => x.id === id) ?? planDone.get(id)?.e ?? known;
+// ifSlot — отметка со свёрнутой карточки. Если время изменилось, оставляем решение за человеком.
+async function setPlanStatus(id, status, known, ifSlot = null) {
+  const e = ifSlot ? known : plansOf(clockDay).find((x) => x.id === id) ?? planDone.get(id)?.e ?? known;
   if (!e) return;
   clearTimeout(doneTimers.get(id));
   doneTimers.delete(id);
   if (status === "active") planDone.delete(id);
   else planDone.set(id, { e, status, at: Date.now() });
-  planCountdown(id);
-  lastPlans?.delete(id); // своё действие — не показывать его как «удалено где-то ещё»
+  if (!ifSlot) {
+    planCountdown(id);
+    lastPlans?.delete(id); // своё действие — не показывать его как «удалено где-то ещё»
+  }
   planClockDraw();
+  let result;
   try {
-    await maid.api("POST", `/api/events/${id}`, { status });
+    const body = ifSlot ? { status, if_active: true, if_slot: ifSlot } : { status };
+    result = await maid.api("POST", `/api/events/${id}`, body);
   } catch (err) {
     planDone.delete(id);
     planClockDraw();
+    if (ifSlot) throw err;
     const msg = String(err?.message ?? err);
     say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет отмечать планы — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => setPlanStatus(id, status, known), emotion: "worried", ms: 6000 });
     return;
   }
   if (status === "done") react?.("happy", 1800);
   farPlans.clear();
+  if (ifSlot) maid.changed();
   await load();
-  lastPlans?.delete(id);
+  // watchPlans должен увидеть свою отметку в planDone даже при медленном ответе.
+  if (ifSlot) planCountdown(id);
+  else lastPlans?.delete(id);
+  return result;
 }
 
 // Задача, отмеченная здесь, уходит как план: заливка DONE_FADE мс (пока можно вернуть — галочка при наведении ×), потом улёт.
@@ -747,13 +767,14 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
 }
 
 function showClock(day, { fresh = [], gone = [], open = false, hand = false } = {}) {
-  // Свёрнутый виджет — панель выдвигается из-под карточки, только когда запись легла на день или ушла с него (watchPlans).
+  // Свёрнутый виджет — вручную (open) или когда запись легла на день или ушла с него (watchPlans).
   if (cfg.clock === "off" || (collapsed && !fresh.length && !gone.some(loudGone) && !open) || !data) return;
   // Открыт режим левой панели (leftpanel.js) — «Планы» не перебивают его: в шапке «Планы изменились», выедут после закрытия.
   // Открыли щелчком (hand, togglePlansOn) — панель, открытая руками, уступает «Планам».
   if (lpBlocksPlans(day, hand)) return;
   const box = $("#planClock");
-  box.title = collapsed ? "Щелчок — развернуть панель" : "Планы дня · щелчок — спрятать";
+  box.classList.toggle("mini-manual", miniPlanId !== null);
+  box.title = miniPlanId !== null ? "" : collapsed ? "Щелчок — развернуть панель" : "Планы дня · щелчок — спрятать";
   clockDay = day;
   clockFresh = new Set(fresh);
   clockGone = gone;
@@ -766,6 +787,12 @@ function showClock(day, { fresh = [], gone = [], open = false, hand = false } = 
   hideClockLater(fresh.length || out ? FLY_SHOWN + out : CLOCK_SHOWN);
 }
 function hideClock() {
+  if (miniPlanId !== null) {
+    closePlanMenu();
+    miniPlanId = null;
+    $("#planClock").classList.remove("mini-manual");
+    syncMiniPlanLinks();
+  }
   clearTimeout(clockHideTimer);
   // Виджет развернули щелчком по ящику «Планов» (lpFoldBack, leftpanel.js) — «Планы» ушли, виджет сворачивается обратно (решено 30.11).
   const back = lpFoldBack && !collapsed && !lp && !$("#planClock").classList.contains("hidden");
@@ -807,15 +834,16 @@ function syncDrawer() {
   st.style.setProperty("--drawer", open && !down ? `${box.offsetHeight + 6}px` : "0px");
   const lift = parseFloat(st.style.getPropertyValue("--lift")) || 0;
   for (const b of [$("#planClock"), mode]) {
-    if (!b) continue;
+    if (!b || (down && b.classList.contains("hidden"))) continue;
     b.style.maxHeight = down ? `${lift - 6}px` : "";
     b.style.bottom = down ? `${8 + lift - 6 - b.offsetHeight}px` : "";
   }
 }
 new ResizeObserver(() => syncDrawer()).observe($("#planClock"));
 function hideClockLater(ms = CLOCK_SHOWN) {
-  if (collapsed) ms = Math.min(ms, DRAWER_SHOWN);
   clearTimeout(clockHideTimer);
+  if (miniPlanId !== null) return;
+  if (collapsed) ms = Math.min(ms, DRAWER_SHOWN);
   // Пока полоса едет или карточки летят (и между днями цепочки) — не прятать, подождать.
   const busy = () => $("#planClock").classList.contains("flying") || performance.now() < dropUntil;
   // Под свёрнутой карточкой с корзиной — спрятать ровно тогда, когда последняя карточка в ней (а не до 1,2 с позже).
@@ -859,6 +887,8 @@ function watchPlans() {
   const ok = new Set(finished.map((e) => e.id));
   const farFresh = prevFar ? farRows.filter((e) => prevFar.get(e.id) !== farNow.get(e.id) && !quietPlans.delete(e.id)) : [];
   const fresh = all.filter((e) => prev.get(e.id) !== now.get(e.id) && !quietPlans.delete(e.id));
+  // В ручном ящике обновляем открытый день на месте, не уезжая к чужой записи или перенесённому плану.
+  if (miniPlanId !== null) return planRedraw();
   // Задача — новая или поменялся срок (изменение названия не в счёт).
   const freshTasks = due.filter((t) => { const was = prev.get(`t${t.id}`); return !was || JSON.parse(was).due_date !== t.due_date; });
   // Поправили время или название (день тот же): на карточке старое зачёркивается, новое впечатывается поверх (stampEdits).
@@ -922,6 +952,7 @@ $("#planClock").addEventListener("mouseout", (e) => {
   else planHold(Number(li.dataset.id), false);
 });
 $("#planClock").addEventListener("click", (e) => {
+  if (e.target.closest(".pc-close")) return hideClock();
   const tdone = e.target.closest("[data-tdone]");
   if (tdone) {
     doneTaskHere(Number(tdone.closest(".pl-card").dataset.task), tdone);
@@ -980,7 +1011,8 @@ const CAL_ICO = `<svg class="pc-cal-ico" viewBox="0 0 16 16" width="14" height="
 function headHtml(dayName, count) {
   if (flyNote) return `<div class="pc-head"><button type="button" class="pc-title" data-cal title="Календарь месяца"><b>${esc(dayName)}</b>${CAL_ICO}</button><span class="pc-far">${esc(flyNote)}</span></div>`;
   const back = clockDay !== data.day ? `<button type="button" class="pc-today" data-today title="Вернуться к сегодня">${clockDay < data.day ? "Сегодня →" : "← Сегодня"}</button>` : "";
-  return `<div class="pc-head"><button type="button" class="pc-title" data-cal title="Календарь месяца"><b>${esc(dayName)}</b>${CAL_ICO}</button>${back || `<span>${count}</span>`}</div>`;
+  const close = miniPlanId === null ? "" : `<button type="button" class="lp-btn pc-close" title="Закрыть (Esc)" aria-label="Закрыть планы"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>`;
+  return `<div class="pc-head"><button type="button" class="pc-title" data-cal title="Календарь месяца"><b>${esc(dayName)}</b>${CAL_ICO}</button>${back || `<span>${count}</span>`}${close}</div>`;
 }
 /** Показать день: полоса сдвигается ровно настолько, чтобы он был виден (center — по середине, week — вместе с ним на неделю). */
 function goDay(day, { center = false, week = false } = {}) {
@@ -1745,6 +1777,8 @@ function spotCard(sel) {
   const li = $("#planClock").querySelector(`.pl-card${sel}`);
   if (!li) return;
   li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  // Под свёрнутой карточкой выбор уже виден по aria-current и остаётся до переключения.
+  if (miniPlanId !== null) return;
   li.classList.remove("spot");
   void li.offsetWidth; // перезапуск анимации, если щёлкнули ещё раз
   li.classList.add("spot");
@@ -1890,7 +1924,7 @@ function endPlanDrag(drop) {
 }
 document.addEventListener("pointerup", () => endPlanDrag(true));
 document.addEventListener("pointercancel", () => endPlanDrag(false));
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") endPlanDrag(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && planDrag) { e.preventDefault(); endPlanDrag(false); } });
 
 function planDragFailed(err, what) {
   const msg = String(err?.message ?? err);
@@ -1952,6 +1986,7 @@ function timeSpan(start, end) {
   return `${esc(start)}${end ? `<span class="pl-dash">–</span>${esc(end)}` : ""}`;
 }
 $("#planClock").addEventListener("pointerdown", (ev) => {
+  if (collapsed && miniPlanId === null) return;
   const when = ev.target.closest(".pl-when");
   const li = when?.closest(".pl-card[data-id]");
   if (ev.button !== 0 || !li || li.matches(".gone, .cancelled, .leaving, .done")) return;
@@ -2010,7 +2045,7 @@ function endRetime(save) {
 }
 document.addEventListener("pointerup", () => endRetime(true));
 document.addEventListener("pointercancel", () => endRetime(false));
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") endRetime(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && retime) { e.preventDefault(); endRetime(false); } });
 
 async function retimePlan(e, start, end, r) {
   const body = { time: hhmm(start), end_time: end !== null ? hhmm(Math.min(end, 1439)) : null };
@@ -2035,7 +2070,7 @@ async function retimePlan(e, start, end, r) {
   }
 }
 
-// Убрать время: план становится задачей без времени на тот же день (раздел «Без времени»), не уходит в корзину.
+// Убрать время: план становится задачей без времени на тот же день и остаётся внизу списка, в корзину не уходит.
 const turnedTask = new Set(); // id планов, ставших задачами здесь, — их уход из планов не показывать как удаление
 async function clearPlanTime(e) {
   try {
@@ -2637,4 +2672,5 @@ document.addEventListener("keydown", (ev) => {
   const had = Boolean(planMenu);
   closePlanMenu();
   if (had && lp && !lp.folded) ev.stopImmediatePropagation();
+  if (!had && !ev.defaultPrevented && miniPlanId !== null && !ev.target.closest("input, textarea")) hideClock();
 });

@@ -3,7 +3,7 @@
 // проблемы. Главная проверка — на сервере (server/src/rina.ts checkRina): экран показывает её problems из ответов, здесь —
 // только счёт для подсказок рядом с полем. Тест — web/test/rina.test.ts.
 
-/** Картинка шага: поза из 43 (meta.poses) и вес — выбор взвешенный, шанс = вес / сумма весов шага. */
+/** Картинка шага: поза из meta.poses и вес — выбор взвешенный, шанс = вес / сумма весов шага. */
 export interface RinaPic { name: string; chance: number }
 /** Шаг реакции: 1..8 картинок, sec — сколько держать (0.5..1800). */
 export interface RinaStep { pics: RinaPic[]; sec: number }

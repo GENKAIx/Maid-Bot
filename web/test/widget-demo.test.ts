@@ -202,10 +202,10 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
       assert.deepEqual(s.lp.al, { rows: [{ t: "Отнести обувь в ремонт", when: "срок позавчера" }, { t: "Продлить полис", when: "срок вчера" }], focus: 0 });
       const out = html(s);
       assert.match(out, /<div class="wd-al-tabs"><span class="on">Вчера <i>2<\/i><\/span><span>Сегодня <i class="z">0<\/i><\/span><\/div>/);
-      assert.match(out, /<div class="wd-al-row on"><div class="wd-al-top" data-k="al:0"><span class="wd-al-ki" data-k="al:0:ki"><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-wh">срок позавчера<\/span><\/div><div class="wd-al-btns">/, "первый ряд раскрыт сразу");
+      assert.match(out, /<div class="wd-al-row on"><div class="wd-al-top" data-k="al:0"><span class="wd-al-wh">срок позавчера<\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-ki" data-k="al:0:ki"><\/span><\/div><div class="wd-al-btns">/, "первый ряд раскрыт сразу");
       assert.equal(out.split("wd-al-btns").length - 1, 1, "раскрыт только один ряд");
-      // Решение 83: при двух неразобранных рядах внизу слева тихая «Убрать все» — под рядами, как в программе.
-      assert.match(out, /<\/div><\/div><div class="wd-al-foot"><span class="wd-al-all">Убрать все<\/span><\/div>/);
+      // Решения 83 и 97: при двух неразобранных рядах внизу справа тихая «Прочитать все» — под рядами, как в программе.
+      assert.match(out, /<\/div><\/div><div class="wd-al-foot"><span class="wd-al-all">Прочитать все<\/span><\/div>/);
     }
     // Раскрыт всегда первый неразобранный: до отметки — первый ряд, после — второй; по ряду никто не щёлкает.
     if (s.lp?.al) assert.equal(s.lp.al.focus, s.lp.al.rows.findIndex((r) => !r.res));
@@ -219,15 +219,15 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   for (const solo of [false, true]) {
     const out = html(end, solo);
     assert.match(out, /Вчера <i>1<\/i>/);
-    assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-rs">сделано<\/span><span class="wd-al-un">↩<\/span>/);
-    assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера<\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
-    // Остался один неразобранный ряд — «Убрать все» нет (alSweepOn в программе: два и больше).
-    assert.ok(!out.includes("wd-al-foot") && !out.includes("Убрать все"));
+    assert.match(out, /<div class="wd-al-row res"><div class="wd-al-top" data-k="al:0"><span class="wd-al-rs">сделано<\/span><span class="wd-al-nm">Отнести обувь в ремонт<\/span><span class="wd-al-un">↩<\/span><span class="wd-al-ki d" data-k="al:0:ki"><svg[^>]*>.*?<\/svg><\/span>/);
+    assert.match(out, /<div class="wd-al-row on">.*?<span class="wd-al-wh">срок вчера<\/span><span class="wd-al-nm">Продлить полис<\/span><span class="wd-al-ki" data-k="al:1:ki"><\/span><\/div><div class="wd-al-btns"><span class="wd-al-lb">Перенести<\/span><span class="wd-al-lb">Пропустить<\/span><span class="wd-al-lb del">✕<\/span><\/div>/);
+    // Остался один неразобранный ряд — «Прочитать все» нет (alSweepOn в программе: два и больше).
+    assert.ok(!out.includes("wd-al-foot") && !out.includes("Прочитать все"));
     // Панель дел — ручная: полоски возврата и кнопки «на весь экран» у неё нет.
     assert.ok(!out.includes("wd-lp-timer"));
   }
   // Старого пути (облачко «Напоминания» со списком и «Хвосты · N») в копии больше нет — ни в движке, ни в разметке, ни в стилях.
-  for (const f of ["engine.ts", "DemoView.tsx", "demo.css"]) assert.ok(!/wd-tails|wd-tail\b|wd-ibtabs|wd-iblist|kind: "tails"|kind: "inbox"|Хвосты ·|Прочитать все/.test(read(f)), `${f}: остался старый список под будильником`);
+  for (const f of ["engine.ts", "DemoView.tsx", "demo.css"]) assert.ok(!/wd-tails|wd-tail\b|wd-ibtabs|wd-iblist|kind: "tails"|kind: "inbox"|Хвосты ·/.test(read(f)), `${f}: остался старый список под будильником`);
   // Подписи и слова — как в программе.
   const al = readFileSync(new URL("../../desktop/renderer/alarmside.js", import.meta.url), "utf8");
   const inboxJs = readFileSync(new URL("../../desktop/renderer/inbox.js", import.meta.url), "utf8");
@@ -236,10 +236,10 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   assert.match(al, /when: `срок \$\{tailWhen\(t\.due_date\)\}`/);
   assert.match(al, /return r\.k === "p" \? "состоялся" : "сделано";/);
   assert.match(al, /Здесь всё разобрано/);
-  // Решение 83: «Убрать все» в программе — при двух и больше неразобранных рядах, та же подпись.
-  assert.ok(al.includes("return alOpenRows(al.tab).length >= 2 && "), "«Убрать все» в программе видна не при двух неразобранных рядах");
-  assert.ok(al.includes('<div class="al-foot"><button type="button" class="al-all" data-alall title="${tip}" aria-label="${tip}">Убрать все</button></div>'), "разметка «Убрать все» в программе другая");
-  assert.ok(read("DemoView.tsx").includes('{left >= 2 && <div className="wd-al-foot"><span className="wd-al-all">Убрать все</span></div>}'));
+  // Решения 83 и 97: «Прочитать все» в программе — при двух и больше неразобранных рядах, та же подпись.
+  assert.ok(al.includes("return alOpenRows(al.tab).length >= 2 && "), "«Прочитать все» в программе видна не при двух неразобранных рядах");
+  assert.ok(al.includes('<div class="al-foot"><button type="button" class="al-all" data-alall title="${tip}" aria-label="${tip}">Прочитать все</button></div>'), "разметка «Прочитать все» в программе другая");
+  assert.ok(read("DemoView.tsx").includes('{left >= 2 && <div className="wd-al-foot"><span className="wd-al-all">Прочитать все</span></div>}'));
   assert.match(inboxJs, /return n === 1 \? "вчера" : n === 2 \? "позавчера" :/);
   assert.match(inboxJs, /if \(id === "alarm" && ibAlarmOpen && ibAlarmOpen\(\) !== false\) return;/);
   // Числа панели дел — из desktop/renderer/style.css.
@@ -248,17 +248,25 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
   same(".al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }",
     ".wd .wd-al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }");
   // Кнопки раскрытого ряда встают перерисовкой, без анимации (решение 82: ряд раскрывается и сам).
-  same(".al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }", ".wd .wd-al-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }");
-  same(".al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }",
-    ".wd .wd-al-row { display: grid; gap: 6px; padding: 6px 6px; border-top: 1px solid rgba(255, 255, 255, .07); }");
+  same(".al-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }",
+    ".wd .wd-al-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }");
+  same(".al-lb.al-del { margin-left: 3px;", ".wd .wd-al-lb.del { margin-left: 3px;");
+  same(".al-top { display: flex; align-items: center; gap: 8px; min-height: 20px; }",
+    ".wd .wd-al-top { display: flex; align-items: center; gap: 8px; min-height: 20px; }");
+  same(".al-row { display: grid; gap: 6px; padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, .07); }",
+    ".wd .wd-al-row { display: grid; gap: 6px; padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, .07); }");
   same(".al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }",
     ".wd .wd-al-row.on { padding: 7px 8px 8px; border-top-color: transparent; border-radius: 10px; background: rgba(183, 156, 255, .12); }");
-  same(".al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }",
-    ".wd .wd-al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }");
-  same(".al-foot { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }",
-    ".wd .wd-al-foot { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }");
-  same(".al-all { min-height: 24px; margin-left: -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }",
-    ".wd .wd-al-all { min-height: 24px; box-sizing: border-box; margin-left: -4px; padding: 2px 4px; border-radius: 6px; color: var(--muted); line-height: 20px; }");
+  same(".al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: right; text-wrap: balance; overflow-wrap: anywhere; }",
+    ".wd .wd-al-nm { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: right; text-wrap: balance; overflow-wrap: anywhere; }");
+  // Крестик и отметка на одной оси: 26 / 2 = 8 − 7 + 24 / 2.
+  same(".lp-btn { flex: none; display: grid; place-items: center; width: 26px;", ".wd .wd-lp-btn { flex: none; display: grid; place-items: center; width: 26px;");
+  same(".al-ki { flex: none; position: relative; display: grid; place-items: center; width: 24px;", ".wd .wd-al-ki { flex: none; position: relative; display: grid; place-items: center; width: 24px;");
+  same(".al-top > .al-ki { margin: -1px -7px -1px -2px; }", "height: 22px; margin: -1px -7px -1px -2px;");
+  same(".al-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }",
+    ".wd .wd-al-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }");
+  same(".al-all { min-height: 24px; margin-right: -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }",
+    ".wd .wd-al-all { min-height: 24px; box-sizing: border-box; margin-right: -4px; padding: 2px 4px; border-radius: 6px; color: var(--muted); line-height: 20px; }");
   same(".al-ki.al-t::before { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted); }", "width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--muted);");
   same(".al-ki.al-d::before { background: #199e70; border-color: #199e70; }", ".wd .wd-al-ki.d::before { background: #199e70; border-color: #199e70;");
   // Строка возможности говорит то же: панель дел, «пропустить», без «трёх значков».
@@ -349,6 +357,26 @@ test("свёрнутая копия показывает отдельный те
   assert.equal(phrase("2026-12-11"), phrase("2026-12-11"));
 });
 
+test("в свёрнутой копии галочка только у текущего плана или ближайшего с отсчётом, без действий", () => {
+  const plans = ["01:00", "01:10"].map((time, i) => ({ time, title: `План ${i + 1}`, color: "#b79cff" }));
+  const widget = (clock: string, done = false) => renderToStaticMarkup(createElement(MiniWidget, {
+    plans: [{ ...plans[0], done }, plans[1]], clock, day: "2026-12-13", habitDone: 0, habitTotal: 0,
+  }));
+  const mark = /<svg class="wv-mini-check"/g;
+  const near = widget("00:46");
+  assert.match(near, /<b>01:00<\/b><span>через 14 мин<\/span>.*План 1<\/span><svg class="wv-mini-check"/);
+  assert.equal(near.match(mark)?.length, 1);
+  assert.doesNotMatch(near, /<button|role="button"/);
+  assert.match(widget("00:00"), /через 1 ч.*План 1<\/span><svg class="wv-mini-check"/);
+  const current = widget("01:00");
+  assert.match(current, /class="wv-mini-current".*План 1<\/span><svg class="wv-mini-check"/);
+  assert.equal(current.match(mark)?.length, 1);
+  assert.doesNotMatch(current, /class="nearest"/);
+  assert.match(widget("01:00", true), /через 10 мин.*План 2<\/span><svg class="wv-mini-check"/);
+  assert.doesNotMatch(widget("00:09", true), /wv-mini-check|class="nearest"/); // до второго плана 61 минута
+  assert.doesNotMatch(widget("01:40"), /wv-mini-check/);
+});
+
 test("общие .wv-*: карточка растёт вместе с текущим планом и поднимает Рину", () => {
   const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
   assert.ok(prog.includes(".mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }"));
@@ -358,6 +386,13 @@ test("общие .wv-*: карточка растёт вместе с текущ
   assert.ok(site.includes(".wv-win.folded .wv-perch { --peek: calc(var(--maid-w, 196px) * .4); bottom: calc(100% - var(--peek)); }"));
   assert.match(site, /\.wv-win\.folded \.wv-mini \{ position: relative;/);
   assert.match(site, /\.wv-mini-current span \{[^}]*-webkit-line-clamp: 3;/);
+  assert.match(site, /\.wv-win\.folded :is\(\.wv-mini-current, \.wv-mini-plans > \.nearest\) \{[^}]*pointer-events: auto;/);
+  assert.match(site, /\.wv-mini-check \{ display: none; position: absolute;[^}]*top: 50%;[^}]*width: 18px; height: 18px;/);
+  assert.match(site, /:hover > \.wv-mini-check \{ display: block;/);
+  // Плашка на всю ширину. Ось кольца в 21 px от края, кнопка ПК 30 px, значок копии 18 px, рамка плашки 1 px.
+  assert.match(prog, /\.mini-current-slot > \.mini-check \{ right: 6px; \}/);
+  assert.match(prog, /\.mini-chip\.near:only-child > \.mini-check \{ right: 5px; \}/);
+  assert.match(site, /\.wv-mini-current > \.wv-mini-check, \.wv-mini-plans > \.nearest:only-child > \.wv-mini-check \{ right: 11px; \}/);
 });
 
 // Отметки и лента планов — как в программе: кружок привычки 16 px, линия между точками — цвета акцента.

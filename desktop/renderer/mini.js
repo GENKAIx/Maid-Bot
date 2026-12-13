@@ -85,9 +85,19 @@ function miniPhrase(phrases, date) {
   return phrases[(day & 1) * half + ((hash ^ (hash >>> 16)) >>> 0) % half];
 }
 
+// В плашке с отсчётом подсвечен ближайший план. Когда есть текущий, галочка доступна только у него.
+function miniCheck(e) {
+  const label = esc(`Отметить выполненным: ${e.title}`);
+  return `<button type="button" class="mini-check" data-mini-done="${e.id}" data-slot="${esc(miniSlot(e))}" title="${label}" aria-label="${label}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button>`;
+}
+
+function miniSlot(e) {
+  return `${e.date_iso} ${e.time} ${e.end_time ?? ""}`;
+}
+
 function miniPlanCard(e) {
   const when = e.end_time ? `${e.time}–${e.end_time}` : e.time;
-  return `<button type="button" class="mini-current" aria-expanded="false" title="${esc(e.title)}"><span class="mini-current-time">${esc(when)}</span><span class="mini-current-title">${esc(e.title)}</span></button>`;
+  return `<button type="button" class="mini-current" data-mini-open="${e.id}" aria-controls="planClock" aria-expanded="false" title="${esc(e.title)}"><span class="mini-current-time">${esc(when)}</span><span class="mini-current-title">${esc(e.title)}</span></button>${miniCheck(e)}`;
 }
 
 function miniPlanRow(plan) {
@@ -96,7 +106,7 @@ function miniPlanRow(plan) {
   const chips = ahead.map((e, i) => {
     const d = plan && !plan.active && i === 0 && plan.e === e ? plan.d : 0;
     const count = d > 0 && d <= MINI_NEAR ? (d === 60 ? "через 1 ч" : `через ${d} мин`) : "";
-    return `<span class="mini-chip${count ? " near" : ""}" data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><span class="mini-chip-meta"><b>${esc(e.time)}</b>${count ? `<small>${count}</small>` : ""}</span><span class="mini-chip-title">${esc(e.title)}</span></span>`;
+    return `<span class="mini-chip${count ? " near" : ""}" data-c="${esc(colorOf(e))}" title="${esc(`${e.time} ${e.title}`)}"><span class="mini-chip-meta"><b>${esc(e.time)}</b>${count ? `<small>${count}</small>` : ""}</span><span class="mini-chip-title">${esc(e.title)}</span><button type="button" class="mini-plan-open" data-mini-open="${e.id}" aria-controls="planClock" aria-expanded="false" aria-label="Планы дня, ${esc(e.time)} · ${esc(e.title)}"></button>${count ? miniCheck(e) : ""}</span>`;
   });
   return chips.length ? `<div class="mini-plans">${chips.join("")}</div>` : "";
 }
@@ -134,10 +144,19 @@ function renderMini(now) {
   const mini = $("#mini");
   mini.classList.toggle("night", part === "night");
   const current = plan?.active ? miniPlanCard(plan.e) : "";
+  const focused = document.activeElement?.closest(".mini-check")?.dataset.miniDone;
+  const opened = document.activeElement?.closest("[data-mini-open]")?.dataset.miniOpen;
   if (current !== miniCurrentHtml) $("#miniCurrent").innerHTML = miniCurrentHtml = current;
   if (view.extra !== miniExtraHtml && !miniRateBusy) {
     $("#miniExtra").innerHTML = miniExtraHtml = view.extra;
     for (const s of $("#miniExtra").querySelectorAll("[data-c]")) s.style.setProperty("--c", s.dataset.c);
+  }
+  syncMiniPlanLinks();
+  if (opened && !mini.contains(document.activeElement)) mini.querySelector(`[data-mini-open="${opened}"]`)?.focus({ preventScroll: true });
+  const check = mini.querySelector(".mini-check");
+  if (check) {
+    check.disabled = miniSaving;
+    if (focused === check.dataset.miniDone && document.activeElement !== check) check.focus({ preventScroll: true });
   }
   // Сменилась часть суток — строки и ряд въезжают снизу (не при первом показе и только у видимой, свёрнутой карточки).
   if (miniPart && miniPart !== part && collapsed) {
@@ -165,10 +184,72 @@ function miniRing(done, total) {
   return { part: d / total, full: d === total, empty: false, label: `Сделано ${d} из ${total}` };
 }
 
-$("#miniCurrent").addEventListener("click", (ev) => {
-  const card = ev.target.closest(".mini-current");
-  if (card) card.setAttribute("aria-expanded", String(card.getAttribute("aria-expanded") !== "true"));
-});
+// Карточки пересобираются при смене минуты. Сверяем именно показанный план, не позицию в ряду.
+let miniSaving = false;
+let miniUndoTimer = 0;
+async function miniMark(btn) {
+  if (miniSaving || !data) return;
+  const plan = miniPlan();
+  const e = plan?.e;
+  if (!e || plan.d > MINI_NEAR || e.date_iso !== data.day || planDone.has(e.id)
+      || e.id !== Number(btn.dataset.miniDone) || miniSlot(e) !== btn.dataset.slot) return;
+  miniSaving = btn.disabled = true;
+  try {
+    const result = await setPlanStatus(e.id, "done", e, { date_iso: e.date_iso, time: e.time, end_time: e.end_time ?? null });
+    if (result?.undo) miniOfferUndo(e, result.undo);
+  } catch (err) {
+    // К моменту щелчка план могли перенести или уже выполнить с другого устройства.
+    await load();
+    say(errText(err), { kind: "error", stay: true, ms: 6000 });
+  } finally {
+    miniSaving = false;
+    const next = $("#mini .mini-check");
+    if (next) next.disabled = false;
+  }
+}
+// Если ответ пришёл между двумя щелчками, под мышью уже может быть соседний план или фон карточки.
+// detail начинает новую последовательность с 1 (клавиатура — 0). Не отдаём второй щелчок и dblclick новой цели.
+let miniCheckFirst = false;
+function miniCheckClick(ev) {
+  if (ev.detail > 1) {
+    if (miniCheckFirst) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }
+    return;
+  }
+  const btn = ev.target.closest(".mini-check");
+  miniCheckFirst = Boolean(btn);
+  if (btn) miniMark(btn);
+}
+$("#mini").addEventListener("click", miniCheckClick, true);
+$("#mini").addEventListener("dblclick", miniCheckClick, true);
+
+// Отмена в шапке не перекрывает облачко и не открывает панель планов.
+function miniOfferUndo(e, undo) {
+  const back = $("#miniUndo");
+  clearTimeout(miniUndoTimer);
+  back.hidden = false;
+  back.title = `Отменить отметку: ${e.title}`;
+  back.onclick = async () => {
+    clearTimeout(miniUndoTimer);
+    back.hidden = true;
+    quietPlans.add(e.id);
+    try {
+      await maid.api("POST", "/api/undo", { messageId: undo });
+      planDone.delete(e.id);
+      farPlans.clear();
+      maid.changed();
+    } catch (err) {
+      say(errText(err), { kind: "error", stay: true, ms: 6000 });
+    } finally {
+      await load();
+      quietPlans.delete(e.id);
+    }
+  };
+  miniUndoTimer = setTimeout(() => { back.hidden = true; }, DONE_FADE);
+}
+
 // Въезд доигран — класс снять: копия карточки при развороте (foldAnimated, cloneNode) иначе проиграла бы его заново и стояла пустой.
 for (const el of [$("#mini .mini-text"), $("#miniExtra")]) el.addEventListener("animationend", (e) => { if (e.animationName === "miniSwap") el.classList.remove("swap"); });
 // Звёзды вечерней карточки: та же оценка дня, что под вечерним итогом, — POST /api/rate за день с сервера (data.day),

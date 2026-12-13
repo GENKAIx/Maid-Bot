@@ -189,3 +189,7 @@ const MOOD_SOUNDS = {
   // Метёт: два взмаха метлы.
   clean: (s) => { [0, 0.32].forEach((at) => s.noise(at, 0.24, 0.12, { kind: "bandpass", f0: 1500, f1: 4500, q: 0.9, attack: 0.06 })); },
 };
+// Варианты тех же реакций звучат одинаково. Фоновые занятия и ожидание беззвучны.
+MOOD_SOUNDS["clipboard-3"] = MOOD_SOUNDS.excited;
+MOOD_SOUNDS["deadpan-2"] = MOOD_SOUNDS.deadpan;
+MOOD_SOUNDS["flower-3"] = MOOD_SOUNDS.happy;

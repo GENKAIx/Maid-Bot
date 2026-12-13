@@ -74,6 +74,10 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       assert.deepEqual(per.kept, ["accent"]);
       assert.equal(per.prefs.accent, "blue");
       assert.equal(per.rev, 6);
+      // «Тихо» убирает наклон при переносе. Выключатель звука независим от эффектов.
+      assert.equal(late.prefs.fx, undefined);
+      assert.equal(per.prefs.fx, "quiet");
+      assert.equal(per.prefs.mute, true);
 
       // Только известные ключи и типы; место окна, адрес сервера, согласие на учёт — не принимаются.
       for (const bad of [

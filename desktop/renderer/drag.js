@@ -99,7 +99,9 @@ const dragTilt = (() => {
 function draggable(el, skip) {
   el.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || grabbed || skip(e)) return;
-    el.setPointerCapture(e.pointerId);
+    // Сохраняем адресата click у плашки. Движение и отпускание по-прежнему всплывают до #mini.
+    const handle = el === $("#mini") && e.target.closest("[data-mini-open]");
+    (handle || el).setPointerCapture(e.pointerId);
     dragTilt.reset();
     dragEl = el;
     dragFrom = { x: e.screenX, y: e.screenY };
@@ -114,6 +116,7 @@ function draggable(el, skip) {
   });
   const end = (e) => {
     if (dragEl !== el) return;
+    if (Math.hypot(e.screenX - dragFrom.x, e.screenY - dragFrom.y) > DRAG_SLOP) dragMoved = true;
     if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
     dropDrag();
   };
@@ -122,7 +125,7 @@ function draggable(el, skip) {
   el.addEventListener("lostpointercapture", () => dragEl === el && dropDrag());
   // Протащили — щелчок, который браузер пришлёт следом, не считается тычком.
   el.addEventListener("click", (e) => {
-    if (!dragMoved) return;
+    if (!dragMoved || e.detail === 0) return;
     dragMoved = false;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -142,7 +145,9 @@ const head = $("#head");
 draggable(head, (e) => e.target.closest("button"));
 draggable($("#maid"), () => false);
 // Ряд звёзд — не ручка: после первого щелчка звёзды не ловят мышь (.rated), второе нажатие двойного щелчка попадает в сам ряд.
-draggable($("#mini"), (e) => e.target.closest("button, input, .mini-stars"));
+draggable($("#mini"), (e) => e.target.closest("button:not([data-mini-open]), input, .mini-stars"));
+// Перерисовка отсчёта убрала захватившую указатель плашку — событие приходит в document.
+document.addEventListener("lostpointercapture", (e) => { if (e.target === document && dragEl === $("#mini")) dropDrag(); });
 document.addEventListener("pointerup", dropDrag);
 window.addEventListener("blur", dropDrag);
 

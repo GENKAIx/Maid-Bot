@@ -36,7 +36,7 @@ const toastEl = () => {
     btn: { onclick: null }, querySelector: () => el.btn, remove: () => { if (toast === el) toast = null; } };
   return el;
 };
-const bubbleEl = { classList: { contains: () => bubbleHidden }, append: (el) => { toast = el; }, prepend: (el) => { toast = el; el.first = true; }, querySelector: (q) => (q === ".ib-toast" ? toast : null),
+const bubbleEl = { dataset: {}, classList: { contains: () => bubbleHidden }, append: (el) => { toast = el; }, prepend: (el) => { toast = el; el.first = true; }, querySelector: (q) => (q === ".ib-toast" ? toast : null),
   getBoundingClientRect: () => ({ top: bubbleTop }) };
 const ctx = vm.createContext({
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
@@ -44,7 +44,7 @@ const ctx = vm.createContext({
   document: { createElement: () => toastEl() },
   clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].dead = true; },
   data: { day: "2026-11-24", habits: [], tasks: [{ id: 7, title: "Сдать отчёт", due_date: "2026-11-20" }] },
-  say: (t, o) => { said.push({ t, o }); bubbleHidden = false; },
+  say: (t, o) => { said.push({ t, o }); bubbleEl.dataset.notice = String(o.notice ?? ""); bubbleHidden = false; },
   hideBubble: () => { bubbleHidden = true; },
   startButtons: (x) => x.buttons ?? [], askTail: (t) => opened.push(`tail:${t.id}`),
   maid: { openSection() {} }, esc: (s) => String(s), humanDay: (d) => d, placeBubble() {}, fitBubble() {},
@@ -198,6 +198,44 @@ readAll();
 readAll();
 check(/^Прочитано: 1\.$/.test(said.at(-1).t) && said.at(-1).o.ms === 5000 && said.at(-1).o.buttons[0].text === "↩ Вернуть", `всё прочитано: ${said.at(-1).t}`);
 check(!t.groupItems("alarm").length, "раздел пуст");
+
+// ⚠ «Важное» (решение 95). Одинаковый текст у разных писем. Прочитана только открытая строка.
+const game = (id) => add(id, "🎮 Уже 2 ч в играх", at("2026-11-24", 14), { kind: "game" });
+const warnIds = () => t.groupItems("warn").map((it) => it.notice.id).join();
+game(91);
+game(92);
+t.openGroup("warn");
+check(warnIds() === "92,91", "открытие списка погасило игровые предупреждения");
+clickRow(0);
+check(said.at(-1).o.notice === 92 && warnIds() === "91", "прочитано не только выбранное письмо или не снят его значок");
+
+// Пока Рина спит или занята экскурсией, say не показывает запрошенное письмо.
+const show = ctx.say;
+ctx.say = () => {};
+t.openGroup("warn");
+check(warnIds() === "91", "чужое облачко погасило предупреждение");
+bubbleEl.dataset.notice = "91";
+bubbleHidden = true;
+t.openGroup("warn");
+check(warnIds() === "91", "скрытое облачко погасило предупреждение");
+ctx.say = show;
+
+// Из двух строк оставили одну, прочитали весь список и передумали. Вернуть нужно непрочитанную строку.
+game(93);
+t.openGroup("warn");
+clickRow(0, true);
+flush();
+readAll();
+readAll(); // «Вернуть»
+check(warnIds() === "91" && cards.rows[0]?.dataset.key === "n91", "«Вернуть» заново прочитала последнее игровое письмо");
+
+// Щелчок по соседней строке до окончания анимации ✕. Её таймер не должен закрыть игровое облачко.
+game(94);
+t.openGroup("warn");
+clickRow(0, true);
+clickRow(1);
+flush();
+check(!warnIds() && !bubbleHidden && said.at(-1).o.notice === 91, "таймер списка закрыл открытое предупреждение");
 
 // Стили: ✕ при наведении проявляется на своём, всегда занятом месте рядом со сроком (26.11.2026: раньше вставал вместо срока —
 // строка и облачко меняли размер; подробно — widget-hover-steady.test.cjs), «Прочитать все» слева.

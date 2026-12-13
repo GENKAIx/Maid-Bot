@@ -205,9 +205,9 @@ function LpDay({ day, title, count, children }: { day: number; title: string; co
   </>;
 }
 /** Панель дел под ⏰ — разметка alHeadHtml / alPageHtml / alRowHtml из desktop/renderer/alarmside.js: вкладки «Вчера N · Сегодня N»
- *  и ✕, ряд — значок вида (квадрат — задача), название, срок; с итогом — залитый значок, «сделано» и «↩»; раскрытый ряд —
+ *  и ✕. В ряду слева срок или «сделано», справа название, «↩» и отметка под крестиком закрытия. В раскрытом ряду справа
  *  [Перенести] [Пропустить] [✕]: первый неразобранный раскрыт сразу, после отметки — следующий (решение 82). Хвосты лежат во «Вчера».
- *  Внизу слева тихая «Убрать все» (решение 83, alFootHtml) — пока неразобранных рядов два и больше; в примере её не нажимают. */
+ *  Внизу справа тихая «Прочитать все» (решения 83 и 97, alFootHtml) — пока неразобранных рядов два и больше; в примере её не нажимают. */
 function LpAlarm({ rows, focus }: { rows: AlRow[]; focus: number | null }) {
   const left = rows.filter((r) => !r.res).length;
   return <>
@@ -220,15 +220,16 @@ function LpAlarm({ rows, focus }: { rows: AlRow[]; focus: number | null }) {
       return (
         <div key={r.t} className={cx("wd-al-row", on && "on", r.res && "res")}>
           <div className="wd-al-top" data-k={`al:${i}`}>
-            <span className={cx("wd-al-ki", r.res && "d")} data-k={`al:${i}:ki`}>{r.res && IC.tick}</span>
+            {r.res ? <span className="wd-al-rs">{r.res}</span> : <span className="wd-al-wh">{r.when}</span>}
             <span className="wd-al-nm">{r.t}</span>
-            {r.res ? <><span className="wd-al-rs">{r.res}</span><span className="wd-al-un">↩</span></> : <span className="wd-al-wh">{r.when}</span>}
+            {r.res && <span className="wd-al-un">↩</span>}
+            <span className={cx("wd-al-ki", r.res && "d")} data-k={`al:${i}:ki`}>{r.res && IC.tick}</span>
           </div>
           {on && <div className="wd-al-btns"><span className="wd-al-lb">Перенести</span><span className="wd-al-lb">Пропустить</span><span className="wd-al-lb del">✕</span></div>}
         </div>
       );
     })}{left === 0 && <div className="wd-al-empty">Здесь всё разобрано</div>}</div>
-    {left >= 2 && <div className="wd-al-foot"><span className="wd-al-all">Убрать все</span></div>}
+    {left >= 2 && <div className="wd-al-foot"><span className="wd-al-all">Прочитать все</span></div>}
   </>;
 }
 const TRAINING: Plan = { time: "12:00–14:00", title: "Тренировка", color: "#3987e5" };

@@ -2,7 +2,7 @@ import { ALBUM_CARDS } from "../src/album.ts";
 import type { RinaDefaults } from "../src/rina.ts";
 
 // Образец набора Рины для тестов редактора (rina.test.ts, admin-rina.test.ts) в формате desktop/renderer/rina-default.js:
-// пять событий трёх видов (react — цепочка и с шансом, base, bubble, fixed sec), два набора фраз, 43 позы, 5 звуков.
+// пять событий трёх видов (react — цепочка и с шансом, base, bubble, fixed sec), два набора фраз, все позы альбома, 5 звуков.
 export function sample(): RinaDefaults {
   return {
     v: 1,

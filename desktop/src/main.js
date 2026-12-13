@@ -1659,7 +1659,7 @@ ipcMain.on("crash", (e, x) => {
 
 // «Перекрасить Рину» (renderer/maidlook.js): виджет читает анимации и маски из assets и хранит перекрашенные в
 // userData/maid-look/<ключ>/<имя>.webp — одну папку, нынешний набор (look:keep убирает остальные). Только виджету.
-const LOOK_NAME = /^[a-z0-9]{1,24}$/;
+const LOOK_NAME = /^(?=.{1,24}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const LOOK_SET = /^look\d{1,4}-[a-z]{1,12}-[a-z]{1,12}$/;
 const lookDir = () => path.join(app.getPath("userData"), "maid-look");
 const fromWidget = (e) => !!widget && !widget.isDestroyed() && e.sender === widget.webContents;

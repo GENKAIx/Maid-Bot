@@ -1,5 +1,5 @@
 // Набор Рины «как в коде» (desktop/renderer/rina-default.js, 30.11.2026): файл читается сервером как JSON (срез после
-// «window.RINA_DEFAULT =» до последней «;»), позы — только из 43 анимаций виджета, фразы — ровно LINES из lines.js,
+// «window.RINA_DEFAULT =» до последней «;»), позы — только из 52 анимаций виджета, фразы — ровно LINES из lines.js,
 // у каждого события есть описание для админки, а значения совпадают с тем, что зашито в коде.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -33,8 +33,9 @@ test("файл — строгий JSON и в браузере даёт тот ж
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.window.RINA_DEFAULT)), D);
 });
 
-test("meta.poses = MOODS виджета (43), звуки — 5 файлов", () => {
-  assert.equal(MOODS.length, 43);
+test("meta.poses = MOODS виджета (52), звуки — 5 файлов", () => {
+  assert.equal(MOODS.length, 52);
+  assert.deepEqual(MOODS.slice(42), ["snooze", "polish", "clean-2", "clean-3", "clipboard-3", "deadpan-2", "fan-1", "flower-1", "flower-3", "idle-1"]);
   assert.deepEqual(D.meta.poses, MOODS);
   assert.deepEqual(D.meta.sounds, ["ding", "hey", "oops", "pop", "send"]);
   for (const n of D.meta.sounds) assert.ok(fs.existsSync(path.join(__dirname, "..", "assets", "sounds", `${n}.wav`)), n);
@@ -68,7 +69,7 @@ test("phrases — это LINES виджета (порядок, m, h, day)", () =
   for (const k of Object.keys(D.meta.phrases)) assert.equal(D.meta.phrases[k].pose, reads.includes(k) ? undefined : false, `meta.phrases.${k}.pose`);
 });
 
-test("события: описание, вид, позы из 43, шаги и поля в рамках", () => {
+test("события: описание, вид, позы из 52, шаги и поля в рамках", () => {
   const groups = D.meta.groups.map((g) => g.id);
   assert.deepEqual(groups, ["base", "tasks", "habits", "bg", "sleep", "poke", "reply", "words", "rate", "net", "notice", "party", "misc"]);
   assert.deepEqual(Object.keys(D.meta.events).sort(), Object.keys(D.events).sort());
@@ -114,9 +115,14 @@ test("значения по умолчанию совпадают с кодом"
   assert.deepEqual([step("sleep_wake", 0), step("sleep_wake", 1)], [["surprised", 1.3], ["hello", 4.5]]);
   // Фон: шансы 5 %, 10 %, 25 %, 12 %, молча.
   assert.deepEqual([D.events.bg_bedtime.chance, D.events.bg_chores.chance, D.events.bg_good_day.chance, D.events.bg_bad_day.chance], [0.05, 0.1, 0.25, 0.12]);
-  for (const id of ["bg_bedtime", "bg_chores", "bg_chores_morning", "bg_good_day", "bg_bad_day"]) assert.equal(D.events[id].sound, "none", id);
-  assert.deepEqual(pics("bg_chores"), [["tea", 0.25], ["clean", 0.5], ["bow", 0.25]]);
-  assert.deepEqual(pics("bg_chores_morning"), [["tea", 0.625], ["clean", 0.25], ["bow", 0.125]]);
+  for (const id of ["bg_bedtime", "bg_chores", "bg_chores_morning", "bg_polish", "bg_good_day", "bg_bad_day"]) assert.equal(D.events[id].sound, "none", id);
+  assert.deepEqual(pics("bg_chores"), [["tea", 0.15], ["fan-1", 0.1], ["clean", 0.25], ["clean-2", 0.125], ["clean-3", 0.125], ["bow", 0.25]]);
+  assert.deepEqual(pics("bg_chores_morning"), [["tea", 0.625], ["clean", 0.125], ["clean-2", 0.0625], ["clean-3", 0.0625], ["bow", 0.125]]);
+  assert.deepEqual(step("bg_polish"), ["polish", 15]);
+  assert.equal(D.events.bg_polish.chance, 0.1);
+  assert.deepEqual(pics("base_idle"), [["idle", 0.8], ["idle-1", 0.2]]);
+  assert.deepEqual(step("task_all_done_list"), ["excited|clipboard-3", 5]);
+  assert.deepEqual(step("party_wave"), ["happy|flower-3", 5]);
   // Задача: 35 % палец вверх, иначе галочка, 4 с.
   assert.deepEqual(pics("task_done"), [["thumbsup", 0.35], ["done", 0.65]]);
   assert.equal(D.events.task_done.steps[0].sec, 4);
@@ -141,7 +147,7 @@ test("значения по умолчанию совпадают с кодом"
   assert.equal(D.events.poke_sulk_start.sound, "file:oops");
   assert.deepEqual(step("poke_sulk"), ["pout", 2.9]);
   assert.deepEqual(step("poke_annoyed"), ["worried", 8]);
-  assert.deepEqual(step("poke_more"), ["deadpan", 8]);
+  assert.deepEqual(step("poke_more"), ["deadpan|deadpan-2", 8]);
   assert.equal(D.events.poke_more.chance, 0.5);
   // Пропала связь: oops, потом грусть 3,5 с.
   assert.equal(D.events.net_lost.sound, "file:oops");
@@ -160,7 +166,7 @@ test("каждый react(\"поза\", мс) с константой в коде
   const seen = new Set();
   for (const e of Object.values(D.events)) for (const s of e.steps) for (const p of s.pics) seen.add(`${p.name}@${s.sec}`);
   for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".js") && f !== "rina-default.js")) {
-    for (const [, pose, ms] of read(f).matchAll(/react\("(\w+)", (\d+)/g)) {
+    for (const [, pose, ms] of read(f).matchAll(/react\("([\w-]+)", (\d+)/g)) {
       assert.ok(seen.has(`${pose}@${Number(ms) / 1000}`), `${f}: react("${pose}", ${ms}) не покрыт событием`);
     }
   }

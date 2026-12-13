@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { FEATURE_GROUPS, FEATURES, FEATURE_IDS } from "../../server/src/feature-list.ts";
+import { rinaDefaults } from "../../server/src/rina.ts";
 import { ALBUM_CARDS } from "../../web/src/album.ts";
 import { NAV_TABS } from "../../web/src/nav.ts";
 
@@ -82,16 +83,18 @@ export function webpInfo(b: Buffer): { w: number; h: number; frames: number; ms:
 function anims() {
   const widget = read("desktop", "renderer", "widget.js");
   const fun = read("desktop", "renderer", "fun.js");
-  const moods = [...block(widget, "const MOODS = [", "];").matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  const moods = [...block(widget, "const MOODS = [", "];").matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
   const ids = ALBUM_CARDS.map((c) => c.id);
   if ([...moods].sort().join() !== [...ids].sort().join()) throw new Error("реестр: MOODS в widget.js ≠ альбому (web/src/album.ts)");
-  // Основа — то, что возвращает baseMood() (и вторая «думает» из thinkPick); при просрочке — dueMood из fun.js.
-  const base = new Set([...block(widget, "function baseMood() {", "\n}").matchAll(/"(\w+)"/g), ...widget.matchAll(/thinkPick = [^;]*/g)]
-    .flatMap((m) => (m[1] ? [m[1]] : [...m[0].matchAll(/"(\w+)"/g)].map((x) => x[1]))).filter((n) => moods.includes(n)));
-  const due = /const next = overdue \? "(\w+)"/.exec(fun)?.[1];
+  // Берём варианты основы из того же набора, что и виджет. Просрочка отмечена отдельно (due).
+  const { events, meta } = rinaDefaults();
+  const base = new Set(Object.entries(events)
+    .filter(([id]) => meta.events[id].kind === "base" && id !== "base_due")
+    .flatMap(([, e]) => e.steps.flatMap((step) => step.pics.map((p) => p.name))));
+  const due = /const next = overdue \? "([\w-]+)"/.exec(fun)?.[1];
   // Эмоция ответа сервера → анимация (EMOTION_MOOD).
   const emo: Record<string, string[]> = {};
-  for (const [, e, m] of block(widget, "const EMOTION_MOOD = {", "};").matchAll(/(\w+): "(\w+)"/g)) (emo[m] ??= []).push(e);
+  for (const [, e, m] of block(widget, "const EMOTION_MOOD = {", "};").matchAll(/(\w+): "([\w-]+)"/g)) (emo[m] ??= []).push(e);
   return ALBUM_CARDS.map((c) => {
     const file = join(ROOT, "web", "public", "maid", `${c.id}.webp`);
     const site = webpInfo(readFileSync(file));

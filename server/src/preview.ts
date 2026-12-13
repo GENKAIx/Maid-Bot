@@ -109,8 +109,8 @@ export function previewHtml(html: string, tags?: PreviewTags): string {
   return tags ? tagLinks(out, "renderer", tags.tag, HTML_LINK) : out;
 }
 
-/** Первый кадр анимированного WebP — тот же WebP из одного кадра (VP8X, ANIM и первый ANMF без перекодирования: 25–35 КБ
- *  вместо 1,6–3,5 МБ анимации). Не анимация — как есть; испорченный файл — null. */
+/** Первый кадр анимированного WebP — тот же WebP из одного кадра (VP8X, ANIM и первый ANMF без перекодирования).
+ *  Неподвижный WebP возвращается как есть, испорченный файл даёт null. */
 export function webpFirstFrame(b: Buffer): Buffer | null {
   if (b.length < 20 || b.toString("latin1", 0, 4) !== "RIFF" || b.toString("latin1", 8, 12) !== "WEBP") return null;
   const keep: Buffer[] = [];

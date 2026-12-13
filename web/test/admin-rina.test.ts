@@ -141,14 +141,15 @@ test("редактор Рины: «Фразы» — наборы, подстан
   assert.ok(!vars.includes("{n}"), "у «Тычка» подстановок нет");
 });
 
-test("редактор Рины: «Альбом» — 43 позы, где используется каждая (события и фразы черновика)", () => {
+test("редактор Рины: «Альбом» — 52 позы, где используется каждая (события и фразы черновика)", () => {
   const d = sample();
   const draft = applyEdit(bodyOf(d), { op: "pic", id: "bg_tea", step: 0, pic: 0, name: "bow" }, d);
   const html = renderToStaticMarkup(createElement(Album, { def: d, draft, onPlace: noop }));
-  assert.equal(html.match(/class="adm-re-pose( none)?"/g)!.length, 43);
+  assert.equal(html.match(/class="adm-re-pose( none)?"/g)!.length, 52);
   assert.ok(html.includes("Кланяется") && html.includes("Пьёт чай"));
+  assert.ok(html.includes('src="/maid/clipboard-3.webp"') && html.includes("<b>Список проверен</b>"));
   assert.ok(html.includes("Нигде не используется"));
   assert.match(html, /Тычок по голове<\/a> <span class="adm-num adm-muted">×1/);
   const tab = page("album");
-  assert.equal(tab.match(/class="adm-re-pose( none)?"/g)!.length, 43, "вкладка «Альбом» рисует альбом");
+  assert.equal(tab.match(/class="adm-re-pose( none)?"/g)!.length, 52, "вкладка «Альбом» рисует альбом");
 });

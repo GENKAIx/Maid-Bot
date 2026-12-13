@@ -33,16 +33,18 @@ export const TOUR_STEP_NAMES: [string, string][] = [
   ["next", "Ближайшие планы"], ["list", "Привычки и задачи"], ["head", "Шапка виджета"], ["maid", "Сама горничная"],
   ["profile", "Знакомство"], ["end", "Готово"],
 ];
-/** Названия анимаций — как в альбоме сайта (web/src/album.ts, ALBUM_CARDS; сверяет web/test/showcase.test.ts). «Ждёт» (idle) —
+/** Названия анимаций — как в альбоме сайта (web/src/album.ts, ALBUM_CARDS, сверяет web/test/usage.test.ts). «Ждёт» (idle) —
  *  основа, к ней она возвращается после каждой реакции: в счёт реакций не идёт. */
 export const REACT_NAMES: Record<(typeof ALBUM)[number], string> = {
-  idle: "Ждёт", think: "Думает", sleep: "Спит", offline: "Нет связи", remind: "Колокольчик", angry: "Недовольна", clean: "Метёт",
+  idle: "Ждёт", think: "Думает", sleep: "Спит", offline: "Нет связи", remind: "Колокольчик", angry: "Недовольна", clean: "Смахивает пыль",
   hello: "Машет", happy: "Радуется", proud: "Гордится", write: "Пишет", done: "Галочка", streak: "Серия", sad: "Грустит",
   worried: "Тревожится", surprised: "Удивлена", neutral: "Спокойна", listen: "Слушает", tea: "Пьёт чай", bow: "Кланяется",
   excited: "В восторге", smitten: "Смущена", giggle: "Хихикает", gasp: "«Ой!»", smug: "Довольна собой", refuse: "Отказ",
   forget: "Стирает память", think2: "Задумалась", analysis: "Изучает отчёт", list: "Свиток", present: "«Вот!»", letter: "Письмо",
   salute: "«Есть!»", thumbsup: "Палец вверх", wrench: "Починила", deadpan: "«Ну да…»", facepalm: "Рука на лице", pout: "Дуется",
   shy: "Засмущалась", shh: "«Тсс»", bedtime: "«Марш спать»", blush: "Краснеет", snooze: "Сопит",
+  polish: "Чашка чая", "clean-2": "С салфеткой", "clean-3": "Подметает", "clipboard-3": "Список проверен", "deadpan-2": "Ну и что дальше?",
+  "fan-1": "С веером", "flower-1": "Аромат цветка", "flower-3": "Букет", "idle-1": "На связи",
 };
 /** Анимации, показы которых считаются (maid.react.<имя>): весь альбом, кроме основы «Ждёт». */
 export const REACT_MOODS = ALBUM.filter((m) => m !== "idle");

@@ -15,10 +15,11 @@ async function setup() {
   return { store, u };
 }
 
-test("альбом: 43 анимация, увиденное открывается один раз и хранит дату первого показа", async () => {
+test("альбом: 52 анимации, увиденное открывается один раз и хранит дату первого показа", async () => {
   const { store, u } = await setup();
-  assert.equal(ALBUM.length, 43);
-  assert.equal(new Set(ALBUM).size, 43);
+  assert.equal(ALBUM.length, 52);
+  assert.equal(new Set(ALBUM).size, ALBUM.length);
+  assert.deepEqual(ALBUM.slice(42), ["snooze", "polish", "clean-2", "clean-3", "clipboard-3", "deadpan-2", "fan-1", "flower-1", "flower-3", "idle-1"]);
   assert.deepEqual(await albumOf(store, u.id), {});
   const first = await albumSee(store, u.id, ["tea", "forget"], new Date("2026-11-16T10:00:00Z"));
   assert.deepEqual(first.fresh, ["tea", "forget"]);
@@ -53,13 +54,22 @@ test("альбом: ручки /api/album", async () => {
   try {
     const { json: { token } } = await call("POST", "/api/login", { login: "owner", password: "secret-pass-1" });
     const empty = await call("GET", "/api/album", undefined, token);
-    assert.deepEqual(empty.json, { seen: {}, total: 43 });
+    assert.deepEqual(empty.json, { seen: {}, total: ALBUM.length });
     const r = await call("POST", "/api/album", { moods: ["idle", "hello"] }, token);
     assert.equal(r.status, 200);
     assert.deepEqual(r.json.fresh, ["idle", "hello"]);
     assert.deepEqual((await call("POST", "/api/album", { moods: ["idle"] }, token)).json.fresh, []);
     assert.deepEqual(Object.keys((await call("GET", "/api/album", undefined, token)).json.seen).sort(), ["hello", "idle"]);
     assert.deepEqual(Object.keys(await albumOf(store, u.id)).sort(), ["hello", "idle"]);
+    // Старое открытое остаётся с исходными датами, полная синхронизация принимает и имена с дефисом.
+    const all = await call("POST", "/api/album", { moods: ALBUM }, token);
+    assert.equal(all.status, 200);
+    assert.equal(all.json.total, ALBUM.length);
+    assert.deepEqual(all.json.fresh, ALBUM.filter((m) => m !== "idle" && m !== "hello"));
+    assert.equal(all.json.seen.idle, r.json.seen.idle);
+    assert.deepEqual(Object.keys(await albumOf(store, u.id)), ALBUM);
+    assert.equal((await call("POST", "/api/album", { moods: [...ALBUM, "idle"] }, token)).status, 400);
+    assert.equal((await call("POST", "/api/album", { moods: ["clean-4"] }, token)).status, 400);
     assert.equal((await call("POST", "/api/album", { moods: ["dance"] }, token)).status, 400);
     assert.equal((await call("POST", "/api/album", { moods: [] }, token)).status, 400);
     assert.equal((await call("GET", "/api/album")).status, 401);

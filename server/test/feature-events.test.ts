@@ -34,7 +34,7 @@ const rows = (store: Store) =>
 test("белый список: имена уникальны, у серверных ручек — разбор пути, клиент не шлёт серверные имена", () => {
   assert.equal(new Set(FEATURES.map((f) => f.id)).size, FEATURES.length);
   for (const f of FEATURES) {
-    assert.match(f.id, /^[a-z][a-z0-9_.]{1,40}$/, f.id);
+    assert.match(f.id, /^[a-z][a-z0-9_.-]{1,40}$/, f.id);
     assert.ok(f.title, `${f.id}: нет названия`);
     if (f.api) assert.equal(f.by, "server", `${f.id}: ручку считает сервер`);
     if (f.group === "site" || f.group === "widget") assert.equal(f.by, "client", f.id);
