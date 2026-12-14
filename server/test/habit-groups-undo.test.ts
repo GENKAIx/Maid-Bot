@@ -445,6 +445,19 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal(await pipeline.undo(u, m4), UNDONE);
       assert.deepEqual([(await G(g)).days, await minus(b)], ["1234567", true]);
       assert.ok(m3);
+
+      // Перенос сохранил вчерашний минус в обеих группах. Пока привычки не было, расписание
+      // первой группы изменилось. После возврата уходит только автоматический пропуск.
+      const other = (await post("/api/habit-groups", { title: "Вечер", days: "1234567" })).id as number;
+      const moved = (await post(`/api/habits/${b}`, { group_id: other, own_days: false })).undo as number;
+      await post(`/api/habit-groups/${g}`, { days: without(0) });
+      assert.equal(await minus(b), true);
+      const manualDay = addDays(today, -8);
+      await post(`/api/habits/${b}/mark`, { day: manualDay, status: "skipped" });
+      assert.equal(await pipeline.undo(u, moved), UNDONE);
+      const back = await H(b);
+      assert.deepEqual([Number(back.group_id), back.days, await minus(b)], [g, without(0), false]);
+      assert.equal((await store.dayMark(b, manualDay))?.status, "skipped");
     } finally {
       await x.close();
       await store.close();

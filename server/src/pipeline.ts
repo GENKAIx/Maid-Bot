@@ -1616,6 +1616,9 @@ export class Pipeline {
           notes.push(groupFullLine(esc(h.title), esc(g.title)));
         }
       }
+      // Пока привычка была в другой группе, дни прежней могли измениться. Минус, подходивший
+      // обеим группам при переносе, не попал в depMarks. Сверяем его с итоговым расписанием.
+      for (const id of rejoined.keys()) await dropStrayMinuses(s, id, today);
       if (staleTrash.size && reverted) notes.push(`Пропущено при отмене · ${staleTrash.size}. Эти записи уже изменились в другом месте.`);
       return reverted > 0;
     });
