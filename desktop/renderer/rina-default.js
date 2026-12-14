@@ -545,7 +545,7 @@ window.RINA_DEFAULT = {
       "notice_buttons": {"group":"notice","title":"Письмо с кнопками","where":"Напоминание с кнопками: «… — сегодня сделали?», «⏰ Пора» и другие — звонит в колокольчик","src":"widget.js: pollNotices","kind":"bubble"},
       "notice_game": {"group":"notice","title":"Игровой лимит","where":"В письме 🎮 — пора заканчивать играть","src":"widget.js: pollNotices","kind":"bubble"},
       "notice_open_buttons": {"group":"notice","title":"Открыли письмо с кнопками","where":"Щелчок по письму с кнопками в ящике у головы","src":"inbox.js: openNotice","kind":"bubble"},
-      "notice_ok": {"group":"notice","title":"«Окей» на «Пора»","where":"Нажали «👌 Окей» в напоминании о начале плана","src":"widget.js: startButtons","kind":"react"},
+      "notice_ok": {"group":"notice","title":"«Ок» на «Пора»","where":"Нажали «Ок» в напоминании о начале плана","src":"notices.js: startButtons","kind":"react"},
       "party_flame7": {"group":"party","title":"Неделя подряд","where":"Серия привычки сегодня стала 7 — поза и к облачку с поздравлением","src":"habitparty.js: hpMarkFx, HP_MARK_POSE","kind":"react"},
       "party_flame30": {"group":"party","title":"Месяц подряд","where":"Серия привычки сегодня стала 30 — поза и к облачку с поздравлением","src":"habitparty.js: hpMarkFx, HP_MARK_POSE","kind":"react"},
       "party_flame100": {"group":"party","title":"Сто дней подряд","where":"Серия привычки сегодня стала 100 — поза и к облачку с поздравлением","src":"habitparty.js: hpMarkFx, HP_MARK_POSE","kind":"react"},

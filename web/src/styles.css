@@ -1956,7 +1956,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
     radial-gradient(55% 50% at 60% 90%, rgba(220, 110, 150, .35), transparent 70%), linear-gradient(160deg, #2b2346, #151126); }
 .wv-off { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; text-align: center; color: #e6e1f5; font-size: 14px; }
 .wv-win { position: absolute; left: 0; top: 0; width: 620px; height: 600px; transform-origin: 0 0; font-family: "Onest", "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: normal;
-  color: #f1eef8; --muted: #a8a1bd; --peek: 26px; --ink: #1d1830; transition: opacity .3s;
+  color: #f1eef8; --muted: #a8a1bd; --later-link: #b4adcb75; --peek: 26px; --ink: #1d1830; transition: opacity .3s;
   /* Виджет всегда тёмный: цвета групп привычек — тёмной пары, какая бы тема ни стояла на сайте. */
   --hgrp-1: #e0b34a; --hgrp-2: #4fb7c9; --hgrp-3: #8f8cf0; --hgrp-4: #d98bc8; --hgrp-5: #7fc46b; }
 .wv-win.off { opacity: 0; }
@@ -2147,18 +2147,16 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
   .wv-grow.celebrate, .wv-grow.celebrate .wv-gmeta :is(svg, .fg) { animation: none; }
   .wv-grow.celebrate .wv-gmeta::before { content: none; }
 }
-/* Две половины линии сходятся у края отметки. У будущих привычек линия пунктирная и доходит до точки. */
-.wv-list li.wv-mem { --node: 8px; --link: solid; min-height: 22px; padding: 0; }
+/* Обе половины линии над кнопкой других дней отсутствуют. От минуса вниз идёт отдельная линия до последней точки. */
+.wv-list li.wv-mem { --node: 8px; min-height: 22px; padding: 0; }
 .wv-next-strip { position: absolute; inset: 0; pointer-events: none; z-index: -1; border-radius: 6px; background: color-mix(in srgb, var(--group-color) 12%, transparent); }
 .wv-mem[data-next] .wv-mtm { color: var(--accent); }
-.wv-mem + .wv-mem::before, .wv-mem:has(+ .wv-mem)::after {
-  content: ""; position: absolute; left: 7.5px; pointer-events: none; border-left: 1px var(--link) color-mix(in srgb, var(--group-color) 65%, transparent); }
-.wv-mem + .wv-mem::before { top: -3px; bottom: calc(50% + var(--node)); }
-.wv-mem:has(+ .wv-mem)::after { top: calc(50% + var(--node)); bottom: 0; }
-.wv-mem:has(+ .wv-later)::after { border-left-style: dashed; }
+.wv-mem + .wv-mem:not(.wv-other)::before { content: ""; position: absolute; pointer-events: none; top: -3px; bottom: calc(50% + var(--node)); }
+.wv-mem:has(+ .wv-mem:not(.wv-other))::after { content: ""; position: absolute; pointer-events: none; top: calc(50% + var(--node)); bottom: 0; }
+.wv-mem:has(+ .wv-later)::after, .wv-mem + .wv-later::before { left: 7.5px; border-left: 1px solid var(--later-link); }
 /* Подсвечиваем две половины одного отрезка подряд. Кнопка других дней и будущие занятия в линию прогресса не входят. */
 .wv-mem:has(+ .wd-habit)::after, .wv-mem + .wd-habit::before {
-  border: none; left: 7px; width: 2px;
+  left: 7px; width: 2px;
   background: linear-gradient(var(--accent-2) 0 0) top center / 2px 0% no-repeat,
     linear-gradient(color-mix(in srgb, var(--group-color) 65%, transparent) 0 0) top center / 1px 100% no-repeat;
 }
@@ -2170,8 +2168,8 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-list li.wv-other { min-height: 26px; font-size: .92em; color: var(--muted); }
 .wv-switch { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px currentColor; }
 .wv-switch svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.wv-list li.wv-later { --node: 3px; --link: dashed; min-height: 19px; color: var(--muted); }
-.wv-later .wv-dot { flex: none; width: 6px; height: 6px; margin-inline: 5px; background: currentColor; border-radius: 50%; }
+.wv-list li.wv-later { --node: 2.5px; color: var(--muted); }
+.wv-later .wv-dot { flex: none; width: 5px; height: 5px; margin-inline: 5.5px; background: currentColor; border-radius: 50%; }
 .wv-later .wv-when { flex: none; font-size: .85em; line-height: 16px; padding: 1px 7px; border-radius: 8px; background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .wv-chev { transition: none; } }
 .wv-due { margin-left: auto; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, .06); border-radius: 6px; padding: 0 6px; white-space: nowrap; }

@@ -516,6 +516,14 @@ test("общие .wv-*: отметка привычки 16×16 с svg 18×18 н�
   assert.ok((prog.match(/background: color-mix\(in srgb, var\(--accent\) 35%, transparent\)/g) ?? []).length >= 1, "в программе линия ленты — акцентом");
 });
 
+test("другие дни в обеих копиях виджета: разрыв над кнопкой, тонкая сплошная линия под ней", () => {
+  const site = read("../styles.css");
+  assert.match(site, /\.wv-mem \+ \.wv-mem:not\(\.wv-other\)::before \{[^}]*content: ""/);
+  assert.match(site, /\.wv-mem:has\(\+ \.wv-mem:not\(\.wv-other\)\)::after \{[^}]*content: ""/);
+  assert.match(site, /\.wv-mem:has\(\+ \.wv-later\)::after, \.wv-mem \+ \.wv-later::before \{[^}]*border-left: 1px solid var\(--later-link\)/);
+  assert.match(site, /\.wv-later \.wv-dot \{[^}]*width: 5px; height: 5px; margin-inline: 5\.5px;/);
+});
+
 // Масштаб: узкая сцена на телефоне не мельче 0,8 — карточка примера под строкой идёт во всю ширину раздела.
 test("масштаб копии: экран 375 и 360 — узкая сцена не мельче 0,8; 496 px места — широкая при 0,8", async () => {
   const { fitScale, MIN_SCALE } = await import("../src/widgetdemo/look.ts");

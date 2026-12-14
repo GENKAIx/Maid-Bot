@@ -1181,16 +1181,17 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 }
 
 /* Линия группы проходит по оси отметок, даже когда у привычки нет часа. */
-.w .list li.mem { --node: 8px; --link: solid; min-height: 22px; border-radius: 6px; }
+.w .list li.mem { --node: 8px; --link: color-mix(in srgb, var(--group-color) 65%, transparent); min-height: 22px; border-radius: 6px; }
 .w .list li.mem.next-up .h-tm { color: var(--accent); }
 .w .list li.mem.next-up:not(.leaving) { background: color-mix(in srgb, var(--group-color) 12%, transparent); }
-.w .list li.mem + li.mem:not(.arrive)::before, .w .list li.mem:has(+ li.mem):not(.leaving, .hp-sweep)::after {
+/* Обе половины соединения рисуем только перед привычкой. Над кнопкой ± остаётся просвет. */
+.w .list li.mem + li.mem.habit:not(.arrive)::before,
+.w .list li.mem:has(+ li.mem.habit):not(.leaving, .hp-sweep)::after {
   content: ""; position: absolute; left: 7.5px; pointer-events: none;
-  border-left: 1px var(--link) color-mix(in srgb, var(--group-color) 65%, transparent);
+  border-left: 1px solid var(--link);
 }
-.w .list li.mem + li.mem:not(.arrive)::before { top: -3px; bottom: calc(50% + var(--node)); }
-.w .list li.mem:has(+ li.mem):not(.leaving, .hp-sweep)::after { top: calc(50% + var(--node)); bottom: 0; }
-.w .list li.mem:has(+ li.mem.later)::after { border-left-style: dashed; }
+.w .list li.mem + li.mem.habit:not(.arrive)::before { top: -3px; bottom: calc(50% + var(--node)); }
+.w .list li.mem:has(+ li.mem.habit):not(.leaving, .hp-sweep)::after { top: calc(50% + var(--node)); bottom: 0; }
 /* Зелёная часть заканчивается у следующего кружка сегодняшней привычки.
    Две половины учитывают переносы текста и высоту строки курса. */
 .w .list li.mem.hm-linked:has(+ li.mem):not(.leaving, .hp-sweep)::after,
@@ -1226,10 +1227,12 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 }
 @keyframes hmFill { from { width: var(--hm-from); } }
 @keyframes hmGloss { from { transform: translateX(-90%); } to { transform: translateX(90%); } }
-.w .list li.mem.habit.later { --node: 3px; --link: dashed; }
+.w .list li.mem:is(.other-days, .habit.later) { --link: #b4adcb75; }
+.w .list li.mem.habit.later { --node: 2.5px; }
 .w .list li.habit.later:hover { color: var(--text); }
 .w .list .future-dot { flex: none; width: 16px; display: grid; place-items: center; }
 .w .list .future-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.w .list li.mem .future-dot::before { width: 5px; height: 5px; }
 .w .list .g-more {
   display: flex; align-items: center; gap: 10px; min-height: 26px; width: 100%; padding: 0; border: 0;
   background: transparent; color: var(--muted); font: inherit; font-size: .92em; font-weight: 480; cursor: pointer; border-radius: 6px;

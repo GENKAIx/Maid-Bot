@@ -47,7 +47,7 @@ check(!/\.bubble\.angry \{ background/.test(css) && !/\.bubble\.happy, \.bubble\
 check(/\.bubble-actions button\.main \{ background: color-mix\(in oklab, var\(--accent/.test(css), "главная кнопка не из акцента");
 check(/\.bubble\[data-kind="error"\] \{ box-shadow: inset 3px 0 0 #e0566a/.test(css), "у ошибки нет красной полоски");
 
-// «Пора» крупным временем, «Иду · +10 мин»; вопрос о привычке — серия квадратиками; после «Да» — полоса дня (решение владельца 44).
+// «Пора» крупным временем, «Ок · +10 мин»; вопрос о привычке — серия квадратиками; после «Да» — полоса дня (решение владельца 44).
 {
   const src = widget.match(/\n\/\*\* Письмо с сервера — облачком[^]*?\n(?=\/\/ Лента уведомлений)/)?.[0];
   check(Boolean(src), "в widget.js нет sayNotice / poraHero / habitAskBlock");
@@ -83,7 +83,16 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   const day = habitDayBlock(1, "2026-12-01");
   check(/data-from="33%" data-w="67%"/.test(day) && /Сегодня уже 2 из 3 · осталась одна: Чтение/.test(day), `после «Да»: ${day}`);
   check(habitDayBlock(1, "2026-11-30") === "", "вопрос за вчера — без полосы дня");
-  check(/\{ text: "Иду", run: [^]*?\{ text: "\+10 мин", run: \(\) => poraSnooze\(n\) \}/.test(widget), "у «Пора» нет «Иду» и «+10 мин»");
+  const notice = { text: "⏰ Пора: 20:00 — Позвонить маме" };
+  const calls = [];
+  const { startButtons } = vm.runInNewContext(fs.readFileSync(path.join(dir, "notices.js"), "utf8") + "\n({ startButtons })", {
+    reactEv: (event) => calls.push(event), ackStarted: (text) => calls.push(text),
+  });
+  const buttons = startButtons(notice);
+  check(buttons.map(b => b.text).join("|") === "Ок|+10 мин", "у «Пора» нужны «Ок» и «+10 мин»");
+  buttons[0].run();
+  check(calls.join("|") === "notice_ok|" + notice.text, "«Ок» подтверждает напоминание о начале плана");
+  check(/run: \(\) => poraSnooze\(n\)/.test(widget), "«+10 мин» повторяет напоминание");
 }
 
 // Ошибка с повтором: «Повторить» — главной, «нет связи» — в очередь и повтор, когда pollNotices прошёл (решение владельца 44).

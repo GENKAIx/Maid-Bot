@@ -8,7 +8,7 @@ const NOTICE_EV = { morning: "notice_morning", tomorrow: "notice_tomorrow", even
 const noticeMood = (n, buttons) => (Object.hasOwn(NOTICE_EV, n.kind) ? rinaMood(NOTICE_EV[n.kind])
   : buttons.length ? rinaMood("notice_buttons") : /🎮/.test(n.text) ? rinaMood("notice_game") : null);
 
-// Напоминание «⏰ Пора: …» (план начинается) — своя кнопка «Окей»: облачко висит, пока не ответят, и всё это время
+// Напоминание «⏰ Пора: …» (план начинается) — своя кнопка «Ок»: облачко висит, пока не ответят, и всё это время
 // горничная звонит в колокольчик (настроение «remind»). Остальным — кнопки с сервера.
 function startButtons(n) {
   // Вечерний итог: цифры — в левой панели (кнопка «Итог дня ←», в воскресенье — «Итог недели ←»; облачко не закрывает).
@@ -17,8 +17,8 @@ function startButtons(n) {
   // «⏰ Позже» у вопроса за прошлый день не показываем (решение 80): отложить можно только сегодняшний.
   if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^(?:habit|hgroup):\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) : n.buttons;
   if (!/^⏰ Пора:/.test(n.text)) return [];
-  // «Иду» — ответ, как прежний «Окей»; «+10 мин» — напомнить ещё раз через 10 минут (сам план не двигается; решение владельца 44).
-  return [{ text: "Иду", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
+  // «Ок» подтверждает получение напоминания. «+10 мин» повторяет его без переноса плана.
+  return [{ text: "Ок", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
 }
 
 // «Реже такое» под письмом Рины (ревью И-01, решение 64). Вид — как на сервере (server/src/letters.ts letterOf): непогода — weather,

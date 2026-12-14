@@ -602,6 +602,12 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
   check(light.every((v, i) => new RegExp(`\\.bubble \\{[^}]*--hgrp-${i + 1}: ${v};`).test(src.css)), "токены --hgrp-1..5 для белого облачка");
   const noTok = src.css.replace(/--hgrp-\d: #[0-9a-f]{6};/g, "");
   check(![...dark, ...light].some((v) => noTok.includes(v)), "цвета групп — только токенами");
+  // Соединение состоит из двух половин. Перед кнопкой ± не должно быть ни одной.
+  const link = src.css.match(/([^{}]+)\{[^{}]*border-left: 1px solid var\(--link\);/);
+  check(link && link[1].includes("li.mem + li.mem.habit:not(.arrive)::before") &&
+    link[1].includes("li.mem:has(+ li.mem.habit)"), "соединяем строки только перед привычкой, без линии над ±");
+  check(/li\.mem:is\(\.other-days, \.habit\.later\) \{ --link: #b4adcb75;/.test(src.css) &&
+    !/li\.mem[^{]*\{[^}]*dashed/.test(src.css), "от минуса до последней точки идёт сплошная приглушённая линия");
   check(/@media \(prefers-reduced-motion: reduce\) \{ \.w \.list li:is\(\.grow, \.glater\) \.chev \{ transition: none; \} \}/.test(src.css), "«меньше движения»: шеврон без перехода");
 
   console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок: группы привычек в виджете`);

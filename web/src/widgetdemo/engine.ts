@@ -286,7 +286,7 @@ export function script(key: string | null): Script {
       say(d, { text: "Сдвинула «Стрижка» на 15:30.", close: true });
     });
   } else if (sc === "remind") {
-    at(400, (d) => { d.clock = "11:30"; d.sub = "сейчас"; d.now = true; d.pose = "remind"; say(d, { label: "Пора", hero: { time: "11:30", what: "Врач" }, text: "", acts: ["Иду", "+10 мин"], type: false }); });
+    at(400, (d) => { d.clock = "11:30"; d.sub = "сейчас"; d.now = true; d.pose = "remind"; say(d, { label: "Пора", hero: { time: "11:30", what: "Врач" }, text: "", acts: ["Ок", "+10 мин"], type: false }); });
     press("bub:act0", 2000);
     at(350, (d) => { d.pose = "salute"; d.bubble = null; d.hit = null; });
   } else if (sc === "ask") {
