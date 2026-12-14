@@ -5,7 +5,8 @@ import { todayKey } from "../format";
 import { refusedPrefs, shownChip } from "../widgetprefs";
 import { EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
 import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
-import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows } from "../widgetdemo/parts";
+import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
+import { WidgetSection } from "../widgetdemo/WidgetSection";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
 // docs/review/ревью-настроек-виджета-2026-12-01.html, вариант А): группы карточками слева, в них каждая настройка — одна строка
@@ -326,8 +327,8 @@ const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick"
 
 const EX_CLOCK = "10:40";
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
-const EX_HABITS = [{ id: "h1", t: "Зарядка", time: "11:00" }, { id: "h2", t: "Пить воду", n: 5, need: 8 },
-  { id: "h3", t: "Витамины", time: "09:00", done: true, course: 30, days: 12 }];
+const EX_HABITS = [{ id: "h1", t: "Зарядка", time: "11:00", streak: 8 }, { id: "h2", t: "Пить воду", n: 5, need: 8 },
+  { id: "h3", t: "Витамины", time: "09:00", course: 30, days: 12 }];
 const EX_TASKS: { t: string; due?: string; near?: boolean; later?: boolean }[] = [{ t: "Купить хлеб" }, { t: "Оплатить свет", due: "завтра", near: true },
   { t: "Записаться к стоматологу", due: "пт 20:00" }, { t: "Вернуть книгу в библиотеку" }, { t: "Помыть окна", due: "пт" }];
 const EX_DONE = "Пить Аевит";
@@ -412,6 +413,9 @@ const ST0 = { tick: "" as "" | "check" | "leave" | "fill" | "fly", ticked: false
 function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; opacity: number; scene: Scene; big: boolean }) {
   const [st, setSt] = useState(ST0);
   const [example, setExample] = useState(exampleGroup);
+  // Отметки в копии виджета остаются в текущей сцене. Настройки и данные пользователя не меняются.
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [checkedTasks, setCheckedTasks] = useState<Record<string, boolean>>({});
   const group: GroupLook = { ...example, done: example.rows.filter((h) => h.done).length, total: example.rows.length };
   const groupToggle = useRef<HTMLButtonElement>(null);
   const interactive = p.show !== false && p.sections.habits !== false && !st.folded;
@@ -449,6 +453,8 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
     timers.current = [];
     setSt(ST0);
     setExample(exampleGroup());
+    setCounts({});
+    setCheckedTasks({});
     const loud = scene.loud;
     const tasksOn = p.sections.tasks !== false, habitsOn = p.sections.habits !== false;
     switch (scene.name) {
@@ -532,14 +538,23 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const day = `${now.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}, ${wd}`;
   const holHot = EX_DATES[0].days <= Number(p.dateLead);
   const hol = holHot ? (EX_DATES[0].days === 1 ? "завтра" : `через ${EX_DATES[0].days} дн.`) : String(EX_DATES.length);
-  const habits = EX_HABITS.map((h) => ({ ...h, done: h.done || (h.id === "h1" && st.habitTicked) }));
+  const habits = EX_HABITS.map((h) => {
+    const n = counts[h.id] ?? (h.id === "h1" && st.habitTicked ? 1 : h.n ?? 0);
+    return { ...h, n, done: n >= (h.need ?? 1) };
+  });
   const hDone = habits.filter((h) => h.done);
-  const hList = [...habits.filter((h) => !h.done), ...(p.doneHabits === "hide" ? [] : hDone)];
+  const hList = (peek: boolean) => [...habits.filter((h) => !h.done), ...(p.doneHabits === "hide" && !peek ? [] : hDone)];
   const farDue = new Date(now.getTime() + 20 * 864e5).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", "");
-  const open = [...EX_TASKS.filter((_, i) => !(i === 0 && st.ticked)), ...(p.laterTasks === "show" ? [{ t: "Сдать отчёт", due: farDue, later: true }] : [])];
-  const done = [...(st.ticked ? [EX_TASKS[0].t] : []), EX_DONE];
+  const tasks: typeof EX_TASKS = [...EX_TASKS, ...(p.laterTasks === "show" ? [{ t: "Сдать отчёт", due: farDue, later: true }] : []), { t: EX_DONE }];
+  const isDone = ({ t }: { t: string }) => checkedTasks[t] ?? (t === EX_DONE || (t === EX_TASKS[0].t && st.ticked));
+  const open = tasks.filter((t) => !isDone(t));
+  const done = tasks.filter(isDone);
   const shownTasks = open.slice(0, p.taskCount), more = open.length - shownTasks.length;
   const hide = p.doneTasks === "hide";
+  const taskButton = (t: string, checked: boolean) => p.show && !st.folded && (
+    <button type="button" className="wv-group-action" aria-label={t} aria-pressed={checked}
+      disabled={t === EX_TASKS[0].t && !!st.tick} onClick={() => setCheckedTasks((prev) => ({ ...prev, [t]: !checked }))} />
+  );
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - ((now.getDay() + 6) % 7) + i); return d; });
   const face = st.sleeping ? "sleep" : st.happy ? "happy" : "idle";
   return (
@@ -572,38 +587,44 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             </div>
             <div className="wv-zoom" style={{ zoom: TEXT_ZOOM[p.textSize] }}>
               {s.next !== false && <PlanRows plans={EX_PLANS} sub="через 50 мин" />}
-              {s.habits !== false && <>
-                <h4>Привычки · {hDone.length + group.done}/{habits.length + group.total}</h4>
-                <ul className="wv-list">{hList.map((h) => {
+              {s.habits !== false && <WidgetSection key={`habits-${scene.id}`} kind="habits" interactive={interactive}
+                done={hDone.length + group.done} total={habits.length + group.total} afterGroup={group.celebrating}>
+                {(peek) => <ul className="wv-list">{hList(peek).map((h) => {
                   const cls = h.done ? "hdone" : h.id === "h1" && st.habit === "leave" ? "leave" : "";
                   const checked = h.done || (h.id === "h1" && st.habit !== "");
                   return (
                     <li key={h.id} className={`${cls}${h.id === "h1" && st.arrive === "habit" ? " arrive" : ""}`}>
                       <span className={`wv-mark${checked ? " done" : h.need ? " multi" : ""}`}>{checked ? HABIT_TICK : h.need ? <HabitRing n={h.n} need={h.need} /> : null}</span>
-                      <span className="t">{h.t}{h.need && <span className="wv-n">{h.n}/{h.need}</span>}</span>
-                      {h.course && <CourseMeter days={h.days} total={h.course} />}
+                      <span className="t">{h.t}{h.need && <span className="wv-n">{h.n}/{h.need}</span>}{h.streak && <WidgetFlame streak={h.streak + Number(h.done)} />}</span>
+                      {h.course && <CourseMeter days={h.days + Number(h.done)} total={h.course} />}
                       {h.time && <span className="wv-mtm">{h.time}</span>}
+                      {interactive && <button type="button" className="wv-group-action" aria-label={h.need ? `${h.t}, ${h.n} из ${h.need}` : h.t}
+                        aria-pressed={h.done || (h.n ? "mixed" : false)} disabled={h.id === "h1" && !!st.habit}
+                        onClick={() => setCounts((prev) => ({ ...prev, [h.id]: h.n + (h.done ? -1 : 1) }))} />}
                     </li>
                   );
                 })}<GroupRow g={group} toggleRef={groupToggle}
-                  onAction={interactive ? (action) => setExample((g) => changeGroup(g, action)) : undefined} /></ul>
-              </>}
-              {s.tasks !== false && <>
-                <h4>Задачи{hide ? <span className={`wv-count${st.arrive === "count" ? " bump" : ""}`}>{done.length}/{done.length + open.length}</span> : open.length > 3 ? ` · ${open.length}` : ""}</h4>
+                  onAction={interactive ? (action) => setExample((g) => changeGroup(g, action)) : undefined} /></ul>}
+              </WidgetSection>}
+              {s.tasks !== false && <WidgetSection key={`tasks-${scene.id}`} kind="tasks" interactive={p.show && !st.folded}
+                done={done.length} total={tasks.length}>
+                {(peek) => <>
                 <ul className="wv-list">
-                  {shownTasks.map((t, i) => {
-                    const first = i === 0 && !st.ticked && st.tick !== "";
+                  {shownTasks.map((t) => {
+                    const first = t === EX_TASKS[0] && !st.ticked && st.tick !== "";
                     return (
                       <li key={t.t} className={`${first ? st.tick : ""}${t.later && st.arrive === "later" ? " arrive" : ""}`}>
                         <i className={`wv-check${first ? " done" : ""}`}>{first ? "✓" : ""}</i><span className="t">{t.t}</span>
                         {t.due && <span className={`wv-due${t.near ? " near" : ""}`}>{t.due}</span>}
+                        {taskButton(t.t, false)}
                       </li>
                     );
                   })}
-                  {!hide && done.map((t, i) => <li key={t} className={`did${i === 0 && st.arrive === "done" ? " arrive" : ""}`}><i className="wv-check done">✓</i><span className="t">{t}</span></li>)}
+                  {(!hide || peek) && done.map(({ t }) => <li key={t} className={`did${t === EX_TASKS[0].t && st.arrive === "done" ? " arrive" : ""}`}><i className="wv-check done">✓</i><span className="t">{t}</span>{taskButton(t, true)}</li>)}
                 </ul>
                 {more > 0 && <span className="wv-more">Ещё {more}</span>}
-              </>}
+                </>}
+              </WidgetSection>}
               {s.next === false && s.habits === false && s.tasks === false && <p className="wv-empty">Разделы выключены — на панели только часы</p>}
             </div>
             <div className="wv-spacer" />

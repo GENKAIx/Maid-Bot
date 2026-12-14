@@ -168,7 +168,7 @@ const folded = (() => { try { return JSON.parse(localStorage.getItem("maid.folde
 // как у TaskBox на сайте; подсказка (title) — прежняя. Счётчик «2/5» у «Задач» — своя кнопка рядом, не внутри.
 const tickBtn = (cls, attrs, label, inner = "", tip = "") =>
   `<button type="button" class="${cls}" ${attrs} aria-label="${esc(label)}"${tip ? ` title="${esc(tip)}"` : ""}>${inner}</button>`;
-const foldBtn = (key, text) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${folded[key] ? "false" : "true"}">${esc(text)}</button>`;
+const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${!closed}">${esc(text)}${count}</button>`;
 // Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
 // в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
 // вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
@@ -200,11 +200,101 @@ function focusKeyBack(box, was) {
 function saveFolded() {
   try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
 }
+// Решение 109. Ручной выбор остаётся в maid.folded, автоматическое закрытие живёт до конца дня
+// или до первого нового дела. У разделов независимые таймеры, опрос не начинает паузу заново.
+const sectionFolds = new Map();
+const SECTION_FOLD_MS = 300;
+const sectionClosed = (key) => !!folded[key] || !!sectionFolds.get(key)?.closed;
+function cancelSectionFold(key) {
+  const state = sectionFolds.get(key);
+  if (!state?.pending) return;
+  clearTimeout(state.pending.timer);
+  for (const a of state.pending.animations) a.cancel();
+  state.pending = null;
+}
+function resetSectionFolds() {
+  for (const key of sectionFolds.keys()) cancelSectionFold(key);
+  sectionFolds.clear();
+}
+function watchSection(key, done, total, blocked, delay) {
+  const state = sectionFolds.get(key) ?? {};
+  sectionFolds.set(key, state);
+  // При последнем повторе и в режиме «Прятать» клиент уже обновил привычку, а сервер ещё
+  // не прислал счёт группы. Дождаться его, чтобы раздел не опередил галочку группы.
+  if (key === "habits" && blocked && total > 0 && done === total) return;
+  const complete = total > 0 && done === total && !blocked;
+  const finished = complete && state.total === total && state.done < done;
+  state.done = done;
+  state.total = total;
+  if (!complete || folded[key]) {
+    cancelSectionFold(key);
+    state.closed = state.peek = false;
+    return;
+  }
+  if (!finished) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    state.closed = true;
+    return;
+  }
+  const pending = { start: performance.now(), delay, animations: [], timer: 0 };
+  state.pending = pending;
+  pending.timer = setTimeout(() => {
+    if (state.pending !== pending) return;
+    state.pending = null;
+    state.closed = true;
+    render();
+  }, delay + SECTION_FOLD_MS);
+}
+function paintSectionFolds() {
+  for (const [key, state] of sectionFolds) {
+    const head = $("#body").querySelector(`h4[data-fold="${key}"]`);
+    const pending = state.pending;
+    if (!head || !pending) continue;
+    pending.animations = [];
+    for (let el = head.nextElementSibling; el && !el.matches("h4"); el = el.nextElementSibling) {
+      const animation = el.animate([
+        { height: `${el.offsetHeight}px`, overflow: "hidden" },
+        { height: "0px", overflow: "hidden", opacity: 0, marginTop: "0px", marginBottom: "0px" },
+      ], { duration: SECTION_FOLD_MS, delay: pending.delay, fill: "forwards", easing: "cubic-bezier(.2,.8,.2,1)" });
+      animation.currentTime = performance.now() - pending.start;
+      pending.animations.push(animation);
+    }
+  }
+}
+function sectionCount(done, total) {
+  return total ? ` · <span class="section-count${done === total ? " full" : ""}">${done}/${total}</span>` : "";
+}
+function revealSection(key, peek) {
+  cancelSectionFold(key);
+  const state = sectionFolds.get(key);
+  if (state) {
+    state.closed = false;
+    state.peek = peek && state.total > 0 && state.done === state.total;
+  }
+  if (folded[key]) {
+    folded[key] = false;
+    saveFolded();
+  }
+}
 function toggleFold(key) {
-  folded[key] = !folded[key];
-  saveFolded();
+  if (sectionClosed(key)) revealSection(key, true);
+  else {
+    cancelSectionFold(key);
+    folded[key] = true;
+    saveFolded();
+  }
   render();
 }
+// Не убирать из-под руки список до ответа сервера на снятие отметки.
+function interruptSectionFold(e) {
+  if (e.target.closest(".habit-list button, .habit-list [aria-expanded]")) cancelSectionFold("habits");
+  if (e.target.closest("[data-reopen], [data-undo]")) cancelSectionFold("tasks");
+}
+$("#body").addEventListener("click", interruptSectionFold, true);
+$("#body").addEventListener("contextmenu", interruptSectionFold, true);
+$("#body").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") interruptSectionFold(e);
+}, true);
 
 // Последняя отметка дня (решение 108). Опрос пересобирает список, поэтому у каждой группы свой срок,
 // а новый DOM продолжает эффект с уже прошедшей доли. Счёт берём из ответа сервера, не из нажатия.
@@ -328,7 +418,10 @@ function render() {
   const sec = cfg.sections;
   drawClock(now);
   netDraw();
-  if (!data || /^вход устарел/.test(loadFail)) hgReset();
+  if (!data || /^вход устарел/.test(loadFail)) {
+    hgReset();
+    resetSectionFolds();
+  }
   if (/^вход устарел/.test(loadFail)) {
     // Сервер не принял ключ (main.js, 401): связь есть, нужен вход заново — логин и пароль прямо здесь.
     // Опрос перерисовывает каждые 5 с — форму, которая уже стоит, не трогать, иначе пропадёт набранное.
@@ -500,6 +593,7 @@ function render() {
   if (sec.tasks) notePlanWakes(soon, data.upcoming);
   noteArrivals(allTasks);
   const habitsGone = noteHabitArrivals(data.habits ?? []);
+  const finishedTasks = sec.tasks ? recentDone() : [];
   const openTasks = tasks.filter((t) => !doneNow.has(t.id));
   taskIdsShown = openTasks.map((t) => t.id);
   const shownTasks = openTasks.slice(0, cfg.taskCount + tasksMore);
@@ -512,14 +606,19 @@ function render() {
   const groups = sec.habits ? hgList() : [];
   if (hgShownDay !== data.day) {
     hgReset();
+    resetSectionFolds();
     hgShownDays.clear();
     hgShownDay = data.day;
   }
   if (groups.length && hgFoldTidy(folded)) saveFolded();
+  const habitsDone = daily.filter((h) => h.status === "done").length;
   hgObserve(folded.habits ? [] : groups);
+  const pendingGroup = groups.some((g) => hgDue(g) && g.total > 0 && !hgComplete(g));
+  watchSection("habits", habitsDone, daily.length, pendingGroup, hgFinishing.size ? 1320 : 880);
+  const hideHabits = cfg.doneHabits === "hide" && !sectionFolds.get("habits")?.peek;
   const habitItems = groups.length ? hgLayout(daily, groups, {
     finishing: hgFinishing,
-    later: data.habits_later ?? [], hideDone: cfg.doneHabits === "hide", fold: folded, otherDays: hgShownDays, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0,
+    later: data.habits_later ?? [], hideDone: hideHabits, fold: folded, otherDays: hgShownDays, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0,
   }).map((x) => {
     if (x.k === "g") return groupItem(x.g, x.open);
     if (x.k === "gl") return groupLaterItem(x.g, x.open, x.expandable);
@@ -530,10 +629,16 @@ function render() {
   }) : [
     ...todo.map(dayItem),
     // Отмеченные: только что отмеченная здесь — первой среди них, сразу под неотмеченными, чтобы строка сдвигалась как можно меньше.
-    ...(cfg.doneHabits === "hide" ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
+    ...(hideHabits ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
     // Не свой день — в самом низу бледно, с днём справа (решение 58). В счёте «Привычки · N/M» их нет.
     ...(sec.habits ? data.habits_later ?? [] : []).map((h) => habitLaterHtml(h)),
   ];
+  // В знаменатель попадают и задачи за «Ещё», и планы недели, стоящие строками в «Задачах» (решение 57).
+  const taskTotal = sec.tasks ? openTasks.length + finishedTasks.length + soon.length : 0;
+  const tasksDone = sec.tasks ? finishedTasks.length + openTasks.filter((t) => leavingRows.get(`t${t.id}`)?.gone).length : 0;
+  // Строка «Вернуть» ещё доступна до отправки. Отсчёт начинается после её удаления.
+  watchSection("tasks", finishedTasks.length, taskTotal, soon.length > 0, 1170);
+  const showFinished = !sectionClosed("tasks") && (showingDone() || sectionFolds.get("tasks")?.peek);
   const items = [
     // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
     ...soon.map((e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}">${tickBtn("check", `data-plan="${e.id}"`, `Состоялось: ${e.title}`, "", "Состоялось")}`
@@ -550,46 +655,60 @@ function render() {
     }),
     ...(moreTasks > 0 ? [`<li class="more-tasks"><button type="button" id="moreTasks">Ещё ${Math.min(TASKS_STEP, moreTasks)}</button></li>`] : []),
     // Сделанное: в режиме «прятать» — только пока открыт счётчик.
-    ...(hiding && !showingDone() ? [] : [
-      ...(sec.tasks ? recentDone() : []).map((t) => `<li class="did">${tickBtn("check done", `data-reopen="${t.id}"`, `Снять галочку: ${t.title}`, "<i>✓</i><b>↶</b>", "Снять галочку")}<span>${esc(t.title)}</span></li>`),
+    ...(hiding && !showFinished ? [] : [
+      ...finishedTasks.map((t) => `<li class="did">${tickBtn("check done", `data-reopen="${t.id}"`, `Снять галочку: ${t.title}`, "<i>✓</i><b>↶</b>", "Снять галочку")}<span>${esc(t.title)}</span></li>`),
     ]),
   ];
   // Улетевшие, но ещё не отправленные (идёт «Вернуть») уже считаются сделанными.
   const gone = [...leavingRows.values()].filter((x) => x.gone).length;
   const left = todo.length + (sec.tasks ? awake.filter((t) => !doneNow.has(t.id)).length : 0) + soon.length - gone;
-  const doneCount = daily.filter((h) => h.status).length + (sec.tasks ? recentDone().length : 0) + gone;
+  const doneCount = daily.filter((h) => h.status).length + finishedTasks.length + gone;
   const allDone = hiding && !left && doneCount > 0;
   // Пока открыта панель дел ⏰, список пустеет от нажатий в ней — без позы и звука (решение 80: Рина молчит до закрытия).
   if (allDone && lastLeft > 0 && !rinaHush) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }
   lastLeft = left;
   renderMini(now);
   const bump = Date.now() - bumpAt < 600 ? " bump" : "";
-  // Счёт у заголовка — только задачи: привычки стоят отдельно и в нём не участвуют.
-  const tasksLeft = sec.tasks ? listed.filter((t) => !doneNow.has(t.id)).length + soon.length - gone : 0;
-  const tasksDone = sec.tasks ? recentDone().length + gone : 0;
+  const taskCount = sectionCount(tasksDone, taskTotal);
   const counter = hiding && tasksDone
-    ? ` <button type="button" class="done-count${showingDone() ? " on" : ""}${allDone ? " all" : ""}${bump}" id="doneCount" title="${showingDone() ? "Спрятать сделанное" : "Показать сделанное"}">${tasksDone}/${tasksDone + tasksLeft}</button>`
-    : tasksLeft > 3 ? ` · ${tasksLeft}` : "";
+    ? `<button type="button" class="done-count${showFinished ? " on" : ""}${bump}" id="doneCount" aria-expanded="${!!showFinished}" title="${showFinished ? "Спрятать сделанное" : "Показать сделанное"}">${taskCount}</button>`
+    : "";
   // Уборка списка (решение 87): «Разобрать · N» справа в заголовке «Задач», когда давних задач UB_ENTRY_MIN и больше
   // (N — /api/today.stale_n; поля нет — старый сервер, кнопки нет). Щелчок — widget.js, до сворачивания «Задач».
   const staleN = data?.stale_n ?? 0;
   const ubEntry = staleN >= UB_ENTRY_MIN && ubListBig(data) && !ubOn()
     ? `<button type="button" class="ub-entry" data-ub="1" title="Разобрать давние задачи по одной" aria-label="Разобрать давние задачи: ${staleN}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5l-7.2 7.2"/><path d="M12.8 11.2l-6 2.3a2.5 2.5 0 00-1.5 1.6L4 19.8l4.7-1.3a2.5 2.5 0 001.6-1.5l2.3-6"/><path d="M7.3 16.7l2-2"/></svg>Разобрать · ${staleN}</button>`
     : "";
+  const hasHabits = habitItems.length > 0 || (daily.length > 0 && habitsDone === daily.length);
+  // В режиме «Прятать» после последней отметки остаётся заголовок. Нажатие покажет сделанное.
+  if (hasHabits && !habitItems.length && !folded.habits) {
+    cancelSectionFold("habits");
+    sectionFolds.get("habits").closed = true;
+  }
+  const habitsClosed = sectionClosed("habits");
+  const tasksClosed = sectionClosed("tasks");
+  const beforeMotion = habitMotionBefore();
   const habitWas = habitRects();
   const habitSnap = snapRows($("#body"), ".habit-list li", habitFlipKey, "habits");
-  const focusWas = focusKeyIn($("#body")); // фокус с клавиатуры — на ту же кнопку после пересборки (ревью Д-08)
+  let focusWas = focusKeyIn($("#body")); // фокус с клавиатуры — на ту же кнопку после пересборки (ревью Д-08)
+  const focusedList = document.activeElement?.closest?.("#body ul.list");
+  if (focusedList) {
+    const key = focusedList.classList.contains("habit-list") ? "habits" : "tasks";
+    if (sectionClosed(key)) focusWas = { sel: `[data-fold-btn="${key}"]`, at: 0 };
+  }
   $("#body").innerHTML =
-    (habitItems.length ? `<h4 class="fold-h${folded.habits ? " folded" : ""}" data-fold="habits">${foldBtn("habits", `Привычки${daily.length ? ` · ${daily.filter((h) => h.status).length}/${daily.length}` : ""}`)}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
-    (sec.tasks ? `<h4 class="fold-h${folded.tasks ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи")}${counter}${ubEntry}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showingDone() ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
+    (hasHabits ? `<h4 class="fold-h${habitsClosed ? " folded" : ""}" data-fold="habits">${foldBtn("habits", "Привычки", sectionCount(habitsDone, daily.length), habitsClosed)}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
+    (sec.tasks ? `<h4 class="fold-h${tasksClosed ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи", counter ? "" : taskCount, tasksClosed)}${counter}${ubEntry}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showFinished ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
-  $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !habitItems.length && !items.length && !allDone && !$("#pins").childElementCount);
+  $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !hasHabits && !items.length && !allDone && !$("#pins").childElementCount);
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
   focusKeyBack($("#body"), focusWas);
   hgPaint();
+  for (const x of $("#body").querySelectorAll(".cm-bar i")) x.style.width = `${x.dataset.w}%`; // style="" в разметке запрещает CSP
+  habitMotionAfter(beforeMotion);
+  paintSectionFolds();
   flipHabits(habitWas);
   settleRows($("#body"), ".habit-list li", habitFlipKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });
-  for (const x of $("#body").querySelectorAll(".cm-bar i")) x.style.width = `${x.dataset.w}%`; // style="" в разметке запрещает CSP
   fitHistory(); // планы сверху могли стать выше или ниже
   for (const li of $("#body").querySelectorAll("li.arrive")) {
     const key = li.dataset.arrive;

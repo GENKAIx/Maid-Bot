@@ -148,7 +148,7 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   check(f.hgLaterWhen(G({ paused: true, paused_until: "2026-12-20" }), DAY, W, M) === "пауза до 20 дек" && f.hgLaterWhen(G({ paused: true }), DAY, W, M) === "пауза", "пауза до …");
   check(f.hgLaterWhen(G({ due: false, next: "2026-12-11" }), DAY, W, M) === "Пт, 11 дек" && f.hgLaterWhen(G({ due: false, next: "2026-12-25" }), DAY, W, M) === "Пт, 25 дек" && f.hgLaterWhen(G({ due: false }), DAY, W, M) === "", "день недели / число / пусто");
   // счёт — поштучный, как был
-  check(/`Привычки\$\{daily\.length \? ` · \$\{daily\.filter\(\(h\) => h\.status\)\.length\}\/\$\{daily\.length\}` : ""\}`/.test(src.panel), "счёт «Привычки N/M» — по привычкам дня");
+  check(/const habitsDone = daily\.filter\(\(h\) => h\.status === "done"\)\.length/.test(src.panel) && src.panel.includes("sectionCount(habitsDone, daily.length)"), "счёт «Привычки N/M» — только выполнения по привычкам дня");
   check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\);/.test(src.panel), "остаток в мини-карточке считается по привычкам");
   check(/li\.dataset\.group \? `g\$\{li\.dataset\.group\}`/.test(src.fx) && /li\.dataset\.glater \? `gl\$\{li\.dataset\.glater\}`/.test(src.fx), "ключи строк g<id> / gl<id> для анимаций");
   check(/"data-group".*"data-other-days"/.test(src.panel.match(/const FOCUS_KEYS = [^\n]*/)[0]), "фокус строки группы переживает пересборку");

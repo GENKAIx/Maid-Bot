@@ -562,7 +562,11 @@ $("#body").addEventListener("contextmenu", (e) => {
   openHabitMenu(h, li, e.clientX, e.clientY);
 });
 $("#body").addEventListener("click", async (e) => {
-  if (e.target.closest("#doneCount")) return toggleShowDone();
+  if (e.target.closest("#doneCount")) {
+    const hide = !sectionClosed("tasks") && (showingDone() || sectionFolds.get("tasks")?.peek);
+    revealSection("tasks", false);
+    return toggleShowDone(hide);
+  }
   // План недели в «Задачах» (решение 57): квадратик — «✓ Состоялось» (setPlanStatus из clock.js, строка уходит сразу),
   // щелчок по строке — его день в панели планов, карточка вспыхивает.
   const soonLi = e.target.closest("li.soon-plan");

@@ -63,7 +63,7 @@ export function WidgetDemo({ demo, runKey, hold = false, onState }: { demo: stri
 
   return (
     <div className="wv-desk wd" ref={desk} role="img" aria-label="Пример на копии виджета">
-      <DemoView s={s} solo={solo} still={still} alarm={alarm} winRef={win} />
+      <DemoView s={s} solo={solo} still={still || hold} alarm={alarm} winRef={win} />
     </div>
   );
 }

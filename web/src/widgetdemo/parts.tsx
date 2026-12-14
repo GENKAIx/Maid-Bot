@@ -1,6 +1,6 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
 // строки планов, отметка привычки, прогресс курса и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
-import type { CSSProperties, ReactNode, Ref } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
 import type { DemoGroup, GroupAction } from "./group";
 import { toMin } from "../timechart";
 import type { Plan } from "./engine";
@@ -25,10 +25,39 @@ export function PlanRows({ plans, sub, now, hover }: { plans: Plan[]; sub: strin
   </div></div>;
 }
 
+const canMove = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Серию подсвечиваем только при увеличении числа, не при повторном открытии. */
+export function WidgetFlame({ streak }: { streak: number }) {
+  const fire = useRef<HTMLElement>(null);
+  const previous = useRef(streak);
+  useLayoutEffect(() => {
+    if (streak > previous.current && fire.current && canMove()) {
+      fire.current.animate([
+        { transform: "scale(1)" },
+        { transform: "scale(1.46) rotate(-8deg)", filter: "brightness(1.4) drop-shadow(0 0 3px var(--warn))", offset: .38 },
+        { transform: "scale(.96) rotate(5deg)", offset: .76 },
+        { transform: "scale(1)" },
+      ], { duration: 570, easing: "cubic-bezier(.2,.8,.2,1)" });
+      fire.current.nextElementSibling?.animate([{ transform: "translateY(50%)", opacity: 0 }, { transform: "translateY(0)", opacity: 1 }], 380);
+    }
+    previous.current = streak;
+  }, [streak]);
+  return streak >= 2 ? <span className="wv-flame"><i ref={fire}>🔥</i><span>{streak}</span></span> : null;
+}
+
 /** Дни курса считаются отдельно от повторов за сегодня. */
 export function CourseMeter({ days, total }: { days: number; total: number }) {
+  const sheen = useRef<HTMLElement>(null);
+  const previous = useRef(days);
+  useLayoutEffect(() => {
+    if (days > previous.current && canMove()) {
+      sheen.current?.animate([{ transform: "translateX(-100%)" }, { transform: "translateX(100%)" }], { duration: 760, easing: "ease-out" });
+    }
+    previous.current = days;
+  }, [days]);
   return <span className={`wv-course${days === total ? " done" : ""}`} title={`Пройдено дней курса · ${days} из ${total}`}>
-    <span><i style={{ width: `${100 * days / total}%` }} /></span>{days}/{total}
+    <span><i style={{ width: `${100 * days / total}%` }} /><em ref={sheen} /></span>{days}/{total}
   </span>;
 }
 
@@ -129,11 +158,22 @@ export function GroupRow({ g, k, cls = "", pressed, sparks, onAction, toggleRef 
   const need = g.need && g.need < g.total ? g.need : g.total;
   const closed = g.total > 0 && g.done >= need;
   const next = g.rows.find((h) => !h.done);
+  const highlight = useRef<HTMLSpanElement>(null);
+  const previous = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const strip = highlight.current;
+    const top = g.open && strip?.parentElement ? strip.parentElement.offsetTop : null;
+    if (strip && top !== null && previous.current !== null && previous.current !== top && canMove()) {
+      strip.animate([{ transform: `translateY(${previous.current - top}px)` }, { transform: "translateY(0)" }],
+        { duration: 400, easing: "cubic-bezier(.2,.8,.2,1)" });
+    }
+    previous.current = top;
+  }, [g.open, next?.t]);
   const laterLabel = g.laterOpen ? "Скрыть другие дни" : `Ещё ${g.later.length} в другие дни`;
   return (<>
     <li className={`wv-grow${g.open ? " open" : ""}${g.celebrating ? " celebrate" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)}
       title={`${g.t}: сделано ${g.done} из ${g.total}${need < g.total ? `, достаточно ${need}` : ""}`}>
-      <span className="t"><b>{g.t}</b>{(g.streak ?? 0) >= 2 && <span className="wv-flame">🔥{g.streak}</span>}</span>
+      <span className="t"><b>{g.t}</b><WidgetFlame streak={g.streak} /></span>
       <span className={closed ? "wv-gmeta done" : "wv-gmeta"}>
         {closed && HABIT_TICK}{g.done}/{g.total}
       </span>
@@ -147,6 +187,7 @@ export function GroupRow({ g, k, cls = "", pressed, sparks, onAction, toggleRef 
           const key = `gmem:${h.t}`, mark = `${key}:mark`;
           return (
             <li key={key} className={`wd-habit wv-mem${h.done ? " hdone" : ""}`} data-k={key} data-next={h === next || undefined}>
+              {h === next && <span ref={highlight} className="wv-next-strip" aria-hidden="true" />}
               <span className={`wv-mark${h.done ? " done" : ""}${pressed === mark ? " pressed" : ""}`} data-k={mark}>
                 {h.done ? HABIT_TICK : null}
                 {pressed === mark && sparks}

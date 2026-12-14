@@ -55,7 +55,7 @@ check(/function notePlanWakes\(soon, upcoming\)[^]*?maid\.planSleeping[^]*?Уж�
 check(/\.filter\(\(e\) => !planDone\.has\(e\.id\)\)/.test(render), "отмеченный здесь план не уходит из «Задач» сразу");
 check(/\.\.\.soon\.map\(\(e\) => `<li class="soon-plan/.test(render) && render.indexOf("...soon.map") < render.indexOf("...(sec.tasks ? shownTasks"), "планы недели не первыми строками «Задач»");
 check(!/data-done="\$\{e\.id\}"/.test(render) && /data-plan="\$\{e\.id\}"/.test(render), "у плана галочка задачи (уйдёт в /api/tasks)");
-check(/listed\.filter\(\(t\) => !doneNow\.has\(t\.id\)\)\.length \+ soon\.length - gone/.test(render), "счёт «Задач» без планов недели");
+check(render.includes("openTasks.length + finishedTasks.length + soon.length") && render.includes("sectionCount(tasksDone, taskTotal)"), "числовой прогресс «Задач» учитывает планы недели в этом разделе");
 check(!/laterHtml|nx-later/.test(widget) && !/nx-later/.test(css), "строка «Дальше: …» осталась");
 // Щелчки: квадратик — «Состоялось» в /api/events, ПКМ — меню плана, строка — день в панели.
 check(/closest\("li\.soon-plan"\)[^]*?await setPlanStatus\(e2\.id, "done", e2\);[^]*?togglePlansOn\(e2\.date_iso, `\[data-id="\$\{e2\.id\}"\]`\)/.test(widget), "щелчок по плану недели не отмечает план или не открывает его день");

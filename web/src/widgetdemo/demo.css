@@ -14,9 +14,6 @@
 .wd .wv-row.arrive { animation: wdArrive .55s cubic-bezier(.2, .9, .3, 1.25) both; }
 .wd .wv-hero em.now { color: #ffb87a; }
 .wd .wv-hero em.far { color: var(--muted); font-weight: 500; }
-/* Заголовок раздела сворачивается — стрелка «▾», как .w h4.fold-h. */
-.wd h4.wd-fold { gap: 0; white-space: pre; }
-.wd h4.wd-fold::after { content: "▾"; display: inline-block; margin-left: 5px; font-size: 10px; opacity: .55; }
 .wd .wd-bump { display: inline-block; animation: wdCount .35s ease; }
 @keyframes wdCount { 40% { transform: scale(1.18); color: var(--accent-2); } }
 .wd .wv-list li { border-radius: 6px; }

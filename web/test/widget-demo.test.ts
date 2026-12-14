@@ -8,6 +8,7 @@ import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
 import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
 import { GroupRow, MiniWidget } from "../src/widgetdemo/parts.tsx";
+import { collapseDelay } from "../src/widgetdemo/WidgetSection.tsx";
 
 // Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 38 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
@@ -53,7 +54,8 @@ test("вариант В: плюс на линии открывает други�
     assert.match(view, /Растяжка<\/span><span class="wv-mtm">21:30<\/span>/);
     assert.match(view, /Дневник<\/span><span class="wv-mtm">21:40<\/span>/);
     assert.match(view, /План на завтра<\/span><\/li>/, "у шага без времени нет прочерка");
-    assert.ok(head.includes(`<b>Вечер</b><span class="wv-flame">🔥${n === 3 ? 6 : 5}</span>`));
+    assert.ok(head.includes(`<b>Вечер</b><span class="wv-flame"><i>🔥</i><span>${n === 3 ? 6 : 5}</span>`));
+    assert.equal(view.match(/class="wv-next-strip"/g)?.length ?? 0, n < 3 ? 1 : 0, "одна скользящая подсветка до последней отметки");
     assert.ok(head.includes(`${n}/3</span>`));
     assert.equal(head.includes('class="wv-gmeta done"><svg'), n === 3);
     assert.ok(view.includes(`>${n + 1}/4</span></h4>`));
@@ -74,6 +76,27 @@ test("вариант В: плюс на линии открывает други�
     assert.doesNotMatch(later.join(""), /wv-mark|data-next|:mark/);
   }
   assert.deepEqual([...seen], ["1/false", "1/true", "2/true", "3/true"]);
+});
+
+test("разделы показывают сделано из всех, включая небольшие списки. При уменьшении движения сразу виден итог", () => {
+  const s = baseState();
+  assert.match(html(s), /Привычки · <span>1\/2<\/span>/);
+  assert.match(html(s), /Задачи · <span>0\/3<\/span>/);
+  s.tasks[0].done = true;
+  assert.match(html(s), /Задачи · <span>1\/3<\/span>/);
+  s.tasks.forEach(t => t.done = true);
+  assert.match(html(s), /data-full="true" data-folded="true">Задачи · <span>3\/3<\/span>/);
+  assert.match(html(finalState("habits7")), /data-full="true" data-folded="true">Привычки · <span[^>]*>4\/4<\/span>/);
+});
+
+test("раздел сворачивается по последней отметке с учётом анимации группы, а не при опросе, удалении или отмене", () => {
+  const before = { done: 2, total: 3 }, full = { done: 3, total: 3 };
+  assert.equal(collapseDelay("habits", before, full, false), 880);
+  assert.equal(collapseDelay("habits", before, full, true), 1320);
+  assert.equal(collapseDelay("tasks", before, full, false), 1170);
+  assert.equal(collapseDelay("habits", full, full, false), null);
+  assert.equal(collapseDelay("tasks", before, { done: 2, total: 2 }, false), null);
+  assert.equal(collapseDelay("habits", full, before, false), null);
 });
 
 test("галочка у счётчика только после последнего шага дня, через 800 мс начинается сворачивание", () => {
@@ -539,7 +562,7 @@ test("меньше движения и «держать итог»: копия �
   assert.match(src, /setS\(sc\.start\);\s*tell\.current\?\.\("playing"\);\s*return play\(sc, \(step\) => setS\(\(prev\) => applyStep\(prev, step\)\), \(\) => tell\.current\?\.\("done"\)\);/);
   assert.match(src, /\}, \[demo, runKey, still, hold\]\);/);
   assert.ok(src.indexOf("if (still || hold)") < src.indexOf('tell.current?.("playing")'), "ветка итога стоит раньше запуска");
-  assert.match(src, /<DemoView s=\{s\} solo=\{solo\} still=\{still\} alarm=\{alarm\} winRef=\{win\} \/>/);
+  assert.match(src, /<DemoView s=\{s\} solo=\{solo\} still=\{still \|\| hold\} alarm=\{alarm\} winRef=\{win\} \/>/);
   // Печать: при движении облачко с type рисуется классом typing, буквы ещё не видны; без движения — текст сразу.
   const sc = script("tasks0");
   let s = sc.start;
@@ -657,6 +680,6 @@ test("отметок «Уже пробовали» в копии нет; сти�
   for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.wd(?:[ .]|$)/, `правило без .wd: ${one.trim()}`);
   // Экран «Виджет» берёт общие части из widgetdemo, а не держит свою копию.
   const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
-  assert.match(widget, /import \{ CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows \} from "\.\.\/widgetdemo\/parts";/);
+  assert.match(widget, /import \{ CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame \} from "\.\.\/widgetdemo\/parts";/);
   assert.ok(!widget.includes("const HABIT_TICK ="));
 });

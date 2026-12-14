@@ -6,7 +6,7 @@ import { changeGroup, type DemoGroup, exampleGroup, GROUP_HOLD_MS } from "./grou
 import { DEMOS, type Card, type Demo, type Fx, type HabitMore, type LpKind } from "./demos";
 
 export interface Plan { time: string; title: string; color: string; fresh?: boolean }
-export interface Habit extends HabitMore { t: string; done?: boolean; fresh?: boolean; n?: number }
+export interface Habit extends HabitMore { t: string; done?: boolean; fresh?: boolean; n?: number; streak?: number }
 export interface Task { t: string; due?: string; done?: boolean; fresh?: boolean; sunk?: boolean; flash?: boolean }
 
 /** Содержимое облачка под текстом: утреннее письмо, «пока вас не было», итог повтора. */
@@ -82,7 +82,7 @@ export function baseState(): DemoState {
   return {
     seq: 1, clock: "10:40", sub: "через 50 мин", now: false,
     plans: EX_PLANS.slice(0, 4).map((p) => ({ ...p })),
-    habits: [{ t: "Чтение" }, { t: "Английский", done: true }],
+    habits: [{ t: "Чтение", streak: 8 }, { t: "Английский", done: true }],
     group: null,
     tasks: [{ t: "Оплатить свет", due: "завтра" }, { t: "Записаться к стоматологу" }, { t: "Помыть окна", due: "пт" }],
     pose: "idle", folded: false, input: "", rec: false, bubble: null, inbox: 0, lp: null, menu: null,

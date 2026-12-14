@@ -86,3 +86,89 @@ function flipHabits(was) {
     if (Math.abs(dy) > 1) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(.2, .8, .2, 1)" });
   }
 }
+
+// Снимок привязан к показанному списку: перед ответом сервера уже могли подкрасить кнопку
+// или поменять счётчик шага на месте. Свёрнутый список и новый день начинают с чистого листа.
+const habitMotionFrames = new WeakMap();
+function habitMotionBefore() {
+  const list = $("#body").querySelector(".habit-list:not(.row-ghost)");
+  const was = habitMotionFrames.get(list);
+  return was?.day === data.day && list?.offsetHeight && panelShown(list)
+    && !matchMedia("(prefers-reduced-motion: reduce)").matches ? was : null;
+}
+
+// При очередной сборке списка продолжаем только тот же переход, пока его время не истекло.
+function habitMotionCue(old, from, to, start, now, duration) {
+  if (start) return { from, to, at: now };
+  return old && old.to === to && now - old.at < duration ? old : null;
+}
+function habitMotionAfter(was) {
+  const list = $("#body").querySelector(".habit-list");
+  if (!list) return;
+  const frame = { day: data.day, rows: new Map(), focus: new Map() };
+  habitMotionFrames.set(list, frame);
+  if (!list.offsetHeight) was = null;
+  const now = performance.now();
+  const habits = new Map((data.habits ?? []).map(h => [h.id, h]));
+  const groups = new Map((data.habit_groups ?? []).map(g => [g.id, g]));
+  for (const li of list.querySelectorAll("li.grow, li.habit:not(.later)")) {
+    const key = habitFlipKey(li);
+    if (!key) continue;
+    const group = li.dataset.group;
+    const h = group ? groups.get(Number(group)) : habits.get(Number(key));
+    if (!h) continue;
+    const done = group ? h.closed : h.status === "done";
+    const next = li.nextElementSibling;
+    const link = done && li.matches(".mem:not(.leaving)") && next?.matches("li.mem.habit:not(.later)") ? habitFlipKey(next) : null;
+    if (link) li.classList.add("hm-linked");
+    const bar = li.querySelector(".cm-bar i");
+    const meter = bar ? stats(h) : null;
+    const active = li.matches(".mem.next-up:not(.leaving)");
+    if (active) frame.focus.set(h.group_id, key);
+    const row = { done, streak: h.streak, link, meter, width: bar?.dataset.w, group: h.group_id };
+    frame.rows.set(key, row);
+    const old = was?.rows.get(key);
+    if (!old || old.group !== row.group) continue;
+
+    if (link) {
+      row.draw = habitMotionCue(old.draw, null, link, !old.done, now, 430);
+      if (row.draw) {
+        li.classList.add("hm-draw");
+        li.style.setProperty("--hm-out", `${row.draw.at - now}ms`);
+        next.style.setProperty("--hm-in", `${row.draw.at - now + 180}ms`);
+      }
+    }
+    if (active) {
+      const from = was.focus.get(row.group);
+      row.slide = habitMotionCue(old.slide, from, key, from && from !== key, now, 400);
+      // Начало берём в новой раскладке. Перемещение всей группы уже учитывает flipHabits.
+      const origin = row.slide && list.querySelector(`[data-habit="${row.slide.from}"]`)?.closest("li.mem");
+      if (origin && habits.get(Number(row.slide.from))?.group_id === row.group) {
+        const band = document.createElement("span");
+        band.className = "hm-band";
+        band.setAttribute("aria-hidden", "true");
+        band.style.setProperty("--hm-y", `${origin.offsetTop - li.offsetTop}px`);
+        band.style.setProperty("--hm-height", `${origin.offsetHeight}px`);
+        band.style.setProperty("--hm-delay", `${row.slide.at - now}ms`);
+        li.appendChild(band);
+      }
+    }
+    // У рубежей 7, 30 и 100 уже есть свой эффект в habitparty.js.
+    const fire = li.querySelector(".flame:not(.flare) em");
+    if (fire && done) {
+      row.flash = habitMotionCue(old.flash, old.streak, row.streak, row.streak > old.streak, now, 570);
+      if (row.flash) {
+        fire.classList.add("hm-flash");
+        fire.style.setProperty("--hm-delay", `${row.flash.at - now}ms`);
+      }
+    }
+    if (meter && old.meter?.total === meter.total) {
+      row.fill = habitMotionCue(old.fill, old.width, meter.done, meter.done > old.meter.done, now, 760);
+      if (row.fill) {
+        bar.parentElement.classList.add("hm-fill");
+        bar.parentElement.style.setProperty("--hm-from", `${row.fill.from}%`);
+        bar.parentElement.style.setProperty("--hm-delay", `${row.fill.at - now}ms`);
+      }
+    }
+  }
+}

@@ -6,7 +6,8 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayou
 import { CARD_KIND, type Card, type LpKind } from "./demos";
 import { planCount, type AlRow, type Bubble, type DemoState, type Habit, type Lp, type Menu, type Plan } from "./engine";
 import { MAID_W, typeTimes, WIDGET_ACCENT } from "./look";
-import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows } from "./parts";
+import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows, WidgetFlame } from "./parts";
+import { WidgetSection } from "./WidgetSection";
 
 /** Размеры сцены: широкая — с левой панелью рядом (как окно виджета 620 px), узкая — одна панель, левая выезжает поверх неё. */
 export const STAGE = { wide: { w: 620, h: 730 }, solo: { w: 400, h: 760 } };
@@ -283,7 +284,7 @@ function HabitRow({ h, s }: { h: Habit; s: DemoState }) {
         {h.done ? HABIT_TICK : h.need ? <HabitRing n={h.n ?? 0} need={h.need} /> : null}
         {s.burst?.k === `${k}:mark` && <Sparks key={s.burst.n} />}
       </span>
-      <span className="t" data-k={`${k}:t`}>{h.t}{h.need ? <span className="wv-n">{h.n ?? 0}/{h.need}</span> : null}</span>
+      <span className="t" data-k={`${k}:t`}>{h.t}{h.need ? <span className="wv-n">{h.n ?? 0}/{h.need}</span> : null}{h.streak && <WidgetFlame streak={h.streak + Number(!!h.done)} />}</span>
       {h.course && <CourseMeter days={Number(!!h.done)} total={h.course} />}
       {h.time && <span className="wv-mtm">{h.time}</span>}
     </li>
@@ -406,13 +407,16 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
           </div>
           <div className="wv-zoom">
             <PlanRows plans={s.plans} sub={s.sub} now={s.now} hover={s.hover} />
-            <h4 className="wd-fold">Привычки · <span key={s.bump?.which === "habits" ? s.bump.n : 0} className={s.bump?.which === "habits" ? "wd-bump" : undefined}>{hDone}/{hAll}</span></h4>
+            <WidgetSection kind="habits" done={hDone} total={hAll} still={still} afterGroup={s.group?.celebrating}
+              bump={s.bump?.which === "habits" ? s.bump.n : undefined}>
             <ul className="wv-list">
               {s.habits.map((h) => <HabitRow key={h.t} h={h} s={s} />)}
               {s.group && <GroupRow g={{ ...s.group, done: gDone, total: gRows.length }} k="group:row" cls={s.hover === "group:row" ? "hov" : ""}
                 pressed={s.pressed} sparks={s.burst && <Sparks key={s.burst.n} />} />}
             </ul>
-            <h4 className="wd-fold">Задачи{open.length > 3 ? <> · <span key={s.bump?.which === "tasks" ? s.bump.n : 0} className={s.bump?.which === "tasks" ? "wd-bump" : undefined}>{open.length}</span></> : null}</h4>
+            </WidgetSection>
+            <WidgetSection kind="tasks" done={s.tasks.length - open.length} total={s.tasks.length} still={still}
+              bump={s.bump?.which === "tasks" ? s.bump.n : undefined}>
             <ul className="wv-list">{s.tasks.map((t) => {
               const k = `task:${t.t}`;
               return (
@@ -423,6 +427,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
                 </li>
               );
             })}</ul>
+            </WidgetSection>
           </div>
           <div className="wv-spacer" />
           <div className="wv-chat">

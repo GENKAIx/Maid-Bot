@@ -151,9 +151,9 @@ $("#body").addEventListener("mouseleave", () => {
   showDoneUntil = 0;
   render();
 });
-function toggleShowDone() {
+function toggleShowDone(hide) {
   clearTimeout(showDoneTimer);
-  showDoneUntil = showingDone() ? 0 : Date.now() + DONE_PEEK;
+  showDoneUntil = hide ? 0 : Date.now() + DONE_PEEK;
   peekAt = showDoneUntil ? Date.now() : 0;
   if (showDoneUntil) showDoneTimer = setTimeout(render, DONE_PEEK + 30);
   render();

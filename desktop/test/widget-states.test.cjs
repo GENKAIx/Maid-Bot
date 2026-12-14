@@ -118,8 +118,8 @@ vm.runInContext(`${line("const RELOGIN_DEV")}\n${bind}\nthis.bind = bindRelogin;
   check(/^<button type="button" class="fold-t" data-fold-btn="tasks" aria-expanded="false">Задачи<\/button>$/.test(tctx.foldBtn("tasks", "Задачи")), `заголовок: ${tctx.foldBtn("tasks", "Задачи")}`);
   check(/aria-expanded="true"/.test(tctx.foldBtn("habits", "Привычки")), "развёрнутый заголовок без aria-expanded=true");
   check(/Сделано: \$\{h\.title\}/.test(render) && /Сделано: \$\{t\.title\}/.test(render) && /Состоялось: \$\{e\.title\}/.test(render), "подписи «Сделано: …» у кружка и квадратика");
-  check(/data-fold="habits">\$\{foldBtn\("habits"/.test(render) && /data-fold="tasks">\$\{foldBtn\("tasks", "Задачи"\)\}\$\{counter\}/.test(render), "заголовки «Привычки» / «Задачи» — не кнопки");
-  check(/const focusWas = focusKeyIn\(\$\("#body"\)\);/.test(render) && /focusKeyBack\(\$\("#body"\), focusWas\);/.test(render), "после пересборки списка фокус с клавиатуры теряется");
+  check(/data-fold="habits">\$\{foldBtn\("habits"/.test(render) && /data-fold="tasks">\$\{foldBtn\("tasks", "Задачи", counter \? "" : taskCount, tasksClosed\)\}\$\{counter\}/.test(render), "заголовки «Привычки» / «Задачи» — кнопки, счётчик скрытых задач отдельно");
+  check(/let focusWas = focusKeyIn\(\$\("#body"\)\);/.test(render) && /focusKeyBack\(\$\("#body"\), focusWas\);/.test(render), "после пересборки списка фокус с клавиатуры теряется");
   check(/\.w button\.check, \.w button\.mark \{ padding: 0; background: transparent; \}/.test(css) && /\.w h4 \.fold-t \{/.test(css), "у кнопок списка вид кнопки по умолчанию");
 
   // --- Д-09 и Д-05: белое на акценте — только на тёмном варианте; контраст для всех пяти акцентов ---

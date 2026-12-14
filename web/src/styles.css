@@ -1980,9 +1980,19 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-hero > span > span { font-weight: 650; font-size: 15px; line-height: 22px; white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; }
 .wv-hero em { font-style: normal; font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--accent); }
 .wv-w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.wv-count { font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: 99px; background: rgba(255, 255, 255, .08); color: #f1eef8; }
-.wv-count.bump { animation: wvBump .5s cubic-bezier(.3, 1.6, .5, 1); }
-@keyframes wvBump { 40% { transform: scale(1.3); background: color-mix(in srgb, var(--accent-2) 45%, transparent); } }
+.wv-w h4.wv-section-head { gap: 0; white-space: pre; font-variant-numeric: tabular-nums; }
+.wv-section-head button { display: flex; align-items: center; width: 100%; font: inherit; color: inherit; white-space: inherit; padding: 0; background: none; border: 0; cursor: pointer; }
+.wv-section-head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wv-section-head button:hover { color: var(--text); }
+.wv-section-head[data-full] span { color: var(--accent-2); }
+.wv-section-head:not(:has(button))::after, .wv-section-head button::after { content: "▾"; margin-left: 5px; font-size: 10px; opacity: .65; transition: transform .3s; }
+.wv-section-head[data-folded="true"]::after, .wv-section-head button[aria-expanded="false"]::after { transform: rotate(-90deg); }
+.wv-section-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .3s cubic-bezier(.2,.8,.2,1), opacity .2s, margin-top .3s; }
+.wv-section-body > div { min-height: 0; overflow: clip; overflow-clip-margin: 3px; }
+.wv-section-body[aria-hidden="true"] { grid-template-rows: 0fr; margin-top: -8px; opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wv-section-body, .wv-section-head:not(:has(button))::after, .wv-section-head button::after { transition: none; }
+}
 .wv-list { list-style: none; margin: 0; padding: 0 6px 0 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .wv-list li { position: relative; display: flex; gap: 10px; align-items: center; min-height: 18px; padding: 1px 0; }
 .wv-list .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -2014,8 +2024,10 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
   .wv-list li:has(.wv-course) { grid-template-columns: 16px minmax(0, 1fr) 40px; grid-template-areas: "mark name time" "mark meter time"; padding-block: 2px; }
 }
 .wv-course.done { color: var(--accent-2); }
-.wv-course > span { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.wv-course > span { position: relative; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
 .wv-course i { display: block; height: 100%; background: var(--accent-2); }
+.wv-course em { position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(110deg, transparent 30%, #daffeda1, transparent 70%); }
+@media (prefers-reduced-motion: no-preference) { .wv-course i { transition: width .58s cubic-bezier(.2,.8,.2,1); } }
 /* Группа отделена линией от соседнего блока. Часов в её заголовке нет. */
 .wv-list li:is(.wv-grow, .wv-mem) { --group-color: var(--gc, var(--muted)); align-items: center; }
 .wv-list li.wv-grow { --group-ink: color-mix(in srgb, var(--group-color) 66%, currentColor);
@@ -2026,7 +2038,9 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-list li + li.wv-grow::after { content: ""; position: absolute; inset: -9px 0 auto; border-top: 1px solid color-mix(in srgb, var(--muted) 24%, transparent); }
 .wv-grow .t { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .wv-grow .t b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
-.wv-grow .wv-flame { flex: none; font-size: .9em; color: var(--muted); }
+.wv-flame { display: inline-flex; flex: none; font-size: .9em; color: var(--muted); }
+.wv-flame i { font-style: normal; transform-origin: 50% 80%; }
+.wv-list li:not(.wv-grow) > .t > .wv-flame { margin-left: 4px; }
 .wv-gmeta { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .92em; font-weight: 700; color: var(--group-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wv-gmeta.done { color: var(--accent-2); }
 .wv-gmeta svg { width: 16px; height: 16px; }
@@ -2039,7 +2053,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-list .wv-group-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wv-list li.wv-group-body { display: grid; align-items: stretch; grid-template-rows: 1fr; min-height: 0; padding: 0; gap: 0;
   transition: grid-template-rows .3s cubic-bezier(.2,.8,.2,1), margin-top .3s cubic-bezier(.2,.8,.2,1), opacity .2s, visibility 0s; }
-.wv-group-body > .wv-list { min-height: 0; padding: 0; overflow: hidden; }
+.wv-group-body > .wv-list { position: relative; isolation: isolate; min-height: 0; padding: 0; overflow: hidden; }
 .wv-list li.wv-group-body[aria-hidden="true"] { grid-template-rows: 0fr; margin-top: -3px; opacity: 0; visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, 0s, .3s; }
 .wv-grow.celebrate { animation: wvGroupGlow .8s ease-out; }
 .wv-grow.celebrate .wv-gmeta { position: relative; }
@@ -2058,13 +2072,24 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 }
 /* Две половины линии сходятся у края отметки. У будущих привычек линия пунктирная и доходит до точки. */
 .wv-list li.wv-mem { --node: 8px; --link: solid; min-height: 22px; padding: 0; }
-.wv-list li.wv-mem[data-next] { background: color-mix(in srgb, var(--group-color) 12%, transparent); }
+.wv-next-strip { position: absolute; inset: 0; pointer-events: none; z-index: -1; border-radius: 6px; background: color-mix(in srgb, var(--group-color) 12%, transparent); }
 .wv-mem[data-next] .wv-mtm { color: var(--accent); }
 .wv-mem + .wv-mem::before, .wv-mem:has(+ .wv-mem)::after {
   content: ""; position: absolute; left: 7.5px; pointer-events: none; border-left: 1px var(--link) color-mix(in srgb, var(--group-color) 65%, transparent); }
 .wv-mem + .wv-mem::before { top: -3px; bottom: calc(50% + var(--node)); }
 .wv-mem:has(+ .wv-mem)::after { top: calc(50% + var(--node)); bottom: 0; }
 .wv-mem:has(+ .wv-later)::after { border-left-style: dashed; }
+/* Подсвечиваем две половины одного отрезка подряд. Кнопка других дней и будущие занятия в линию прогресса не входят. */
+.wv-mem:has(+ .wd-habit)::after, .wv-mem + .wd-habit::before {
+  border: none; left: 7px; width: 2px;
+  background: linear-gradient(var(--accent-2) 0 0) top center / 2px 0% no-repeat,
+    linear-gradient(color-mix(in srgb, var(--group-color) 65%, transparent) 0 0) top center / 1px 100% no-repeat;
+}
+.wv-mem.hdone:has(+ .wd-habit)::after, .wv-mem.hdone + .wd-habit::before { background-size: 2px 100%, 1px 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .wv-mem.hdone:has(+ .wd-habit)::after { transition: background-size .17s ease-in; }
+  .wv-mem.hdone + .wd-habit::before { transition: background-size .26s ease-out .17s; }
+}
 .wv-list li.wv-other { min-height: 26px; font-size: .92em; color: var(--muted); }
 .wv-switch { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px currentColor; }
 .wv-switch svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }

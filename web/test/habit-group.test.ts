@@ -613,7 +613,7 @@ test("обе копии виджета показывают строку гру�
   const parts = read("widgetdemo/parts.tsx"), widget = read("screens/Widget.tsx"), demo = read("widgetdemo/DemoView.tsx");
   assert.match(parts, /export function GroupRow\(/);
   assert.match(widget, /<GroupRow g=\{group\} toggleRef=\{groupToggle\}/);
-  assert.match(widget, /<h4>Привычки · \{hDone\.length \+ group\.done\}\/\{habits\.length \+ group\.total\}<\/h4>/, "привычки группы — в счёте поштучно");
+  assert.match(widget, /done=\{hDone\.length \+ group\.done\} total=\{habits\.length \+ group\.total\} afterGroup=\{group\.celebrating\}/, "привычки группы — в счёте поштучно");
   assert.match(demo, /\{s\.group && <GroupRow /);
   assert.match(parts, /wd-habit wv-mem/, "привычки группы на линии дня");
   assert.match(widget, /clearTimeout\(timer\)/, "смена сцены или отмена снимают таймер");
