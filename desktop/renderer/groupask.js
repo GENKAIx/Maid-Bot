@@ -158,6 +158,13 @@ hgBubbleSync = () => {
 };
 
 // --- Строка группы в списке «Привычки»: щелчок и Enter / пробел — свернуть или раскрыть; правый щелчок — меню ---
+function hgInterruptMark(e) {
+  if (!hgFinishing.size) return;
+  const mark = e.target.closest(".mem [data-habit]");
+  if (mark) hgKeepOpen(hgOfHabit(Number(mark.dataset.habit))?.id);
+}
+$("#body").addEventListener("click", hgInterruptMark, true);
+$("#body").addEventListener("contextmenu", hgInterruptMark, true);
 $("#body").addEventListener("click", (e) => {
   const more = e.target.closest("button[data-other-days]");
   if (more) return toggleGroupDays(Number(more.dataset.otherDays));
@@ -169,15 +176,15 @@ $("#body").addEventListener("keydown", (e) => {
   const li = e.target.closest?.("li.grow[aria-expanded], li.glater[aria-expanded]");
   if (!li || e.target !== li) return;
   e.preventDefault();
-  toggleGroupFold(Number(li.dataset.group ?? li.dataset.glater));
+  if (!e.repeat) toggleGroupFold(Number(li.dataset.group ?? li.dataset.glater));
 });
 /** Меню строки группы: «Свернуть» / «Развернуть» у раскрываемых групп, «Изменить…» — лист группы на сайте. */
 function openGroupMenu(g, x, y, { fold = true } = {}) {
   closePlanMenu();
   const menu = document.createElement("div");
   menu.className = "pl-menu";
-  const open = hgIsOpen(g, folded);
-  menu.innerHTML = (fold && g.show !== "open" ? `<button type="button" data-act="fold">${open ? "Свернуть" : "Развернуть"}</button>` : "")
+  const open = hgIsOpen(g, folded) || hgFinishing.has(g.id);
+  menu.innerHTML = (fold ? `<button type="button" data-act="fold">${open ? "Свернуть" : "Развернуть"}</button>` : "")
     + `<button type="button" data-act="edit">Изменить…</button>`;
   showPlanMenu(menu, x, y);
   menu.addEventListener("click", (ev) => {

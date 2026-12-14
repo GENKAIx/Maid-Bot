@@ -2,6 +2,7 @@
 // в состоянии»; WidgetDemo.tsx играет их таймерами, а при prefers-reduced-motion сразу берёт итог (finalState).
 // Курсор, меню и нажатия здесь — имена целей (data-k в разметке), место на экране считает отрисовка (DemoView.tsx).
 import { EX_PLANS, typeTimes } from "./look";
+import { changeGroup, type DemoGroup, exampleGroup, GROUP_HOLD_MS } from "./group";
 import { DEMOS, type Card, type Demo, type Fx, type HabitMore, type LpKind } from "./demos";
 
 export interface Plan { time: string; title: string; color: string; fresh?: boolean }
@@ -44,13 +45,6 @@ export interface AlRow { t: string; when: string; res?: "сделано" }
 export interface Lp { kind: LpKind; n: number; spot?: boolean; done?: boolean;
   /** Панель дел (kind "alarm"): ряды вкладки «Вчера» и номер раскрытого ряда. */
   al?: { rows: AlRow[]; focus: number | null } }
-
-/** В счётчики дня и группы входят только rows. У остальных привычек вместо отметки видна ближайшая дата. */
-export interface DemoGroup {
-  t: string; color: number; at: string; open: boolean; laterOpen: boolean; streak: number;
-  rows: { t: string; at?: string; done?: boolean }[];
-  later: { t: string; at?: string; when: string }[];
-}
 
 export interface DemoState {
   /** Счётчик для ключей облачка, меню, курсора, искр. */
@@ -146,11 +140,7 @@ export function script(key: string | null): Script {
     start.plans = start.plans.slice(0, 1);
     start.habits = start.habits.filter((h) => h.done);
     start.tasks = start.tasks.slice(0, 1);
-    start.group = {
-      t: "Вечер", color: 3, at: "21:30", open: false, laterOpen: false, streak: 5,
-      rows: [{ t: "Растяжка", at: "21:30", done: true }, { t: "Дневник", at: "21:40" }, { t: "План на завтра" }],
-      later: [{ t: "Маска для лица", at: "21:45", when: "Завтра" }, { t: "Пилинг", when: "Ср, 9 дек" }],
-    };
+    start.group = exampleGroup();
   }
 
   let tm = 0;
@@ -310,10 +300,8 @@ export function script(key: string | null): Script {
   } else if (sc === "hgroup") {
     // Последняя отметка дня продлевает серию группы. У счётчика появляется галочка, Рина подводит итог.
     const gtick = (d: DemoState, name: string) => {
-      const row = d.group?.rows.find((x) => x.t === name);
-      if (!row) return;
-      row.done = true;
-      if (d.group?.rows.every((h) => h.done)) d.group.streak++;
+      if (!d.group) return;
+      d.group = changeGroup(d.group, { mark: name });
       const k = `gmem:${name}:mark`;
       d.pressed = k;
       d.burst = { k, n: ++d.seq };
@@ -322,15 +310,20 @@ export function script(key: string | null): Script {
     };
     const line: Omit<Bubble, "id" | "type"> = { text: "„Вечер“: 3 из 3, всё сделано.", close: true };
     go("group:row", 700, 0.3);
-    hit((d) => { if (d.group) d.group.open = true; });
+    hit((d) => { if (d.group) d.group = changeGroup(d.group, "fold"); });
     go("group:later", 950);
-    hit((d) => { if (d.group) d.group.laterOpen = true; });
+    hit((d) => { if (d.group) d.group = changeGroup(d.group, "later"); });
     hold(850);
     for (const name of ["Дневник", "План на завтра"]) {
       go(`gmem:${name}:mark`, 900);
       hit((d) => gtick(d, name));
       xpLand(XP_HABIT);
     }
+    also(GROUP_HOLD_MS, (d) => {
+      if (!d.group?.celebrating) return;
+      d.group = changeGroup(d.group, "finish");
+      d.cur = d.pressed = d.burst = null;
+    });
     at(500, (d) => { d.pose = "done"; say(d, line); });
     hold(typeMs(line));
   } else if (sc === "hside") {

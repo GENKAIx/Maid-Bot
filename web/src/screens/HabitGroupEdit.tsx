@@ -192,7 +192,7 @@ export function HabitGroupSheet({ group, members, free, today, ask, onSaved, onC
             )}
           </Row>
           <Row title="В виджете">
-            {seg("В виджете", f.show, [["row", "Строкой"], ["open", "Всегда раскрыта"]], (v) => set({ show: v }))}
+            {seg("В виджете", f.show, [["row", "Строкой"], ["open", "Раскрыта по умолчанию"]], (v) => set({ show: v }))}
           </Row>
 
           <h5 className="hgs-blk">Напоминания</h5>

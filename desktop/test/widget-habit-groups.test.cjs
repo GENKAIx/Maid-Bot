@@ -81,9 +81,14 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   check(same(keys(rows({ g1: true, g2: true }, false, show)), ["g1", "l90", "gl2", "gl3"]), "сворачивание скрывает и будущие занятия");
   check(same(keys(rows({ g1: false }, true, show)), ["g1", "m11*", "m13", "more1", "l15", "l14", "l90", "gl2", "gl3"]), "при скрытых отметках остаются даты");
   const finished = { ...mixed, over: true, closed: true, done: 3, show: "open" };
-  const hidden = f.hgLayout(daily.map(h => ({ ...h, status: "done" })), [finished], { later: [future(15)], hideDone: true });
+  const hidden = f.hgLayout(daily.map(h => ({ ...h, status: "done" })), [finished], { later: [future(15)], hideDone: true, fold: { g1: false } });
   check(same(keys(hidden), ["g1", "more1"]) && hidden[1].count === 1 && hidden[0].g.total === 3, "выполненная группа с будущим занятием остаётся, счёт прежний");
-  check(same(keys(f.hgLayout([], [{ ...off, show: "open" }], { later: [future(21)] })), ["gl2", "l21"]), "группа с настройкой «Всегда раскрыта» в выходной");
+  check(same(keys(f.hgLayout([], [{ ...off, show: "open" }], { later: [future(21)] })), ["gl2", "l21"]), "группа с настройкой «Раскрыта по умолчанию» в выходной");
+  const pending = new Map([[1, { over: false, at: "08:00", visible: new Set([13]) }]]);
+  const allDone = [...daily.map(h => ({ ...h, status: "done" })), H(90)];
+  const active = f.hgLayout(allDone, [{ ...finished, at: null }], { finishing: pending, hideDone: true });
+  check(same(keys(active), ["g1", "m13", "h90"]) && active[0].open, "до сворачивания группа на прежнем месте, остаётся последняя видимая строка");
+  check(same(keys(f.hgLayout(allDone, [finished], { hideDone: true })), ["h90"]), "после сворачивания действует «прятать»");
 }
 // --- сворачивание, память, окно ---
 {
@@ -93,14 +98,16 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   check(f.hgIsOpen(g, {}, at(8)) === true && f.hgIsOpen(g, {}, at(10)) === false, "в окне раскрыта сама, вне окна свёрнута");
   check(f.hgIsOpen({ ...g, over: true }, {}, at(8)) === false, "отвеченная группа в окне сама не раскрывается");
   check(f.hgIsOpen(g, { g1: true }, at(8)) === false && f.hgIsOpen(g, { g1: false }, at(10)) === true, "выбор человека сильнее окна");
-  check(f.hgIsOpen({ ...g, show: "open" }, { g1: true }, at(10)) === true, "«Всегда раскрыта» не сворачивается");
+  check(!f.hgIsOpen({ ...g, show: "open" }, { g1: true }, at(10)), "«Раскрыта по умолчанию» можно свернуть вручную");
   const fold = {};
   check(f.hgToggle(g, fold, at(10)) === true && fold.g1 === false && f.hgIsOpen(g, fold, at(10)), "раскрыл вне окна — запомнено g1:false");
   f.hgToggle(g, fold, at(10));
   check(!("g1" in fold) && !f.hgIsOpen(g, fold, at(10)), "свернул обратно — выбор забыт (снова сама по окну)");
   f.hgToggle(g, fold, at(8));
   check(fold.g1 === true && !f.hgIsOpen(g, fold, at(8)), "свернул в окне — запомнено g1:true");
-  check(f.hgToggle({ ...g, show: "open" }, fold, at(8)) === false, "«Всегда раскрыта» — щелчок ничего не делает");
+  check(f.hgToggle({ ...g, show: "open" }, fold, at(8)) && !("g1" in fold), "повторное раскрытие возвращает настройку по умолчанию");
+  check(!f.hgIsOpen({ ...g, show: "open", done: 4, over: true }, {}, at(8)), "на сегодня выполнено всё — группа свёрнута");
+  check(f.hgIsOpen({ ...g, show: "open", done: 3, over: true }, {}, at(8)), "пропуск или более низкий порог не запускает сворачивание открытой по умолчанию группы");
   const old = { g1: true, g9: true, habits: true };
   check(f.hgFoldTidy(old, { habit_groups: [g] }) === true && same(old, { g1: true, habits: true }), "ключ удалённой группы убирается, чужие ключи целы");
   check(f.hgFoldTidy({ g9: true }, {}) === false, "старый сервер без групп — память не трогаем");
@@ -122,8 +129,8 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   check(!/data-habit|gring|g-need|Всё сделано/.test(row), "нет общего кружка и подписи под названием");
   const done = c.p.groupItem(G({ done: 4, marked: 4, closed: true, over: true }), true);
   check(/class="grow over open gc1"/.test(done) && /<tick>4\/4/.test(done) && /aria-expanded="true"/.test(done) && !/h-tm|08:00|Всё сделано/.test(done), "в раскрытой группе галочка рядом со счётом, без времени и подзаголовка");
-  const fixed = c.p.groupItem(G({ show: "open", color: 0 }), true);
-  check(/class="grow open fixed"/.test(fixed) && !/chev|role="button"|gc\d/.test(fixed), "«Всегда раскрыта»: без шеврона и не кнопка, без цвета — без gcN");
+  const expanded = c.p.groupItem(G({ show: "open", color: 0 }), true);
+  check(/class="grow open"/.test(expanded) && /role="button".*aria-expanded="true".*chev/.test(expanded) && !/gc\d/.test(expanded), "раскрытая по умолчанию группа — кнопка с шевроном, без цвета — без gcN");
   check(c.p.memItem(H(11), G({ color: 3 }), true) === `<li class="mem gc3 next-up habit"><button data-habit="11"></button></li>`, "первая неотмеченная — обычная кнопка с подсветкой");
   const later = c.p.groupLaterItem(G({ id: 3, title: "Зал", color: 5, due: false, next: "2026-12-10", members: [1, 2, 3] }), false, true);
   check(/^<li class="glater gc5" data-glater="3"/.test(later) && /aria-expanded="false"/.test(later) && /<b>Зал<\/b>.*Завтра.*chev/.test(later) && !/g-symbol/.test(later), `выходной: ${later}`);
@@ -146,6 +153,66 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   check(/li\.dataset\.group \? `g\$\{li\.dataset\.group\}`/.test(src.fx) && /li\.dataset\.glater \? `gl\$\{li\.dataset\.glater\}`/.test(src.fx), "ключи строк g<id> / gl<id> для анимаций");
   check(/"data-group".*"data-other-days"/.test(src.panel.match(/const FOCUS_KEYS = [^\n]*/)[0]), "фокус строки группы переживает пересборку");
   check(/li\.dataset\.otherGroup \? `more\$\{li\.dataset\.otherGroup\}`/.test(src.fx), "у строки «Ещё N в другие дни» свой ключ для анимации");
+}
+// --- «Галочка»: переход к полному счёту, пересборки при опросе, отмена и повторное раскрытие ---
+{
+  const timers = new Map();
+  let time = 0, reduced = false, focus = false;
+  const css = {}, classes = new Set();
+  const node = { classList: { add: k => classes.add(k), remove: k => classes.delete(k) }, style: { setProperty: (k, v) => { css[k] = v; } } };
+  const li = { ...node, classList: { ...node.classList, contains: k => k === "mem" }, offsetHeight: 24,
+    querySelector: () => ({ dataset: { habit: "14" } }), contains: () => true };
+  const header = { ...node, offsetHeight: 30, nextElementSibling: li, focus: () => { focus = true; } };
+  const c = mk({ folded: { g1: false }, saveFolded() {}, render() {}, document: {}, $: () => ({ querySelector: () => header }),
+    performance: { now: () => time }, matchMedia: () => ({ matches: reduced }),
+    setTimeout: (fn, delay) => { timers.set(fn, delay); return fn; }, clearTimeout: fn => timers.delete(fn) });
+  vm.runInContext(src.panel.slice(src.panel.indexOf("const HG_HOLD"), src.panel.indexOf("function render()"))
+    + "\nthis.fx = { hgObserve, hgPaint, hgReset, hgKeepOpen, toggleGroupFold, hgFinishing };", c);
+  const fx = c.fx;
+  const observe = g => { c.data = { day: DAY, habit_groups: [g] }; fx.hgObserve([g]); };
+  const last = G({ done: 3, marked: 3, left: [14] }), done = G({ done: 4, marked: 4, closed: true, over: true, left: [] });
+  observe(done);
+  check(!timers.size && c.folded.g1 === false, "загрузка выполненной группы не запускает анимацию");
+  observe(last);
+  observe({ ...last, over: true, closed: true, need_today: 3 });
+  observe({ ...last, over: true, marked: 4 });
+  check(!timers.size, "порог и пропуск последней привычки не дают эффект полного выполнения");
+  observe(last);
+  observe(done);
+  const pending = fx.hgFinishing.get(1);
+  time = 350;
+  observe(done);
+  fx.hgPaint();
+  check(pending?.visible.has(14) && !pending.visible.has(11) && timers.size === 1 && timers.get(pending.timer) === 1100, "один таймер на группу, без возврата скрытых отметок");
+  check(classes.has("hg-finish") && classes.has("hg-fold") && css["--hg-fold-delay"] === "450ms" && css["--hg-fold-time"] === "300ms", "повторный опрос не продлевает 800 мс и 300 мс на сворачивание");
+  observe(last);
+  check(!timers.size && !fx.hgFinishing.size && c.folded.g1 === false, "снятие отметки отменяет сворачивание");
+  observe(done);
+  fx.hgKeepOpen(1);
+  check(!timers.size && !classes.size && c.folded.g1 === false, "щелчок по отметке останавливает эффект сразу");
+  observe(last);
+  observe(done);
+  fx.toggleGroupFold(1);
+  check(!timers.size && !c.hg.hgIsOpen(done, c.folded), "щелчок по шапке во время эффекта сворачивает и отменяет таймер");
+  fx.toggleGroupFold(1);
+  observe(done);
+  check(!timers.size && c.hg.hgIsOpen(done, c.folded), "ручное раскрытие после завершения сохраняется при опросе");
+  observe(last);
+  observe(done);
+  const timer = fx.hgFinishing.get(1).timer;
+  timers.delete(timer);
+  timer();
+  check(focus && !fx.hgFinishing.size && !("g1" in c.folded), "в конце фокус переходит на шапку, завтра действует вид по умолчанию");
+  observe(last);
+  observe(done);
+  fx.hgReset();
+  observe(done);
+  check(!timers.size, "новый день отменяет старый таймер и не повторяет эффект");
+  reduced = true;
+  c.folded.g1 = false;
+  observe(last);
+  observe(done);
+  check(!timers.size && !("g1" in c.folded), "при уменьшении движения группа сворачивается сразу");
 }
 // --- письмо группы: правило «отвечено» ---
 const letter = (day = DAY, ids = [11, 12, 13, 14], id = 7) => ({ id, kind: "habit", text: "🔁 Утро — 4 привычки.", at: Date.now(),

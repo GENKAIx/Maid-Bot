@@ -1,6 +1,7 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
 // строки планов, отметка привычки, прогресс курса и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
+import type { DemoGroup, GroupAction } from "./group";
 import { toMin } from "../timechart";
 import type { Plan } from "./engine";
 
@@ -117,23 +118,66 @@ export function HabitRing({ n, need }: { n: number; need: number }) {
 }
 
 /** Группа привычек в примере (шаг 60): цвет 0..5 (токены --hgrp-N), сделано из скольких, порог, серия, раскрыта ли. */
-export interface GroupLook { t: string; color: number; done: number; total: number; need?: number; streak?: number; open?: boolean }
+export interface GroupLook extends DemoGroup { done: number; total: number; need?: number }
 /** Цвет группы для строк примера — переменная --gc. */
 export const groupVar = (color: number) => ({ "--gc": color >= 1 && color <= 5 ? `var(--hgrp-${color})` : undefined }) as CSSProperties;
 /** Заголовок группы в обеих копиях виджета. Галочка у счётчика означает зачёт группы, порог есть в подсказке. */
-export function GroupRow({ g, k, cls = "" }: { g: GroupLook; k?: string; cls?: string }) {
+export function GroupRow({ g, k, cls = "", pressed, sparks, onAction, toggleRef }: {
+  g: GroupLook; k?: string; cls?: string; pressed?: string | null; sparks?: ReactNode;
+  onAction?: (action: GroupAction) => void; toggleRef?: Ref<HTMLButtonElement>;
+}) {
   const need = g.need && g.need < g.total ? g.need : g.total;
   const closed = g.total > 0 && g.done >= need;
-  return (
-    <li className={`wv-grow${g.open ? " open" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)}
+  const next = g.rows.find((h) => !h.done);
+  const laterLabel = g.laterOpen ? "Скрыть другие дни" : `Ещё ${g.later.length} в другие дни`;
+  return (<>
+    <li className={`wv-grow${g.open ? " open" : ""}${g.celebrating ? " celebrate" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)}
       title={`${g.t}: сделано ${g.done} из ${g.total}${need < g.total ? `, достаточно ${need}` : ""}`}>
       <span className="t"><b>{g.t}</b>{(g.streak ?? 0) >= 2 && <span className="wv-flame">🔥{g.streak}</span>}</span>
       <span className={closed ? "wv-gmeta done" : "wv-gmeta"}>
         {closed && HABIT_TICK}{g.done}/{g.total}
       </span>
       <svg className="wv-chev" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg>
+      {onAction && <button type="button" className="wv-group-action" ref={toggleRef} aria-expanded={g.open}
+        aria-label={`${g.t}, сделано ${g.done} из ${g.total}`} onClick={() => onAction("fold")} />}
     </li>
-  );
+    <li className="wv-group-body" aria-hidden={!g.open}>
+      <ul className="wv-list" style={groupVar(g.color)}>
+        {g.rows.map((h) => {
+          const key = `gmem:${h.t}`, mark = `${key}:mark`;
+          return (
+            <li key={key} className={`wd-habit wv-mem${h.done ? " hdone" : ""}`} data-k={key} data-next={h === next || undefined}>
+              <span className={`wv-mark${h.done ? " done" : ""}${pressed === mark ? " pressed" : ""}`} data-k={mark}>
+                {h.done ? HABIT_TICK : null}
+                {pressed === mark && sparks}
+              </span>
+              <span className="t" data-k={`${key}:t`}>{h.t}</span>
+              {h.at && <span className="wv-mtm">{h.at}</span>}
+              {onAction && <button type="button" className="wv-group-action" disabled={!g.open} aria-label={h.t}
+                aria-pressed={!!h.done} onClick={() => onAction({ mark: h.t })} />}
+            </li>
+          );
+        })}
+        {g.later.length > 0 && (
+          <li className="wv-mem wv-other">
+            <span className="wv-switch" data-k="group:later" aria-hidden="true">
+              {g.laterOpen ? <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg> : ICON_PLUS}
+            </span>
+            <span className="t">{laterLabel}</span>
+            {onAction && <button type="button" className="wv-group-action" disabled={!g.open} aria-label={laterLabel}
+              aria-expanded={g.laterOpen} onClick={() => onAction("later")} />}
+          </li>
+        )}
+        {g.laterOpen && g.later.map((h) => (
+          <li key={h.t} className="wv-mem wv-later">
+            <i className="wv-dot" aria-hidden="true" />
+            <span className="t">{h.t}</span>
+            <span className="wv-when">{[h.when, h.at].filter(Boolean).join(" ")}</span>
+          </li>
+        ))}
+      </ul>
+    </li>
+  </>);
 }
 
 /** Две кнопки шапки панели: «свернуть» и «полная версия» (desktop/renderer/widget.html, .gear). */

@@ -197,17 +197,110 @@ function focusKeyBack(box, was) {
   const el = (was.sel && box.querySelector(was.sel)) || all[Math.min(Math.max(was.at, 0), all.length - 1)];
   el?.focus({ preventScroll: true });
 }
+function saveFolded() {
+  try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
+}
 function toggleFold(key) {
   folded[key] = !folded[key];
-  try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
+  saveFolded();
   render();
 }
-/** Щелчок по строке группы привычек (groupask.js): свернуть или раскрыть её привычки; окно помнит (тот же «maid.folded», ключ
- *  g<id>; правило — habitgroup.js hgToggle). «Всегда раскрыта» и неизвестная группа — ничего. */
+
+// Последняя отметка дня (решение 108). Опрос пересобирает список, поэтому у каждой группы свой срок,
+// а новый DOM продолжает эффект с уже прошедшей доли. Счёт берём из ответа сервера, не из нажатия.
+const HG_HOLD = 800, HG_FOLD = 300;
+const hgFinishing = new Map();
+let hgPrevious = new Map();
+const hgHeader = (id) => $("#body").querySelector(`.habit-list .grow.open[data-group="${id}"]`);
+function* hgMembers(header) {
+  for (let li = header?.nextElementSibling; li?.classList.contains("mem"); li = li.nextElementSibling) yield li;
+}
+function hgCancel(id) {
+  const pending = hgFinishing.get(id);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  hgFinishing.delete(id);
+}
+function hgReset() {
+  for (const id of hgFinishing.keys()) hgCancel(id);
+  hgPrevious.clear();
+}
+function hgClose(id) {
+  // Не запоминаем автоматическое сворачивание на завтра. Закрытая группа дня и так свёрнута.
+  if (`g${id}` in folded) {
+    delete folded[`g${id}`];
+    saveFolded();
+  }
+  const header = hgHeader(id);
+  for (const li of hgMembers(header)) if (li.contains(document.activeElement)) header.focus({ preventScroll: true });
+}
+function hgObserve(groups) {
+  const next = new Map();
+  for (const g of groups) {
+    if (!hgDue(g)) continue;
+    next.set(g.id, { total: g.total, done: g.done, over: g.over, at: g.at });
+    const before = hgPrevious.get(g.id);
+    if (!hgJustCompleted(g, before)) continue;
+    const header = hgHeader(g.id);
+    if (!header?.offsetHeight) continue;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      hgClose(g.id);
+      continue;
+    }
+    const visible = new Set();
+    for (const li of hgMembers(header)) {
+      const mark = li.querySelector("[data-habit]");
+      if (mark) visible.add(Number(mark.dataset.habit));
+    }
+    const id = g.id, day = data.day;
+    const pending = { ...before, visible, start: performance.now(), timer: 0 };
+    pending.timer = setTimeout(() => {
+      if (hgFinishing.get(id) !== pending) return;
+      hgFinishing.delete(id);
+      if (data?.day === day && hgComplete(hgOf(id))) hgClose(id);
+      render();
+    }, HG_HOLD + HG_FOLD);
+    hgFinishing.set(id, pending);
+  }
+  for (const id of hgFinishing.keys()) {
+    const state = next.get(id);
+    if (!state || state.done !== state.total || !state.total) hgCancel(id);
+  }
+  hgPrevious = next;
+}
+function hgPaint() {
+  for (const [id, pending] of hgFinishing) {
+    const header = hgHeader(id);
+    if (!header) continue;
+    const elapsed = performance.now() - pending.start;
+    const members = [...hgMembers(header)].map(li => [li, li.offsetHeight]);
+    header.style.setProperty("--hg-delay", `-${elapsed}ms`);
+    header.classList.add("hg-finish");
+    for (const [li, height] of members) {
+      li.style.setProperty("--hg-height", `${height}px`);
+      li.style.setProperty("--hg-fold-delay", `${HG_HOLD - elapsed}ms`);
+      li.style.setProperty("--hg-fold-time", `${HG_FOLD}ms`);
+      li.classList.add("hg-fold");
+    }
+  }
+}
+// Человек продолжает работать с группой. Остановить сворачивание сразу, ещё до ответа на снятие отметки.
+function hgKeepOpen(id) {
+  if (!hgFinishing.has(id)) return;
+  hgCancel(id);
+  folded[`g${id}`] = false;
+  saveFolded();
+  const header = hgHeader(id);
+  header?.classList.remove("hg-finish");
+  for (const li of hgMembers(header)) li.classList.remove("hg-fold");
+}
 function toggleGroupFold(id) {
   const g = hgOf(id);
-  if (!g || !hgToggle(g, folded)) return false;
-  try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
+  if (!g) return false;
+  const wasOpen = hgFinishing.has(id) || hgIsOpen(g, folded);
+  hgCancel(id);
+  hgToggle(g, folded, new Date(), wasOpen);
+  saveFolded();
   render();
   return true;
 }
@@ -217,6 +310,7 @@ const hgShownDays = new Set();
 let hgShownDay = "";
 function toggleGroupDays(id) {
   if (!hgOf(id)) return;
+  hgKeepOpen(id);
   if (!hgShownDays.delete(id)) hgShownDays.add(id);
   render();
 }
@@ -234,6 +328,7 @@ function render() {
   const sec = cfg.sections;
   drawClock(now);
   netDraw();
+  if (!data || /^вход устарел/.test(loadFail)) hgReset();
   if (/^вход устарел/.test(loadFail)) {
     // Сервер не принял ключ (main.js, 401): связь есть, нужен вход заново — логин и пароль прямо здесь.
     // Опрос перерисовывает каждые 5 с — форму, которая уже стоит, не трогать, иначе пропадёт набранное.
@@ -368,12 +463,11 @@ function render() {
   const groupToggle = (open) => ` role="button" tabindex="0" aria-expanded="${open}"`;
   const groupChevron = `<svg class="chev" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>`;
   const groupItem = (g, open) => {
-    const fixed = g.show === "open";
     const tip = `Сделано ${g.done} из ${g.total}${g.need_today < g.total ? `, достаточно ${g.need_today}` : ""}`;
-    return `<li class="grow${g.over ? " over" : ""}${open ? " open" : ""}${fixed ? " fixed" : ""}${hgColorClass(g)}" data-group="${g.id}"`
-      + `${fixed ? "" : groupToggle(open)} aria-label="${esc(`Группа ${g.title}. ${tip}`)}">`
+    return `<li class="grow${g.over ? " over" : ""}${open ? " open" : ""}${hgColorClass(g)}" data-group="${g.id}"`
+      + `${groupToggle(open)} aria-label="${esc(`Группа ${g.title}. ${tip}`)}">`
       + `${groupName(g)}<span class="gmeta${g.closed ? " counted" : ""}" title="${esc(tip)}">${g.closed ? HABIT_TICK : ""}${g.done}/${g.total}</span>`
-      + `${fixed ? "" : groupChevron}</li>`;
+      + `${groupChevron}</li>`;
   };
   const memItem = (h, g, nextUp) => dayItem(h).replace(/^<li class="/, `<li class="mem${hgColorClass(g)}${nextUp ? " next-up" : ""} `);
   const otherDaysItem = (g, count, open) => {
@@ -383,8 +477,7 @@ function render() {
       + `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5"/><path d="M4.5 8h7${open ? "" : "M8 4.5v7"}"/></svg>${text}</button></li>`;
   };
   // В выходной можно раскрыть список дат. Пауза и группа без ближайших занятий остаются статичными.
-  const groupLaterItem = (g, open, expandable) => {
-    const toggle = expandable && g.show !== "open";
+  const groupLaterItem = (g, open, toggle) => {
     const when = hgLaterWhen(g, data.day, WD_SHORT, LP_MON_SHORT);
     return `<li class="glater${open ? " open" : ""}${hgColorClass(g)}" data-glater="${g.id}"${toggle ? groupToggle(open) : ""}>`
       + `${groupName(g)}${when ? `<span class="g-when">${esc(when)}</span>` : ""}${toggle ? groupChevron : ""}</li>`;
@@ -418,11 +511,14 @@ function render() {
   // Счёт «Привычки N/M» по-прежнему только по daily, включая свёрнутые группы.
   const groups = sec.habits ? hgList() : [];
   if (hgShownDay !== data.day) {
+    hgReset();
     hgShownDays.clear();
     hgShownDay = data.day;
   }
-  if (groups.length && hgFoldTidy(folded)) { try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {} }
+  if (groups.length && hgFoldTidy(folded)) saveFolded();
+  hgObserve(folded.habits ? [] : groups);
   const habitItems = groups.length ? hgLayout(daily, groups, {
+    finishing: hgFinishing,
     later: data.habits_later ?? [], hideDone: cfg.doneHabits === "hide", fold: folded, otherDays: hgShownDays, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0,
   }).map((x) => {
     if (x.k === "g") return groupItem(x.g, x.open);
@@ -490,6 +586,7 @@ function render() {
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !habitItems.length && !items.length && !allDone && !$("#pins").childElementCount);
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
   focusKeyBack($("#body"), focusWas);
+  hgPaint();
   flipHabits(habitWas);
   settleRows($("#body"), ".habit-list li", habitFlipKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });
   for (const x of $("#body").querySelectorAll(".cm-bar i")) x.style.width = `${x.dataset.w}%`; // style="" в разметке запрещает CSP

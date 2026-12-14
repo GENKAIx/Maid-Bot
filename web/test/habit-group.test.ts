@@ -521,7 +521,7 @@ test("«Возможности»: строка о группах в «Привы
   assert.equal(sc.start.group?.rows.filter((h) => h.done).length, 1);
   assert.equal(sc.start.group?.streak, 5);
   const end = finalState("habits7");
-  assert.equal(end.group?.open, true);
+  assert.equal(end.group?.open, false);
   assert.ok(end.group?.rows.every((h) => h.done));
   assert.equal(end.group?.streak, 6);
   assert.equal(end.bubble?.text, "„Вечер“: 3 из 3, всё сделано.");
@@ -573,7 +573,7 @@ test("экраны: сетка с группами, лист «Группа», �
   assert.match(grid, /groups\.some\(\(g\) => g\.id === h\.group_id\) \? \{ group_id: h\.group_id, own_days: h\.own_days, own_remind: h\.own_remind, own: h\.own \}/, "листу привычки — свои значения");
 
   const sheet = read("screens/HabitGroupEdit.tsx");
-  for (const t of [">Вид<", ">Напоминания<", ">Правила<", "Название", "Цвет", "Привычки группы", "В виджете", "Строкой", "Всегда раскрыта", "Одним письмом", "По отдельности",
+  for (const t of [">Вид<", ">Напоминания<", ">Правила<", "Название", "Цвет", "Привычки группы", "В виджете", "Строкой", "Раскрыта по умолчанию", "Одним письмом", "По отдельности",
     "Без напоминаний", "Во сколько", "Окно времени", "В окне группа раскрыта в виджете сама.", "Второй вопрос вечером", "Одно письмо с остатком в общее вечернее время.",
     "Так напишет Рина", "Вопрос о каждой привычке в её время, как сейчас.", "Рина о группе не спрашивает. Отмечать можно.", "Группа засчитана, когда", "Сделаны все",
     "Достаточно", "нужно хотя бы две привычки", "Серия группы", "Пауза", "Отпуск, болезнь.", "Рина о группе молчит, серии стоят.", "Поставить на паузу…", "Вернуть сейчас",
@@ -612,11 +612,11 @@ test("экраны: сетка с группами, лист «Группа», �
 test("обе копии виджета показывают строку группы общей частью GroupRow (решение 81)", () => {
   const parts = read("widgetdemo/parts.tsx"), widget = read("screens/Widget.tsx"), demo = read("widgetdemo/DemoView.tsx");
   assert.match(parts, /export function GroupRow\(/);
-  assert.match(widget, /<GroupRow g=\{EX_GROUP\} \/>/);
-  assert.match(widget, /<h4>Привычки · \{hDone\.length \+ EX_GROUP\.done\}\/\{habits\.length \+ EX_GROUP\.total\}<\/h4>/, "привычки группы — в счёте поштучно");
+  assert.match(widget, /<GroupRow g=\{group\} toggleRef=\{groupToggle\}/);
+  assert.match(widget, /<h4>Привычки · \{hDone\.length \+ group\.done\}\/\{habits\.length \+ group\.total\}<\/h4>/, "привычки группы — в счёте поштучно");
   assert.match(demo, /\{s\.group && <GroupRow /);
-  assert.match(demo, /className=\{cx\("wd-habit wv-mem", h\.done && "did"\)\}/, "привычки группы на линии дня");
-  assert.doesNotMatch(parts.slice(parts.indexOf("export function GroupRow"), parts.indexOf("/** Две кнопки шапки")), /<button|onClick|HabitRing/);
+  assert.match(parts, /wd-habit wv-mem/, "привычки группы на линии дня");
+  assert.match(widget, /clearTimeout\(timer\)/, "смена сцены или отмена снимают таймер");
 });
 
 test("листы рисуются: «Группа» (живая, на паузе, новая) и привычка в группе с «Как у группы»", async () => {

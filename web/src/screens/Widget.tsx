@@ -4,6 +4,7 @@ import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components
 import { todayKey } from "../format";
 import { refusedPrefs, shownChip } from "../widgetprefs";
 import { EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
+import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
 import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows } from "../widgetdemo/parts";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
@@ -327,8 +328,6 @@ const EX_CLOCK = "10:40";
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
 const EX_HABITS = [{ id: "h1", t: "Зарядка", time: "11:00" }, { id: "h2", t: "Пить воду", n: 5, need: 8 },
   { id: "h3", t: "Витамины", time: "09:00", done: true, course: 30, days: 12 }];
-/** Пример свёрнутой группы привычек (шаг 60). Её привычки входят в счёт «Привычки N/M». */
-const EX_GROUP: GroupLook = { t: "Вечер", color: 3, done: 1, total: 3, streak: 5 };
 const EX_TASKS: { t: string; due?: string; near?: boolean; later?: boolean }[] = [{ t: "Купить хлеб" }, { t: "Оплатить свет", due: "завтра", near: true },
   { t: "Записаться к стоматологу", due: "пт 20:00" }, { t: "Вернуть книгу в библиотеку" }, { t: "Помыть окна", due: "пт" }];
 const EX_DONE = "Пить Аевит";
@@ -412,6 +411,21 @@ const ST0 = { tick: "" as "" | "check" | "leave" | "fill" | "fly", ticked: false
 /** Живой виджет: p — что показать (выбранное или примеряемое), scene — какую сцену проиграть. */
 function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; opacity: number; scene: Scene; big: boolean }) {
   const [st, setSt] = useState(ST0);
+  const [example, setExample] = useState(exampleGroup);
+  const group: GroupLook = { ...example, done: example.rows.filter((h) => h.done).length, total: example.rows.length };
+  const groupToggle = useRef<HTMLButtonElement>(null);
+  const interactive = p.show !== false && p.sections.habits !== false && !st.folded;
+  useEffect(() => {
+    if (!example.celebrating) return;
+    const finish = () => {
+      const toggle = groupToggle.current;
+      if (toggle?.parentElement?.nextElementSibling?.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+      setExample((g) => changeGroup(g, "finish"));
+    };
+    if (!interactive || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+    const timer = setTimeout(finish, GROUP_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [example.celebrating, interactive]);
   const [bub, setBub] = useState<Bub | null>(null);
   const [beep, setBeep] = useState(0);
   const desk = useRef<HTMLDivElement>(null), win = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), bubble = useRef<HTMLDivElement>(null);
@@ -434,6 +448,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
     timers.current.forEach(clearTimeout);
     timers.current = [];
     setSt(ST0);
+    setExample(exampleGroup());
     const loud = scene.loud;
     const tasksOn = p.sections.tasks !== false, habitsOn = p.sections.habits !== false;
     switch (scene.name) {
@@ -503,6 +518,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
     fit();
     const ro = new ResizeObserver(fit);
     if (desk.current) ro.observe(desk.current);
+    if (panel.current) ro.observe(panel.current);
     if (bubble.current) ro.observe(bubble.current);
     addEventListener("resize", fit);
     return () => { ro.disconnect(); removeEventListener("resize", fit); };
@@ -557,7 +573,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             <div className="wv-zoom" style={{ zoom: TEXT_ZOOM[p.textSize] }}>
               {s.next !== false && <PlanRows plans={EX_PLANS} sub="через 50 мин" />}
               {s.habits !== false && <>
-                <h4>Привычки · {hDone.length + EX_GROUP.done}/{habits.length + EX_GROUP.total}</h4>
+                <h4>Привычки · {hDone.length + group.done}/{habits.length + group.total}</h4>
                 <ul className="wv-list">{hList.map((h) => {
                   const cls = h.done ? "hdone" : h.id === "h1" && st.habit === "leave" ? "leave" : "";
                   const checked = h.done || (h.id === "h1" && st.habit !== "");
@@ -569,7 +585,8 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                       {h.time && <span className="wv-mtm">{h.time}</span>}
                     </li>
                   );
-                })}<GroupRow g={EX_GROUP} /></ul>
+                })}<GroupRow g={group} toggleRef={groupToggle}
+                  onAction={interactive ? (action) => setExample((g) => changeGroup(g, action)) : undefined} /></ul>
               </>}
               {s.tasks !== false && <>
                 <h4>Задачи{hide ? <span className={`wv-count${st.arrive === "count" ? " bump" : ""}`}>{done.length}/{done.length + open.length}</span> : open.length > 3 ? ` · ${open.length}` : ""}</h4>
@@ -601,7 +618,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             {/* Ручка высоты панели, как #grip виджета (ревью Д-02): полоска 36×4 внизу по центру; в копии не тянется. */}
             <span className="wv-grip" aria-hidden="true" />
           </div>
-          <MiniWidget plans={EX_PLANS} clock={EX_CLOCK} day={todayKey(now)} habitDone={hDone.length + EX_GROUP.done} habitTotal={habits.length + EX_GROUP.total} />
+          <MiniWidget plans={EX_PLANS} clock={EX_CLOCK} day={todayKey(now)} habitDone={hDone.length + group.done} habitTotal={habits.length + group.total} />
         </div>
       </div>
     </div>

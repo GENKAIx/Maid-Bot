@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DemoView, STAGE } from "../src/widgetdemo/DemoView.tsx";
 import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
-import { MiniWidget } from "../src/widgetdemo/parts.tsx";
+import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
+import { GroupRow, MiniWidget } from "../src/widgetdemo/parts.tsx";
 
 // Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 38 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
@@ -36,7 +37,7 @@ test("вариант В: плюс на линии открывает други�
   const { start, steps } = script("habits7");
   let state = start;
   const folded = html(start);
-  assert.doesNotMatch(folded, /wv-mem/);
+  assert.match(folded, /class="wv-group-body" aria-hidden="true"/);
   assert.doesNotMatch(folded.match(/<li class="wv-grow.*?<\/li>/)?.[0] ?? "", /\d{1,2}:\d{2}/);
   const seen = new Set<string>();
   for (const step of steps) {
@@ -73,6 +74,58 @@ test("вариант В: плюс на линии открывает други�
     assert.doesNotMatch(later.join(""), /wv-mark|data-next|:mark/);
   }
   assert.deepEqual([...seen], ["1/false", "1/true", "2/true", "3/true"]);
+});
+
+test("галочка у счётчика только после последнего шага дня, через 800 мс начинается сворачивание", () => {
+  const { start, steps } = script("habits7");
+  let state = start, at = -1, foldedAt = -1;
+  assert.equal(state.group?.celebrating, false);
+  for (const step of steps) {
+    const prev = state.group!;
+    state = applyStep(state, step);
+    const g = state.group!;
+    if (!prev.celebrating && g.celebrating) {
+      assert.equal(at, -1);
+      at = step.at;
+      assert.ok(g.open && g.laterOpen && g.rows.every((h) => h.done));
+      assert.match(html(state), /wv-grow open celebrate/);
+    }
+    if (prev.open && !g.open) {
+      foldedAt = step.at;
+      assert.equal(g.celebrating, false);
+      assert.match(html(state), /class="wv-group-body" aria-hidden="true"/);
+      assert.equal(state.cur, null);
+    }
+  }
+  assert.ok(at > 0);
+  assert.equal(foldedAt - at, 800);
+  assert.equal(state.group?.open, false);
+  assert.doesNotMatch(html(state), /wv-grow open|celebrate|wv-group-action/);
+});
+
+test("настройки виджета: повторное открытие, отмена и «Другие дни» останавливают автосворачивание", () => {
+  const start = exampleGroup();
+  const open = changeGroup(start, "fold");
+  const preview = renderToStaticMarkup(createElement(GroupRow, {
+    g: { ...open, done: 1, total: 3 }, onAction: () => {},
+  }));
+  assert.match(preview, /<button type="button" class="wv-group-action" aria-expanded="true" aria-label="Вечер, сделано 1 из 3"/);
+  assert.equal(preview.match(/aria-pressed=/g)?.length, 3);
+  assert.equal(changeGroup(open, { mark: "Пилинг" }), open, "будущая привычка не отмечается");
+  const partial = changeGroup(open, { mark: "Дневник" });
+  assert.equal(partial.celebrating, false);
+  const full = changeGroup(partial, { mark: "План на завтра" });
+  assert.ok(full.open && full.celebrating);
+  assert.equal(full.streak, 6);
+  const undone = changeGroup(full, { mark: "Дневник" });
+  assert.equal(undone.streak, 5);
+  const reopened = changeGroup(changeGroup(full, "fold"), "fold");
+  const checkedLater = changeGroup(full, "later");
+  for (const g of [undone, reopened, checkedLater]) {
+    assert.ok(g.open && !g.celebrating);
+    assert.equal(changeGroup(g, "finish"), g, "запоздалый таймер ничего не меняет");
+  }
+  assert.deepEqual(start, exampleGroup(), "отметки принадлежат только этому примеру");
 });
 
 test("цвет ближайшего плана меняется вместе с ним, время каждого плана справа", () => {

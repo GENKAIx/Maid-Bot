@@ -6,7 +6,7 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayou
 import { CARD_KIND, type Card, type LpKind } from "./demos";
 import { planCount, type AlRow, type Bubble, type DemoState, type Habit, type Lp, type Menu, type Plan } from "./engine";
 import { MAID_W, typeTimes, WIDGET_ACCENT } from "./look";
-import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows, groupVar } from "./parts";
+import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows } from "./parts";
 
 /** Размеры сцены: широкая — с левой панелью рядом (как окно виджета 620 px), узкая — одна панель, левая выезжает поверх неё. */
 export const STAGE = { wide: { w: 620, h: 730 }, solo: { w: 400, h: 760 } };
@@ -378,7 +378,6 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
   const maidW = solo ? MAID_W.s : MAID_W.m;
   // Привычки группы входят в счёт «Привычки N/M» поштучно, как свободные.
   const gRows = s.group?.rows ?? [], gDone = gRows.filter((h) => h.done).length;
-  const gNext = gRows.find((h) => !h.done);
   const open = s.tasks.filter((t) => !t.done), hDone = s.habits.filter((h) => h.done).length + gDone, hAll = s.habits.length + gRows.length;
   // Набранное длиннее поля — видно конец строки, как в настоящем поле ввода.
   const typedTail = s.input.length > 27 ? s.input.slice(-27) : s.input;
@@ -410,35 +409,8 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
             <h4 className="wd-fold">Привычки · <span key={s.bump?.which === "habits" ? s.bump.n : 0} className={s.bump?.which === "habits" ? "wd-bump" : undefined}>{hDone}/{hAll}</span></h4>
             <ul className="wv-list">
               {s.habits.map((h) => <HabitRow key={h.t} h={h} s={s} />)}
-              {s.group && <GroupRow g={{ ...s.group, done: gDone, total: gRows.length }} k="group:row" cls={s.hover === "group:row" ? "hov" : ""} />}
-              {s.group?.open && gRows.map((h) => {
-                const k = `gmem:${h.t}`;
-                return (
-                  <li key={k} className={cx("wd-habit wv-mem", h.done && "did")} data-k={k} data-next={h === gNext || undefined} style={groupVar(s.group!.color)}>
-                    <span className={cx("wv-mark", h.done && "done", s.pressed === `${k}:mark` && "pressed")} data-k={`${k}:mark`}>
-                      {h.done ? HABIT_TICK : null}
-                      {s.burst?.k === `${k}:mark` && <Sparks key={s.burst.n} />}
-                    </span>
-                    <span className="t" data-k={`${k}:t`}>{h.t}</span>
-                    {h.at && <span className="wv-mtm">{h.at}</span>}
-                  </li>
-                );
-              })}
-              {s.group?.open && s.group.later.length > 0 && (
-                <li className="wv-mem wv-other" style={groupVar(s.group.color)}>
-                  <span className="wv-switch" data-k="group:later" aria-hidden="true">
-                    {s.group.laterOpen ? <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg> : ICON_PLUS}
-                  </span>
-                  <span className="t">{s.group.laterOpen ? "Скрыть другие дни" : `Ещё ${s.group.later.length} в другие дни`}</span>
-                </li>
-              )}
-              {s.group?.open && s.group.laterOpen && s.group.later.map((h) => (
-                <li key={h.t} className="wv-mem wv-later" style={groupVar(s.group!.color)}>
-                  <i className="wv-dot" aria-hidden="true" />
-                  <span className="t">{h.t}</span>
-                  <span className="wv-when">{[h.when, h.at].filter(Boolean).join(" ")}</span>
-                </li>
-              ))}
+              {s.group && <GroupRow g={{ ...s.group, done: gDone, total: gRows.length }} k="group:row" cls={s.hover === "group:row" ? "hov" : ""}
+                pressed={s.pressed} sparks={s.burst && <Sparks key={s.burst.n} />} />}
             </ul>
             <h4 className="wd-fold">Задачи{open.length > 3 ? <> · <span key={s.bump?.which === "tasks" ? s.bump.n : 0} className={s.bump?.which === "tasks" ? "wd-bump" : undefined}>{open.length}</span></> : null}</h4>
             <ul className="wv-list">{s.tasks.map((t) => {

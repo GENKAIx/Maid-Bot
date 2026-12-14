@@ -1146,6 +1146,34 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list li:is(.grow, .glater):hover .chev { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .w .list li:is(.grow, .glater) .chev { transition: none; } }
 
+/* «Галочка». Свет и искры только у счётчика. Отрицательная задержка продолжает эффект после опроса. */
+@media (prefers-reduced-motion: no-preference) {
+  .w .list .grow.hg-finish { animation: hgGlow .8s ease-out var(--hg-delay); }
+  .w .list .hg-finish .gmeta { position: relative; }
+  .w .list .hg-finish .mk { animation: hgPop .48s ease-out var(--hg-delay); }
+  .w .list .hg-finish .mk-fg { stroke-dasharray: 12; animation: hgTick .32s ease-out var(--hg-delay); }
+  .w .list .hg-finish .gmeta::before {
+    content: ""; pointer-events: none; position: absolute; left: -9px; top: calc(50% - 17px); width: 34px; height: 34px;
+    background: radial-gradient(circle at 9% 42%, currentColor 1.3px, transparent 1.8px),
+      radial-gradient(circle at 30% 11%, currentColor 1px, transparent 1.6px),
+      radial-gradient(circle at 78% 19%, currentColor 1.2px, transparent 1.8px),
+      radial-gradient(circle at 84% 78%, currentColor 1px, transparent 1.6px),
+      radial-gradient(circle at 25% 85%, currentColor 1.3px, transparent 1.8px);
+    opacity: 0; animation: hgSparks .62s ease-out var(--hg-delay);
+  }
+  .w .list .hg-finish .chev { animation: hgTurn .3s ease-out calc(var(--hg-delay) + .8s) forwards; }
+  .w .habit-list li.mem.hg-fold { animation: hgFold var(--hg-fold-time) cubic-bezier(.25,.7,.25,1) var(--hg-fold-delay) forwards; }
+}
+@keyframes hgGlow { 25% { box-shadow: inset 0 0 0 20px color-mix(in srgb, var(--accent-2) 12%, transparent); } }
+@keyframes hgPop { 0% { transform: scale(.5); } 52% { transform: scale(1.3); } 78% { transform: scale(.94); } }
+@keyframes hgTick { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
+@keyframes hgSparks { 0% { transform: scale(.4); } 35% { opacity: 1; } 100% { transform: scale(1.16); opacity: 0; } }
+@keyframes hgTurn { to { transform: rotate(-90deg); } }
+@keyframes hgFold {
+  from { min-height: 0; height: var(--hg-height); overflow: hidden; }
+  to { min-height: 0; height: 0; margin-bottom: -3px; overflow: hidden; opacity: 0; }
+}
+
 /* Линия группы проходит по оси отметок, даже когда у привычки нет часа. */
 .w .list li.mem { --node: 8px; --link: solid; min-height: 22px; border-radius: 6px; }
 .w .list li.mem.next-up .h-tm { color: var(--accent); }

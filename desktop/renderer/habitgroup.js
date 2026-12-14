@@ -92,20 +92,20 @@ function hgInWindow(g, now = new Date()) {
   const t = now.getHours() * 60 + now.getMinutes();
   return a <= t && t < b;
 }
-/** Раскрыта «сама»: идёт окно группы, а группа ещё не отвечена (over). */
-const hgAutoOpen = (g, now = new Date()) => !g.over && hgInWindow(g, now);
-/** Раскрыта ли строка группы. «Всегда раскрыта» (show open) — да. Выбор человека помнится в fold («maid.folded», ключ g<id>:
- *  true — свернул, false — раскрыл); выбора нет — сама: в окне времени, пока не over. */
+// Порог зачёта и пропуски не означают, что выполнены все привычки дня.
+const hgComplete = (g) => hgDue(g) && g.total > 0 && g.done === g.total;
+const hgJustCompleted = (g, before) => hgComplete(g) && before?.total === g.total && before.done < g.done;
+/** По умолчанию раскрыта до выполнения всех привычек дня или сама открылась в своём окне. */
+const hgAutoOpen = (g, now = new Date()) => g.show === "open" ? !hgComplete(g) : !g.over && hgInWindow(g, now);
+/** Явный выбор сильнее начального вида группы. */
 function hgIsOpen(g, fold, now = new Date()) {
-  if (g.show === "open") return true;
   const f = fold?.[`g${g.id}`];
   return typeof f === "boolean" ? !f : hgAutoOpen(g, now);
 }
 /** Щелчок по строке группы: свернуть или раскрыть. Новый вид совпал с тем, что было бы само, — выбор забывается (группа снова
- *  раскрывается сама в своё окно); иначе запоминается. «Всегда раскрыта» не сворачивается — false. */
-function hgToggle(g, fold, now = new Date()) {
-  if (g.show === "open") return false;
-  const open = !hgIsOpen(g, fold, now);
+ *  раскрывается сама в своё окно); иначе запоминается. Во время анимации берём вид с экрана. */
+function hgToggle(g, fold, now = new Date(), wasOpen = hgIsOpen(g, fold, now)) {
+  const open = !wasOpen;
   if (open === hgAutoOpen(g, now)) delete fold[`g${g.id}`];
   else fold[`g${g.id}`] = !open;
   return true;
@@ -127,7 +127,7 @@ function hgFoldTidy(fold, d = data) {
  *  "l" — будущая привычка с датой, "gl" — группа без занятий сегодня. "more" раскрывает другие дни в смешанной группе.
  *  В habits_later нет group_id, поэтому
  *  принадлежность берём из members. При hideDone остаются и неотмеченные после порога, и будущие занятия. */
-function hgLayout(daily, groups, { later = [], hideDone = false, fold = {}, otherDays = new Set(), now = new Date(), timeOf = (_h) => null, doneAt = (_id) => 0 } = {}) {
+function hgLayout(daily, groups, { later = [], hideDone = false, fold = {}, otherDays = new Set(), finishing = new Map(), now = new Date(), timeOf = (_h) => null, doneAt = (_id) => 0 } = {}) {
   const all = new Map(groups.map((g) => [g.id, { g, rows: [], future: [] }]));
   const owner = new Map();
   for (const slot of all.values()) for (const id of slot.g.members ?? []) owner.set(id, slot);
@@ -150,21 +150,24 @@ function hgLayout(daily, groups, { later = [], hideDone = false, fold = {}, othe
     s.future.sort((a, b) => a.next.localeCompare(b.next) || a.id - b.id);
   }
   const slots = [...all.values()].filter((s) => s.rows.length);
+  // Пока видна галочка, сохраняем прежнее место группы и только те строки, которые уже были на экране.
+  const answered = (s) => finishing.get(s.g.id)?.over ?? s.g.over;
   const byTime = (a, b) => (a.t ? 0 : 1) - (b.t ? 0 : 1) || (a.t && b.t ? a.t.localeCompare(b.t) : 0);
   const top = [
     ...free.filter((h) => !h.status).map((h) => ({ h, s: null, t: timeOf(h) })),
-    ...slots.filter((s) => !s.g.over).map((s) => ({ h: null, s, t: s.g.at || null })),
+    ...slots.filter((s) => !answered(s)).map((s) => ({ h: null, s, t: (finishing.get(s.g.id) ?? s.g).at || null })),
   ].sort(byTime);
-  const overSlots = slots.filter((s) => s.g.over && (!hideDone || s.future.length || s.rows.some((h) => !h.status)));
+  const overSlots = slots.filter((s) => answered(s) && (finishing.has(s.g.id) || !hideDone || s.future.length || s.rows.some((h) => !h.status)));
   const doneFree = hideDone ? [] : free.filter((h) => h.status).sort((a, b) => doneAt(b.id) - doneAt(a.id));
   /** @type {{ k: string, h?: any, g?: any, open?: boolean, expandable?: boolean, nextUp?: boolean, count?: number }[]} */
   const out = [];
   const group = (s) => {
-    const open = hgIsOpen(s.g, fold, now);
+    const pending = finishing.get(s.g.id);
+    const open = !!pending || hgIsOpen(s.g, fold, now);
     out.push({ k: "g", g: s.g, open });
     if (!open) return;
     const first = s.rows.find((h) => !h.status);
-    for (const h of s.rows) if (!(hideDone && h.status)) out.push({ k: "m", h, g: s.g, nextUp: h === first });
+    for (const h of s.rows) if (!hideDone || !h.status || pending?.visible.has(h.id)) out.push({ k: "m", h, g: s.g, nextUp: h === first });
     if (s.future.length) {
       const expanded = otherDays.has(s.g.id);
       out.push({ k: "more", g: s.g, count: s.future.length, open: expanded });
