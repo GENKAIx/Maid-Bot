@@ -160,7 +160,7 @@ async function doneDayTask(id, el) {
   }
 }
 
-// Щелчок по заголовку «Привычки» / «Задачи» сворачивает список (решение 53): остаётся заголовок со счётом и стрелкой ▸;
+// Щелчок по заголовку «Привычки» / «Задачи» сворачивает список (решение 110): остаётся заголовок со счётом и шевроном слева;
 // ещё щелчок — разворачивает. Помнит это окно (localStorage «maid.folded»), счёт и «Всё на сегодня» не меняются.
 const folded = (() => { try { return JSON.parse(localStorage.getItem("maid.folded") ?? "{}") ?? {}; } catch { return {}; } })();
 // Кружок привычки, квадратик задачи и заголовок «Привычки» / «Задачи» — кнопки (ревью Д-08, 04.12.2026): Tab доходит до них,
@@ -168,7 +168,7 @@ const folded = (() => { try { return JSON.parse(localStorage.getItem("maid.folde
 // как у TaskBox на сайте; подсказка (title) — прежняя. Счётчик «2/5» у «Задач» — своя кнопка рядом, не внутри.
 const tickBtn = (cls, attrs, label, inner = "", tip = "") =>
   `<button type="button" class="${cls}" ${attrs} aria-label="${esc(label)}"${tip ? ` title="${esc(tip)}"` : ""}>${inner}</button>`;
-const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${!closed}">${esc(text)}${count}</button>`;
+const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${!closed}" aria-controls="section-${key}"><svg class="fold-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg><span>${esc(text)}${count}</span></button>`;
 // Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
 // в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
 // вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
@@ -203,7 +203,7 @@ function saveFolded() {
 // Решение 109. Ручной выбор остаётся в maid.folded, автоматическое закрытие живёт до конца дня
 // или до первого нового дела. У разделов независимые таймеры, опрос не начинает паузу заново.
 const sectionFolds = new Map();
-const SECTION_FOLD_MS = 300;
+const SECTION_FOLD_MS = 260;
 const sectionClosed = (key) => !!folded[key] || !!sectionFolds.get(key)?.closed;
 function cancelSectionFold(key) {
   const state = sectionFolds.get(key);
@@ -216,6 +216,32 @@ function resetSectionFolds() {
   for (const key of sectionFolds.keys()) cancelSectionFold(key);
   sectionFolds.clear();
 }
+// «Плавно»: одинаковый путь туда и обратно. При быстром втором щелчке продолжаем
+// с зеркального момента на той же симметричной кривой, в том числе после опроса.
+function startSectionFold(key, opening, delay = 0) {
+  const state = sectionFolds.get(key);
+  if (!state) return;
+  const now = performance.now(), old = state.pending;
+  let elapsed = 0;
+  if (old) {
+    const spent = Math.min(SECTION_FOLD_MS, Math.max(0, now - old.start - old.delay));
+    elapsed = old.opening === opening ? spent : SECTION_FOLD_MS - spent;
+    cancelSectionFold(key);
+  }
+  const auto = delay > 0;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || elapsed >= SECTION_FOLD_MS) {
+    if (auto) state.closed = true;
+    return;
+  }
+  const pending = { start: now - elapsed, opening, auto, delay, animations: [], timer: 0 };
+  state.pending = pending;
+  pending.timer = setTimeout(() => {
+    if (state.pending !== pending) return;
+    state.pending = null;
+    if (auto) state.closed = true;
+    render();
+  }, delay + SECTION_FOLD_MS - elapsed);
+}
 function watchSection(key, done, total, blocked, delay) {
   const state = sectionFolds.get(key) ?? {};
   sectionFolds.set(key, state);
@@ -227,45 +253,53 @@ function watchSection(key, done, total, blocked, delay) {
   state.done = done;
   state.total = total;
   if (!complete || folded[key]) {
-    cancelSectionFold(key);
-    state.closed = state.peek = false;
+    if (state.pending?.auto) cancelSectionFold(key);
+    state.closed = false;
+    if (!complete || !state.pending) state.peek = false;
     return;
   }
-  if (!finished) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    state.closed = true;
-    return;
-  }
-  const pending = { start: performance.now(), delay, animations: [], timer: 0 };
-  state.pending = pending;
-  pending.timer = setTimeout(() => {
-    if (state.pending !== pending) return;
-    state.pending = null;
-    state.closed = true;
-    render();
-  }, delay + SECTION_FOLD_MS);
+  if (finished) startSectionFold(key, false, delay);
 }
 function paintSectionFolds() {
+  const body = $("#body");
   for (const [key, state] of sectionFolds) {
-    const head = $("#body").querySelector(`h4[data-fold="${key}"]`);
+    const head = body.querySelector(`h4[data-fold="${key}"]`);
+    if (!head) continue;
     const pending = state.pending;
-    if (!head || !pending) continue;
-    pending.animations = [];
-    for (let el = head.nextElementSibling; el && !el.matches("h4"); el = el.nextElementSibling) {
-      const animation = el.animate([
-        { height: `${el.offsetHeight}px`, overflow: "hidden" },
-        { height: "0px", overflow: "hidden", opacity: 0, marginTop: "0px", marginBottom: "0px" },
-      ], { duration: SECTION_FOLD_MS, delay: pending.delay, fill: "forwards", easing: "cubic-bezier(.2,.8,.2,1)" });
-      animation.currentTime = performance.now() - pending.start;
-      pending.animations.push(animation);
+    // В прокрученном списке удерживаем заголовок «Задачи» под указателем.
+    // Запас места снаружи списка не мешает обрезке строк во время перехода.
+    if (state.hold && (sectionClosed(key) || pending)) {
+      head.parentElement.style.minHeight = `${state.hold}px`;
+    } else state.hold = 0;
+    if (!pending) continue;
+    const list = head.nextElementSibling;
+    // Во время ожидания автосворачивания перестановки строк и отмена отметки ещё доступны.
+    if (!pending.auto) list.classList.add("moving");
+    list.inert = sectionClosed(key);
+    // За пределами окна могут быть ещё десятки задач. Их высота не должна
+    // превращать видимую часть анимации в мгновенный скачок в самом конце.
+    const scale = body.getBoundingClientRect().height / body.offsetHeight || 1;
+    let height = list.offsetHeight;
+    if (key === "tasks") {
+      const room = (body.getBoundingClientRect().bottom - list.getBoundingClientRect().top) / scale;
+      height = Math.min(height, Math.max(0, room));
     }
+    const opts = { duration: SECTION_FOLD_MS, delay: pending.delay, fill: "forwards",
+      direction: pending.opening ? "reverse" : "normal", easing: "cubic-bezier(.333,0,.667,1)" };
+    pending.animations = [
+      list.animate([{ height: `${height}px`, opacity: 1, overflow: "clip" }, { height: "0px", opacity: .18, overflow: "clip" }], opts),
+      head.querySelector(".fold-icon").animate([{ transform: "rotate(0deg)" }, { transform: "rotate(-90deg)" }], opts),
+    ];
+    const elapsed = performance.now() - pending.start;
+    for (const animation of pending.animations) animation.currentTime = elapsed;
   }
 }
 function sectionCount(done, total) {
   return total ? ` · <span class="section-count${done === total ? " full" : ""}">${done}/${total}</span>` : "";
 }
 function revealSection(key, peek) {
-  cancelSectionFold(key);
+  if (sectionClosed(key)) startSectionFold(key, true);
+  else cancelSectionFold(key);
   const state = sectionFolds.get(key);
   if (state) {
     state.closed = false;
@@ -277,9 +311,16 @@ function revealSection(key, peek) {
   }
 }
 function toggleFold(key) {
+  const tasks = sectionFolds.get("tasks");
+  if (tasks && key === "habits") tasks.hold = 0;
   if (sectionClosed(key)) revealSection(key, true);
   else {
-    cancelSectionFold(key);
+    if (key === "tasks" && tasks) {
+      const body = $("#body"), head = body.querySelector('[data-fold="tasks"]');
+      tasks.hold = body.scrollTop && head ? (body.getBoundingClientRect().bottom - head.getBoundingClientRect().top)
+        * body.offsetHeight / body.getBoundingClientRect().height : 0;
+    }
+    startSectionFold(key, false);
     folded[key] = true;
     saveFolded();
   }
@@ -287,8 +328,8 @@ function toggleFold(key) {
 }
 // Не убирать из-под руки список до ответа сервера на снятие отметки.
 function interruptSectionFold(e) {
-  if (e.target.closest(".habit-list button, .habit-list [aria-expanded]")) cancelSectionFold("habits");
-  if (e.target.closest("[data-reopen], [data-undo]")) cancelSectionFold("tasks");
+  if (sectionFolds.get("habits")?.pending?.auto && e.target.closest(".habit-list button, .habit-list [aria-expanded]")) cancelSectionFold("habits");
+  if (sectionFolds.get("tasks")?.pending?.auto && e.target.closest("[data-reopen], [data-undo]")) cancelSectionFold("tasks");
 }
 $("#body").addEventListener("click", interruptSectionFold, true);
 $("#body").addEventListener("contextmenu", interruptSectionFold, true);
@@ -638,7 +679,7 @@ function render() {
   const tasksDone = sec.tasks ? finishedTasks.length + openTasks.filter((t) => leavingRows.get(`t${t.id}`)?.gone).length : 0;
   // Строка «Вернуть» ещё доступна до отправки. Отсчёт начинается после её удаления.
   watchSection("tasks", finishedTasks.length, taskTotal, soon.length > 0, 1170);
-  const showFinished = !sectionClosed("tasks") && (showingDone() || sectionFolds.get("tasks")?.peek);
+  const showFinished = (!sectionClosed("tasks") || sectionFolds.get("tasks")?.pending) && (showingDone() || sectionFolds.get("tasks")?.peek);
   const items = [
     // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
     ...soon.map((e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}">${tickBtn("check", `data-plan="${e.id}"`, `Состоялось: ${e.title}`, "", "Состоялось")}`
@@ -697,8 +738,9 @@ function render() {
     if (sectionClosed(key)) focusWas = { sel: `[data-fold-btn="${key}"]`, at: 0 };
   }
   $("#body").innerHTML =
-    (hasHabits ? `<h4 class="fold-h${habitsClosed ? " folded" : ""}" data-fold="habits">${foldBtn("habits", "Привычки", sectionCount(habitsDone, daily.length), habitsClosed)}</h4><ul class="list habit-list">${habitItems.join("")}</ul>` : "") +
-    (sec.tasks ? `<h4 class="fold-h${tasksClosed ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи", counter ? "" : taskCount, tasksClosed)}${counter}${ubEntry}</h4>${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showFinished ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}` : "");
+    (hasHabits ? `<section class="fold-block"><h4 class="fold-h${habitsClosed ? " folded" : ""}" data-fold="habits">${foldBtn("habits", "Привычки", sectionCount(habitsDone, daily.length), habitsClosed)}</h4><div class="fold-body" id="section-habits"><ul class="list habit-list">${habitItems.join("")}</ul></div></section>` : "") +
+    (sec.tasks ? `<section class="fold-block"><h4 class="fold-h${tasksClosed ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи", counter ? "" : taskCount, tasksClosed)}${counter}${ubEntry}</h4><div class="fold-body" id="section-tasks">${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showFinished ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}</div></section>` : "");
+  paintSectionFolds();
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !hasHabits && !items.length && !allDone && !$("#pins").childElementCount);
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
@@ -706,7 +748,6 @@ function render() {
   hgPaint();
   for (const x of $("#body").querySelectorAll(".cm-bar i")) x.style.width = `${x.dataset.w}%`; // style="" в разметке запрещает CSP
   habitMotionAfter(beforeMotion);
-  paintSectionFolds();
   flipHabits(habitWas);
   settleRows($("#body"), ".habit-list li", habitFlipKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });
   fitHistory(); // планы сверху могли стать выше или ниже

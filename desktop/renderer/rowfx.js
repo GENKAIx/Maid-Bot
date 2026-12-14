@@ -70,8 +70,14 @@ const habitDoneAt = new Map();
 const habitFlipKey = (li) => li.querySelector("[data-habit]")?.dataset.habit
   ?? (li.dataset.otherGroup ? `more${li.dataset.otherGroup}` : undefined)
   ?? (li.dataset.later ? `l${li.dataset.later}` : li.dataset.group ? `g${li.dataset.group}` : li.dataset.glater ? `gl${li.dataset.glater}` : undefined);
+// У скрытых строк top = 0. Раскрытие раздела не является перестановкой привычек.
+function canFlipHabits() {
+  const section = $("#section-habits");
+  return section?.offsetHeight && !section.classList.contains("moving");
+}
 function habitRects() {
   const out = new Map();
+  if (!canFlipHabits()) return out;
   for (const li of $("#body").querySelectorAll(".habit-list li")) {
     const id = habitFlipKey(li);
     if (id) out.set(id, li.getBoundingClientRect().top);
@@ -79,7 +85,7 @@ function habitRects() {
   return out;
 }
 function flipHabits(was) {
-  if (!was.size || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!was.size || !canFlipHabits() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   for (const li of $("#body").querySelectorAll(".habit-list li")) {
     const top = was.get(habitFlipKey(li));
     const dy = top === undefined ? 0 : top - li.getBoundingClientRect().top;

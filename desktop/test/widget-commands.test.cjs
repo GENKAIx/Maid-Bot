@@ -156,7 +156,7 @@ s.Voice.on = true; type("/"); check(box.cls.has("hidden"), "список при 
 doc.activeElement = null; type("/"); check(box.cls.has("hidden"), "список без фокуса в строке");
 
 // --- CSS: «Разобрать» не подсвечивает «Задачи»; колода одной высоты; название по центру ---
-check(!/\.w h4\.fold-h:hover \{/.test(css) && /\.w h4\.fold-h:hover:not\(:has\(\.ub-entry:hover, \.done-count:hover\)\) \{ color: var\(--text\); \}/.test(css),
+check(!/\.w h4\.fold-h:hover (?:\.fold-icon )?\{/.test(css) && /\.w h4\.fold-h:hover:not\(:has\(\.ub-entry:hover, \.done-count:hover\)\) \{ color: var\(--text\); background:/.test(css),
   "наведение на «Разобрать» подсвечивает «Задачи»");
 check(/\.w h4 \.ub-entry \{[^}]*color: var\(--accent\)/.test(css), "у «Разобрать» нет своего цвета (унаследовал бы подсветку заголовка)");
 check(/\n\.ub-deck \{ position: relative; flex: 0 1 200px; min-height: 150px; \}/.test(css) && !/\n\.ub-deck \{[^}]*flex: 1[;\s]/.test(css), "колода тянется по высоте виджета");

@@ -115,7 +115,7 @@ vm.runInContext(`${line("const RELOGIN_DEV")}\n${bind}\nthis.bind = bindRelogin;
   const b = tctx.tickBtn("check", 'data-done="5"', "Сделано: Купить <хлеб>");
   check(b === '<button type="button" class="check" data-done="5" aria-label="Сделано: Купить &lt;хлеб&gt;"></button>', `квадратик задачи: ${b}`);
   check(/title="Состоялось"/.test(tctx.tickBtn("check", 'data-plan="1"', "Состоялось: X", "", "Состоялось")), "подсказка кнопки потерялась");
-  check(/^<button type="button" class="fold-t" data-fold-btn="tasks" aria-expanded="false">Задачи<\/button>$/.test(tctx.foldBtn("tasks", "Задачи")), `заголовок: ${tctx.foldBtn("tasks", "Задачи")}`);
+  check(/^<button type="button" class="fold-t" data-fold-btn="tasks" aria-expanded="false" aria-controls="section-tasks"><svg class="fold-icon" aria-hidden="true"[^]*?<\/svg><span>Задачи<\/span><\/button>$/.test(tctx.foldBtn("tasks", "Задачи")), `заголовок: ${tctx.foldBtn("tasks", "Задачи")}`);
   check(/aria-expanded="true"/.test(tctx.foldBtn("habits", "Привычки")), "развёрнутый заголовок без aria-expanded=true");
   check(/Сделано: \$\{h\.title\}/.test(render) && /Сделано: \$\{t\.title\}/.test(render) && /Состоялось: \$\{e\.title\}/.test(render), "подписи «Сделано: …» у кружка и квадратика");
   check(/data-fold="habits">\$\{foldBtn\("habits"/.test(render) && /data-fold="tasks">\$\{foldBtn\("tasks", "Задачи", counter \? "" : taskCount, tasksClosed\)\}\$\{counter\}/.test(render), "заголовки «Привычки» / «Задачи» — кнопки, счётчик скрытых задач отдельно");

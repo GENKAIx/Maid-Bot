@@ -910,13 +910,17 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-missed { opacity: .55; transition: opacity .15s; }
 .w .next .nx-missed:hover { opacity: 1; }
 .w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
-/* Заголовки «Привычки» и «Задачи» сворачивают свой список (решение 53, widget.js toggleFold): стрелка ▾ / ▸ после счёта. */
-.w h4.fold-h { cursor: pointer; user-select: none; }
+/* Решение 110. Шеврон стоит на оси отметок, подпись — на оси названий. */
+.w h4.fold-h { display: flex; align-items: center; cursor: pointer; user-select: none; min-height: 26px; margin: 0; border-radius: 5px; }
+.w .fold-block { margin-top: 3px; }
+.w h4 .fold-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1;
+  stroke-linecap: round; stroke-linejoin: round; color: color-mix(in srgb, var(--text) 40%, var(--muted)); }
+.w h4.folded .fold-icon { transform: rotate(-90deg); }
+.w .fold-body { display: flow-root; }
+.w h4.folded + .fold-body:not(.moving) { display: none; }
 /* Кнопки внутри заголовка («Разобрать · N», счёт сделанных) подсвечиваются сами: наведение на них заголовок не трогает (решение 88). */
-.w h4.fold-h:hover:not(:has(.ub-entry:hover, .done-count:hover)) { color: var(--text); }
-.w h4.fold-h::after { content: "▾"; display: inline-block; margin-left: 5px; font-size: 10px; opacity: .55; transition: transform .15s; }
-.w h4.fold-h.folded::after { transform: rotate(-90deg); }
-.w h4.folded + .list, .w h4.folded + p, .w h4.folded + .list + p { display: none; }
+.w h4.fold-h:hover:not(:has(.ub-entry:hover, .done-count:hover)) { color: var(--text); background: #c1abff0c; }
+.w h4.fold-h:hover:not(:has(.ub-entry:hover, .done-count:hover)) .fold-icon { color: var(--text); }
 .w .list { gap: 3px; font-size: 13px; }
 /* Панель без данных и без связи (ревью Д-03, Д-04, Д-24, 04.12.2026): «Загружаю планы…» с кружком (глава 4.6); сбой — причина
    словами, когда снова и «Повторить» (код — в подсказке); при данных — тихая строка под датой и под часами свёрнутой карточки. */
@@ -1015,7 +1019,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Кружок привычки, квадратик задачи и заголовок «Привычки» / «Задачи» — кнопки (ревью Д-08): Tab, Enter и пробел; рамку,
    радиус и заливку задают правила .mark / .check выше, у кнопки по умолчанию — только поля и фон убрать. */
 .w button.check, .w button.mark { padding: 0; background: transparent; }
-.w h4 .fold-t { padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.w h4 .fold-t { display: inline-flex; align-items: center; gap: 10px; min-height: 26px; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: inherit; font: inherit; cursor: pointer; }
+.w h4 .fold-t:only-child { flex: 1; }
 .w .check.pressed, .w .mark.pressed { animation: pipPress .42s cubic-bezier(.3, 1.6, .4, 1) both; }
 .w .check:active, .w .mark:active { transform: scale(.85); }
 
@@ -2360,7 +2366,7 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
 
 /* Уборка списка (uborka.js, решение 87, вариант А ревью 08.12.2026): на время разбора окошко виджета — колода давних задач.
    Всё остальное в #w прячется, панель той же высоты (fitPanel молчит). Цвета — токены виджета; жёлтый #f2c14e — как у «Все сделаны». */
-.w h4 .ub-entry { float: right; margin-top: -2px; height: 20px; border: 0; border-radius: 9px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
+.w h4 .ub-entry { margin-left: auto; height: 20px; border: 0; border-radius: 9px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
   background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
 .w h4 .ub-entry:hover, .w h4 .ub-entry:focus-visible { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--text); }
 .w h4 .ub-entry svg, .ub-head svg, .ub-b svg, .ub-stamp svg, .ub-rows svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

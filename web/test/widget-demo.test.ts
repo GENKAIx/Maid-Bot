@@ -8,7 +8,7 @@ import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
 import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
 import { GroupRow, MiniWidget } from "../src/widgetdemo/parts.tsx";
-import { collapseDelay } from "../src/widgetdemo/WidgetSection.tsx";
+import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
 
 // Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 38 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
@@ -85,8 +85,25 @@ test("разделы показывают сделано из всех, вклю
   s.tasks[0].done = true;
   assert.match(html(s), /Задачи · <span>1\/3<\/span>/);
   s.tasks.forEach(t => t.done = true);
-  assert.match(html(s), /data-full="true" data-folded="true">Задачи · <span>3\/3<\/span>/);
-  assert.match(html(finalState("habits7")), /data-full="true" data-folded="true">Привычки · <span[^>]*>4\/4<\/span>/);
+  const completed = (state: DemoState) => html(state).match(/<h4 [^>]*data-full="true" data-folded="true">.*?<\/h4>/g)?.join("") ?? "";
+  assert.match(completed(s), /Задачи · <span>3\/3<\/span>/);
+  assert.match(completed(finalState("habits7")), /Привычки · <span[^>]*>4\/4<\/span>/);
+});
+
+test("«Слева» и «Плавно»: шеврон перед названием в обеих копиях, общая длительность раскрытия и сворачивания", () => {
+  const demo = html(baseState(), false, false);
+  assert.equal(demo.match(/class="wv-section-chevron"/g)?.length, 2);
+  assert.doesNotMatch(demo, /▾|<button[^>]+aria-expanded=/);
+  for (const kind of ["habits", "tasks"] as const) {
+    const section = renderToStaticMarkup(createElement(WidgetSection, { kind, done: 0, total: 3, interactive: true, children: "Список" }));
+    assert.match(section, /<button [^>]*aria-expanded="true"[^>]*><svg class="wv-section-chevron" aria-hidden="true"[^>]*>.*?<\/svg>(Привычки|Задачи) · <span>0\/3<\/span><\/button>/);
+    assert.match(section, /aria-controls="([^"]+)".*class="wv-section-body" id="\1" aria-hidden="false"/);
+  }
+  const css = read("../styles.css");
+  assert.match(css, /\.wv-section-chevron \{[^}]*width: 16px; height: 16px; margin-right: 10px;[^}]*transition: transform var\(--section-fold\)/);
+  assert.match(css, /--section-fold: 260ms cubic-bezier\(\.333, 0, \.667, 1\)/);
+  assert.match(css, /\.wv-section-body \{[^}]*grid-template-rows var\(--section-fold\), opacity var\(--section-fold\)/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.wv-section-body, \.wv-section-chevron \{ transition: none;/);
 });
 
 test("раздел сворачивается по последней отметке с учётом анимации группы, а не при опросе, удалении или отмене", () => {

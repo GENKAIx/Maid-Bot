@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 type Kind = "habits" | "tasks";
 type Count = { done: number; total: number };
@@ -14,20 +14,24 @@ export function WidgetSection({ kind, done, total, afterGroup = false, interacti
   kind: Kind; afterGroup?: boolean; interactive?: boolean; still?: boolean; bump?: number;
   children: ReactNode | ((peek: boolean) => ReactNode);
 }) {
-  const [fold, setFold] = useState<"open" | "manual" | "auto" | "peek">("open");
+  const [fold, setFold] = useState<"open" | "manual" | "auto">("open");
+  // После просмотра скрытых отметок оставляем строки на месте, пока раздел закрывается.
+  const [peek, setPeek] = useState(false);
   const previous = useRef({ done, total });
+  const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const timer = useRef<number>();
   const stop = () => window.clearTimeout(timer.current);
   const full = total > 0 && done === total;
-  const folded = still ? full : fold === "manual" || fold === "auto";
+  const folded = still ? full : fold !== "open";
   useEffect(() => stop, []);
   useEffect(() => {
     const delay = collapseDelay(kind, previous.current, { done, total }, afterGroup);
     previous.current = { done, total };
     if (!full || still) {
       stop();
+      setPeek(false);
       setFold((f) => f === "manual" ? f : "open");
       return;
     }
@@ -40,17 +44,21 @@ export function WidgetSection({ kind, done, total, afterGroup = false, interacti
     else timer.current = window.setTimeout(close, delay);
   }, [kind, done, total, full, afterGroup, fold, still]);
   useEffect(() => { if (panel.current) panel.current.inert = folded; }, [folded]);
-  const title = <>{kind === "habits" ? "Привычки" : "Задачи"} · <span key={bump} className={bump ? "wd-bump" : undefined}>{done}/{total}</span></>;
+  const title = <>
+    <svg className="wv-section-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></svg>
+    {kind === "habits" ? "Привычки" : "Задачи"} · <span key={bump} className={bump ? "wd-bump" : undefined}>{done}/{total}</span>
+  </>;
   return <>
-    <h4 className="wv-section-head" data-full={full || undefined} data-folded={folded}>
-      {interactive ? <button type="button" ref={toggle} aria-expanded={!folded} onClick={() => {
+    <h4 className="wv-section-head" data-still={still || undefined} data-full={full || undefined} data-folded={folded}>
+      {interactive ? <button type="button" ref={toggle} aria-expanded={!folded} aria-controls={panelId} onClick={() => {
         stop();
         // Как на ПК, повторное открытие готового раздела показывает и скрытые отметки.
-        setFold(folded ? (full ? "peek" : "open") : "manual");
+        if (folded) setPeek(full);
+        setFold(folded ? "open" : "manual");
       }}>{title}</button> : title}
     </h4>
-    <div className="wv-section-body" ref={panel} aria-hidden={folded} onClickCapture={stop}>
-      <div>{typeof children === "function" ? children(full && fold === "peek") : children}</div>
+    <div className="wv-section-body" id={panelId} ref={panel} aria-hidden={folded} onClickCapture={stop}>
+      <div>{typeof children === "function" ? children(full && peek) : children}</div>
     </div>
   </>;
 }
