@@ -1,0 +1,56 @@
+/* Укороченная сводка «Задачи» и общий срок. Таблица и полные графики используют общие стили .tk. */
+.tk .tk-head:not(.st) .tk-h { margin-right: auto; }
+.tk .tk-choose[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-soft); }
+.tk .tk-top[hidden] { display: none; }
+.tk .tk-summary {
+  display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 14px 18px;
+  color: var(--accent-ink); text-align: left; font-size: 13.5px;
+}
+.tk .tk-summary:hover { border-color: var(--accent); }
+.tk .tk-summary:active { transform: none; }
+.tk-summary-text { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tk-summary-text b { font-size: 15px; color: var(--text); }
+.tk-summary-bars { display: flex; align-items: end; gap: 4px; margin-left: 8px; }
+.tk-summary-bars i { width: 7px; background: var(--accent); border-radius: 3px; opacity: .55; }
+.tk-summary-bars i:last-child { opacity: 1; }
+.tk-summary-end { display: flex; align-items: center; gap: 8px; margin-left: auto; font-weight: 600; }
+.tk-summary-end svg { transform: rotate(90deg); }
+.tk-summary[aria-expanded="true"] .tk-summary-end svg { transform: rotate(-90deg); }
+
+.tk-controls { position: sticky; top: 0; z-index: 5; display: grid; gap: 8px; background: var(--panel); padding: 6px 0; }
+.tk-controls .task-note { margin: 0; }
+.tk-due-bar { display: grid; gap: 10px; }
+.tk-due-bar b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.tk-due-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  background: var(--accent-soft); padding: 10px 12px; border-radius: 12px;
+}
+.tk-due-actions span { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; color: var(--accent-ink); }
+.tk-due-actions :is(button,input) { padding: 6px 10px; font-size: 13px; min-height: 34px; }
+.tk-due-actions .btn { background: var(--panel); }
+.tk-due-actions input { min-width: 0; width: auto; max-width: 100%; }
+.tk .tk-t tr.tk-selectable, .tk .tk-t .tk-selectable .tk-name { cursor: pointer; }
+.tk .tk-t tr.tk-selected td { background: var(--accent-soft); }
+.tk .tk-select { border-color: var(--accent); }
+.tk .tk-select:hover { color: var(--accent-ink); }
+.tk .tk-select[aria-pressed="true"] { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+/* Длинная заметка с многоточием не задаёт минимальную ширину всей колонки. */
+.tk .tk-notes { contain: inline-size; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .tk .tk-t td.tk-st, .tk .tk-t td.tk-st .chip { white-space: normal; }
+}
+@media (max-width: 760px) {
+  .tk .tk-head .tk-go { order: 1; }
+  .tk .tk-summary { padding: 10px 12px; font-size: 13px; gap: 8px; }
+  .tk-summary-bars, .tk-summary-end span { display: none; }
+  .tk-summary-text { flex-direction: column; }
+  .tk-due-bar { gap: 4px; }
+  .tk-due-actions { gap: 6px; padding: 8px; }
+  .tk-due-actions span { display: none; }
+  .tk-due-actions :is(button,input), .tk-due-bar .link { min-height: 44px; }
+  .tk-due-actions :is(button,input) { flex: 1 1 auto; }
+  .tk .tk-t tr.tk-selected { background: var(--accent-soft); border-radius: 10px; }
+}
+@media (max-height: 525px) {
+  .tk-controls:has(.tk-due-bar) { position: static; }
+}

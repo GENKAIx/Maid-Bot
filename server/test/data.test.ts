@@ -7,7 +7,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApi, searchDiary, todayJson } from "../src/api.ts";
-import { hashPassword } from "../src/auth.ts";
+import { hashPassword, issueToken } from "../src/auth.ts";
 import { Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { habitsOfDay } from "../src/habits.ts";
@@ -43,6 +43,83 @@ async function setup(open: () => Promise<Store>, answers: unknown[] = []) {
 const msg = (text: string, id: string) => ({ source: "telegram", sourceId: id, text, at: AT });
 
 for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: /api/trash/restore — общий возврат и отмена со старыми сроками, защита от устаревшего списка`, async () => {
+    const { store, u, pipe } = await setup(open);
+    const token = await issueToken(store, u.id, "web");
+    const server = createApi({ store, pipeline: pipe }).listen(0);
+    const call = async (path: string, body?: unknown, expected = 200) => {
+      const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json() as Record<string, any>;
+      assert.equal(res.status, expected, JSON.stringify(json));
+      return json;
+    };
+    try {
+      const task = await call("tasks", { title: "Билеты" });
+      const event = await call("events", { title: "Созвон", date: "2099-12-10", time: "15:00", remind: "30" });
+      const date = await call("dates", { title: "День", type: "birthday", day: 1, month: 4, year: null, yearly: true });
+      const note = await call("notes", { title: "Книга" });
+      const habit = await store.addHabit({ user_id: u.id, title: "Бег", days: "1234567", times: "[]", start_date: "2025-01-01", end_date: null, message_id: null });
+      const group = await call("habit-groups", { title: "Утро", habits: [habit] });
+      await store.markHabit(habit, "2025-01-03", "done", null);
+      await call(`habit-groups/${group.id}`, { status: "deleted" });
+      await call(`habits/${habit}`, { status: "stopped" });
+      await call(`events/${event.id}`, { status: "cancelled" });
+      await call(`dates/${date.id}`, { status: "deleted" });
+      await call(`notes/${note.id}`, { status: "deleted" });
+      const at = new Date(Date.now() - 12 * 86_400_000);
+      await store.updateTask(task.id, { status: "cancelled" }, at);
+      const list = async () => {
+        const bin = await call("trash");
+        return Object.entries({ task: "tasks", event: "events", date: "dates", note: "notes", habit: "habits", habitGroup: "habit_groups" })
+          .flatMap(([kind, field]) => bin[field].map((x: Record<string, any>) => ({ kind, id: x.id, at: x.closed_at ?? x.deleted_at ?? x.updated_at })));
+      };
+      const items = await list();
+      assert.equal(items.length, 6);
+      await call("trash/restore", { items: [] }, 400);
+      await call("trash/restore", { items: [items[0], items[0]] }, 400);
+      const restored = await call("trash/restore", { items });
+      assert.equal(restored.restored.length, 6);
+      assert.deepEqual(await list(), []);
+      assert.equal((await store.habit(habit))?.group_id, group.id);
+      assert.equal((await store.dayMark(habit, "2025-01-03"))?.status, "done");
+      assert.equal((await store.pendingReminders("event", event.id)).length, 1);
+      const twice = await call("trash/restore", { items });
+      assert.deepEqual([twice.undo, twice.stale], [null, 6]);
+      await call("undo", { messageId: restored.undo });
+      assert.deepEqual(await list(), items, "исходные сроки, все шесть видов записей");
+      assert.equal((await store.task(task.id))?.status, "cancelled");
+      assert.equal((await store.pendingReminders("event", event.id)).length, 0);
+
+      const other = await store.ensureUser("333", "Другой", TZ);
+      const foreign = await store.addTask({ user_id: other.id, title: "Не моя", priority: "normal", category: "", due_date: null, notes: "", message_id: null });
+      await store.updateTask(foreign, { status: "deleted" }, at);
+      await store.updateTask(task.id, { status: "deleted" }); // тот же id, другой момент
+      await call("trash/purge", { dates: [date.id] });
+      const partial = await call("trash/restore", { items: [...items, { kind: "task", id: foreign, at: at.toISOString() }] });
+      assert.deepEqual([partial.restored.length, partial.stale], [4, 3]);
+      assert.equal((await store.task(foreign))?.status, "deleted");
+      assert.equal((await store.task(task.id))?.status, "deleted");
+      await call(`notes/${note.id}`, { title: "Уже другая" });
+      await store.updateEvent(event.id, { status: "done" });
+      await call("undo", { messageId: partial.undo });
+      assert.equal((await store.note(note.id))?.status, "open");
+      assert.equal((await store.event(event.id))?.status, "done");
+      assert.equal((await store.habit(habit))?.status, "stopped");
+      const again = await call("trash/restore", { items: items.filter(x => x.kind === "habit") });
+      await call(`habits/${habit}/mark`, { day: "2025-01-04" });
+      await call("undo", { messageId: again.undo });
+      assert.equal((await store.habit(habit))?.status, "active", "свежая отметка в другой копии защищает от старой отмены");
+      assert.equal((await store.dayMark(habit, "2025-01-04"))?.status, "done");
+    } finally {
+      await new Promise<void>(ok => server.close(() => ok()));
+      await store.close();
+    }
+  });
+
   test(`${kind}: /api/today plan_progress — планы той же даты, даже если давно отмечены`, async () => {
     const { store, u } = await setup(open);
     try {
@@ -58,16 +135,22 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       await addPlan("Удалён", day, "deleted");
       await addPlan("Вчера", "2026-11-08", "done");
       await addPlan("Завтра", "2026-11-10", "done");
+      const night = await store.addEvent({ user_id: u.id, title: "Ночной поезд", date_iso: "2026-11-08",
+        time: "22:30", end_time: "01:00", details: "", domain: "", message_id: null, status: "active" });
 
       const before = await todayJson(store, u, now);
       assert.equal(before.day, day);
+      assert.equal(before.tz, u.tz);
+      assert.deepEqual(before.overnight.map((e) => e.id), [night]);
       assert.deepEqual(before.events.map((e) => e.id), [active]);
       assert.deepEqual(before.plan_progress, { done: 1, total: 2 });
       assert.ok(!before.done_fresh.some((e) => e.id === completed));
 
       await store.updateEvent(active, { status: "done" });
+      await store.updateEvent(night, { status: "cancelled" });
       const after = await todayJson(store, u, now);
       assert.deepEqual(after.events, []);
+      assert.deepEqual(after.overnight, []);
       assert.deepEqual(after.plan_progress, { done: 2, total: 2 });
       await store.updateEvent(completed, { status: "active", date_iso: "2026-11-10" });
       assert.deepEqual((await todayJson(store, u, now)).plan_progress, { done: 1, total: 1 });
@@ -598,6 +681,13 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     // Категория правится; done_at/closed_at вместе со статусом — прежние моменты (отмена «Вернуть»), без них — «сейчас».
     await store.updateTask(a, { category: "Ремонт", notes: "мастер" });
     assert.deepEqual([(await store.task(a))!.category, (await store.task(a))!.notes], ["Ремонт", "мастер"]);
+    assert.equal(await store.setOpenTaskDue(u.id, a, null, "2026-11-18"), true);
+    assert.equal(await store.setOpenTaskDue(u.id + 1, a, "2026-11-18", null), false, "чужая");
+    assert.equal(await store.setOpenTaskDue(u.id, a, null, "2026-11-19"), false, "другой срок");
+    assert.equal((await store.task(a))!.due_date, "2026-11-18");
+    assert.equal(await store.setOpenTaskDue(u.id, a, "2026-11-18", null), true);
+    assert.equal((await store.task(a))!.due_date, null);
+    for (const id of [c, d, e, f, g, x, p]) assert.equal(await store.setOpenTaskDue(u.id, id, null, "2026-11-18"), false, "закрыта");
     await store.updateTask(a, { status: "done", done_at: "2026-11-02T08:00:00Z", closed_at: "2026-11-02T08:00:00Z" });
     assert.deepEqual([(await store.task(a))!.done_at, (await store.task(a))!.closed_at], ["2026-11-02T08:00:00Z", "2026-11-02T08:00:00Z"]);
     await store.updateTask(a, { status: "open", done_at: "2026-11-02T08:00:00Z" });

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { HabitRow, MarkRow, Message, ProposalRow, Store, Table, User } from "./db.ts";
+import type { HabitRow, MarkRow, Message, ProposalRow, Store, Table, TrashTable, User } from "./db.ts";
 import type { ChatMessage, LlmCall, Picture } from "./llm.ts";
 import type { DrawCall } from "./draw.ts";
 import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
@@ -1343,13 +1343,24 @@ export class Pipeline {
       // удалили снова — даже если сейчас он опять тот же (Store.laterStatusAction): статус и состав не трогать, привычку могли
       // вынуть уже из возвращённой.
       const stale = new Set<number>();
+      // Возврат из корзины: не убирать обратно запись, которую уже изменили или отметили в другой копии.
+      // Группы проверяем до строк членства, чтобы сохранить и состав изменившейся группы.
+      const staleTrash = new Set<number>();
       // Группы, которые эта отмена вернёт из корзины: их строка откатывается позже строк привычек (журнал — от новых к старым),
       // а привычки в них уже возвращаются (проверка «группы больше нет» ниже их пропускает).
       const reviving = new Set<number>();
       let live = -1;
       for (const a of acts) {
-        if (a.tbl !== "habit_groups" || a.kind === "add" || !a.before_json) continue;
+        if (a.kind === "add" || !a.before_json) continue;
         const b = JSON.parse(a.before_json);
+        if (b?.if_trash_at && (!(await s.lockTrashRow(a.tbl as TrashTable, u.id, a.row_id))
+          || await s.laterAction(a.tbl as TrashTable, a.row_id, msg.id)
+          || (a.tbl === "habits" && await s.laterMarkAction(a.row_id, null, msg.id)))) {
+          staleTrash.add(a.id);
+          if (a.tbl === "habit_groups") stale.add(a.row_id);
+          continue;
+        }
+        if (a.tbl !== "habit_groups") continue;
         const g = await s.habitGroup(a.row_id);
         if (!g || g.user_id !== u.id || b.status === undefined) continue;
         if (b.if_status !== undefined && (b.if_status !== g.status || await s.laterStatusAction("habit_groups", g.id, msg.id))) {
@@ -1374,6 +1385,13 @@ export class Pipeline {
           continue;
         }
         const before = a.before_json ? JSON.parse(a.before_json) : null;
+        if (staleTrash.has(a.id)) {
+          await s.markUndone(a.id);
+          unchanged++;
+          continue;
+        }
+        const trashAt = before?.if_trash_at;
+        if (trashAt) delete before.if_trash_at;
         if (blocked.size && ((a.tbl === "habit_groups" && blocked.has(a.row_id)) || (a.tbl === "habits" && before && blocked.has(Number(before.group_id ?? 0))))) {
           pendingOwner.add(`${a.tbl}:${a.row_id}`);
           continue;
@@ -1410,6 +1428,8 @@ export class Pipeline {
           }
         } else if (a.tbl === "tasks") {
           if (a.kind === "add") await s.updateTask(a.row_id, { status: "deleted" });
+          // Общий срок. Чужой перенос, отметку или удаление оставляем, остальные задачи возвращаем по одной.
+          else if (before && "if_due" in before) counted = await s.setOpenTaskDue(u.id, a.row_id, before.if_due, before.due_date);
           else if (before) await s.updateTask(a.row_id, before);
         } else if (a.tbl === "dates") await s.updateDate(a.row_id, a.kind === "add" ? { status: "deleted" } : before ?? { status: "active" });
         else if (a.tbl === "memory") await s.setMemoryStatus(a.row_id, a.kind === "add" ? "superseded" : before?.status ?? "active");
@@ -1560,6 +1580,7 @@ export class Pipeline {
           held = held.filter((m) => !mine(m));
           await s.restoreMark(a.row_id, before as MarkRow | null);
         }
+        if (counted && trashAt) await s.restoreTrashTime(a.tbl as TrashTable, a.row_id, trashAt);
         if (counted) reverted++;
         else unchanged++;
         await s.markUndone(a.id);
@@ -1595,6 +1616,7 @@ export class Pipeline {
           notes.push(groupFullLine(esc(h.title), esc(g.title)));
         }
       }
+      if (staleTrash.size && reverted) notes.push(`Пропущено при отмене · ${staleTrash.size}. Эти записи уже изменились в другом месте.`);
       return reverted > 0;
     });
     // Не говорить «убрала», если отмена не состоялась: только оговорка (группу вернуть не вышло; вернуть нечего).

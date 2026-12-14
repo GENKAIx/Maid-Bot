@@ -3,38 +3,44 @@ import { get, post } from "../api";
 import { Card, Chip, Empty, NoteBar, Spinner, undoNote, useNote } from "../components";
 import { failNote } from "../notice";
 import { TASK_WAKE, TaskBox, daysFrom, taskDueText, taskListOrder, useTaskDone } from "../taskdone";
-import { SECTIONS, SECTION_ORDER, dateWhen, dur, metricText, money, plainReply, plural, shortDay } from "../format";
+import { SECTIONS, SECTION_ORDER, dateWhen, dur, durText, hhmm, metricText, money, plainReply, shortDay } from "../format";
+import { dayClock, dayLine, dayTitle, live, slotInfo, type DaySlot } from "../todayline";
+import { Icon } from "../icons";
 import { TODAY_FOLD_KEY, groupColor, groupCountText, pauseWords, readFold, saveFold, splitByGroup, toggleFold } from "../habitgroup";
 import { markTip } from "../habitview";
 import { navigate } from "../router";
 import type { EventRow, HabitGroup, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
 import { PlanEditSheet } from "./PlanEdit";
 
-// «Сегодня» — как панель виджета ПК: сверху «что сейчас» с горничной и полосой дня; задачи (квадратная галочка, срок справа,
-// просроченное сверху, дальние спят до недели, «+ Новая задача»); план дня и привычки; строка фактов. Ниже — даты и дневник.
-
-const hm = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
-const live = (e: EventRow) => e.status !== "cancelled" && e.status !== "deleted";
+// Шапка и шкала используют один расчёт, в том числе для пересекающихся и ночных планов.
 
 export function Today({ version, onChanged }: { version: number; onChanged: () => void }) {
   const [data, setData] = useState<TodayData | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => new Date());
 
+  const clock = dayClock(now, data?.tz);
   useEffect(() => {
     let alive = true;
-    get<TodayData>("/api/today").then((d) => alive && setData(d)).catch((e) => alive && setError((e as Error).message));
+    get<TodayData>("/api/today").then((d) => {
+      if (alive) { setData(d); setError(""); }
+    }).catch((e) => alive && setError((e as Error).message));
     return () => { alive = false; };
-  }, [version]);
+  }, [version, clock.day]);
   useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => clearInterval(t);
+    const update = () => setNow(new Date());
+    const t = window.setInterval(update, 15_000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, []);
 
   if (error && !data) return <Empty>Не загрузилось: {error}</Empty>;
   if (!data) return <Spinner />;
   const d = data;
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const line = dayLine(d.events, clock.minute, d.overnight);
 
   const bySection = new Map<string, typeof d.diary>();
   for (const r of d.diary) bySection.set(r.section, [...(bySection.get(r.section) ?? []), r]);
@@ -42,13 +48,15 @@ export function Today({ version, onChanged }: { version: number; onChanged: () =
 
   return (
     <div className="screen today">
-      <NowCard d={d} nowMin={nowMin} />
+      <NowCard d={d} nowMin={clock.minute} line={line} />
       <div className="today-grid">
-        <Tasks d={d} onChanged={onChanged} />
-        <Card className="reveal day-side">
-          <DayPlan d={d} nowMin={nowMin} onChanged={onChanged} />
-          <Daily habits={d.habits} groups={d.habit_groups} day={d.day} onChanged={onChanged} />
-        </Card>
+        <DayPlan d={d} nowMin={clock.minute} line={line} onChanged={onChanged} />
+        <div className="day-side">
+          <Tasks d={d} onChanged={onChanged} />
+          <Card className="reveal">
+            <Daily habits={d.habits} groups={d.habit_groups} day={d.day} onChanged={onChanged} />
+          </Card>
+        </div>
       </div>
       <Facts d={d} />
 
@@ -85,71 +93,30 @@ export function Today({ version, onChanged }: { version: number; onChanged: () =
   );
 }
 
-// --- «что сейчас» ---
+type DayView = { d: TodayData; nowMin: number; line: ReturnType<typeof dayLine> };
 
-function NowCard({ d, nowMin }: { d: TodayData; nowMin: number }) {
-  const timed = d.events.filter((e) => live(e) && e.time).sort((a, b) => hm(a.time!) - hm(b.time!));
-  const running = timed.find((e) => hm(e.time!) <= nowMin && e.end_time && hm(e.end_time) > nowMin);
-  const next = timed.find((e) => hm(e.time!) > nowMin);
+function NowCard({ d, nowMin, line }: DayView) {
+  const { date, weekday } = dayTitle(d.day);
   const soon = d.upcoming.find(live);
-
-  const title = running ? `Сейчас: ${running.title}`
-    : next ? `${next.title} через ${until(hm(next.time!) - nowMin)}`
-    : soon ? `${daysFrom(d.day, soon.date_iso) === 1 ? "Завтра" : shortDay(soon.date_iso)}${soon.time ? ` в ${soon.time}` : ""} — ${soon.title}`
-    : "Свободный день";
-
+  const title = line.caption || (line.untimed.length ? "Без времени · " + line.untimed[0].title
+    : soon ? `${daysFrom(d.day, soon.date_iso) === 1 ? "Завтра" : shortDay(soon.date_iso)}${soon.time ? ` в ${soon.time}` : ""} · ${soon.title}`
+    : line.past.length ? "На сегодня больше нет планов" : "Свободный день");
   const open = awakeTasks(d.tasks, d.day, d.task_wake);
-  const overdue = open.filter((t) => t.due_date && t.due_date < d.day);
-  const doneHabits = d.habits.filter((h) => h.status === "done").length;
-  const bits: string[] = [];
-  if (open.length) {
-    let s = `Осталось ${open.length} ${plural(open.length, "дело", "дела", "дел")}`;
-    if (overdue.length) s += overdue.length === 1 && daysFrom(d.day, overdue[0].due_date!) === -1 ? ", одно со вчера" : `, просрочено ${overdue.length}`;
-    bits.push(s);
-  } else bits.push("Открытых дел нет");
-  if (d.habits.length) bits.push(doneHabits === d.habits.length ? "Все привычки отмечены" : `Привычки ${doneHabits} из ${d.habits.length}`);
-  for (const h of d.habits) {
-    const c = courseOf(h, d.day);
-    if (c?.dayNo) bits.push(`«${h.title}» — день ${c.dayNo} из ${c.len}`);
-  }
-
   const mood = nowMin >= 23 * 60 || nowMin < 6 * 60 ? "sleep"
-    : overdue.length ? "remind"
-    : !open.length && doneHabits === d.habits.length ? "happy"
-    : running || (next && hm(next.time!) - nowMin <= 60) ? "listen" : "idle";
+    : open.some((t) => t.due_date && t.due_date < d.day) ? "remind"
+    : !open.length && d.habits.every((h) => h.status === "done") ? "happy"
+    : line.current.length || (line.gap !== null && line.gap <= 60) ? "listen" : "write";
 
   return (
     <section className="now-card reveal">
-      <img className="now-maid" src={`/maid/${mood}.webp`} alt="" />
       <div className="now-body">
-        <h2 className="now-title">{title}</h2>
-        <p className="now-line">{bits.join(". ")}.</p>
-        <DayBar events={timed} nowMin={nowMin} next={next} />
+        <div className="now-stamp"><Icon name="clock" size={16} /><time>{hhmm(nowMin)}</time><i />{weekday}</div>
+        <h2 className="now-title"><time dateTime={d.day}>{date}</time></h2>
+        <p className="now-line">{title}</p>
       </div>
+      <img className="now-maid" src={`/maid/${mood}.webp`} alt="" />
     </section>
   );
-}
-
-/** Полоса дня: прошедшее закрашено, отметки — планы со временем, ближайший ярче. */
-function DayBar({ events, nowMin, next }: { events: EventRow[]; nowMin: number; next?: EventRow }) {
-  const from = Math.min(7 * 60, ...events.map((e) => hm(e.time!)));
-  const to = 24 * 60;
-  const at = (m: number) => `${Math.max(0, Math.min(100, ((m - from) / (to - from)) * 100))}%`;
-  return (
-    <div className="day-bar" aria-hidden="true">
-      <i className="day-bar-past" style={{ width: at(nowMin) }} />
-      {events.map((e) => (
-        <b key={e.id} className={`day-bar-mark ${e === next ? "next" : hm(e.time!) < nowMin ? "past" : ""}`} style={{ left: at(hm(e.time!)) }} title={`${e.time} ${e.title}`} />
-      ))}
-      <i className="day-bar-now" style={{ left: at(nowMin) }} />
-    </div>
-  );
-}
-
-function until(min: number) {
-  if (min < 60) return `${min} ${plural(min, "минуту", "минуты", "минут")}`;
-  const h = Math.round(min / 60);
-  return `${h} ${plural(h, "час", "часа", "часов")}`;
 }
 
 // --- задачи ---
@@ -197,10 +164,13 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
   const later = d.tasks.length - awake.length;
   const shown = all ? taskListOrder(d.tasks, d.day) : awake.slice(0, 8);
   const hidden = d.tasks.length - shown.length;
+  const completed = d.done_today ?? [];
+  const finished = all ? completed : completed.slice(0, Math.max(0, 8 - shown.length));
 
   return (
-    <Card title="Задачи" className="reveal tasks-card">
-      {shown.length > 0 && (
+    <Card title={<>Задачи <small>{completed.length}/{completed.length + (all ? d.tasks.length : awake.length)}</small></>}
+      action={<button className="link" onClick={() => navigate("/plans/tasks")}>Все задачи <Icon name="arrow-right" size={15} /></button>} className="reveal tasks-card">
+      {(shown.length > 0 || finished.length > 0) && (
         <ul className="list task-list">
           {shown.map((t) => {
             const done = closing.has(t.id);
@@ -212,15 +182,23 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
               </li>
             );
           })}
+          {finished.map((t) => (
+            <li key={t.id} className="task did">
+              <span className="day-done" aria-label="Выполнено"><Icon name="check" size={14} /></span>
+              <span className="grow task-title">{t.title}</span>
+            </li>
+          ))}
         </ul>
       )}
-      {!shown.length && !adding && <Empty>Открытых задач нет</Empty>}
+      {!shown.length && !finished.length && !adding && <Empty>Открытых задач нет</Empty>}
       {hidden > 0 && (
         <button className="link task-more" onClick={() => setAll(true)}>
           и ещё {hidden}{later ? ` — ${later === hidden ? "сроки позже недели" : `из них ${later} позже недели`}` : ""}
         </button>
       )}
-      {all && <button className="link task-more" onClick={() => setAll(false)}>свернуть</button>}
+      {!hidden && !all && finished.length < completed.length &&
+        <button className="link task-more" onClick={() => setAll(true)}>Ещё выполнено · {completed.length - finished.length}</button>}
+      {all && <button className="link task-more" onClick={() => setAll(false)}>Свернуть</button>}
 
       {adding ? (
         <form className="task-new" onSubmit={(e) => { e.preventDefault(); void add(); }}>
@@ -243,50 +221,63 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
 
 // --- план дня и привычки ---
 
-function DayPlan({ d, nowMin, onChanged }: { d: TodayData; nowMin: number; onChanged: () => void }) {
-  // Щелчок по плану — лист «План» (Д-15, PlanEdit.tsx): название, день, время, «Удалить»; итог — плашкой с «Отменить».
+function DayPlan({ d, nowMin, line, onChanged }: DayView & { onChanged: () => void }) {
   const [sheet, setSheet] = useState<{ plan?: EventRow; day: string } | null>(null);
   const [note, say] = useNote();
-  const today = d.events.filter(live).sort((a, b) => (a.time ? hm(a.time) : -1) - (b.time ? hm(b.time) : -1));
-  const next = today.find((e) => e.time && hm(e.time) > nowMin);
-  const running = today.find((e) => e.time && e.end_time && hm(e.time) <= nowMin && hm(e.end_time) > nowMin);
-  const free = running ? `сейчас — до ${running.end_time}` : next ? `свободно до ${next.time}` : today.some((e) => e.time) ? "дальше свободно" : "";
   const soon = d.upcoming.filter(live).slice(0, 3);
+  const edit = (plan: EventRow) => setSheet({ plan, day: plan.date_iso });
+
+  function slot({ event, start, end }: DaySlot, phase: "past" | "active" | "future", index: number) {
+    const info = slotInfo({ event, start, end });
+    const icon = event.repeat || event.series ? "repeat" : end === null ? "clock" : "plans";
+    return (
+      <button type="button" className={`day-slot ${phase}`} data-tone={index % 4} key={event.id} onClick={() => edit(event)} title="Изменить план">
+        <time>{event.time}</time><i className="day-pin" />
+        <span className="day-block">
+          <Icon name={icon} size={18} />
+          <span><b>{event.title}</b>{info && <small>{info}</small>}</span>
+        </span>
+      </button>
+    );
+  }
+
   return (
-    <div className="side-block">
+    <Card className="reveal day-plan">
       <div className="side-head">
         <h3>План дня</h3>
-        <button type="button" className="ghost week-add" onClick={() => setSheet({ day: d.day })} aria-label="Новый план на сегодня" title="Новый план">+</button>
-        <button className="link" onClick={() => navigate("/plans")}>Все</button>
+        <button type="button" className="ghost week-add" onClick={() => setSheet({ day: d.day })} aria-label="Новый план на сегодня" title="Новый план"><Icon name="add" size={17} /></button>
+        <button className="link" onClick={() => navigate("/plans")}>Неделя <Icon name="arrow-right" size={15} /></button>
       </div>
-      {free && <p className="side-free">{free}</p>}
-      {today.length ? (
-        <ul className="list plan-list">
-          {today.map((e) => (
-            <li key={e.id} className={e.time && hm(e.end_time ?? e.time) < nowMin ? "past" : ""}>
-              <button type="button" className="plan-open" onClick={() => setSheet({ plan: e, day: e.date_iso })} title="Изменить план">
-                <span className="time">{e.time ?? "день"}</span>
-                <span className="grow">{e.title}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="muted small side-empty">На сегодня планов нет</p>}
+      <div className="day-axis">
+        {line.past.map((e, i) => slot(e, "past", i))}
+        <div className="day-now"><time>{hhmm(nowMin)}</time><i className="day-pin" /><span>Сейчас</span></div>
+        {line.current.map((e, i) => slot(e, "active", i))}
+        {line.gap !== null && <div className="day-gap"><Icon name="clock" size={16} />{durText(line.gap)} свободно</div>}
+        {line.future.map((e, i) => slot(e, "future", line.current.length + i))}
+      </div>
+      {!line.current.length && !line.future.length && <p className="muted small day-empty">
+        {line.past.length ? "Дальше свободно" : line.untimed.length ? "Нет планов с точным временем" : "На сегодня планов нет"}
+      </p>}
+      {line.untimed.length > 0 && (
+        <div className="day-extras">
+          <h4>Без времени</h4>
+          {line.untimed.map((e) => <button type="button" className="plan-open" key={e.id} onClick={() => edit(e)}>
+            <Icon name="plans" size={16} /><span className="grow">{e.title}</span>
+          </button>)}
+        </div>
+      )}
       {soon.length > 0 && (
-        <ul className="list plan-list soon">
-          {soon.map((e) => (
-            <li key={e.id}>
-              <button type="button" className="plan-open" onClick={() => setSheet({ plan: e, day: e.date_iso })} title="Изменить план">
-                <span className="time">{daysFrom(d.day, e.date_iso) === 1 ? "завтра" : shortDay(e.date_iso)}</span>
-                <span className="grow">{e.title}{e.time && <span className="muted small"> · {e.time}</span>}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="day-extras">
+          <h4>В ближайшие дни</h4>
+          {soon.map((e) => <button type="button" className="plan-open" key={e.id} onClick={() => edit(e)}>
+            <span className="grow">{e.title}</span>
+            <span className="due">{daysFrom(d.day, e.date_iso) === 1 ? "завтра" : shortDay(e.date_iso)}{e.time && ` ${e.time}`}</span>
+          </button>)}
+        </div>
       )}
       {note && <NoteBar note={note} onUndo={(id) => void undoNote(id, say, onChanged)} onClose={() => say(null)} />}
       {sheet && <PlanEditSheet plan={sheet.plan} day={sheet.day} onClose={() => setSheet(null)} onDone={(n) => { setSheet(null); say(n); onChanged(); }} />}
-    </div>
+    </Card>
   );
 }
 
@@ -336,7 +327,10 @@ function Daily({ habits, groups = [], day, onChanged }: { habits: HabitToday[]; 
 
   return (
     <div className="side-block">
-      <div className="side-head"><h3>Каждый день</h3><button className="link" onClick={() => navigate("/habits")}>Месяц</button></div>
+      <div className="side-head">
+        <h3>Привычки <small>{habits.filter((h) => h.status === "done").length}/{habits.length}</small></h3>
+        <button className="link" onClick={() => navigate("/habits")}>Календарь <Icon name="arrow-right" size={15} /></button>
+      </div>
       {habits.length ? (<>
         {split.free.length > 0 && <ul className="list habit-list">{split.free.map(item)}</ul>}
         {shown.map(({ g, rows }) => {
@@ -346,9 +340,9 @@ function Daily({ habits, groups = [], day, onChanged }: { habits: HabitToday[]; 
             <div key={g.id} className={`hgt ${g.closed ? "closed" : ""}`} style={{ "--gc": groupColor(g.color) } as CSSProperties}>
               <button type="button" className="hgt-head" aria-expanded={open} onClick={() => flip(g.id)}
                 aria-label={`Группа «${g.title}»${count ? `: ${count}` : ""}. ${open ? "Свернуть" : "Развернуть"}`}>
+                <svg className="hgt-ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                 <i className="hg-gdot" /><b>{g.title}</b>{count && <span className="hgt-n">{count}</span>}
-                {g.streak_on && g.streak >= 2 && <span className="hgt-s">серия {g.streak}</span>}
-                <i className="hgt-ln" /><svg className="hgt-ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                {g.streak_on && g.streak >= 2 && <span className="hgt-s" aria-label={`Серия ${g.streak}`}><Icon name="flame" size={15} />{g.streak}</span>}
               </button>
               {open && <ul className="list habit-list hgt-list">{rows.map(item)}</ul>}
             </div>
@@ -369,11 +363,15 @@ function Daily({ habits, groups = [], day, onChanged }: { habits: HabitToday[]; 
               <li key={h.id} className={`habit ${h.status ?? ""}`}>
                 <button className={`dot ${h.status ?? ""} ${part ? "part" : ""}`} onClick={() => toggle(h)} disabled={busy === h.id}
                   style={part ? ({ "--p": `${Math.round((cnt / need) * 100)}%` } as CSSProperties) : undefined}
-                  title={many ? act : h.status ? "Снять отметку" : "Сделал"} aria-label={`${act}: ${h.title}`} />
-                {h.status === "done" && h.at_time && <span className="habit-at" title={markTip(h)}>{h.at_time}</span>}
+                  title={many ? act : h.status ? "Снять отметку" : "Сделал"} aria-label={`${act}: ${h.title}`} aria-pressed={h.status === "done"}>
+                  {h.status === "done" && <Icon name="check" size={14} />}
+                </button>
                 <span className="grow">{h.title}</span>
                 {many && <span className="count">{Math.min(cnt, need)}/{need}</span>}
-                {c ? <span className="count">{c.done}/{c.total}</span> : h.streak >= 2 ? <span className="count fire">🔥 {h.streak}</span> : null}
+                {c ? <span className="count" title={c.dayNo ? `День ${c.dayNo} из ${c.len}` : undefined}>{c.done}/{c.total}</span>
+                  : h.streak >= 2 ? <span className="count fire" aria-label={`Серия ${h.streak}`}><Icon name="flame" size={15} />{h.streak}</span> : null}
+                {h.status === "done" && h.at_time && <span className="habit-at" title={markTip(h)}>{h.at_time}</span>}
+                {!(h.status === "done" && h.at_time) && h.times.length > 0 && <span className="habit-at" title={h.times.join(", ")}>{h.times[0]}{h.times.length > 1 && ` +${h.times.length - 1}`}</span>}
               </li>
             );
   }

@@ -1,4 +1,4 @@
-import { shortDay, todayKey } from "./format";
+import { addDays, MONTHS_GEN, shortDay, todayKey } from "./format";
 
 // Корзина (screens/Trash.tsx, 27.11.2026 — дизайн v2): сколько записи ещё лежать, подпись «удалится через N дней»,
 // полоска срока и самая срочная запись для строки Рины. Сервер держит удалённое TRASH_DAYS дней, считая от времени удаления.
@@ -53,6 +53,32 @@ export function soonest<T extends { title: string; at: string | null }>(items: T
 }
 
 export type TrashKind = "task" | "event" | "note" | "date" | "habit" | "habitGroup";
+type BinRecord = { kind: TrashKind; id: number; at: string | null };
+
+/** Номера у разных разделов могут совпасть. Повторно удалённое в старый выбор не попадает. */
+export const trashKey = (x: BinRecord) => `${x.kind}:${x.id}:${x.at}`;
+
+/** Время хранения сервер считает ровно по 24 часа, а заголовки — дни по местному календарю. */
+export function trashDays<T extends BinRecord>(items: T[], days: number, now: number, onlySoon: boolean) {
+  const today = todayKey(new Date(now)), tomorrow = addDays(today, 1);
+  const groups = new Map<string, { day: string; label: string; urgent: boolean; rows: T[] }>();
+  const sorted = items.map(x => ({ x, expiry: x.at ? Date.parse(x.at) + days * DAY : NaN }))
+    .filter(({ expiry }) => Number.isFinite(expiry) && expiry >= now).sort((a, b) => a.expiry - b.expiry);
+  let urgentCount = 0;
+  for (const { x, expiry } of sorted) {
+    const urgent = soon(Math.ceil((expiry - now) / DAY));
+    if (urgent) urgentCount++;
+    if (onlySoon && !urgent) continue;
+    const date = new Date(expiry), day = todayKey(date);
+    if (!groups.has(day)) {
+      const prefix = day === today ? "Сегодня, " : day === tomorrow ? "Завтра, " : "";
+      const label = `${prefix}${date.getDate()} ${MONTHS_GEN[date.getMonth()]}`;
+      groups.set(day, { day, label, urgent, rows: [] });
+    }
+    groups.get(day)!.rows.push(x);
+  }
+  return { total: sorted.length, urgentCount, groups: [...groups.values()] };
+}
 export type Purge = { all: true } | { tasks: number[] } | { events: number[] } | { notes: number[] } | { dates: number[] } | { habits: number[] } | { habit_groups: number[] };
 /** Тело POST /api/trash/purge — «удалить навсегда» одну запись. */
 export function purgeBody(kind: TrashKind, id: number): Purge {

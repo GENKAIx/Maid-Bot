@@ -1553,6 +1553,10 @@ const rangeSql = (r: AnalyticsRange): [string, string, string] =>
 export type Table = "diary" | "events" | "tasks" | "dates" | "memory" | "metrics" | "habits" | "habit_marks" | "money" | "traits" | "notes" | "habit_groups";
 /** Таблицы, строку которых берёт lockRow (у всех есть user_id; у отметок привычек его нет). */
 const LOCKABLE = ["messages", "diary", "events", "tasks", "dates", "memory", "metrics", "habits", "money", "traits", "notes", "habit_groups"];
+const TRASH_TIME = {
+  tasks: "closed_at", events: "updated_at", notes: "closed_at", dates: "closed_at", habits: "deleted_at", habit_groups: "deleted_at",
+} as const;
+export type TrashTable = keyof typeof TRASH_TIME;
 
 // ——— Удаление аккаунта (admin-account.ts, действие delete). Каждая таблица со столбцом user_id — в одном из трёх списков ниже;
 // server/test/account-delete.test.ts читает схему (все таблицы с user_id) и падает, если новая таблица ни в одном списке.
@@ -2113,7 +2117,13 @@ export class Store {
    *  номеру строки (снятую строку база может отдать другой, новая отметка дня — новая строка): действие по строке, которая
    *  сейчас — отметка этого дня, или действие, чья запись журнала помнит строку этого дня (снятую с тех пор). Pipeline.undo:
    *  отметка-следствие (dep) тогда не возвращается. */
-  async laterMarkAction(habitId: number, day: string, messageId: number): Promise<boolean> {
+  async laterMarkAction(habitId: number, day: string | null, messageId: number): Promise<boolean> {
+    // При отмене возврата из корзины важна отметка за любой день, в том числе задним числом.
+    if (day === null) return Boolean(await this.get(
+      `SELECT 1 AS x FROM actions WHERE tbl = 'habit_marks' AND message_id > ? AND undone = 0
+       AND (row_id IN (SELECT id FROM habit_marks WHERE habit_id = ?) OR before_json LIKE ?) LIMIT 1`,
+      messageId, habitId, `%"habit_id":${Number(habitId)},%`,
+    ));
     return Boolean(await this.get(
       `SELECT 1 AS x FROM actions WHERE tbl = 'habit_marks' AND message_id > ? AND undone = 0
        AND (row_id IN (SELECT id FROM habit_marks WHERE habit_id = ? AND day_key = ?) OR (before_json LIKE ? AND before_json LIKE ?)) LIMIT 1`,
@@ -2388,6 +2398,13 @@ export class Store {
   task(id: number): Promise<TaskRow | undefined> {
     return this.get<TaskRow>("SELECT * FROM tasks WHERE id = ?", id);
   }
+  /** Общий срок и его отмена. Проверка и смена — одной командой, включая переходы с / на «без срока». */
+  async setOpenTaskDue(userId: number, id: number, expected: string | null, due: string | null): Promise<boolean> {
+    return (await this.run(
+      "UPDATE tasks SET due_date = ? WHERE user_id = ? AND id = ? AND status = 'open' AND due_date IS NOT DISTINCT FROM ?",
+      due, userId, id, expected,
+    )) === 1;
+  }
   // at — время отметки (по умолчанию сейчас; виджет Telegram передаёт своё «сейчас», с которым считает «сегодня»).
   // done_at и closed_at в patch — только вместе со status: прежние моменты отметки, которые возвращает «Отменить» (журнал правки
   // мышью помнит их, api/plans.ts POST /api/tasks/:id) — иначе отмена «Вернуть» сделанной задачи ставила бы ей отметку «сейчас»
@@ -2422,6 +2439,19 @@ export class Store {
        ORDER BY closed_at DESC, id DESC LIMIT 200`,
       userId, since,
     );
+  }
+  /** Блокировка внутри транзакции возврата или его отмены. Тот же id, заново попавший в корзину, — другая запись. */
+  async lockTrashRow(tbl: TrashTable, userId: number, id: number, at?: string): Promise<boolean> {
+    if (!Object.hasOwn(TRASH_TIME, tbl)) throw new Error("bad trash table");
+    const binned = tbl === "habits" ? "status = 'stopped'" : tbl === "events" || tbl === "tasks" ? "status IN ('deleted','cancelled')" : "status = 'deleted'";
+    const active = tbl === "tasks" || tbl === "notes" ? "open" : "active";
+    const where = at === undefined ? "status = ?" : `${binned} AND ${TRASH_TIME[tbl]} = ?`;
+    return (await this.run(`UPDATE ${tbl} SET user_id = user_id WHERE user_id = ? AND id = ? AND ${where}`, userId, id, at ?? active)) > 0;
+  }
+  /** Отмена возврата не продлевает срок хранения на ещё две недели. Вызывается после восстановления прежнего статуса. */
+  async restoreTrashTime(tbl: TrashTable, id: number, at: string) {
+    if (!Object.hasOwn(TRASH_TIME, tbl)) throw new Error("bad trash table");
+    await this.run(`UPDATE ${tbl} SET ${TRASH_TIME[tbl]} = ? WHERE id = ?`, at, id);
   }
   /** «Удалить навсегда» в корзине: задачи, планы, заметки, даты и привычки из корзины (удалённые/отменённые не раньше since) получают статус
    *  purged и теряют текст (название, пометки, детали — Store.wipe): в корзине, поиске и копиях их больше нет (ревью 03.12.2026, Н-27).

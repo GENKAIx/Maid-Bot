@@ -66,3 +66,14 @@ export const ALBUM_CARDS: AlbumCard[] = [
 export function albumCount(seen: Record<string, string>) {
   return ALBUM_CARDS.filter((c) => seen[c.id]).length;
 }
+
+/** До первого выбора показываем последнюю открытую карточку. Неизвестные серверу/клиенту позы пропускаем. */
+export function albumIndex(seen: Record<string, string>, picked: string) {
+  const index = ALBUM_CARDS.findIndex((c) => c.id === picked);
+  if (index >= 0) return index;
+  return ALBUM_CARDS.reduce((last, c, i) => (seen[c.id] ?? "") > (seen[ALBUM_CARDS[last].id] ?? "") ? i : last, 0);
+}
+
+export function albumStep(index: number, step: -1 | 1) {
+  return ALBUM_CARDS[(index + step + ALBUM_CARDS.length) % ALBUM_CARDS.length].id;
+}

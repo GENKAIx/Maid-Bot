@@ -216,6 +216,9 @@ export interface DayData {
 }
 export interface TodayData extends DayData {
   persona: string;
+  tz?: string;
+  overnight?: EventRow[];
+  done_today?: { id: number; title: string; done_at: string }[];
   upcoming: EventRow[];
   tasks: TaskRow[];
   /** «Просыпается за N дней» с сервера; нет (старый сервер) — TASK_WAKE сайта. */

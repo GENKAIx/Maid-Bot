@@ -1,11 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { daysWord, deletedWhen, leftText, purgeBody, restoreCall, soonest, soonestText, trashLeft } from "../src/trash.ts";
+import { daysWord, deletedWhen, leftText, purgeBody, restoreCall, soonest, soonestText, trashDays, trashKey, trashLeft } from "../src/trash.ts";
 
 // Корзина (web/src/trash.ts, screens/Trash.tsx; 27.11.2026 — дизайн v2): срок, подписи, самая срочная запись.
 
 const NOW = new Date("2026-11-27T12:00:00").getTime();
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
+
+test("корзина: день удаления по календарю, точная граница трёх суток, выбор по виду и моменту", () => {
+  const task = { kind: "task", id: 1, at: ago(13) } as const;
+  const note = { ...task, kind: "note" } as const;
+  const rows = [task, note, { ...task, id: 2, at: ago(11) }, { ...task, id: 3, at: ago(10.99) },
+    { ...task, id: 4, at: ago(13.9) }, { ...task, id: 5, at: ago(14.01) }];
+  const all = trashDays(rows, 14, NOW, false);
+  assert.deepEqual([all.total, all.urgentCount], [5, 4]);
+  assert.deepEqual(all.groups.map(g => [g.label, g.rows.length]), [["Сегодня, 27 ноября", 1], ["Завтра, 28 ноября", 2], ["30 ноября", 2]]);
+  const soon = trashDays(rows, 14, NOW, true);
+  assert.equal(soon.total, 5);
+  assert.deepEqual(soon.groups.flatMap(g => g.rows.map(x => x.id)), [4, 1, 1, 2]);
+  assert.notEqual(trashKey(task), trashKey(note));
+  assert.notEqual(trashKey(task), trashKey({ ...task, at: ago(5) }));
+  assert.deepEqual(trashDays(rows, 14, NOW + 4 * 86_400_000, true).groups, []);
+});
 
 test("сколько ещё лежать: дни вверх, не меньше 1, доля срока для полоски", () => {
   assert.deepEqual(trashLeft(ago(0), 14, NOW), { n: 14, part: 1 });

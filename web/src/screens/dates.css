@@ -1,0 +1,100 @@
+/* «Планы → Даты». У числа, точки и строки один цвет вида. Текст под названием дублирует этот смысл. */
+.dates-tab { --dates-radius: 10px; }
+.dates-tab [data-kind] { --date-color: var(--muted); }
+.dates-tab [data-kind="birthday"] { --date-color: var(--accent-ink); }
+.dates-tab [data-kind="anniversary"] { --date-color: color-mix(in srgb, var(--blue) 55%, var(--text)); }
+.dates-tab [data-kind="holiday"] { --date-color: var(--good-ink); }
+.dates-tab [data-kind="deadline"] { --date-color: var(--fire-ink); }
+.dates-tab .dates-top .btn { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; }
+.dates-tab .dates-top p { min-width: 0; }
+.dates-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, .8fr) minmax(0, 1.2fr);
+  gap: 14px;
+  align-items: start;
+  margin-top: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.dates-layout .dates-calendar { position: sticky; top: 0; }
+.dates-calendar .card-head { align-items: center; }
+.dates-nav { display: flex; gap: 4px; }
+.dates-nav .ghost { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+.dates-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px 2px; font-size: 13px; }
+.dates-grid > * { position: relative; display: grid; place-items: center; min-height: 36px; border-radius: var(--dates-radius); }
+.dates-grid > [aria-current="date"] { color: var(--accent-ink); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
+.dates-grid .dates-day, .dates-agenda .dates-stamp {
+  background: color-mix(in srgb, var(--date-color) 11%, var(--panel));
+  color: color-mix(in srgb, var(--date-color) 84%, var(--text));
+  font-weight: 700;
+}
+.dates-grid .dates-day { border: 0; padding: 0 0 4px; }
+.dates-grid .dates-day:hover, .dates-grid .dates-day[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--date-color); }
+.dates-grid .dates-day[aria-current="date"] { text-decoration: underline; text-underline-offset: 2px; }
+.dates-grid .dates-day:focus-visible { outline-style: dashed; }
+.dates-dots { position: absolute; bottom: 4px; display: flex; gap: 2px; }
+.dates-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--date-color); }
+.dates-agenda { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.dates-agenda .list { gap: 2px; }
+.dates-agenda .list.dates .date-row {
+  display: flex;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: var(--dates-radius);
+}
+.dates-agenda .date-row.on { background: color-mix(in srgb, var(--date-color) 9%, var(--panel)); }
+.dates-agenda .date-row .date-pick-row, .dates-agenda .date-row.on .date-pick-row {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+  padding: 8px 0;
+  text-align: left;
+  background: transparent;
+}
+.dates-agenda .date-row:hover { background: var(--accent-soft); }
+.dates-agenda .date-pick-row strong { display: block; font-size: 14px; line-height: 1.3; font-weight: 650; }
+.dates-agenda .date-pick-row .small { font-size: 12px; }
+.dates-agenda .dates-edit {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  color: var(--muted);
+}
+.dates-agenda .dates-edit:hover, .dates-agenda .dates-edit:focus-visible { color: var(--accent-ink); }
+.dates-stamp {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 4px 0;
+  font-size: 17px;
+  line-height: 1;
+  border-radius: var(--dates-radius);
+}
+.dates-stamp small { font-size: 11px; font-weight: 600; }
+@media (max-width: 900px) {
+  .dates-layout { grid-template-columns: minmax(0, 1fr); }
+  .dates-layout .dates-calendar { position: static; }
+  .dates-tab .date-form { grid-template-columns: 1fr 1fr; }
+  .dates-tab .date-form .df-title, .dates-tab .date-form .df-yearly, .dates-tab .date-form .df-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .dates-layout .dates-calendar { padding: 8px; }
+  .dates-calendar .card-head { margin: 0 0 4px 8px; }
+  .dates-grid { gap: 2px 0; }
+  .dates-grid > *, .dates-tab button, .dates-tab .date-form input:not([type="checkbox"]),
+  .dates-tab .date-form select, .dates-tab .df-yearly { min-height: 44px; }
+  .dates-nav .ghost, .dates-agenda .dates-edit { width: 44px; }
+  .dates-agenda .card { padding: 12px; }
+  .dates-agenda .list.dates .date-row { gap: 6px; padding-inline: 4px; }
+  .dates-agenda .date-row .date-pick-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px 8px; }
+  .dates-agenda .dates-stamp { grid-row: span 2; }
+  .dates-agenda .date-pick-row .chip { justify-self: start; font-size: 12px; }
+  .dates-tab .date-form .df-actions { gap: 4px; }
+  .dates-tab .date-form .df-actions button { padding-inline: 8px; }
+  .dates-tab .date-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+}

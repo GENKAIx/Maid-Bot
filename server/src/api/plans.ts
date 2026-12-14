@@ -8,6 +8,7 @@ import { addDays, isTime } from "../time.ts";
 import { HttpError, readJson, parseBody, Day, norm } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 import { trashGroup } from "./habitgroups.ts";
+import { restoreTrash } from "./trash.ts";
 
 // Планы и задачи: открытые задачи, корзина, поиск, новые и правка, превращения, копии, повтор.
 
@@ -16,6 +17,7 @@ export async function trashRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
   const { store } = c;
   if (m === "GET" && p === "/api/tasks") return store.openTasks(u.id);
+  if (m === "POST" && p === "/api/trash/restore") return restoreTrash(r, c);
   // Корзина: удалённые и отменённые задачи и планы за TRASH_DAYS дней. Вернуть — POST /api/tasks/:id {status:"open"}
   // или POST /api/events/:id {status:"active"} (как «↩ Вернуть» после удаления); привычку — POST /api/habits/:id {status:"active"}.
   if (m === "GET" && p === "/api/trash") {

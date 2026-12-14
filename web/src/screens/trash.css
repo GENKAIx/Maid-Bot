@@ -1,0 +1,47 @@
+/* Большая подпись дня объединяет записи из разных разделов. Вид записи остаётся в подписи строки. */
+.trash .trash-count { display: flex; align-items: center; gap: 8px; }
+.trash .trash-count .num { font-size: 36px; line-height: 1; }
+.trash .trash-clear { color: var(--bad-ink); }
+.trash-tools, .trash-tools .link, .trash .trash-group h3, .trash-pick { display: flex; align-items: center; gap: 12px; }
+.trash-tools { flex-wrap: wrap; padding: 8px 16px; border-radius: var(--r); background: var(--accent-soft); min-height: 54px; }
+.trash-tools.selected { position: sticky; top: 8px; z-index: 4; background: var(--panel-2); box-shadow: var(--lift); }
+.trash .trash-row { scroll-margin-block-start: 84px; }
+.trash-tools .link { gap: 6px; font-weight: 600; }
+.trash-tools .primary, .trash-tools .small { margin-left: auto; }
+.trash .trash-group { padding-top: 16px; }
+.trash .trash-group h3 { justify-content: space-between; color: var(--text); font-size: 16px; letter-spacing: normal; text-transform: none; }
+.trash .trash-group h3.soon { color: var(--bad-ink); }
+.trash .trash-group h3 .small { font-weight: 500; }
+.trash .trash-row { gap: 8px; }
+.trash-pick { flex: 1; min-width: 0; cursor: pointer; min-height: 44px; }
+.trash-pick input[type="checkbox"] {
+  appearance: none; display: grid; place-items: center; flex: none; width: 19px; height: 19px; margin: 0; padding: 0;
+  border: 1.5px solid var(--muted); border-radius: 5px; background: transparent; cursor: pointer;
+}
+.trash-pick input[type="checkbox"]:checked { background: var(--accent-fill); border-color: var(--accent-fill); }
+.trash-pick input:checked::after {
+  content: ""; width: 5px; height: 9px; border: solid white; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+}
+@media (forced-colors: active) {
+  .trash-pick input[type="checkbox"] { appearance: auto; }
+  .trash-pick input:checked::after { content: none; }
+}
+.trash-pick input:checked ~ .trash-text b, .trash .trash-ico { color: var(--accent); }
+.trash .trash-forever { display: grid; place-items: center; }
+.trash-preview { list-style: none; padding: 0; margin: 0; max-height: 50dvh; overflow-y: auto; }
+.trash-preview li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 0; }
+.trash-preview li + li { border-top: 1px solid var(--line); }
+.trash-preview b { overflow-wrap: anywhere; color: var(--text); font-weight: 600; }
+.trash-preview span { flex: none; font-size: 13px; }
+@media (max-width: 760px) {
+  .trash button { min-height: 44px; }
+  .trash .trash-forever, .trash .note-close { min-width: 44px; }
+  .trash .segment button::after { display: none; }
+  .trash .trash-ico { display: none; }
+  .trash .trash-row { flex-wrap: wrap; gap: 4px; }
+  .trash .trash-pick { flex-basis: 100%; }
+  .trash .trash-acts { margin-left: auto; gap: 12px; }
+  .trash-tools { padding: 6px 12px; gap: 4px 12px; }
+  .trash .trash-row { scroll-margin-block-start: 124px; }
+  .trash-tools .small { margin-left: 0; }
+}

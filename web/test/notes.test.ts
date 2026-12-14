@@ -49,6 +49,8 @@ test("экран в меню и в адресах; готовое у полок 
   assert.match(screen, /\{ status: "done", rating: r \}/);
   // Корзина и поиск знают про заметки.
   assert.deepEqual(restoreCall("note", 5), { url: "/api/notes/5", body: { status: "open" } });
-  assert.match(readFileSync(new URL("../src/screens/Trash.tsx", import.meta.url), "utf8"), /const call = restoreCall\(kind, id\);\s*const r = await post<[^>]*>\(call\.url, call\.body\);/);
+  const trash = readFileSync(new URL("../src/screens/Trash.tsx", import.meta.url), "utf8");
+  assert.match(trash, /trash\.notes\.map[\s\S]{0,80}kind: "note", id: n\.id, at: n\.closed_at/);
+  assert.match(trash, /post<RestoreResult>\("\/api\/trash\/restore", \{ items \}\)/);
   assert.match(readFileSync(new URL("../src/screens/Search.tsx", import.meta.url), "utf8"), /found\.notes\.map/);
 });

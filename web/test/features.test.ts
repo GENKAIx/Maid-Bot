@@ -22,7 +22,7 @@ test("список: девять разделов по порядку, в каж
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= 10, `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 76);
+  assert.equal(FEATURE_ROWS.length, 79);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -84,6 +84,11 @@ test("«Открыть»: каждый адрес ведёт на существ
   const go = FEATURE_ROWS.filter((r) => r.go);
   assert.ok(go.length >= 30, `ссылок мало: ${go.length}`);
   for (const r of go) {
+    if (r.id === "day-line") {
+      assert.equal(r.go, "/");
+      assert.equal(whereAmI(r.go!, true).tab, "today");
+      continue;
+    }
     assert.match(r.go!, /^\/[a-z/]+$/, `${r.id}: ${r.go}`);
     assert.ok(screenExists(r.go!), `${r.id}: ${r.go} — такого экрана нет`);
     assert.notEqual(whereAmI(r.go!, true).tab, "today", `${r.id}: ${r.go} откроет «Сегодня»`);
@@ -135,7 +140,7 @@ test("поиск: по названию, пользе, фразе и «Где»;
   assert.deepEqual(by("еще").sort(), by("ещё").sort(), "ё = е");
   assert.equal(by("щщщ").length, 0);
   assert.deepEqual(shownSections(ALL, "").map((s) => s.id), SECTIONS.map((s) => s.id));
-  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [9]);
+  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [10]);
   assert.deepEqual(shownSections(ALL, "щщщ"), [], "ничего не нашлось — разделов нет");
   assert.deepEqual(shownSections("tasks", "альбом"), [], "в разделе нет — пусто, экран предложит искать во всех");
   assert.deepEqual(shownSections(ALL, "альбом").map((s) => s.id), ["rina"]);

@@ -1,114 +1,170 @@
 import { useEffect, useRef, useState } from "react";
 import { get, post } from "../api";
-import { Card, Chip, Empty, Spinner } from "../components";
-import { ageText, DATE_TYPES, dateGroups, formOf, type DateForm } from "../dates";
-import { dateWhen, humanDay, MONTHS, MONTHS_GEN, shortDay } from "../format";
+import { Card, Chip, Empty, LoadError, NoteBar, Spinner, undoNote, useNote } from "../components";
+import { ageText, DATE_TYPES, formOf, type DateForm } from "../dates";
+import { dateChanged, datesCalendar, type DateFocus } from "../datesCalendar";
+import { addMonths, dateWhen, humanDay, monthGrid, monthTitle, MONTHS, MONTHS_GEN, shortDay, WEEKDAYS } from "../format";
+import { Icon } from "../icons";
+import { errorText, failNote } from "../notice";
 import type { DateItem } from "../types";
+import "./dates.css";
 
-// «Планы» → «Даты» (19.11.2026; раньше — простыня внизу «Планов», только для чтения): «Скоро» (30 дней) и по месяцам,
-// «+ Дата» и щелчок по строке — форма: название, день и месяц, год (если известен — для возраста), вид, «каждый год».
-// Удалить — в корзину. Каждое действие отменяется («↩ Отменить»), как правка задачи. Сервер — POST /api/dates, /api/dates/:id.
-
-type Note = { text: string; undo?: number; bad?: boolean };
+// «Планы → Даты». Календарь и список показывают одни и те же ближайшие наступления.
+// Нажатие на строку выбирает её день, «Изменить» открывает исходную дату с годом рождения, если он известен.
+function DatesMonth({ calendar, onFocus }: {
+  calendar: ReturnType<typeof datesCalendar>;
+  onFocus: (focus: DateFocus) => void;
+}) {
+  const { month, firstMonth, lastMonth, today, selected, byDay } = calendar;
+  const controls = firstMonth !== lastMonth && (
+    <div className="dates-nav">
+      <button type="button" className="ghost" disabled={month === firstMonth} aria-label="Предыдущий месяц"
+        onClick={() => onFocus({ month: addMonths(month, -1) })}><Icon name="chevron-left" size={18} /></button>
+      <button type="button" className="ghost" disabled={month === lastMonth} aria-label="Следующий месяц"
+        onClick={() => onFocus({ month: addMonths(month, 1) })}><Icon name="chevron-right" size={18} /></button>
+    </div>
+  );
+  return (
+    <Card title={<span aria-live="polite">{monthTitle(month)}</span>} action={controls} className="dates-calendar reveal">
+      <div className="dates-grid">
+        {WEEKDAYS.map((day) => <span key={day} className="muted small">{day}</span>)}
+        {monthGrid(month).map((day, i) => {
+          if (!day) return <span key={i} />;
+          const events = byDay.get(day);
+          const n = Number(day.slice(-2));
+          const current = day === today ? "date" : undefined;
+          if (!events) return <span key={day} aria-current={current}>{n}</span>;
+          const title = events.map((x) => x.title).join(" · ");
+          return (
+            <button type="button" key={day} data-kind={events[0].type} className="dates-day"
+              aria-current={current} aria-pressed={selected === day} aria-label={`${humanDay(day, true)} · ${title}`}
+              title={title} onClick={() => onFocus({ id: events[0].id })}>
+              {n}
+              <span className="dates-dots" aria-hidden="true">
+                {events.slice(0, 3).map((x) => <i key={x.id} data-kind={x.type} />)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
 
 export function Dates({ version, onChanged }: { version: number; onChanged: () => void }) {
   const [dates, setDates] = useState<DateItem[] | null>(null);
   const [error, setError] = useState("");
-  // Открытая форма: null — закрыта, id 0 — новая дата.
-  const [edit, setEdit] = useState<{ id: number; f: DateForm } | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [focus, setFocus] = useState<DateFocus>(null);
+  const [edit, setEdit] = useState<{ original: DateItem | null; f: DateForm } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<Note | null>(null);
-  const timer = useRef(0);
+  const [note, say] = useNote();
   const formRef = useRef<HTMLFormElement>(null);
+  const layout = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let alive = true;
-    get<DateItem[]>("/api/dates?all=1").then((d) => alive && setDates(d)).catch((e) => alive && setError((e as Error).message));
+    get<DateItem[]>("/api/dates?all=1").then((d) => {
+      if (!alive) return;
+      setDates(d);
+      setError("");
+    }).catch((e) => alive && setError(errorText(e)));
     return () => { alive = false; };
-  }, [version]);
-  useEffect(() => { if (edit) formRef.current?.querySelector("input")?.focus(); }, [edit?.id]);
+  }, [version, retry]);
+  useEffect(() => { formRef.current?.querySelector("input")?.focus(); }, [edit?.original]);
 
-  function say(n: Note) {
-    setNote(n);
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setNote(null), 8000);
-  }
-  async function undo(id: number) {
-    setNote(null);
-    try {
-      await post("/api/undo", { messageId: id });
-      onChanged();
-    } catch (e) {
-      say({ text: `Не получилось отменить: ${(e as Error).message}`, bad: true });
-    }
-  }
+  const original = edit?.original;
+  const current = dates?.find((x) => x.id === original?.id);
+  const stale = !!original && dateChanged(original, current);
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!edit || busy || !edit.f.title.trim()) return;
+    if (!edit || busy || stale || !edit.f.title.trim()) return;
     const { f } = edit;
     const body = { title: f.title.trim(), day: f.day, month: f.month, year: f.year ? Number(f.year) : null, type: f.type, yearly: f.yearly };
     setBusy(true);
     try {
-      const r = await post<{ undo: number }>(edit.id ? `/api/dates/${edit.id}` : "/api/dates", body);
-      say({ text: edit.id ? `«${body.title}» — сохранено` : `«${body.title}» — добавлено, ${body.day} ${MONTHS_GEN[body.month - 1]}`, undo: r.undo });
+      const r = await post<{ id: number; undo: number }>(original ? `/api/dates/${original.id}` : "/api/dates", body);
+      say({ text: original ? `«${body.title}» — сохранено` : `«${body.title}» — добавлено, ${body.day} ${MONTHS_GEN[body.month - 1]}`, undo: r.undo });
+      setFocus({ id: r.id });
       setEdit(null);
       onChanged();
     } catch (err) {
-      say({ text: `Не получилось сохранить: ${(err as Error).message}`, bad: true });
+      say(failNote("Не получилось сохранить", err));
     } finally {
       setBusy(false);
     }
   }
   async function remove() {
-    if (!edit?.id || busy) return;
+    if (!original || busy || stale) return;
     setBusy(true);
     try {
-      const r = await post<{ undo: number }>(`/api/dates/${edit.id}`, { status: "deleted" });
-      say({ text: `«${edit.f.title}» — в корзине`, undo: r.undo });
+      const r = await post<{ undo: number }>(`/api/dates/${original.id}`, { status: "deleted" });
+      say({ text: `«${original.title}» — в корзине`, undo: r.undo });
       setEdit(null);
       onChanged();
     } catch (err) {
-      say({ text: `Не получилось удалить: ${(err as Error).message}`, bad: true });
+      say(failNote("Не получилось удалить", err));
     } finally {
       setBusy(false);
     }
   }
 
-  if (error) return <Empty>Не загрузилось: {error}</Empty>;
+  if (error && !dates) return <LoadError error={error} onRetry={() => setRetry(retry + 1)} />;
   if (!dates) return <Spinner />;
-  const { soon, months } = dateGroups(dates);
+  const calendar = datesCalendar(dates, focus);
+  const { soon, months, selected } = calendar;
   const set = (p: Partial<DateForm>) => setEdit((x) => (x ? { ...x, f: { ...x.f, ...p } } : x));
   const yearOk = !edit?.f.year || /^\d{4}$/.test(edit.f.year);
 
-  const row = (x: DateItem) => (
-    <li key={x.id} className={`date-row ${edit?.id === x.id ? "on" : ""}`}>
-      <button className="date-pick-row" onClick={() => setEdit({ id: x.id, f: formOf(x) })} title="Поправить или удалить">
-        <span className="time">{shortDay(x.on)}</span>
-        <span className="grow">
-          {x.type === "birthday" ? "🎂 " : ""}{x.title}
-          {ageText(x) && <span className="muted small"> · {ageText(x)}</span>}
-          <span className="muted small"> · {humanDay(x.on, true).split(", ")[1]}</span>
-        </span>
-        <Chip tone={x.inDays <= 7 ? "accent" : ""}>{dateWhen(x.inDays)}</Chip>
-      </button>
-    </li>
-  );
+  function choose(next: DateFocus, fromRow = false) {
+    setFocus(next);
+    // На телефоне календарь над списком, на ПК календарь закреплён рядом с длинным списком.
+    if (!next || !("id" in next)) return;
+    requestAnimationFrame(() => {
+      const target = fromRow ? ".dates-day[aria-pressed=true]" : ".date-pick-row[aria-pressed=true]";
+      layout.current?.querySelector(target)?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  const row = (x: DateItem) => {
+    const [day, month] = shortDay(x.on).split(" ");
+    const type = DATE_TYPES.find((t) => t.id === x.type)?.title;
+    const kind = x.type !== "other" && type && !x.title.toLowerCase().includes(type.toLowerCase()) && type;
+    const caption = [humanDay(x.on).split(", ")[1], kind, ageText(x)].filter(Boolean).join(" · ");
+    return (
+      <li key={x.id} data-kind={x.type} className={`date-row ${selected === x.on ? "on" : ""}`}>
+        <button type="button" className="date-pick-row" onClick={() => choose({ id: x.id }, true)}
+          aria-pressed={selected === x.on} title="Показать в календаре">
+          <span className="dates-stamp">{day}<small>{month}</small></span>
+          <span className="grow">
+            <strong>{x.title}</strong>
+            <span className="muted small">{caption}</span>
+          </span>
+          <Chip tone={x.inDays <= 7 ? "accent" : ""}>{dateWhen(x.inDays)}</Chip>
+        </button>
+        <button type="button" className="ghost dates-edit" disabled={busy} title="Изменить дату"
+          aria-label={`Изменить дату «${x.title}», ${humanDay(x.on, true)}`}
+          onClick={() => { setFocus({ id: x.id }); setEdit({ original: x, f: formOf(x) }); }}>
+          <Icon name="edit" size={17} />
+        </button>
+      </li>
+    );
+  };
 
   return (
     <div className="dates-tab">
       <div className="dates-top">
-        <p className="muted small">Дни рождения, годовщины, праздники. Горничная напомнит заранее — в утреннем списке и в виджете.</p>
-        <button className="btn" onClick={() => setEdit({ id: 0, f: formOf(null) })} disabled={edit?.id === 0}>+ Дата</button>
+        <p className="muted small">Рина напомнит заранее в утреннем списке и в виджете.</p>
+        <button type="button" className="btn" onClick={() => setEdit({ original: null, f: formOf(null) })} disabled={busy || edit?.original === null}>
+          <Icon name="add" size={16} /> Дата
+        </button>
       </div>
-      {note && (
-        <div className={`task-note ${note.bad ? "bad" : ""}`} role="status">
-          <span className="grow">{note.text}</span>
-          {note.undo !== undefined && <button className="link" onClick={() => undo(note.undo!)}>↩ Отменить</button>}
-        </div>
-      )}
+      {error && <LoadError error={error} onRetry={() => setRetry(retry + 1)} />}
+      {note && <NoteBar note={note} onUndo={(id) => undoNote(id, say, onChanged)} onClose={() => say(null)} />}
       {edit && (
-        <Card title={edit.id ? "Поправить дату" : "Новая дата"} className="reveal date-form-card">
-          <form ref={formRef} className="date-form" onSubmit={save} onKeyDown={(e) => e.key === "Escape" && setEdit(null)}>
+        <Card title={original ? "Поправить дату" : "Новая дата"} className="reveal date-form-card">
+          {stale && <p role="alert">{current ? "Дату уже изменили. Для правки нужно открыть её заново." : "Этой даты больше нет в списке."}</p>}
+          <form ref={formRef} className="date-form" onSubmit={save} onKeyDown={(e) => e.key === "Escape" && !busy && setEdit(null)}>
             <label className="df-title">Что за дата
               <input value={edit.f.title} maxLength={200} placeholder="День рождения мамы" onChange={(e) => set({ title: e.target.value })} />
             </label>
@@ -131,26 +187,30 @@ export function Dates({ version, onChanged }: { version: number; onChanged: () =
             </label>
             <label className="row df-yearly"><input type="checkbox" checked={edit.f.yearly} onChange={(e) => set({ yearly: e.target.checked })} /> Каждый год</label>
             <div className="row df-actions">
-              <button type="submit" className="primary" disabled={busy || !edit.f.title.trim() || !yearOk}>{edit.id ? "Сохранить" : "Добавить"}</button>
-              <button type="button" className="ghost" onClick={() => setEdit(null)}>Отмена</button>
-              {edit.id > 0 && <><span className="spacer" /><button type="button" className="ghost danger" disabled={busy} onClick={remove}>Удалить</button></>}
+              <button type="submit" className="primary" disabled={busy || stale || !edit.f.title.trim() || !yearOk}>{original ? "Сохранить" : "Добавить"}</button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => setEdit(null)}>Отмена</button>
+              {original && <><span className="spacer" /><button type="button" className="ghost danger" disabled={busy || stale} onClick={remove}>Удалить</button></>}
             </div>
           </form>
         </Card>
       )}
-      <div className="cards">
-        <Card title={`Скоро · ${soon.length}`} className="reveal wide">
-          {soon.length ? <ul className="list dates">{soon.map(row)}</ul> : <Empty>В ближайший месяц дат нет</Empty>}
-        </Card>
-        {months.length > 0 && (
-          <Card title="Дальше" className="reveal wide">
-            <ul className="list dates">
-              {months.map((m) => [<li key={m.key} className="dates-month">{m.title}</li>, ...m.items.map(row)])}
-            </ul>
-          </Card>
-        )}
-        {!dates.length && <Empty>Дат нет. Нажмите «+ Дата» или напишите горничной: «день рождения мамы 3 мая»</Empty>}
-      </div>
+      {dates.length ? (
+        <div ref={layout} className="dates-layout">
+          <DatesMonth calendar={calendar} onFocus={choose} />
+          <div className="dates-agenda">
+            <Card title={`Скоро · ${soon.length}`} className="reveal">
+              {soon.length ? <ul className="list dates">{soon.map(row)}</ul> : <Empty>В ближайшие 30 дней дат нет</Empty>}
+            </Card>
+            {months.length > 0 && (
+              <Card title="Дальше" className="reveal">
+                <ul className="list dates">
+                  {months.map((m) => [<li key={m.key} className="dates-month">{m.title}</li>, ...m.items.map(row)])}
+                </ul>
+              </Card>
+            )}
+          </div>
+        </div>
+      ) : <Empty>В ближайший год дат нет. Можно добавить дату кнопкой или написать Рине «День рождения мамы 3 мая».</Empty>}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { addDays } from "../src/format.ts";
+import { dueChange, dueChoices, liveSelection } from "../src/tasksdue.ts";
 import {
   CAT_TOKENS, DEFAULT_SORT, type TaskItem, type TaskStatsData, agoText, ariaSort, canEdit, canReopen, catChips, catColor, catRows, catText, countScale, dayBins,
   binTip, dayChartText, doneText, heatText, heatTip, heatWeeks, kpiTiles, matchTask, monthBars, monthsText, nextSort, overviewPath, soleMax, sortTasks, staleTask, statusChips,
@@ -32,6 +33,25 @@ test("«Добавлена»: сколько дней прошло — с пра
   assert.equal(agoText(21), "21 день назад");
   assert.equal(agoText(22), "22 дня назад");
   assert.equal(agoText(370), "370 дней назад");
+});
+
+test("общий срок: в выборе остаются только видимые открытые строки с исходным сроком", () => {
+  const rows = [task(), task({ due_date: TODAY }), task(), task(), task(), task()];
+  const picked = new Map(rows.map((t) => [t.id, t.due_date]));
+  assert.equal(liveSelection(picked, rows), picked);
+  const [a, b, closed, moved, planned] = rows;
+  const fresh = liveSelection(picked, [a, b, { ...closed, status: "done" }, { ...moved, due_date: "2027-01-02" }, { ...planned, status: "planned" }, task()]);
+  assert.deepEqual([...fresh], [[a.id, null], [b.id, TODAY]], "отметили, перенесли, превратили в план или убрали в другой копии");
+  assert.deepEqual(dueChange(fresh, TODAY), { due_date: TODAY, tasks: [{ id: a.id, if_due: null }] });
+  assert.deepEqual(dueChange(fresh, null), { due_date: null, tasks: [{ id: b.id, if_due: TODAY }] });
+  assert.deepEqual(dueChange(fresh, "2027-01-01").tasks, [{ id: a.id, if_due: null }, { id: b.id, if_due: TODAY }]);
+  assert.equal(liveSelection(fresh, rows).size, 2, "повторное появление строки не возвращает её в выбор");
+});
+
+test("общий срок: от сегодня по серверу, без повтора пятницы и со сменой года", () => {
+  assert.deepEqual(dueChoices("2026-12-14").map((x) => x.title), ["Сегодня", "Завтра", "Пт, 18 дек", "Без срока"]);
+  assert.deepEqual(dueChoices("2026-12-31").map((x) => x.date), ["2026-12-31", "2027-01-01", null]);
+  assert.deepEqual(dueChoices("2027-01-01").map((x) => x.date), ["2027-01-01", "2027-01-02", "2027-01-08", null]);
 });
 
 test("сортировка: по умолчанию «Добавлена», новые сверху; щелчок по той же колонке — наоборот; пустое — всегда внизу", () => {
@@ -280,6 +300,10 @@ test("страница «Задачи»: отметка общая, задача
   // Телефон: шапки таблицы нет — порядок сегментом над списком, тот же sort.
   assert.match(tasks, /className="segment tk-psort"/);
   assert.match(tasks, /Подробная статистика/);
+  assert.match(tasks, /aria-expanded=\{expanded\} aria-controls="tk-charts"/);
+  assert.match(tasks, /id="tk-charts" hidden=\{!expanded\}/);
+  assert.match(tasks, /\{month.added\} добавлено · \{month.done\} сделано/);
+  assert.match(tasks, /"\/api\/tasks\/due", body/);
   assert.ok(!/Задачи · \$\{tasks\.length\}/.test(src("screens/WeekGrid.tsx")), "под шкалой недели карточки «Задачи» больше нет");
   assert.match(src("screens/Plans.tsx"), /sub === "stats" \? <TaskStats/);
   assert.match(src("App.tsx"), /sub=\{path\.split\("\/"\)\[3\]/);

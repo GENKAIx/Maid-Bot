@@ -1,19 +1,22 @@
 import { type CSSProperties, type FormEvent, type MouseEvent, useEffect, useMemo, useState } from "react";
 import { get, post } from "../api";
 import { Empty, LoadError, NoteBar, Spinner } from "../components";
+import { shortDay } from "../format";
 import { Icon } from "../icons";
 import { failNote, shortText } from "../notice";
 import { navigate } from "../router";
 import { TaskBox, useTaskDone } from "../taskdone";
+import { dueChange, dueChoices, liveSelection, type DueSelection } from "../tasksdue";
 import {
-  DAYPARTS, DEFAULT_SORT, type Sort, type SortKey, type TaskFilter, type TaskItem, type TaskStatsData, type TasksAll, TITLE_MAX,
-  agoText, ariaSort, canEdit, canReopen, catChips, catColor, matchTask, monthBars, monthsText, nextSort, sortHint, sortTasks, statusChips, whenView,
+  DAYPARTS, DEFAULT_SORT, type MonthBar, type Sort, type SortKey, type TaskFilter, type TaskItem, type TaskStatsData, type TasksAll, TITLE_MAX,
+  agoText, ariaSort, canEdit, canReopen, catChips, catColor, matchTask, monthBars, monthsText, monthTip, nextSort, sortHint, sortTasks, statusChips, whenView,
 } from "../tasksview";
 import { MonthChart, WeekdayBars } from "./TaskCharts";
 import { TaskEditSheet } from "./TaskEdit";
+import "./tasks.css";
 
-// «Планы → Задачи» (/plans/tasks; решение 77, 06.12.2026; ревью страницы задач, вариант Б): сверху «Добавлено и сделано по
-// месяцам» и «Когда закрываете» (на ПК рядом, на телефоне друг под другом), ниже таблица «Все задачи»; справа сверху —
+// «Планы → Задачи» (/plans/tasks): под сводкой месяца открываются «Добавлено и сделано по месяцам» и «Когда закрываете».
+// В таблице «Все задачи» выбор нескольких открытых строк меняет только их срок (одна отмена). Справа сверху —
 // «Подробная статистика» (/plans/tasks/stats, screens/TaskStats.tsx). Задача руками — без горничной: строка «＋ Новая задача»
 // пишет название как есть (POST /api/tasks), «Параметры» и щелчок по названию — лист TaskEdit.tsx. Отметка — общий квадрат
 // (taskdone.tsx, «Отменить» 8 секунд). Данные — GET /api/tasks/all и /api/tasks/stats; перечитываются при смене версии
@@ -26,6 +29,51 @@ const COLS: { key: SortKey; title: string }[] = [{ key: "title", title: "Зад�
 const PHONE_SORT: { key: SortKey; title: string }[] = [{ key: "added", title: "Добавлена" }, { key: "due", title: "Срок" }, { key: "title", title: "Название" }];
 const EXAMPLES = ["купить корм", "позвонить в сервис"];
 
+function TaskSummary({ bars, expanded, toggle }: { bars: MonthBar[]; expanded: boolean; toggle: () => void }) {
+  const month = bars.at(-1);
+  if (!month) return null;
+  const recent = bars.slice(-6);
+  const max = Math.max(1, ...recent.map((m) => m.done));
+  return (
+    <button type="button" className="card tk-summary" aria-expanded={expanded} aria-controls="tk-charts" onClick={toggle}>
+      <Icon name="stats" size={20} />
+      <span className="tk-summary-text"><b>{month.name}</b><span>{month.added} добавлено · {month.done} сделано</span></span>
+      <span className="tk-summary-bars" aria-hidden="true">
+        {recent.map((m) => <i key={m.month} title={monthTip(m, Number(month.month.slice(0, 4)))}
+          style={{ height: m.done ? Math.max(3, Math.round(28 * m.done / max)) : 2 }} />)}
+      </span>
+      <span className="tk-summary-end"><span>{expanded ? "Скрыть" : "Статистика"}</span><Icon name="chevron-right" size={18} /></span>
+    </button>
+  );
+}
+
+function DueBar({ today, selection, total, busy, onSelectAll, onMove }: {
+  today: string; selection: DueSelection; total: number; busy: boolean;
+  onSelectAll: () => void; onMove: (date: string | null) => void;
+}) {
+  const [custom, setCustom] = useState("");
+  const canMove = (date: string | null) => !busy && Array.from(selection.values()).some((d) => d !== date);
+  return (
+    <div className="tk-due-bar">
+      <div className="tk-ch">
+        <b role="status">{busy ? "Меняем срок…" : `Выбрано · ${selection.size} из ${total}`}</b>
+        <button type="button" className="link" onClick={onSelectAll} disabled={busy || !total}>
+          {selection.size && selection.size === total ? "Снять все" : "Выбрать все"}
+        </button>
+      </div>
+      <form className="tk-due-actions" onSubmit={(e) => { e.preventDefault(); if (custom && canMove(custom)) onMove(custom); }}>
+        <span><Icon name="plans" size={16} />Срок</span>
+        {dueChoices(today).map(({ date, title }) => (
+          <button type="button" key={title} className="btn" disabled={!canMove(date)} onClick={() => onMove(date)}>{title}</button>
+        ))}
+        <input type="date" value={custom} aria-label="Другая дата" max="9999-12-31" disabled={busy}
+          onChange={(e) => setCustom(e.target.value)} />
+        {custom && <button type="submit" className="primary" disabled={!canMove(custom)}>Применить</button>}
+      </form>
+    </div>
+  );
+}
+
 export function Tasks({ version, onChanged }: { version: number; onChanged: () => void }) {
   const [filter, setFilter] = useState<TaskFilter>("open");
   const [list, setList] = useState<TasksAll | null>(null);
@@ -37,6 +85,9 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const [months, setMonths] = useState<6 | 12>(6);
+  const [expanded, setExpanded] = useState(false);
+  const [selection, setSelection] = useState<DueSelection | null>(null);
+  const [moving, setMoving] = useState(false);
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [sheet, setSheet] = useState<SheetState | null>(null);
@@ -67,10 +118,42 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const { closing, note, say, close, undo } = useTaskDone(open, onChanged);
   const today = list?.today ?? stats?.today ?? "";
   const shown = useMemo(() => (rows ? sortTasks(rows.filter((t) => matchTask(t, cat, q)), sort) : []), [rows, cat, q, sort]);
+  const selectable = useMemo(() => shown.filter((t) => t.status === "open" && !closing.has(t.id)), [shown, closing]);
+  const picked = useMemo(() => selection && liveSelection(selection, selectable), [selection, selectable]);
+  useEffect(() => {
+    if (moving || picked === selection) return;
+    setSelection(picked);
+    say({ text: "Изменённые в другом месте задачи убраны из выбора." });
+  }, [moving, picked, selection, say]);
   const chips = useMemo(() => catChips(rows ?? [], list?.categories ?? []), [rows, list]);
   const catNames = useMemo(() => (list?.categories ?? []).map((c) => c.name), [list]);
   // Категорию, которой больше нет ни у одной задачи, отбор не держит.
   useEffect(() => { if (cat !== null && list && !chips.some((c) => c.name === cat)) setCat(null); }, [chips, cat, list]);
+
+  function toggleRow(t: TaskItem) {
+    if (moving || !picked) return;
+    const next = new Map(picked);
+    if (next.has(t.id)) next.delete(t.id);
+    else next.set(t.id, t.due_date);
+    setSelection(next);
+  }
+  async function moveDue(date: string | null) {
+    if (!picked || moving) return;
+    const body = dueChange(picked, date);
+    if (!body.tasks.length) return;
+    setMoving(true);
+    try {
+      const { changed, undo } = await post<{ changed: number; undo: number }>("/api/tasks/due", body);
+      setSelection(null);
+      const day = date ? shortDay(date) + (today.slice(0, 4) === date.slice(0, 4) ? "" : ` ${date.slice(0, 4)}`) : "без срока";
+      say({ text: `Обновлено задач · ${changed} · ${day}`, undo });
+    } catch (e) {
+      say(failNote("Не удалось сменить срок", e));
+    } finally {
+      setMoving(false);
+      onChanged();
+    }
+  }
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -107,15 +190,25 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const thisYear = Number((today || "2000").slice(0, 4));
   const bars = stats ? monthBars(stats.months, stats.first, months) : [];
   const when = stats ? whenView(stats.weekdays, stats.dayparts) : null;
+  const visible = picked ? selectable : shown;
 
   return (
     <div className="screen tk">
       <div className="tk-head">
+        <h2 className="tk-h">Задачи</h2>
         <a className="btn tk-go" href="/plans/tasks/stats" onClick={go("/plans/tasks/stats")}><Icon name="stats" size={18} />Подробная статистика</a>
+        {(picked || selectable.length > 0) && (
+          <button type="button" className="btn tk-choose" aria-pressed={!!picked} disabled={moving || adding}
+            onClick={() => { if (!picked) setExpanded(false); setSelection(picked ? null : new Map()); }}>
+            <Icon name={picked ? "close" : "habits"} size={18} />{picked ? "Отменить выбор" : "Выбрать"}
+          </button>
+        )}
       </div>
-      {statsError && !stats && <LoadError error={statsError} onRetry={() => setRetry((n) => n + 1)} />}
+      {statsError && <LoadError error={statsError} onRetry={() => setRetry((n) => n + 1)} />}
+      {!stats && !statsError && <Spinner />}
+      <TaskSummary bars={bars} expanded={expanded} toggle={() => setExpanded(!expanded)} />
 
-      <div className="tk-top">
+      <div className="tk-top" id="tk-charts" hidden={!expanded}>
         <section className="card tk-card">
           <header className="tk-ch">
             <h3>Добавлено и сделано по месяцам</h3>
@@ -153,8 +246,15 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
       </div>
 
       <section className="card tk-all">
+        {(note || picked) && (
+          <div className="tk-controls">
+            {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
+            {picked && <DueBar today={today} selection={picked} total={selectable.length} busy={moving} onMove={moveDue}
+              onSelectAll={() => setSelection(picked.size === selectable.length ? new Map() : new Map(selectable.map((t) => [t.id, t.due_date])))} />}
+          </div>
+        )}
+        {!picked && <>
         <header className="card-head"><h3>Все задачи</h3></header>
-        {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} className="note-stick-top" />}
         <form className="tk-add" onSubmit={add} autoComplete="off">
           <Icon name="add" size={18} />
           <input value={text} maxLength={TITLE_MAX} onChange={(e) => setText(e.target.value)} placeholder="Новая задача: купить корм" aria-label="Новая задача" />
@@ -187,9 +287,12 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
             ))}
           </div>
         )}
+        </>}
 
         {listError && <LoadError error={listError} onRetry={() => setRetry((n) => n + 1)} />}
-        {!rows ? (!listError && <Spinner />) : empty ? (
+        {!rows ? (!listError && <Spinner />) : picked && !visible.length ? (
+          <Empty>В этом списке больше нет открытых задач.</Empty>
+        ) : empty ? (
           <div className="tk-empty">
             <Empty>Здесь будут все дела без времени: когда добавили, что уже сделано и сколько за месяц. Напишите задачу в строке выше, например:</Empty>
             <div className="chips">{EXAMPLES.map((x) => <button key={x} type="button" className="chip-btn" onClick={() => setText(x)}>{x}</button>)}</div>
@@ -211,7 +314,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
           <table className="tk-t">
             <thead>
               <tr>
-                <th className="tk-w" aria-label="Отметка" />
+                <th className="tk-w" aria-label={picked ? "Выбор" : "Отметка"} />
                 {COLS.map((c) => (
                   <th key={c.key} aria-sort={ariaSort(sort, c.key)}>
                     <button type="button" className={sort.key === c.key ? "on" : ""} onClick={() => setSort(nextSort(sort, c.key))}
@@ -223,13 +326,19 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
               </tr>
             </thead>
             <tbody>
-              {shown.map((t) => {
+              {visible.map((t) => {
                 const isOpen = t.status === "open", did = closing.has(t.id);
+                const checked = picked?.has(t.id) ?? false;
                 const cls = `${isOpen ? "" : t.status === "done" ? "done" : "closed"} ${did ? "did" : ""} ${t.priority === "high" && isOpen ? "imp" : ""}`;
                 return (
-                  <tr key={t.id} className={cls}>
+                  <tr key={t.id} className={cls + (picked ? " tk-selectable" : "") + (checked ? " tk-selected" : "")}
+                    onClick={picked && !moving ? () => toggleRow(t) : undefined}>
                     <td className="tk-w">
-                      {isOpen ? <TaskBox task={t} done={did} onClose={close} />
+                      {picked ? (
+                        <button type="button" className="box tk-select" aria-label={`Выбрать · ${t.title}`} aria-pressed={checked} disabled={moving}>
+                          <Icon name="check" size={14} />
+                        </button>
+                      ) : isOpen ? <TaskBox task={t} done={did} onClose={close} />
                         : t.status === "done" ? (
                           <button type="button" className="box on" aria-pressed="true" aria-label={`Вернуть в открытые: ${t.title}`} title="Вернуть в открытые" onClick={() => void reopen(t)}>
                             <Icon name="check" size={12} />
@@ -237,7 +346,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
                         ) : <span className="box tk-nobox" aria-hidden="true" />}
                     </td>
                     <td className="tk-tt">
-                      {canEdit(t)
+                      {!picked && canEdit(t)
                         ? <button type="button" className="tk-name" onClick={() => setSheet({ task: t })} aria-label={`Изменить: ${t.title}`}>{t.title}</button>
                         : <span className="tk-name">{t.title}</span>}
                       {t.notes && <span className="tk-notes">{t.notes}</span>}

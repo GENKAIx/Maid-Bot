@@ -129,6 +129,8 @@ lead: Из чего состоит горничная, где что живёт 
 - Проверка — `server/test/sync.test.ts`, `server/test/settled.test.ts`, `server/test/remind.test.ts`, `desktop/test/widget-inbox-plan.test.cjs`,
   `desktop/test/widget-sync-audit.test.cjs`, `desktop/test/data-sync.test.cjs`, `desktop/test/widget-alarm-panel.test.cjs`, `server/test/habit-restore.test.ts`.
 
+Групповые действия сайта (14.12.2026) идут через общий POST и журнал отмены. `/api/tasks/due` проверяет у каждой задачи прежний срок и открытый статус. Если хотя бы одна из изменяемых задач устарела, перенос откатывается целиком. `/api/trash/restore` сверяет тип, номер и отметку времени удаления. Устаревшие строки пропускаются с пояснением. При отмене другие устройства сохраняют сделанные после операции отметки и переносы. Подробнее в главе 08.
+
 ## Одни правила в трёх частях (ревью К-05, 04.12.2026)
 
 Сервер, сайт и программа на ПК не делят код (TypeScript на сервере, TypeScript + Vite на сайте, обычный JS в окнах программы), поэтому

@@ -1,17 +1,38 @@
+import { z } from "zod";
 import { TASK_LIST_MAX, TASK_RANGE_MAX_DAYS, addedLabel, localDay, taskStats } from "../taskstats.ts";
 import { dueLabel } from "../taskorder.ts";
 import { AGE_LIM, staleOf } from "../taskstale.ts";
-import { dayKey, daysBetween, isDayKey } from "../time.ts";
-import { HttpError } from "./http.ts";
+import { dayKey, daysBetween, isDayKey, shortDay } from "../time.ts";
+import { Day, HttpError, parseBody, readJson } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 
 // Страница «Задачи» сайта (решения владельца 06.12.2026): таблица «Все задачи» и итоги для неё и «Подробной статистики».
-// Только чтение — версию данных (sync.ts) не меняют (и отбор уборки списка, GET /api/tasks/stale). Новая задача и правка — POST /api/tasks и POST /api/tasks/:id (api/plans.ts).
+// Новая задача и одиночная правка — POST /api/tasks и POST /api/tasks/:id (api/plans.ts).
 
 /** Таблица «Все задачи» и итоги задач. */
 export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { p, q, m, u, today } = r;
   const { store } = c;
+  // Общий срок: клиент присылает только строки с изменившимся днём. Один журнал и одна отмена на весь выбор.
+  if (m === "POST" && p === "/api/tasks/due") {
+    const { tasks, due_date } = parseBody(z.object({
+      tasks: z.array(z.object({ id: z.number().int().positive(), if_due: Day.nullable() })).min(1).max(TASK_LIST_MAX),
+      due_date: Day.nullable(),
+    }), await readJson(r.req));
+    if (new Set(tasks.map((t) => t.id)).size !== tasks.length) throw new HttpError(400, "задача повторяется в списке");
+    if (tasks.some((t) => t.if_due === due_date)) throw new HttpError(400, "нужны только задачи, у которых меняется срок");
+    const day = due_date ? shortDay(due_date) + (due_date.slice(0, 4) === today.slice(0, 4) ? "" : ` ${due_date.slice(0, 4)}`) : "без срока";
+    // В транзакцию входит и служебное сообщение. При конфликте даже с последней строкой не останется ни переноса, ни записи.
+    const undo = await store.transaction(() => c.pipeline.manual(u, `Общий срок · ${day} · задач ${tasks.length}`, async (log) => {
+      for (const t of tasks.sort((a, b) => a.id - b.id)) {
+        if (!await store.setOpenTaskDue(u.id, t.id, t.if_due, due_date)) {
+          throw new HttpError(409, "одну из задач уже изменили в другом месте. Проверьте выбор");
+        }
+        await log("tasks", t.id, { due_date: t.if_due, if_due: due_date });
+      }
+    }));
+    return { changed: tasks.length, undo };
+  }
   // Все задачи для таблицы: status=open (по умолчанию) — открытые, closed — закрытые не в корзину (сделана, стала планом,
   // «не буду», сбежал; Store TASK_CLOSED), all — те и другие. Корзины тут нет никогда. Свежие по записи первыми, до TASK_LIST_MAX.
   // У строки готовые подписи: added_text («сегодня», «вчера», «28 ноя · 8 дней назад»), у открытой со сроком — due_text и overdue.

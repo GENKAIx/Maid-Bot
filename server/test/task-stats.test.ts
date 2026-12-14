@@ -173,7 +173,7 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       await store.updateTask(e, { status: "deleted" });
       const f = await add("Не буду", 3);
       await store.updateTask(f, { status: "failed" });
-      await add("Чужая", 0, { user: other.id, category: "Чужое" });
+      const stranger = await add("Чужая", 0, { user: other.id, category: "Чужое" });
 
       // Таблица: открытые по умолчанию, свежие первыми, с готовыми подписями; корзины нет ни в одном фильтре.
       const v0 = (await call("GET", "/api/sync")).json.v;
@@ -227,6 +227,39 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       assert.equal((await call("GET", "/api/tasks/stats?from=вчера")).status, 400);
       assert.equal((await call("GET", "/api/tasks/stats?to=2026-02-30")).status, 400);
       assert.equal((await call("GET", `/api/tasks/stats?from=2000-01-01&to=${today}`)).status, 400, "длиннее предела");
+
+      // Общий срок: обновить только видимые открытые строки, при одном конфликте откатить весь выбор.
+      const due = (tasks: { id: number; if_due: string | null }[], due_date: string | null = today) =>
+        call("POST", "/api/tasks/due", { tasks, due_date });
+      const one = { id: a, if_due: null }, two = { id: b, if_due: addDays(today, -1) };
+      assert.equal((await due([])).status, 400);
+      assert.equal((await due([one, one])).status, 400, "повтор");
+      assert.equal((await due([one], "2026-02-30")).status, 400);
+      assert.equal((await due([one], null)).status, 400, "нет изменений");
+      for (const id of [b, c, d, e, stranger]) {
+        assert.equal((await due([one, { id, if_due: null }])).status, 409, "перенесена, закрыта, в плане, удалена или чужая");
+        assert.equal((await store.task(a))!.due_date, null, "первая тоже осталась");
+      }
+      const moved = await due([two, one]);
+      assert.equal(moved.status, 200);
+      assert.equal(moved.json.changed, 2);
+      assert.notEqual(moved.sync, v0);
+      assert.deepEqual([(await store.task(a))!.due_date, (await store.task(b))!.due_date], [today, today]);
+      await call("POST", "/api/undo", { messageId: moved.json.undo });
+      assert.deepEqual([(await store.task(a))!.due_date, (await store.task(b))!.due_date], [null, two.if_due]);
+      const cleared = await due([two], null);
+      assert.equal((await store.task(b))!.due_date, null);
+      await call("POST", "/api/undo", { messageId: cleared.json.undo });
+      assert.equal((await store.task(b))!.due_date, two.if_due);
+      const again = await due([one, two]);
+      await store.updateTask(a, { due_date: addDays(today, 3) });
+      await call("POST", "/api/undo", { messageId: again.json.undo });
+      assert.deepEqual([(await store.task(a))!.due_date, (await store.task(b))!.due_date], [addDays(today, 3), two.if_due], "новый срок другой копии сохранён");
+      const clean = await due([{ id: a, if_due: addDays(today, 3) }], null);
+      await store.updateTask(a, { status: "done" });
+      await call("POST", "/api/undo", { messageId: clean.json.undo });
+      assert.deepEqual([(await store.task(a))!.status, (await store.task(a))!.due_date], ["done", null], "отмеченную в другой копии не трогаем");
+      await store.updateTask(a, { status: "open" });
 
       // Новая задача вручную со всеми полями — без модели (llm отдаёт «{}»); версия данных меняется; «Отменить» убирает.
       const made = await call("POST", "/api/tasks", { title: " купить корм завтра ", category: " Покупки ", priority: "high", due_date: addDays(today, 1), notes: "сухой, 2 кг" });

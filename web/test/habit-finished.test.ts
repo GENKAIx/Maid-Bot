@@ -83,7 +83,7 @@ test("вернули привычку, а группа полна (ответ с
   assert.deepEqual(finishEffects("reopen", "Вода", { undo: 7, ungrouped }), { salute: false, text: `«Вода» снова идёт. ${ungrouped.text}`, undo: 7 });
   // Экраны показывают ответ, а не глотают его.
   const src = (p: string) => readFileSync(new URL(`../src/screens/${p}`, import.meta.url), "utf8");
-  assert.match(src("Trash.tsx"), /const r = await post<\{ ungrouped\?: HabitUngrouped \| HabitUngrouped\[\] \} \| null>\(call\.url, call\.body\);[\s\S]{0,300}say\(\{ text: backText\(`«\$\{title\}» — возвращено`, r\) \}\)/);
+  assert.match(src("Trash.tsx"), /ungrouped: HabitUngrouped\[\][\s\S]*const r = await post<RestoreResult>[\s\S]*say\(\{ text: backText\(\[text, \.\.\.warnings\]\.join\("\. "\), r\)/);
   assert.match(src("HabitHistory.tsx"), /\{ reopen: true \}\);[\s\S]{0,300}finishEffects\("reopen", f\.title, r\)/);
   assert.match(src("HabitEdit.tsx"), /onSaved\(backText\(habit \? /);
 });

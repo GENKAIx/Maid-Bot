@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { ALBUM } from "../../server/src/album.ts";
-import { ALBUM_CARDS, albumCount } from "../src/album.ts";
+import { ALBUM_CARDS, albumCount, albumIndex, albumStep } from "../src/album.ts";
 
 // Альбом реакций (web/src/album.ts, screens/Album.tsx): у каждой карточки короткое имя и картинка, без подсказок.
 // Имена — те же, что шлёт виджет и принимает сервер.
@@ -27,4 +27,15 @@ test("альбом: счёт открытых — только известны�
   assert.equal(albumCount(seen), 43, "старые отметки сохраняются после пополнения альбома");
   assert.equal(albumCount({ ...seen, "idle-1": "2026-12-12" }), 44);
   assert.equal(albumCount({ tea: "2026-11-16T10:00:00.000Z", forget: "2026-11-16T10:00:00.000Z", dance: "x" }), 2);
+});
+
+test("альбом: при открытии — последняя реакция, при листании — все карточки по кругу, включая силуэты", () => {
+  const seen = { tea: "2026-11-16", think: "2026-11-29", unknown: "2026-12-01" };
+  assert.equal(albumIndex({}, ""), 0);
+  assert.equal(albumIndex(seen, ""), 1);
+  const picked = albumStep(1, 1);
+  assert.equal(picked, "sleep");
+  assert.equal(albumIndex({ ...seen, hello: "2026-12-14" }, picked), 2);
+  assert.equal(albumStep(0, -1), ALBUM_CARDS.at(-1)!.id);
+  assert.equal(albumStep(ALBUM_CARDS.length - 1, 1), "idle");
 });

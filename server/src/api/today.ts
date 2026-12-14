@@ -51,10 +51,14 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
   const on = active.filter((h) => h.start_date <= today && (h.end_date == null || h.end_date >= today));
   const open = await store.openTasks(u.id);
   // Для кольца нужны и активные, и завершённые планы этого дня. Список событий остаётся списком активных.
-  const plans = await store.eventsShown(u.id, today, today);
+  const range = await store.eventsShown(u.id, addDays(today, -1), today);
+  const plans = range.filter((e) => e.date_iso === today);
   const events = plans.filter((e) => e.status === "active");
   return {
     ...(await dayJson(store, u, today, { habits: on, events })),
+    // У шкалы свой пояс. Вчерашние ночные планы не входят в сегодняшнее кольцо и список виджета.
+    tz: u.tz,
+    overnight: range.filter((e) => e.date_iso !== today && e.status === "active" && e.time && e.end_time && e.end_time <= e.time && e.end_time !== "00:00"),
     plan_progress: { done: plans.length - events.length, total: plans.length },
     persona: u.persona,
     // Номер аккаунта: очередь виджета ПК помнит, чей текст ждёт отправки, и после входа в другой аккаунт сама его не шлёт
