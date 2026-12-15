@@ -4,7 +4,7 @@ import { ALBUM_CARDS } from "../src/album.ts";
 import { sample } from "./rina-sample.ts";
 import {
   applyEdit, bodyOf, draftChanges, editable, eventRows, phraseLevel, picPercent, poseUses, problemPlace, rinaTabOf, rinaTabPath, sameJson, soundText,
-  visibleLen, visibleText, type RinaDefaults,
+  phrasePreview, visibleLen, visibleText, type RinaDefaults,
 } from "../src/rina.ts";
 
 // Редактор Рины (30.11.2026): чистые функции web/src/rina.ts — вкладка по адресу, где используется поза, видимые знаки фразы,
@@ -20,6 +20,28 @@ test("редактор Рины: вкладка по адресу /admin/rina/<�
   assert.equal(rinaTabOf("/admin/rina/phrases/poke"), "reactions");
   assert.equal(rinaTabOf("/admin/prompts/phrases"), "reactions");
   assert.equal(rinaTabPath("album"), "/admin/rina/album");
+});
+
+test("редактор Рины: пример для облачка берёт позу из черновика и сохраняет разметку, исходный текст не меняется", () => {
+  const def = sample();
+  def.meta.phrases.sulkStart = { title: "Обиделась", where: "10-й тычок", vars: [], pose: false };
+  const draft = bodyOf(def);
+  draft.events.poke_sulk_start = { on: true, steps: [{ pics: [{ name: "angry", chance: 1 }], sec: 4 }], sound: "auto" };
+  const ph = { t: "[крик]Всё[/]! Я обиделась. Не трогайте меня 😤", m: "happy" };
+  const before = structuredClone(draft);
+  assert.deepEqual(phrasePreview(draft, def, "sulkStart", ph), {
+    kind: "say", text: ph.t, own: true, mood: "angry", emotion: "neutral", pin: true,
+  });
+  assert.deepEqual(draft, before);
+  draft.events.poke_sulk_start.on = false;
+  assert.equal(phrasePreview(draft, def, "sulkStart", ph).mood, false);
+  assert.equal(phrasePreview(draft, def, "poke", ph).mood, "happy");
+  const evening = draft.phrases.eveningLeft[0];
+  const plain = phrasePreview(draft, def, "eveningLeft", evening);
+  assert.equal(plain.own, false);
+  assert.equal(plain.text, "Осталось 2 задачи — справимся");
+  assert.ok(evening.t.includes("{n}"));
+  assert.equal(phrasePreview(draft, def, "alarmLeft", { t: "[счёт]{n}[/] из {m}" }).text, "[счёт]2[/] из 5");
 });
 
 test("редактор Рины: видимые знаки фразы — без разметки [крик]…[/]; 90 — жёлтое, пусто и больше 200 — красное", () => {

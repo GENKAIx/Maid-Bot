@@ -120,6 +120,10 @@ test("редактор Рины: карточка события по виду �
 
 test("редактор Рины: «Фразы» — наборы, подстановки, фраза со счётчиком знаков (90 — жёлтое, 200 — красное), часы и день", () => {
   const html = page("phrases");
+  assert.equal(html.match(/aria-label="Предпросмотр фразы"/g)?.length, 1);
+  assert.equal(html.match(/aria-controls="adm-re-preview"/g)?.length, 3);
+  assert.ok(html.includes("Повторить") && html.includes("В облачке"));
+  assert.ok(!html.includes("<iframe"), "до получения пропуска виджет не загружается");
   for (const want of ["Тычок по голове", "Вечер: что осталось", "щелчок по Рине", "Добавить фразу", "[ой]Ой[/]!", "Привет-привет!", "Слово «хозяин»"]) {
     assert.ok(html.includes(want), `нет «${want}»`);
   }

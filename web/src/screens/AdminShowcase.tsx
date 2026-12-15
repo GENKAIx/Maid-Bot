@@ -1,15 +1,15 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ApiError, post } from "../api";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { usePreviewPass, WidgetFrame } from "./AdminWidgetPreview";
 import { DEMO_ROWS } from "../features";
 import { REGISTRY } from "../registry.gen";
 import { recolorIsOwn, recolorPixels, SHOW_EYES, SHOW_HAIR, type RecolorOption } from "../recolor";
 import {
-  bigViewKey, filterCards, frameStart, liveSet, runPlay, runRemain, runSpeed, runStarted, type ShowRun, PLAYER_SPEEDS, playerStep, cropOf, PREVIEW_CROPS, PREVIEW_H, PREVIEW_SLOW, PREVIEW_URL, PREVIEW_W, previewScale, secText, SHOW_FILTERS,
+  bigViewKey, filterCards, frameStart, liveSet, runPlay, runRemain, runSpeed, runStarted, type ShowRun, PLAYER_SPEEDS, playerStep, cropOf, PREVIEW_CROPS, PREVIEW_H, PREVIEW_SLOW, PREVIEW_W, previewScale, secText, SHOW_FILTERS,
   SHOW_GROUPS, sceneList, showcaseCards, sizeText, usageIndex, usedCount, animWhen, posterOf, preloadAll, preloadText, PREVIEW_FILES_URL,
   type AnimInfo, type PreloadState, type PreviewFile, type PreviewPlay, type ShowCard, type ShowFilter, type UsageNum,
 } from "../showcase";
 import { navigate } from "../router";
-import { AdminLost, Loading, useAdmin } from "./AdminSections";
+import { Loading, useAdmin } from "./AdminSections";
 
 // «Витрина» админки (этап 4, 24.11.2026; живой показ — 25.11.2026) — свой кусок (lazy в Admin.tsx). Карточки по группам:
 // анимации Рины, слова с характером, облачко, походка букв, погода, праздники привычек — в каждой настоящий виджет программы на ПК (desktop/renderer в iframe, server/src/preview.ts) с заглушкой window.maid
@@ -46,22 +46,6 @@ export function AdminShowcase() {
 }
 
 // ——— Живой показ.
-
-/** Пропуск к файлам виджета (POST /api/admin/preview → cookie): "" — ещё нет, "ok", иначе текст ошибки. */
-function usePreviewPass(): string {
-  const [state, setState] = useState("");
-  const lost = useContext(AdminLost);
-  useEffect(() => {
-    let alive = true;
-    post<{ until: string }>("/api/admin/preview").then(() => alive && setState("ok")).catch((e) => {
-      if (!alive) return;
-      if (e instanceof ApiError && e.status === 403) lost();
-      else setState((e as Error).message || "не получилось");
-    });
-    return () => { alive = false; };
-  }, [lost]);
-  return state;
-}
 
 /** Файлы показа с метками (GET /admin-preview/files.json по пропуску): null — ещё нет, [] — не получилось. */
 function usePreviewFiles(pass: string): PreviewFile[] | null {
@@ -361,40 +345,6 @@ function DemoFrame({ demo, n, hold, onStarted, onEnd }: { demo: string; n: numbe
   endTo.current = onEnd;
   useEffect(() => { if (!hold) startedTo.current?.(); }, [n]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="adm-live-demo"><Suspense fallback={null}><WidgetDemo demo={demo} runKey={n} hold={hold} onState={(st) => { if (st === "done") endTo.current?.(); }} /></Suspense></div>;
-}
-
-/** Сам iframe: ждёт «готов» от control.js, потом шлёт скорость, звук и что проиграть; перестал быть играющим — «стоп». */
-function WidgetFrame({ title, order, active, slow, sound, interactive, onKey, onStarted }: {
-  title: string; order: { n: number; play: PreviewPlay } | null; active: boolean; slow: boolean; sound: boolean; interactive?: boolean;
-  onKey?: (key: string) => void; onStarted?: () => void;
-}) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const keyTo = useRef(onKey);
-  keyTo.current = onKey;
-  const startedTo = useRef(onStarted);
-  startedTo.current = onStarted;
-  const [ready, setReady] = useState(false);
-  const send = useCallback((msg: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ maidPreview: 1, ...msg }, location.origin), []);
-  useEffect(() => {
-    const on = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || e.origin !== location.origin || e.data?.maidPreview !== 1) return;
-      if (e.data.ev === "ready") setReady(true);
-      // Клавиша, нажатая в виджете (фокус в iframe): control.js пересылает Esc, ← и →.
-      if (e.data.ev === "key" && typeof e.data.key === "string") keyTo.current?.(e.data.key);
-    };
-    addEventListener("message", on);
-    return () => removeEventListener("message", on);
-  }, []);
-  useEffect(() => { if (ready) send({ cmd: "speed", k: slow ? PREVIEW_SLOW : 1 }); }, [ready, slow, send]);
-  useEffect(() => { if (ready) send({ cmd: "mute", on: !sound }); }, [ready, sound, send]);
-  // play уходит только после ready; ушёл — сообщаем наверх: отсюда считается конец показа.
-  useEffect(() => { if (ready && order) { send({ cmd: "play", play: order.play }); startedTo.current?.(); } }, [ready, order, send]);
-  const was = useRef(false);
-  useEffect(() => {
-    if (ready && was.current && !active) send({ cmd: "stop" });
-    was.current = active;
-  }, [ready, active, send]);
-  return <iframe ref={frame} src={PREVIEW_URL} title={title} className={interactive ? "on" : ""} width={PREVIEW_W} height={PREVIEW_H} />;
 }
 
 /** Большой просмотр: виджет крупно (можно трогать: тычок, облачко), подробности; у анимаций — покадровый проигрыватель. */

@@ -7,10 +7,11 @@ import { navigate } from "../router";
 import { RinaSaver } from "../rinaSaver";
 import {
   applyEdit, bodyOf, draftChanges, editable, eventOf, eventRows, MAX_PICS, MAX_STEPS, PHRASE_YELLOW, phraseLevel, phrasesOf, picPercent, poseUses,
-  problemPlace, RINA_TABS, rinaTabOf, rinaTabPath, soundText, visibleLen,
+  phrasePreview, problemPlace, RINA_TABS, rinaTabOf, rinaTabPath, soundText, visibleLen,
   type RinaBody, type RinaDefaults, type RinaEdit, type RinaEvent, type RinaPhrase, type RinaPlace, type RinaProblem, type RinaTab,
 } from "../rina";
 import { Note, Reason, useSection, type ActNote } from "./AdminManage";
+import { PhrasePreview } from "./AdminPhrasePreview";
 import { AdminLost, Loading } from "./AdminSections";
 
 // Редактор Рины (30.11.2026; макет docs/design/редактор-рины/, контракт этапов 1+2): позы, звуки и фразы Рины в программе на ПК.
@@ -504,8 +505,12 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
   const keys = Object.keys(def.meta.phrases).filter((k) => !q.trim() || def.meta.phrases[k].title.toLowerCase().includes(q.trim().toLowerCase()) || k.includes(q.trim()));
   const m = def.meta.phrases[set];
   const list = phrasesOf(draft, def, set);
+  const [picked, pick] = useState(focus ?? 0);
+  const [run, replay] = useState(0);
+  const current = Math.min(picked, list.length - 1);
   const probs = problems.filter((p) => { const pl = problemPlace(p.path); return pl?.tab === "phrases" && pl.key === set; });
   useEffect(() => {
+    pick(focus ?? 0);
     if (focus !== null) document.getElementById(`adm-re-ph-${focus}`)?.scrollIntoView({ block: "center" });
   }, [focus, set]);
   return (
@@ -532,13 +537,18 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
           {probs.filter((p) => problemPlace(p.path)?.tab === "phrases" && (problemPlace(p.path) as { i: number | null }).i === null).map((p, k) => (
             <p key={k} className={p.level === "red" ? "adm-err" : "adm-re-warn"}>{p.text}</p>
           ))}
-          <ol className="adm-re-lines">
-            {list.map((ph, i) => (
-              <PhraseRow key={i} i={i} ph={ph} poses={m.pose === false ? null : def.meta.poses} focus={focus === i} locked={locked} only={list.length <= 1}
-                problems={probs.filter((p) => { const pl = problemPlace(p.path); return pl?.tab === "phrases" && pl.i === i; })}
-                onPatch={(patch) => edit({ op: "phrase", key: set, i, patch })} onDel={() => edit({ op: "phrase-del", key: set, i })} />
-            ))}
-          </ol>
+          <div className="adm-re-edit">
+            {list[current] && <PhrasePreview speech={phrasePreview(draft, def, set, list[current])} index={current} group={set} run={run} replay={() => replay(run + 1)} />}
+            <ol className="adm-re-lines">
+              {list.map((ph, i) => (
+                <PhraseRow key={i} i={i} ph={ph} poses={m.pose === false ? null : def.meta.poses} focus={current === i} locked={locked} only={list.length <= 1}
+                  problems={probs.filter((p) => { const pl = problemPlace(p.path); return pl?.tab === "phrases" && pl.i === i; })}
+                  onFocus={() => pick(i)} onPreview={() => { pick(i); replay(run + 1); }}
+                  onPatch={(patch) => { pick(i); edit({ op: "phrase", key: set, i, patch }); }}
+                  onDel={() => { pick(i < current ? current - 1 : Math.min(current, list.length - 2)); edit({ op: "phrase-del", key: set, i }); }} />
+              ))}
+            </ol>
+          </div>
           <div><button className="adm-btn small" disabled={locked} onClick={() => edit({ op: "phrase-add", key: set })}>Добавить фразу</button></div>
         </section>
       ) : <p className="adm-muted">Выберите набор.</p>}
@@ -546,9 +556,10 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
   );
 }
 
-export function PhraseRow({ i, ph, poses, focus, locked, only, problems, onPatch, onDel }: {
+export function PhraseRow({ i, ph, poses, focus, locked, only, problems, onPatch, onDel, onFocus, onPreview }: {
   i: number; ph: RinaPhrase; poses: string[] | null; focus: boolean; locked: boolean; only: boolean; problems: RinaProblem[];
   onPatch: (p: Partial<RinaPhrase>) => void; onDel: () => void;
+  onFocus?: () => void; onPreview?: () => void;
 }) {
   const level = phraseLevel(ph.t);
   const n = visibleLen(ph.t);
@@ -556,12 +567,14 @@ export function PhraseRow({ i, ph, poses, focus, locked, only, problems, onPatch
     <li id={`adm-re-ph-${i}`} className={`adm-re-line${focus ? " hl" : ""}`}>
       <div className="adm-re-line-t">
         <textarea className={`adm-tf-reason${level === "red" ? " err" : ""}`} rows={2} aria-label={`Фраза ${i + 1}`} value={ph.t} disabled={locked}
-          onChange={(e) => onPatch({ t: e.target.value })} />
+          onFocus={onFocus} onChange={(e) => onPatch({ t: e.target.value })} />
         <span className={`adm-num adm-small adm-re-cnt ${level}`} title="Видимых знаков (без разметки); больше 90 — длинно для облачка, больше 200 — нельзя">
           {n} / {PHRASE_YELLOW}
         </span>
       </div>
       <div className="adm-re-line-m">
+        <button type="button" className="adm-btn small adm-re-play" aria-label={`Фраза ${i + 1} в облачке`} aria-controls="adm-re-preview"
+          aria-pressed={focus} disabled={!ph.t.trim()} onClick={onPreview}><Icon name="play" size={14} /> В облачке</button>
         {poses && <label className="adm-re-field">Поза
           {ph.m && <Thumb name={ph.m} size={24} />}
           <select className="adm-tf-reason" value={ph.m ?? ""} disabled={locked} onChange={(e) => onPatch({ m: e.target.value || undefined })}>

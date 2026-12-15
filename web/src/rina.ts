@@ -89,6 +89,31 @@ export function phraseLevel(t: string): "ok" | "yellow" | "red" {
 export const eventOf = (body: RinaBody, def: RinaBody, id: string): RinaEvent | undefined => body.events[id] ?? def.events[id];
 export const phrasesOf = (body: RinaBody, def: RinaBody, key: string): RinaPhrase[] => body.phrases[key] ?? def.phrases[key] ?? [];
 
+// Примеры для редактора. Значения из дел человека сюда не попадают. Как в lines.js,
+// за разметку отвечает сама реплика, а не значения подстановок.
+const PHRASE_EXAMPLES: Record<string, Record<string, string>> = {
+  alarmLeft: { n: "2", m: "5" }, uborkaOffer: { n: "11 давних задач" }, updated: { v: "1.2.3" },
+  eveningLeft: { n: "2 задачи" }, habitsAll: { n: "5" }, habitsSalute: { n: "7", what: "неделя подряд" },
+};
+// Когда своей позы у фразы нет, показываем один пример первого шага события из черновика.
+const PHRASE_EVENTS: Record<string, string> = {
+  pokeMore: "poke_more", annoyed7: "poke_annoyed", annoyed8: "poke_annoyed", annoyed9: "poke_annoyed",
+  sulkStart: "poke_sulk_start", sulk: "poke_sulk", pet: "poke_pet", forgive: "poke_forgive",
+  uborkaEmpty: "task_uborka_empty", uborkaKept: "task_uborka_kept", uborkaDone: "task_uborka_clean", uborkaMoved: "task_uborka_ok",
+  courseDone: "party_course_say", updated: "misc_updated", habitsAll: "party_wave", habitsSalute: "party_salute_say",
+  flame7: "party_flame7", flame30: "party_flame30", flame100: "party_flame100",
+};
+export function phrasePreview(draft: RinaBody, def: RinaDefaults, key: string, ph: RinaPhrase) {
+  const vars = PHRASE_EXAMPLES[key] ?? {};
+  const text = ph.t.replace(/\{(\w+)\}/g, (_, k) => Object.hasOwn(vars, k) ? vars[k] : "");
+  const event = eventOf(draft, def, PHRASE_EVENTS[key]);
+  const mood = def.meta.phrases[key]?.pose !== false ? ph.m ?? "neutral"
+    : event ? event.on && event.steps[0]?.pics.find((p) => p.chance > 0)?.name
+    : key === "pokeThink" ? "think" : undefined;
+  const emotion = key === "courseDone" ? "proud" : key === "updated" || key === "back" ? "happy" : "neutral";
+  return { kind: "say" as const, text, own: ph.t.includes("[/]"), emotion, mood, pin: true };
+}
+
 /** Сравнение без учёта порядка ключей (сервер и сайт могут собрать объект по-разному). */
 export function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;

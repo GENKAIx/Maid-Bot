@@ -288,7 +288,8 @@ test("живой показ: клавиши большого просмотра 
   const player = src.slice(src.indexOf("function Player("), src.indexOf("// ——— Карта функций"));
   assert.equal((player.match(/e\.stopPropagation\(\)/g) ?? []).length, 2, "пробел и стрелки проигрывателя не всплывают");
   assert.match(src, /handled: e\.defaultPrevented/);
-  assert.match(src, /e\.data\.ev === "key"/, "клавиши из iframe");
+  const frame = readFileSync(new URL("../src/screens/AdminWidgetPreview.tsx", import.meta.url), "utf8");
+  assert.match(frame, /e\.data\.ev === "key"/, "клавиши из iframe");
   // control.js: Esc и стрелки вне строки ввода уходят странице; в строке ввода — нет.
   const w = runControl();
   w.handlers.keydown({ key: "Escape", target: { tagName: "DIV" } });
@@ -457,7 +458,8 @@ test("живой показ: виджет грузится дольше ms+1,5 �
   assert.deepEqual([r!.done, r!.at, runRemain(r)], [0, 9000, ms + 1500]);
   const src = readFileSync(new URL("../src/screens/AdminShowcase.tsx", import.meta.url), "utf8");
   assert.match(src, /run\.current = runPlay\(c\.key, c\.ms, k\)/, "«играть» — показ ждёт запуска виджета");
-  assert.match(src, /send\(\{ cmd: "play", play: order\.play \}\); startedTo\.current\?\.\(\);/, "play ушёл — WidgetFrame сообщает наверх");
+  const frame = readFileSync(new URL("../src/screens/AdminWidgetPreview.tsx", import.meta.url), "utf8");
+  assert.match(frame, /send\(\{ cmd: "play", play: order\.play \}\); startedTo\.current\?\.\(\);/, "play ушёл — WidgetFrame сообщает наверх");
   assert.match(src, /onStarted=\{\(\) => onStarted\(card\)\}/, "карточка передаёт запуск в LiveShow");
   assert.match(src, /runStarted\(run\.current, c\.key, performance\.now\(\)\)/, "конец — от запуска");
   assert.doesNotMatch(src, /at: performance\.now\(\), k \}/, "отсчёта от нажатия больше нет");

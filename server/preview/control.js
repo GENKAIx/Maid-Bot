@@ -10,6 +10,17 @@
 // Клавиши Esc, ← и → (не в строке ввода) уходят странице админки: в большом просмотре они листают карточки и закрывают его.
 (() => {
   const P = window.__preview;
+  // В «Фразах» iframe занимает ровно место превью. Уменьшаем только фигурку,
+  // у текста и анимаций остаются настоящие размеры даже на узком экране.
+  if (location.hash === "#phrase") {
+    document.getElementById("w").style.display = "none";
+    const row = document.getElementById("perch").style;
+    row.justifyContent = "center";
+    row.padding = "0 10px";
+    row.setProperty("--maid-w", "clamp(90px, 100vw - 294px, 196px)");
+    row.setProperty("--peek", "calc(var(--maid-w) * .13)");
+    document.getElementById("bubble").style.marginBottom = "calc(var(--maid-w) * .46)";
+  }
   const PREVIEW_KINDS = ["anim", "say", "weather", "holiday"];
   const post = (msg) => parent.postMessage({ maidPreview: 1, ...msg }, location.origin);
   let timers = [];
@@ -43,7 +54,10 @@
     // Реплика в облачке: own — своя реплика с пометками [эффект]слово[/] (как из lines.js), mark — значок облачка поверх.
     say: (x) => {
       try { bubblefxSince = 99; } catch {}
-      say((x.own ? WORDFX_OWN : "") + x.text, { emotion: x.emotion || "neutral", heard: x.heard || "", ms: 12000, mood: x.mood || null });
+      say((x.own ? WORDFX_OWN : "") + x.text, { emotion: x.emotion || "neutral", heard: x.heard || "", ms: 12000, mood: x.mood ?? null });
+      // В редакторе реплика остаётся до следующей правки. Снимаем таймер после печати,
+      // чтобы короткая фраза выглядела как обычно (ms: 0 добавил бы кнопку закрытия).
+      if (x.pin) afterTyping(stopLife);
       if (x.mark) later(500, () => bubblefxMark(x.mark, 2600));
     },
     // Погода: плашка в шапке — как после ответа GET /api/weather, потом фраза и сцена погоды тем же путём, что утренняя фраза

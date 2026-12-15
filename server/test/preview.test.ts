@@ -22,6 +22,40 @@ const OWNER = "1001", FRIEND = "2002";
 const DESK = new URL("../../desktop/", import.meta.url);
 const STUB = readFileSync(new URL("../preview/stub.js", import.meta.url), "utf8");
 
+test("Фразы: предпросмотр передаёт разметку в виджет и удерживает облачко после печати только в редакторе", async () => {
+  const control = readFileSync(new URL("../preview/control.js", import.meta.url), "utf8");
+  const parent = { postMessage() {} };
+  const origin = "https://maid.test";
+  const said: { text: string; mood: string | false }[] = [];
+  const after: (() => void)[] = [];
+  const errors: string[] = [];
+  let stops = 0;
+  const handlers: Record<string, (e: unknown) => Promise<void>> = {};
+  const ctx = {
+    window: { __preview: { data: {}, sample: () => ({}), errors } }, data: {}, parent, location: { origin, hash: "#phrase" },
+    document: { getElementById: (id: string) => id === "face" ? null : { style: { setProperty() {} } } },
+    addEventListener: (type: string, handler: (e: unknown) => Promise<void>) => { handlers[type] = handler; },
+    WORDFX_OWN: "\u2063", say: (text: string, opts: { mood: string | false }) => said.push({ text, mood: opts.mood }),
+    afterTyping: (fn: () => void) => after.push(fn), stopLife: () => stops++,
+  };
+  vm.runInNewContext(control, ctx);
+  const text = "[крик]Всё[/]! Я обиделась. Не трогайте меня 😤";
+  const play = { kind: "say", text, mood: "angry", own: true, pin: true };
+  const msg = { source: parent, origin, data: { maidPreview: 1, cmd: "play", play } };
+  await handlers.message({ ...msg, source: {} });
+  await handlers.message({ ...msg, origin: "https://other.test" });
+  assert.equal(said.length, 0);
+  await handlers.message(msg);
+  assert.deepEqual(said, [{ text: "\u2063" + text, mood: "angry" }]);
+  assert.equal(stops, 0);
+  after.shift()!();
+  assert.equal(stops, 1);
+  await handlers.message({ ...msg, data: { ...msg.data, play: { kind: "say", text: "Текст", mood: false } } });
+  assert.deepEqual(said[1], { text: "Текст", mood: false });
+  assert.equal(after.length, 0, "обычная карточка Витрины закрывается как прежде");
+  assert.deepEqual(errors, []);
+});
+
 async function stand() {
   config.allowedChatIds.splice(0, Infinity, OWNER, FRIEND);
   config.adminChatIds.splice(0, Infinity);
