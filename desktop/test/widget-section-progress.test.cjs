@@ -45,9 +45,15 @@ function fixture(reduced = false) {
 test("заголовки — только числа, мятный цвет при полном выполнении", () => {
   const f = fixture();
   assert.equal(f.sectionCount(0, 0), "");
-  assert.equal(f.sectionCount(0, 1), ' · <span class="section-count">0/1</span>');
-  assert.equal(f.sectionCount(1, 4), ' · <span class="section-count">1/4</span>');
-  assert.equal(f.sectionCount(6, 6), ' · <span class="section-count full">6/6</span>');
+  assert.equal(f.sectionCount(0, 1), '<span class="section-count">0/1</span>');
+  assert.equal(f.sectionCount(1, 4), '<span class="section-count">1/4</span>');
+  assert.equal(f.sectionCount(6, 6), '<span class="section-count full">6/6</span>');
+});
+test("счёт прижат вправо, а всплывающая единица помещается слева от него", () => {
+  const css = fs.readFileSync(path.join(__dirname, "../renderer/style.css"), "utf8");
+  assert.match(css, /\.fold-t \{[^}]*flex: 1;/);
+  assert.match(css, /\.fold-t \.section-count \{ margin-left: auto;/);
+  assert.match(css, /\.done-count\.bump::after \{[^}]*right: 100%;/);
 });
 test("оба заголовка — список и шеврон движутся вместе, после опроса и повторного клика продолжают с того же места", () => {
   for (const key of ["habits", "tasks"]) {

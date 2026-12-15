@@ -33,7 +33,9 @@ const body = widget.slice(widget.indexOf('$("#body").addEventListener("click"'))
 check(body.indexOf('closest("[data-ub]")') > 0 && body.indexOf('closest("[data-ub]")') < body.indexOf('closest("h4[data-fold]")'), "щелчок по «Разобрать» сворачивает «Задачи»");
 check(/e\.stopPropagation\(\); return ubOpen\("button"\);/.test(body), "кнопка «Разобрать» не открывает уборку");
 check(/staleN >= UB_ENTRY_MIN && ubListBig\(data\) && !ubOn\(\)/.test(panel) && /^const UB_ENTRY_MIN = 5;$/m.test(state)
-  && /^const UB_LIST_MIN = 15;$/m.test(state) && /const ubListBig = \(d\) => \(d\?\.tasks \?\? \[\]\)\.length > UB_LIST_MIN;/.test(state) && /\$\{counter\}\$\{ubEntry\}<\/h4>/.test(panel) && /"data-ub"\]/.test(panel), "кнопка «Разобрать» в panel.js");
+  && /^const UB_LIST_MIN = 15;$/m.test(state) && /const ubListBig = \(d\) => \(d\?\.tasks \?\? \[\]\)\.length > UB_LIST_MIN;/.test(state) && /\$\{ubEntry\}\$\{endCount\}<\/h4>/.test(panel) && /"data-ub"\]/.test(panel), "кнопка «Разобрать» перед счётчиком в panel.js");
+check(/const endCount = counter \|\| \(ubEntry \? taskCount : ""\);/.test(panel) && /<span>Разобрать<\/span> · \$\{staleN\}/.test(panel),
+  "при уборке оба числа видны отдельно, счётчик выполненного сохраняет свою кнопку");
 check(/#w\.ub-on > :not\(#uborka\)/.test(css) && /prefers-reduced-motion: reduce\) \{\n  \.uborka \*/.test(css), "нет стилей колоды или «меньше движения»");
 check(/if \(ubOn\(\)\) return;/.test(read("renderer/rowleave.js")) && /ubOnFold\(on\);/.test(read("renderer/fold.js")) && /ubOnFold\(true\);/.test(read("renderer/nap.js")), "fitPanel, свёртка или сон не знают про уборку");
 check(/if \(!manual && ubOn\(\)\) return false;/.test(read("renderer/leftpanel.js")) && /if \(ubOn\(\)\) return true;/.test(read("renderer/alarmside.js"))

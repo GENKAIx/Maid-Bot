@@ -47,7 +47,7 @@ export function WidgetSection({ kind, done, total, afterGroup = false, interacti
   useEffect(() => { if (panel.current) panel.current.inert = folded; }, [folded]);
   const title = <>
     {FOLD_CHEVRON}
-    {kind === "habits" ? "Привычки" : "Задачи"} · <span key={bump} className={bump ? "wd-bump" : undefined}>{done}/{total}</span>
+    {kind === "habits" ? "Привычки" : "Задачи"}<span key={bump} className={bump ? "wd-bump" : undefined}>{done}/{total}</span>
   </>;
   return <>
     <h4 className="wv-section-head" data-still={still || undefined} data-full={full || undefined} data-folded={folded}>

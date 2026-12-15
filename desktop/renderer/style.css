@@ -866,17 +866,21 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next:has(#reloginForm, .w-state) { flex: 1 1 auto; max-height: none; }
 .w:has(#next #reloginForm, #next .w-state) .scroll { flex: none; min-height: 0; }
 .w .next .nx-rows { display: grid; grid-template-columns: minmax(0, 1fr); padding-right: 6px; }
-.w .next .nx-row { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) max-content; align-items: center;
-  column-gap: 6px; padding: 3px 0; --dot-y: 50%; --dot-r: 4px; }
+.w .next .nx-row { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) max-content; align-items: start;
+  column-gap: 6px; padding: 3px 0; --dot-y: 12px; --dot-r: 4px; }
 /* Две половины стыкуются на границе строк, не просвечивают сквозь пустые точки и тянутся с высотой строки. */
 .w .next .nx-row + .nx-row::before, .w .next .nx-row:not(:last-child)::after {
   content: ""; pointer-events: none; position: absolute; left: 7px; width: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .w .next .nx-row + .nx-row::before { top: 0; bottom: calc(100% - var(--dot-y) + var(--dot-r)); }
 .w .next .nx-row:not(:last-child)::after { top: calc(var(--dot-y) + var(--dot-r)); bottom: 0; }
-.w .next .nx-dot { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; justify-self: start; background: var(--plan-color, var(--accent)); }
-.w .next .nx-t { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.w .next .nx-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .82); }
+.w .next .nx-dot { width: 8px; height: 8px; margin: 5px 0 0 4px; border-radius: 50%; justify-self: start; background: var(--plan-color, var(--accent)); }
+.w .next .nx-t { font-weight: 650; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.w .next .nx-title { min-width: 0; overflow: hidden; color: rgba(255, 255, 255, .82); }
+/* Решение 114. У второстепенного плана две строки, кольцо и час остаются у первой. */
+.w .next .nx-row:not(.nx-lead, .nx-task) .nx-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-height: 18px; overflow-wrap: anywhere; }
+.w .next .nx-task .nx-title { text-overflow: ellipsis; white-space: nowrap; }
 /* Точка и время остаются на первой строке, когда название переносится. */
 .w .next .nx-hero { align-items: start; padding: 4px 0 5px; cursor: pointer; --dot-y: 15px; --dot-r: 5px; }
 .w .next .hero-dot { width: 10px; height: 10px; margin: 6px 0 0 3px; }
@@ -901,8 +905,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-ring { background: transparent; box-shadow: inset 0 0 0 1.5px #8f86a8; }
 .w .next .nx-loose { grid-template-columns: 20px minmax(0, 1fr); }
 /* Ближайший план за пределами трёх часов остаётся компактным. */
-.w .next .nx-lead { font-size: 14px; align-items: start; --dot-y: 12px; }
-.w .next .nx-lead .nx-dot { margin-top: 5px; }
+.w .next .nx-lead { font-size: 14px; }
 .w .next .nx-lead .nx-title { color: var(--text); font-weight: 600; white-space: normal; }
 .w .next .nx-label { display: block; line-height: 18px; overflow-wrap: anywhere; text-wrap: pretty; }
 .w .next .nx-in { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; font-weight: 500; }
@@ -911,8 +914,10 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-missed:hover { opacity: 1; }
 .w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 /* Решение 110. Шеврон стоит на оси отметок, подпись — на оси названий. */
-.w h4.fold-h { display: flex; align-items: center; cursor: pointer; user-select: none; min-height: 26px; margin: 0; border-radius: 5px; }
+.w h4.fold-h { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; min-height: 28px; margin: 0; border-radius: 5px;
+  font-size: 13px; font-weight: 670; color: color-mix(in srgb, var(--text) 75%, var(--muted)); }
 .w .fold-block { margin-top: 3px; }
+.w .fold-block + .fold-block { margin-top: 8px; }
 .w .fold-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1;
   stroke-linecap: round; stroke-linejoin: round; }
 .w h4 .fold-icon { color: color-mix(in srgb, var(--text) 40%, var(--muted)); }
@@ -1020,9 +1025,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Кружок привычки, квадратик задачи и заголовок «Привычки» / «Задачи» — кнопки (ревью Д-08): Tab, Enter и пробел; рамку,
    радиус и заливку задают правила .mark / .check выше, у кнопки по умолчанию — только поля и фон убрать. */
 .w button.check, .w button.mark { padding: 0; background: transparent; }
-.w h4 .fold-t { display: inline-flex; align-items: center; gap: 10px; min-height: 26px; padding: 0; border: 0; border-radius: 4px;
+.w h4 .fold-t { display: inline-flex; flex: 1; align-items: center; gap: 10px; min-height: inherit; padding: 0; border: 0; border-radius: 4px;
   background: none; color: inherit; font: inherit; cursor: pointer; }
-.w h4 .fold-t:only-child { flex: 1; }
 .w .check.pressed, .w .mark.pressed { animation: pipPress .42s cubic-bezier(.3, 1.6, .4, 1) both; }
 .w .check:active, .w .mark:active { transform: scale(.85); }
 
@@ -1111,7 +1115,7 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list li .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Общий правый край времени и сроков. Длинное название переносится, час остаётся в одну строку. */
 .w .list li .h-tm { flex: none; white-space: nowrap; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
-.w .list li .h-tm.past { color: color-mix(in srgb, var(--muted) 70%, transparent); font-weight: 500; }
+.w .list li .h-tm.past { color: var(--muted); font-weight: 500; }
 .w .list li .h-tm.soon { color: var(--accent); }
 .w .list li.habit.did .h-tm { color: var(--muted); font-weight: 500; }
 .w .list li.habit.later { color: var(--muted); cursor: pointer; }
@@ -1589,24 +1593,26 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list li.did .check:hover b { display: inline; }
 .w .list li.shown-done { animation: doneIn .25s ease; }
 @keyframes doneIn { from { opacity: 0; transform: translateY(-3px); } }
-.w h4 .section-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.w h4 .section-count { color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.w h4 .fold-t .section-count { margin-left: auto; }
+.w h4 .done-count:is(:hover, .on) .section-count:not(.full) { color: var(--text); }
 .w h4 .section-count.full { color: var(--accent-2); }
-.w h4 .done-count { margin-left: 3px; padding: 0; border-radius: 4px; border: 0; background: transparent;
+.w h4 .done-count { position: relative; transform-origin: right center; padding: 0; border-radius: 4px; border: 0; background: transparent;
   color: var(--muted); font: inherit; cursor: pointer; }
 .w h4 .done-count:hover, .w h4 .done-count.on { color: var(--text); background: color-mix(in srgb, var(--accent-2) 25%, transparent); border-color: transparent; }
 @media (prefers-reduced-motion: reduce) { .w .list li.leaving::after { animation-duration: 0s; } .w .list li.fly { animation: none; opacity: 0; } }
 
 
 /* Счётчик: «+1» вылетает из него, когда строка улетела. */
-.w h4 .done-count { position: relative; }
+.w h4 .ub-entry + .done-count { margin-left: 16px; }
 .w h4 .done-count.bump { animation: countPop .35s ease; }
-.w h4 .done-count.bump::after { content: "+1"; position: absolute; left: 100%; top: -2px; margin-left: 3px; color: var(--accent-2); font-weight: 700;
+.w h4 .done-count.bump::after { content: "+1"; position: absolute; right: 100%; top: -2px; margin-right: 3px; color: var(--accent-2); font-weight: 700;
   pointer-events: none; animation: plusUp .6s ease-out forwards; }
 @keyframes countPop { 40% { transform: scale(1.18); } }
 @keyframes plusUp { from { opacity: 1; transform: translateY(4px); } to { opacity: 0; transform: translateY(-10px); } }
 .w .all-done { margin: 2px 0 0; color: #f2c14e; font-size: 13px; }
 .w .all-done.fresh { animation: doneIn .3s ease; }
-@media (prefers-reduced-motion: reduce) { .w h4 .done-count.bump, .w h4 .done-count.bump::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .w h4 .done-count.bump { animation: none; } .w h4 .done-count.bump::after { content: none; } }
 
 /* Перетаскивание плана на день полосы — копия на тот день (clock.js). */
 #planClock .pl-card[data-id]:not(.gone, .cancelled), #planClock .pl-card[data-task]:not(.done) { cursor: grab; }
@@ -2369,11 +2375,12 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
 
 /* Уборка списка (uborka.js, решение 87, вариант А ревью 08.12.2026): на время разбора окошко виджета — колода давних задач.
    Всё остальное в #w прячется, панель той же высоты (fitPanel молчит). Цвета — токены виджета; жёлтый #f2c14e — как у «Все сделаны». */
-.w h4 .ub-entry { margin-left: auto; height: 20px; border: 0; border-radius: 9px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px;
+.w h4 .ub-entry { min-width: 0; height: 20px; border: 0; border-radius: 9px; padding: 0 6px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
   background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.w h4 .ub-entry span { overflow: hidden; text-overflow: ellipsis; }
 .w h4 .ub-entry:hover, .w h4 .ub-entry:focus-visible { background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--text); }
 .w h4 .ub-entry svg, .ub-head svg, .ub-b svg, .ub-stamp svg, .ub-rows svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.w h4 .ub-entry svg { width: 13px; height: 13px; }
+.w h4 .ub-entry svg { flex: none; width: 13px; height: 13px; }
 #w.ub-on { min-height: 360px; }
 #w.ub-on > :not(#uborka) { display: none !important; }
 #w.ub-on #uborka { display: flex; flex-direction: column; flex: 1; min-height: 0; }

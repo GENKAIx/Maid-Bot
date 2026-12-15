@@ -5,7 +5,7 @@ import { todayKey } from "../format";
 import { refusedPrefs, shownChip } from "../widgetprefs";
 import { EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
 import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
-import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
+import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
 import { WidgetSection } from "../widgetdemo/WidgetSection";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
@@ -597,13 +597,13 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                       <span className={`wv-mark${checked ? " done" : h.need ? " multi" : ""}`}>{checked ? HABIT_TICK : h.need ? <HabitRing n={h.n} need={h.need} /> : null}</span>
                       <span className="t">{h.t}{h.need && <span className="wv-n">{h.n}/{h.need}</span>}{h.streak && <WidgetFlame streak={h.streak + Number(h.done)} />}</span>
                       {h.course && <CourseMeter days={h.days + Number(h.done)} total={h.course} />}
-                      {h.time && <span className="wv-mtm">{h.time}</span>}
+                      <HabitTime time={h.time} clock={EX_CLOCK} />
                       {interactive && <button type="button" className="wv-group-action" aria-label={h.need ? `${h.t}, ${h.n} из ${h.need}` : h.t}
                         aria-pressed={h.done || (h.n ? "mixed" : false)} disabled={h.id === "h1" && !!st.habit}
                         onClick={() => setCounts((prev) => ({ ...prev, [h.id]: h.n + (h.done ? -1 : 1) }))} />}
                     </li>
                   );
-                })}<GroupRow g={group} toggleRef={groupToggle}
+                })}<GroupRow g={group} toggleRef={groupToggle} clock={EX_CLOCK}
                   onAction={interactive ? (action) => setExample((g) => changeGroup(g, action)) : undefined} /></ul>}
               </WidgetSection>}
               {s.tasks !== false && <WidgetSection key={`tasks-${scene.id}`} kind="tasks" interactive={p.show && !st.folded}

@@ -118,7 +118,8 @@ vm.runInContext(`${line("const RELOGIN_DEV")}\n${bind}\nthis.bind = bindRelogin;
   check(/^<button type="button" class="fold-t" data-fold-btn="tasks" aria-expanded="false" aria-controls="section-tasks"><svg class="fold-icon" aria-hidden="true"[^]*?<\/svg><span>Задачи<\/span><\/button>$/.test(tctx.foldBtn("tasks", "Задачи")), `заголовок: ${tctx.foldBtn("tasks", "Задачи")}`);
   check(/aria-expanded="true"/.test(tctx.foldBtn("habits", "Привычки")), "развёрнутый заголовок без aria-expanded=true");
   check(/Сделано: \$\{h\.title\}/.test(render) && /Сделано: \$\{t\.title\}/.test(render) && /Состоялось: \$\{e\.title\}/.test(render), "подписи «Сделано: …» у кружка и квадратика");
-  check(/data-fold="habits">\$\{foldBtn\("habits"/.test(render) && /data-fold="tasks">\$\{foldBtn\("tasks", "Задачи", counter \? "" : taskCount, tasksClosed\)\}\$\{counter\}/.test(render), "заголовки «Привычки» / «Задачи» — кнопки, счётчик скрытых задач отдельно");
+  check(tctx.foldBtn("habits", "Привычки", '<span class="section-count">2/5</span>').endsWith('<span>Привычки</span><span class="section-count">2/5</span></button>'), "счётчик отделён от названия, у правого края кнопки");
+  check(/data-fold="habits">\$\{foldBtn\("habits"/.test(render) && /data-fold="tasks">\$\{foldBtn\("tasks", "Задачи", endCount \? "" : taskCount, tasksClosed\)\}\$\{ubEntry\}\$\{endCount\}/.test(render), "у «Задач» отдельная кнопка счёта идёт после «Разобрать»");
   check(/let focusWas = focusKeyIn\(\$\("#body"\)\);/.test(render) && /focusKeyBack\(\$\("#body"\), focusWas\);/.test(render), "после пересборки списка фокус с клавиатуры теряется");
   check(/\.w button\.check, \.w button\.mark \{ padding: 0; background: transparent; \}/.test(css) && /\.w h4 \.fold-t \{/.test(css), "у кнопок списка вид кнопки по умолчанию");
 

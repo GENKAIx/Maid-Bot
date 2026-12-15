@@ -169,7 +169,7 @@ const folded = (() => { try { return JSON.parse(localStorage.getItem("maid.folde
 const tickBtn = (cls, attrs, label, inner = "", tip = "") =>
   `<button type="button" class="${cls}" ${attrs} aria-label="${esc(label)}"${tip ? ` title="${esc(tip)}"` : ""}>${inner}</button>`;
 const FOLD_ICON = `<svg class="fold-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg>`;
-const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${!closed}" aria-controls="section-${key}">${FOLD_ICON}<span>${esc(text)}${count}</span></button>`;
+const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${!closed}" aria-controls="section-${key}">${FOLD_ICON}<span>${esc(text)}</span>${count}</button>`;
 // Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
 // в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
 // вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
@@ -296,7 +296,7 @@ function paintSectionFolds() {
   }
 }
 function sectionCount(done, total) {
-  return total ? ` · <span class="section-count${done === total ? " full" : ""}">${done}/${total}</span>` : "";
+  return total ? `<span class="section-count${done === total ? " full" : ""}">${done}/${total}</span>` : "";
 }
 function revealSection(key, peek) {
   if (sectionClosed(key)) startSectionFold(key, true);
@@ -641,7 +641,7 @@ function render() {
   shownTaskIds = new Set(sec.tasks ? shownTasks.map((t) => t.id) : []);
   const todo = daily.filter((h) => !h.status).sort(habitTimeOrder); // решение 58: со временем — по часу сверху
   const hiding = cfg.doneTasks === "hide";
-  // Привычки и курсы — своим списком под заголовком «Привычки · отмечено/всего» сразу под планами (отмеченные — бледным внизу или не видны, cfg.doneHabits); задачи — ниже, под «Задачи».
+  // Привычки и курсы — своим списком под заголовком «Привычки» со счётом справа сразу под планами (отмеченные — бледным внизу или не видны, cfg.doneHabits); задачи — ниже, под «Задачи».
   // Счёт «Привычки N/M» по-прежнему только по daily, включая свёрнутые группы.
   const groups = sec.habits ? hgList() : [];
   if (hgShownDay !== data.day) {
@@ -670,7 +670,7 @@ function render() {
     ...todo.map(dayItem),
     // Отмеченные: только что отмеченная здесь — первой среди них, сразу под неотмеченными, чтобы строка сдвигалась как можно меньше.
     ...(hideHabits ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
-    // Не свой день — в самом низу бледно, с днём справа (решение 58). В счёте «Привычки · N/M» их нет.
+    // Не свой день — в самом низу бледно, с днём справа (решение 58). В счёте раздела «Привычки» их нет.
     ...(sec.habits ? data.habits_later ?? [] : []).map((h) => habitLaterHtml(h)),
   ];
   // В знаменатель попадают и задачи за «Ещё», и планы недели, стоящие строками в «Задачах» (решение 57).
@@ -717,8 +717,10 @@ function render() {
   // (N — /api/today.stale_n; поля нет — старый сервер, кнопки нет). Щелчок — widget.js, до сворачивания «Задач».
   const staleN = data?.stale_n ?? 0;
   const ubEntry = staleN >= UB_ENTRY_MIN && ubListBig(data) && !ubOn()
-    ? `<button type="button" class="ub-entry" data-ub="1" title="Разобрать давние задачи по одной" aria-label="Разобрать давние задачи: ${staleN}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5l-7.2 7.2"/><path d="M12.8 11.2l-6 2.3a2.5 2.5 0 00-1.5 1.6L4 19.8l4.7-1.3a2.5 2.5 0 001.6-1.5l2.3-6"/><path d="M7.3 16.7l2-2"/></svg>Разобрать · ${staleN}</button>`
+    ? `<button type="button" class="ub-entry" data-ub="1" title="Разобрать давние задачи по одной" aria-label="Разобрать давние задачи: ${staleN}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5l-7.2 7.2"/><path d="M12.8 11.2l-6 2.3a2.5 2.5 0 00-1.5 1.6L4 19.8l4.7-1.3a2.5 2.5 0 001.6-1.5l2.3-6"/><path d="M7.3 16.7l2-2"/></svg><span>Разобрать</span> · ${staleN}</button>`
     : "";
+  // Если есть отдельные кнопки, счёт идёт после «Разобрать», за пределами кнопки сворачивания.
+  const endCount = counter || (ubEntry ? taskCount : "");
   const hasHabits = habitItems.length > 0 || (daily.length > 0 && habitsDone === daily.length);
   // В режиме «Прятать» после последней отметки остаётся заголовок. Нажатие покажет сделанное.
   if (hasHabits && !habitItems.length && !folded.habits) {
@@ -738,7 +740,7 @@ function render() {
   }
   $("#body").innerHTML =
     (hasHabits ? `<section class="fold-block"><h4 class="fold-h${habitsClosed ? " folded" : ""}" data-fold="habits">${foldBtn("habits", "Привычки", sectionCount(habitsDone, daily.length), habitsClosed)}</h4><div class="fold-body" id="section-habits"><ul class="list habit-list">${habitItems.join("")}</ul></div></section>` : "") +
-    (sec.tasks ? `<section class="fold-block"><h4 class="fold-h${tasksClosed ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи", counter ? "" : taskCount, tasksClosed)}${counter}${ubEntry}</h4><div class="fold-body" id="section-tasks">${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showFinished ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}</div></section>` : "");
+    (sec.tasks ? `<section class="fold-block"><h4 class="fold-h${tasksClosed ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи", endCount ? "" : taskCount, tasksClosed)}${ubEntry}${endCount}</h4><div class="fold-body" id="section-tasks">${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showFinished ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}</div></section>` : "");
   paintSectionFolds();
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !hasHabits && !items.length && !allDone && !$("#pins").childElementCount);

@@ -36,7 +36,8 @@ try {
   const list = [{ id: 1, times: [] }, { id: 2, times: ["19:00"] }, { id: 3, times: ["08:00"] }, { id: 4, times: [] }];
   check(list.sort(A.habitTimeOrder).map((h) => h.id).join(",") === "3,2,1,4", "по часу сверху, без времени ниже в прежнем порядке");
   check(A.habitTimeState("17:00") === "past" && A.habitTimeState("19:10") === "soon" && A.habitTimeState("21:00") === "", "прошло / скоро / позже");
-  check(/class="h-tm past"/.test(A.habitTmHtml(water)), "прошедший час не бледный");
+  check(/class="h-tm past"/.test(A.habitTmHtml(water)), "прошедший час не помечен");
+  check(/\.h-tm\.past \{ color: var\(--muted\); font-weight: 500; \}/.test(css), "прошедшее время должно быть без дополнительной прозрачности");
   check(!/past|soon/.test(A.habitTmHtml({ ...water, status: "done", count: 4 })), "у отмеченной час без состояния");
   check(/title="09:00 · 13:00 · 17:00 · 21:00"/.test(A.habitTmHtml(water)), "все часы ×N — не в подсказке");
   const later = (next, times = []) => A.habitLaterHtml({ id: 7, title: "Бег", times, next });

@@ -7,7 +7,7 @@ import { DemoView, STAGE } from "../src/widgetdemo/DemoView.tsx";
 import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
 import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
-import { GroupRow, MiniWidget } from "../src/widgetdemo/parts.tsx";
+import { GroupRow, HabitTime, MiniWidget } from "../src/widgetdemo/parts.tsx";
 import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
 
 // Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 38 сценариев играет движок шагов
@@ -78,16 +78,24 @@ test("вариант В: плюс на линии открывает други�
   assert.deepEqual([...seen], ["1/false", "1/true", "2/true", "3/true"]);
 });
 
+test("предпросмотр сверяет часы привычки со временем самого виджета", () => {
+  const at = (time?: string) => renderToStaticMarkup(createElement(HabitTime, { time, clock: "10:40" }));
+  assert.equal(at(), "");
+  assert.equal(at("7:30"), '<span class="wv-mtm past">7:30</span>');
+  assert.equal(at("10:40"), '<span class="wv-mtm">10:40</span>');
+  assert.equal(at("20:00"), '<span class="wv-mtm">20:00</span>');
+});
+
 test("разделы показывают сделано из всех, включая небольшие списки. При уменьшении движения сразу виден итог", () => {
   const s = baseState();
-  assert.match(html(s), /Привычки · <span>1\/2<\/span>/);
-  assert.match(html(s), /Задачи · <span>0\/3<\/span>/);
+  assert.match(html(s), /Привычки<span>1\/2<\/span>/);
+  assert.match(html(s), /Задачи<span>0\/3<\/span>/);
   s.tasks[0].done = true;
-  assert.match(html(s), /Задачи · <span>1\/3<\/span>/);
+  assert.match(html(s), /Задачи<span>1\/3<\/span>/);
   s.tasks.forEach(t => t.done = true);
   const completed = (state: DemoState) => html(state).match(/<h4 [^>]*data-full="true" data-folded="true">.*?<\/h4>/g)?.join("") ?? "";
-  assert.match(completed(s), /Задачи · <span>3\/3<\/span>/);
-  assert.match(completed(finalState("habits7")), /Привычки · <span[^>]*>4\/4<\/span>/);
+  assert.match(completed(s), /Задачи<span>3\/3<\/span>/);
+  assert.match(completed(finalState("habits7")), /Привычки<span[^>]*>4\/4<\/span>/);
 });
 
 test("«Слева» и «Плавно»: шеврон перед названием в обеих копиях, общая длительность раскрытия и сворачивания", () => {
@@ -96,10 +104,11 @@ test("«Слева» и «Плавно»: шеврон перед названи
   assert.doesNotMatch(demo, /▾|<button[^>]+aria-expanded=/);
   for (const kind of ["habits", "tasks"] as const) {
     const section = renderToStaticMarkup(createElement(WidgetSection, { kind, done: 0, total: 3, interactive: true, children: "Список" }));
-    assert.match(section, /<button [^>]*aria-expanded="true"[^>]*><svg class="wv-section-chevron" aria-hidden="true"[^>]*>.*?<\/svg>(Привычки|Задачи) · <span>0\/3<\/span><\/button>/);
+    assert.match(section, /<button [^>]*aria-expanded="true"[^>]*><svg class="wv-section-chevron" aria-hidden="true"[^>]*>.*?<\/svg>(Привычки|Задачи)<span>0\/3<\/span><\/button>/);
     assert.match(section, /aria-controls="([^"]+)".*class="wv-section-body" id="\1" aria-hidden="false"/);
   }
   const css = read("../styles.css");
+  assert.match(css, /\.wv-section-head span \{[^}]*margin-left: auto;/);
   assert.match(css, /\.wv-section-chevron \{[^}]*width: 16px; height: 16px; margin-right: 10px;[^}]*transition: transform var\(--section-fold\)/);
   assert.match(css, /--section-fold: 260ms cubic-bezier\(\.333, 0, \.667, 1\)/);
   assert.match(css, /\.wv-section-body \{[^}]*grid-template-rows var\(--section-fold\), opacity var\(--section-fold\)/);
@@ -723,6 +732,6 @@ test("отметок «Уже пробовали» в копии нет; сти�
   for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.wd(?:[ .]|$)/, `правило без .wd: ${one.trim()}`);
   // Экран «Виджет» берёт общие части из widgetdemo, а не держит свою копию.
   const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
-  assert.match(widget, /import \{ CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame \} from "\.\.\/widgetdemo\/parts";/);
+  assert.match(widget, /import \{ CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame \} from "\.\.\/widgetdemo\/parts";/);
   assert.ok(!widget.includes("const HABIT_TICK ="));
 });

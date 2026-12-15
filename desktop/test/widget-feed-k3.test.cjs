@@ -112,6 +112,16 @@ test("план за полночь обозначен и в компактном
   assert.match(css, /\.nx-hero\.far \.hero-when \{ color: var\(--muted\)/);
 });
 
+test("второстепенные планы занимают до двух строк с кольцом и временем у первой", () => {
+  const long = "Согласовать иллюстрации для новой главы дневника";
+  const html = feed().at("11:15", [plan(1, "11:45"), { ...plan(2, "18:00"), title: long }, { ...plan(3, null), title: long }]);
+  assert.equal(html.split('class="nx-title">' + long + '</span>').length - 1, 2);
+  assert.match(css, /\.nx-row \{[^}]*align-items: start;[^}]*--dot-y: 12px;/);
+  assert.match(css, /\.nx-row:not\(\.nx-lead, \.nx-task\) \.nx-title \{[^}]*-webkit-line-clamp: 2;[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /\.nx-task \.nx-title \{[^}]*white-space: nowrap;/);
+  assert.match(read("../../web/src/styles.css"), /\.wv-row:not\(\.wv-hero\) > span \{[^}]*-webkit-line-clamp: 2;/);
+});
+
 test("ближайший план в виджете и превью сохраняет полное название и крупный час справа", () => {
   const title = "Сделать анимацию с Риной и подготовить материалы к завтрашней встрече";
   const html = feed().at("20:48", [{ ...plan(1, "21:00"), title }]);

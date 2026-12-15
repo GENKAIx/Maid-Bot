@@ -6,7 +6,7 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayou
 import { CARD_KIND, type Card, type LpKind } from "./demos";
 import { planCount, type AlRow, type Bubble, type DemoState, type Habit, type Lp, type Menu, type Plan } from "./engine";
 import { MAID_W, typeTimes, WIDGET_ACCENT } from "./look";
-import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows, WidgetFlame } from "./parts";
+import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows, WidgetFlame } from "./parts";
 import { WidgetSection } from "./WidgetSection";
 
 /** Размеры сцены: широкая — с левой панелью рядом (как окно виджета 620 px), узкая — одна панель, левая выезжает поверх неё. */
@@ -286,7 +286,7 @@ function HabitRow({ h, s }: { h: Habit; s: DemoState }) {
       </span>
       <span className="t" data-k={`${k}:t`}>{h.t}{h.need ? <span className="wv-n">{h.n ?? 0}/{h.need}</span> : null}{h.streak && <WidgetFlame streak={h.streak + Number(!!h.done)} />}</span>
       {h.course && <CourseMeter days={Number(!!h.done)} total={h.course} />}
-      {h.time && <span className="wv-mtm">{h.time}</span>}
+      <HabitTime time={h.time} clock={s.clock} />
     </li>
   );
 }
@@ -412,7 +412,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
             <ul className="wv-list">
               {s.habits.map((h) => <HabitRow key={h.t} h={h} s={s} />)}
               {s.group && <GroupRow g={{ ...s.group, done: gDone, total: gRows.length }} k="group:row" cls={s.hover === "group:row" ? "hov" : ""}
-                pressed={s.pressed} sparks={s.burst && <Sparks key={s.burst.n} />} />}
+                clock={s.clock} pressed={s.pressed} sparks={s.burst && <Sparks key={s.burst.n} />} />}
             </ul>
             </WidgetSection>
             <WidgetSection kind="tasks" done={s.tasks.length - open.length} total={s.tasks.length} still={still}

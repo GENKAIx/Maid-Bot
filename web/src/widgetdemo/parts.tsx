@@ -138,6 +138,13 @@ export const HABIT_TICK = <svg viewBox="0 0 18 18" aria-hidden="true"><circle cl
 
 export const FOLD_CHEVRON = <svg className="wv-section-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></svg>;
 
+/** В обоих примерах сравниваем напоминание с часами виджета, в том числе для записи «7:30». */
+export function HabitTime({ time, clock }: { time?: string; clock?: string }) {
+  if (!time) return null;
+  const past = clock && toMin(time) < toMin(clock);
+  return <span className={past ? "wv-mtm past" : "wv-mtm"}>{time}</span>;
+}
+
 /** Привычка «несколько раз в день»: кольцо из need долей, отмеченные — зелёные (как HABIT_RING в widget.js). */
 export function HabitRing({ n, need }: { n: number; need: number }) {
   const r = 8, c = 2 * Math.PI * r, seg = c / need;
@@ -153,8 +160,8 @@ export interface GroupLook extends DemoGroup { done: number; total: number; need
 /** Цвет группы для строк примера — переменная --gc. */
 export const groupVar = (color: number) => ({ "--gc": color >= 1 && color <= 5 ? `var(--hgrp-${color})` : undefined }) as CSSProperties;
 /** Заголовок группы в обеих копиях виджета. Галочка у счётчика означает зачёт группы, порог есть в подсказке. */
-export function GroupRow({ g, k, cls = "", pressed, sparks, onAction, toggleRef }: {
-  g: GroupLook; k?: string; cls?: string; pressed?: string | null; sparks?: ReactNode;
+export function GroupRow({ g, k, cls = "", clock, pressed, sparks, onAction, toggleRef }: {
+  g: GroupLook; k?: string; cls?: string; clock?: string; pressed?: string | null; sparks?: ReactNode;
   onAction?: (action: GroupAction) => void; toggleRef?: Ref<HTMLButtonElement>;
 }) {
   const need = g.need && g.need < g.total ? g.need : g.total;
@@ -195,7 +202,7 @@ export function GroupRow({ g, k, cls = "", pressed, sparks, onAction, toggleRef 
                 {pressed === mark && sparks}
               </span>
               <span className="t" data-k={`${key}:t`}>{h.t}</span>
-              {h.at && <span className="wv-mtm">{h.at}</span>}
+              <HabitTime time={h.at} clock={clock} />
               {onAction && <button type="button" className="wv-group-action" disabled={!g.open} aria-label={h.t}
                 aria-pressed={!!h.done} onClick={() => onAction({ mark: h.t })} />}
             </li>
