@@ -394,7 +394,7 @@ function lpChips() {
 /** Открыть панель по ответу (r.panel / r.panels). manual — открыли руками: таймера нет, ждёт ✕. */
 function lpOpen(r, { manual = false } = {}) {
   const steps = lpStepsOf(r);
-  if (!steps.length || cfg.clock === "off" || napping) return false;
+  if (!steps.length || cfg.clock === "off") return false;
   // Привычка, открытая щелчком, — ваша: запись словами или ответ её не вытесняет (вопрос 7 ревью 07.12.2026, «открытое руками
   // остаётся»); она сама перечитается по новым данным (habitside.js).
   if (!manual && miniPlanId !== null) return false;

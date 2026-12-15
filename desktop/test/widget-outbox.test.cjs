@@ -5,7 +5,7 @@
 //   уходит после него. Повтор — с тем же номером запроса (id сообщения). Плашка с причиной не зависит от облачка.
 // Н-21: голос и картинки — в IndexedDB (переживают перезапуск); «сохранено на этом компьютере» — только если это правда.
 // Н-20: опрос дня и писем — следующий только когда вернулся прошлый; неудачи — 5 → 10 → 30 → 60 с; вход устарел — стоп до входа;
-//   спит — раз в минуту.
+//   ночная анимация не меняет частоту опроса.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -382,7 +382,6 @@ const voice = (sec) => ({ audio: "A".repeat(Math.round(sec * 5_333)), mime: "aud
 
   // --- Н-20: опрос ---
   check(!/setInterval\(load,|setInterval\(pollNotices,/.test(widget), "опрос — не setInterval каждые 5 с");
-  check(/function wakeUp\(\) \{\n\s+if \(!napping\) return;\n\s+napping = false;\n\s+pollKick\(\);/.test(widget), "проснулась — опрос сразу");
   check(/return \/\^вход устарел\/\.test\(loadFail\) \? "stale" : false;/.test(widget), "load: вход устарел — \"stale\"");
   check(/return \/вход устарел\/\.test\(String\(e\?\.message \?\? e\)\) \? "stale" : false;/.test(widget.match(/\nasync function pollNotices\(\) \{[^]*?\n\}\n/)?.[0] ?? ""), "pollNotices: вход устарел — \"stale\"");
   const pollSrc = widget.match(/\nconst POLL_MS = [^]*?\nfunction pollResume\(\) \{[^]*?\n\}\n/)?.[0];
@@ -398,7 +397,7 @@ const voice = (sec) => ({ audio: "A".repeat(Math.round(sec * 5_333)), mime: "aud
   pc.noteAnswer = () => true;
   vm.createContext(pc);
   vm.runInContext(`function dayCheck() { dayCalls.push(now()); return dayAnswer(); } function pollNotices() { noteCalls.push(now()); return noteAnswer(); }
-    ${pollSrc}; this.P = { dayPoll, noticePoll, pollKick, pollResume, pollDelay };`, pc);
+    ${pollSrc}; this.P = { dayPoll, noticePoll, pollResume, pollDelay };`, pc);
   pc.now = () => now;
   const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
   const advance = async (ms) => {
@@ -413,7 +412,7 @@ const voice = (sec) => ({ audio: "A".repeat(Math.round(sec * 5_333)), mime: "aud
     }
     now = end;
   };
-  const { dayPoll, noticePoll, pollKick, pollResume } = pc.P;
+  const { dayPoll, noticePoll, pollResume } = pc.P;
   // Медленный сервер: прошлый не вернулся — новых нет.
   let release;
   pc.dayAnswer = () => new Promise((r) => { release = r; });
@@ -445,33 +444,25 @@ const voice = (sec) => ({ audio: "A".repeat(Math.round(sec * 5_333)), mime: "aud
   const nc = pc.noteCalls.length;
   await advance(600_000);
   check(pc.noteCalls.length === nc && noticePoll.halted, `вход устарел: за 10 минут ни одного запроса писем (${pc.noteCalls.length - nc})`);
-  pollKick();
-  await flush();
-  check(pc.noteCalls.length === nc, "вставший опрос пробуждение не трогает");
   pc.noteAnswer = () => true;
   pollResume();
   await advance(5_000);
   check(pc.noteCalls.length === nc + 1 && !noticePoll.halted, "вошли снова — опрос писем через 5 с");
-  // Спит — раз в минуту; проснулась — сразу и без двойного таймера.
+  // Расписание не задерживает ни письма, ни обновление дня.
   pc.napping = true;
-  pc.dayCalls.length = 0;
-  await advance(180_000);
-  const napGaps = pc.dayCalls.slice(1).map((t, i) => t - pc.dayCalls[i]);
-  check(napGaps.length >= 1 && napGaps.every((g) => g === 60_000), `спит — раз в минуту (${napGaps})`);
+  pc.dayCalls.length = pc.noteCalls.length = 0;
+  await advance(60_000);
+  check(pc.dayCalls.length === 12 && pc.noteCalls.length === 12, "во сне оба опроса раз в 5 с");
   pc.napping = false;
-  pc.dayCalls.length = 0;
-  pollKick();
-  await flush();
-  check(pc.dayCalls.length === 1, "проснулась — день сразу");
   await advance(5_000);
-  check(pc.dayCalls.length === 2, `после пробуждения — обычные 5 с, без двойного опроса (${pc.dayCalls.length})`);
+  check(pc.dayCalls.length === 13 && pc.noteCalls.length === 13, "после сна без повторных опросов");
   // Опрос, ждущий ответа, второй раз не стартует.
   pc.dayAnswer = () => new Promise(() => {});
   await advance(5_000);
   const k = pc.dayCalls.length;
-  pollKick(); pollKick();
+  dayPoll.run(); dayPoll.run();
   await flush();
-  check(pc.dayCalls.length === k, "ждёт ответа — pollKick второй запрос не шлёт");
+  check(pc.dayCalls.length === k, "ждёт ответа — dayPoll второй запрос не шлёт");
 
   console.log(bad ? `widget-outbox: ${bad} из ${n} не прошли` : `widget-outbox: ${n} из ${n}`);
   process.exit(bad ? 1 : 0);

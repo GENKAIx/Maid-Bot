@@ -83,8 +83,6 @@ check(has(8), "вчерашнее «Пора» ушло, хотя о вчера�
 ctx.data.events = undefined;
 check(add(9, "⏰ Пора: 21:00 — Без данных", at(21)) && has(9), "без data.events напоминание не легло");
 
-// Пересказ после сна не говорит об отмеченном плане.
-check(/const news = missed\.filter\(\(n\) => !ibSettled\(n\) && !ibPlanSettled\(/.test(widget), "«Пока вас не было» пересказывает отмеченные планы");
 
 console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок напоминаний о планах`);
 process.exit(bad ? 1 : 0);

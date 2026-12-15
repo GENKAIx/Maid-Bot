@@ -17,7 +17,7 @@
 // влетает с той стороны, куда ушла. Итог: «Разобрано N», строки по видам, «Корзина» (полная версия, /trash), «Ещё N», «Готово»,
 // «↩ Вернуть всё» UB_UNDO_ALL_MS (исключение из решения 18 по образцу 83), через UB_AUTO_MS панель сама закрывается.
 // Рина молчит весь разбор (rinaHush, как панель ⏰ решения 80), только кивает; одна реплика при закрытии (ubLine: uborkaDone или
-// uborkaKept, без чисел — счёт и так в панели); ничего не нажимали — молчит. Свернули, уснула, «Ещё» — закрывается молча.
+// uborkaKept, без чисел — счёт и так в панели); ничего не нажимали — молчит. Свернули, «Ещё» — закрывается молча.
 // Подсказка «← в корзину · оставить →» — только при самом первом заходе на этом ПК: tipSeen пишется в maid.uborka уже при показе
 // (ubStart → s.tip), «Понятно» и первое действие только убирают её с карточки. Вход — «раздача колоды» (ubDeal, класс ub-in на
 // #uborka на UB_IN_MS: шапка, карточки сверху по очереди, нижние вздрагивают под верхней, кнопки, метла взмахивает, Рина кивает
@@ -167,7 +167,7 @@ function ubStorePut(patch) {
 // --- открыть ---
 /** Открыть нельзя: спит, данных нет, открыта панель ⏰, панель привычки или другая ручная левая панель. */
 function ubCanOpen() {
-  return Boolean(data) && !napping && !ibAlarmOn() && lpHabitOpenId() == null && !(lp && lp.manual && !lp.folded);
+  return Boolean(data) && !ibAlarmOn() && lpHabitOpenId() == null && !(lp && lp.manual && !lp.folded);
 }
 /** Кнопка «Разобрать», «Давай» в предложении или «Ещё N» в итоге (carry — счёт прошлых заходов, foldBack — разворачивали ради него). */
 async function ubStart(src, carry = null, foldBack = false) {
@@ -360,7 +360,7 @@ function ubSettle(s, c, a, x, opt) {
     maid.changed?.();
     load();
   }
-  if (ub !== s) return ubLostErr(x); // закрыли (свернули, уснула), пока запрос был в пути: записанное остаётся, колоды уже нет
+  if (ub !== s) return ubLostErr(x); // закрыли (свернули), пока запрос был в пути: записанное остаётся, колоды уже нет
   s.busy = false;
   s.fly = 0;
   if (x.ok) {
@@ -555,7 +555,7 @@ function ubExit(how) {
   if (s.end) ubClose(how);
   else ubFinish(true);
 }
-/** Закрыть. how: done («Готово»), x (✕ или Esc), auto (12 с) — с одной репликой; quiet, fold (свернули, уснула), undoall, more — молча. */
+/** Закрыть. how: done («Готово»), x (✕ или Esc), auto (12 с) — с одной репликой; quiet, fold (свернули), undoall, more — молча. */
 function ubClose(how = "quiet") {
   const s = ub;
   if (!s) return;
@@ -679,7 +679,7 @@ function ubOfferTick(now = new Date()) {
       { text: "Не надо", less: true, run: () => { ubStorePut({ nopeUntil: Date.now() + UB_NOPE_DAYS * UB_DAY_MS }); } },
     ],
   });
-  if ($("#bubble").classList.contains("hidden")) return false; // промолчала (уснула, экскурсия) — спросит позже
+  if ($("#bubble").classList.contains("hidden")) return false; // промолчала (экскурсия) — спросит позже
   ubStorePut({ offerAt: now.getTime() });
   try { localStorage.setItem(UB_MODE_KEY, data.day); } catch {}
   return true;

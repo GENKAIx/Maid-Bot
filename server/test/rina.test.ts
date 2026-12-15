@@ -47,17 +47,23 @@ test("редактор: утренняя реакция и позы с дефи�
   assert.deepEqual(reds(b).map((p) => p.path), ["events.bg_polish.steps.0.pics.0.name"]);
 });
 
-test("редактор: открытие и сохранение старого набора сохраняют настройки без добавления bg_polish", async () => {
+test("редактор: открытие и сохранение старого набора не меняют его настройки и не дописывают новые ключи", async () => {
   const store = await Store.open(":memory:");
   try {
     const old: RinaBody = {
-      v: 1, phrases: {},
-      events: { bg_chores_morning: { on: false, sound: "none", steps: [{ pics: [{ name: "clean", chance: 1 }], sec: 8 }] } },
+      v: 1, phrases: { back: [{ t: "С возвращением!" }], backNews: [{ t: "Есть новости!" }] },
+      events: {
+        bg_chores_morning: { on: false, sound: "none", steps: [{ pics: [{ name: "clean", chance: 1 }], sec: 8 }] },
+        sleep_wake: { ...rinaDefaults().events.sleep_wake, on: false },
+        sleep_back_news: rinaDefaults().events.sleep_back_news, bg_bedtime: rinaDefaults().events.bg_bedtime,
+      },
     };
     await store.addRinaVersion({ body: canonRina(old), hash: "ab".repeat(32), at: "2026-11-30T10:00:00.000Z", by: 1, reason: "утро", source: "publish", from_version: null });
     await loadRina(store);
     const v = await rinaView(store, 1);
     assert.ok(v.defaults.events.bg_polish);
+    assert.ok(v.defaults.phrases.napJoke.length);
+    assert.deepEqual(reds({ ...old, phrases: { ...old.phrases, napJoke: v.defaults.phrases.napJoke } }), []);
     assert.deepEqual(v.draft.body, old);
     assert.deepEqual(reds(v.draft.body), []);
     const saved = await saveRinaDraft(store, 1, { rev: v.draft.rev, body: v.draft.body });

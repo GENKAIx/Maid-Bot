@@ -128,9 +128,6 @@ const BACK = {
   "widget.html habitparty.js → bubble.js": [
     "say",
   ],
-  "widget.html habitparty.js → nap.js": [
-    "napping",
-  ],
   "widget.html inbox.js → bubble.js": [
     "hideBubble", "say",
   ],
@@ -151,9 +148,6 @@ const BACK = {
   ],
   "widget.html leftpanel.js → fold.js": [
     "foldAnimated", "saveFold",
-  ],
-  "widget.html leftpanel.js → nap.js": [
-    "napping",
   ],
   "widget.html leftpanel.js → sound.js": [
     "play",
@@ -206,19 +200,10 @@ const BACK = {
     "play",
   ],
   "widget.html nap.js → bubble.js": [
-    "hideBubble", "say",
-  ],
-  "widget.html nap.js → bubbleview.js": [
-    "noticeLabel",
-  ],
-  "widget.html nap.js → fold.js": [
-    "foldAnimated",
-  ],
-  "widget.html nap.js → notices.js": [
-    "plansTodayShow", "poraHero", "sayNotice",
+    "say",
   ],
   "widget.html nap.js → widget.js": [
-    "pollKick", "setState",
+    "setState",
   ],
   "widget.html notices.js → bubble.js": [
     "say",
@@ -307,9 +292,6 @@ const BACK = {
   ],
   "widget.html weather.js → bubble.js": [
     "say",
-  ],
-  "widget.html weather.js → nap.js": [
-    "napping",
   ],
   "widget.html weather.js → widget.js": [
     "MOODS",

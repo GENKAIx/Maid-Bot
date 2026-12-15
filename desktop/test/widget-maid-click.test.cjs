@@ -21,6 +21,7 @@ const ctx = {
   hideBubble: () => calls.push("hide"),
   inboxRead: (id) => read.push(id),
   poke: () => calls.push("poke"),
+  wakeDayNap: (joke) => { if (!ctx.dozing) return false; ctx.dozing = false; calls.push(joke ? "joke" : "wake"); return true; },
   setTimeout: (f) => { f(); return 1; },
   clearTimeout: () => {},
   Date: { now: () => 10_000 },
@@ -30,6 +31,10 @@ const ctx = {
 vm.createContext(ctx);
 try {
   vm.runInContext(`${fn("maidClick")}\nthis.click = maidClick;`, ctx);
+  ctx.dozing = true;
+  ctx.click();
+  check(calls.join() === "joke", "дневная дремота — одна шутка вместо обычного тычка");
+  calls.length = 0;
   ctx.click();
   check(calls.join() === "poke", `облачка нет — щелчок должен тыкать: ${calls}`);
   calls.length = 0;

@@ -37,7 +37,7 @@ check(/staleN >= UB_ENTRY_MIN && ubListBig\(data\) && !ubOn\(\)/.test(panel) && 
 check(/const endCount = counter \|\| \(ubEntry \? taskCount : ""\);/.test(panel) && /<span>Разобрать<\/span> · \$\{staleN\}/.test(panel),
   "при уборке оба числа видны отдельно, счётчик выполненного сохраняет свою кнопку");
 check(/#w\.ub-on > :not\(#uborka\)/.test(css) && /prefers-reduced-motion: reduce\) \{\n  \.uborka \*/.test(css), "нет стилей колоды или «меньше движения»");
-check(/if \(ubOn\(\)\) return;/.test(read("renderer/rowleave.js")) && /ubOnFold\(on\);/.test(read("renderer/fold.js")) && /ubOnFold\(true\);/.test(read("renderer/nap.js")), "fitPanel, свёртка или сон не знают про уборку");
+check(/if \(ubOn\(\)\) return;/.test(read("renderer/rowleave.js")) && /ubOnFold\(on\);/.test(read("renderer/fold.js")) && !/ubOnFold/.test(read("renderer/nap.js")), "уборка закрывается при свёртке, после отбоя остаётся открытой");
 check(/if \(!manual && ubOn\(\)\) return false;/.test(read("renderer/leftpanel.js")) && /if \(ubOn\(\)\) return true;/.test(read("renderer/alarmside.js"))
   && /function hsOpen\(id\) \{\n  if \(ubOn\(\)\) return;/.test(read("renderer/habitside.js")) && /function askTail\(t\) \{\n  if \(ubOn\(\)\) return;/.test(read("renderer/tails.js")), "панели и хвосты не ждут уборку");
 

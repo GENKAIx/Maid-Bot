@@ -83,11 +83,18 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       for (const bad of [
         { base: 5, prefs: { x: 10 } }, { base: 5, bases: { accent: -1 }, prefs: {} }, { base: 5, prefs: { server: "https://evil.example" } }, { base: 5, prefs: { consent: "yes" } },
         { base: 5, prefs: { accent: "red" } }, { base: 5, prefs: { opacity: 2 } }, { base: 5, prefs: { taskCount: 1.5 } },
+        { base: 6, prefs: { napDay: 0 } },
         { base: 5, prefs: { keys: { quick: "абв" } } }, { base: 5, prefs: { keys: { other: "F2" } } }, { base: 5, prefs: { sections: { evil: true } } },
         { base: 5, prefs: { games: [1] } }, { base: 5, prefs: { games: Array.from({ length: DESK_GAMES_MAX + 1 }, (_, i) => `g${i}.exe`) } },
         { base: -1, prefs: {} }, { prefs: {} }, { base: 5, prefs: {}, extra: 1 },
       ]) assert.equal((await call("/api/desktop/prefs", bad)).status, 400, JSON.stringify(bad).slice(0, 80));
       assert.equal((await call("/api/desktop/prefs")).json.rev, 6, "отказы ничего не поменяли");
+      // Дневной сон управляется отдельно. Правка со старого ПК не включает его обратно.
+      const day = (await call("/api/desktop/prefs", { base: 6, prefs: { napDay: false } })).json;
+      assert.equal(day.prefs.napDay, false);
+      const legacy = { napAfter: 15, napNight: true, napFold: false, napRecap: true };
+      assert.equal((await call("/api/desktop/prefs", { base: day.rev, prefs: legacy })).status, 200);
+      assert.deepEqual((await call("/api/desktop/prefs")).json.prefs, { ...per.prefs, napDay: false, ...legacy });
       // У другого человека — свои.
       const other = await tokenOf("other");
       assert.deepEqual((await call("/api/desktop/prefs", undefined, other)).json.prefs, {});

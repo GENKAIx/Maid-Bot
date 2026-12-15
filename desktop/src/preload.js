@@ -16,7 +16,6 @@ contextBridge.exposeInMainWorld("maid", {
   trackNow: () => ipcRenderer.invoke("tracker:now"),
   /** Ответ на вопрос «Считать время за компьютером?» (решение 62; trackask.js): "yes" | "no" → { consent, enabled, stale?, saveError? }. */
   trackConsent: (answer) => ipcRenderer.invoke("tracker:consent", answer),
-  idle: () => ipcRenderer.invoke("idle"),
   changed: () => ipcRenderer.send("changed"),
   openMain: () => ipcRenderer.send("open-main"),
   /** Открыть раздел приложения в главном окне: "/stats/money", "/diary/2026-11-09"… */

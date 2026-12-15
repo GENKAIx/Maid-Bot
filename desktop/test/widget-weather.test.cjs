@@ -1,7 +1,7 @@
 // Прогноз в виджете: плашка в шапке до полудня или весь день по настройке.
 // Ответ /api/weather больше не вмешивается в список планов и не открывает облачко сам.
 // Сцена погоды (26.11.2026, по макету docs/review/погода-утром-2026-11-20.html): сцена по kind/sky, только после фразы о погоде,
-// через WX_FX_MS угасает и снимается (часы поддельные), повтор — с начала, «тихо» / меньше движения / свёрнут / спит — нет.
+// через WX_FX_MS угасает и снимается (часы поддельные), повтор — с начала, «тихо» / меньше движения / свёрнут — нет.
 // Этап 15 (26.11.2026): опасная погода — сцена по danger (снег вбок только в метель), слой и над облачком, края над прозрачным
 // окном гаснут маской, путь частиц — до низа слоя (--fh), место — заново после раскрытия виджета, признак погоды из быстрой записи.
 // Погода в шапке по умолчанию выключена (29.11.2026); прежний выбор у старых установок сбрасывается один раз (main.js weatherChipVer).
@@ -221,19 +221,21 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(layer() && !layer().classList.contains("out") && stage.children.length === 1, "повтор через 20 с — ещё играет через 35 с от первой");
   advance(15_000 + ctx.consts.WX_FX_FADE);
   check(!layer() && timers.length === 0, "и снимается через 30 с от повтора");
-  // Тихо, меньше движения, свёрнут, спит, экскурсия — сцены нет.
+  // Тихо, меньше движения, свёрнут, экскурсия — сцены нет.
   ctx.cfg.fx = "quiet";
   check(!wxFx({ kind: "snow" }) && !layer(), "«Эффекты: тихо» — нет");
   ctx.cfg.fx = "normal";
   reduced = true;
   check(!wxFx({ kind: "snow" }) && !layer(), "«Уменьшить движение» — нет");
   reduced = false;
-  for (const f of ["collapsed", "napping", "touring"]) {
+  for (const f of ["collapsed", "touring"]) {
     ctx[f] = true;
     check(!wxFx({ kind: "snow" }) && !layer(), `${f} — нет`);
     ctx[f] = false;
   }
-  check(wxFx({ kind: "snow" }) && layer(), "всё снято — снова играет");
+  ctx.napping = true;
+  check(wxFx({ kind: "snow" }) && layer(), "запрошенная погода видна и после отбоя");
+  ctx.napping = false;
   wxFxStop();
   // «Витрина» может показать сцену отдельно от писем.
   said.length = 0;
@@ -247,7 +249,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   // Небо больше не висит до полудня: перерисовка панели сцену не запускает.
   check(!/wxSky\(|WX_DROPS/.test(src) && !/wxFx\(/.test(src.slice(src.indexOf("function wxDraw"), src.indexOf("// --- сцена погоды"))), "wxDraw сцену не рисует");
   check((widget.match(/if \(r\.weather\) wxFx\(r\.weather\);/g) ?? []).length === 2, "ответ чата и быстрой записи с признаком погоды — сцена");
-  check(/function setCollapsed\(on\) \{\n  collapsed = on;\n  if \(on\) wxFxStop\(\);/.test(widget) && /hideBubble\(\);\n  wxFxStop\(\);/.test(widget), "свернули или уснула — сцена уходит");
+  check(/function setCollapsed\(on\) \{\n  collapsed = on;\n  if \(on\) wxFxStop\(\);/.test(widget), "свернули — сцена уходит");
   const css = read("desktop/renderer/style.css");
   check(/\.wx-sky \{[^}]*pointer-events: none;/.test(css), "слой не ловит мышь");
   // Над прозрачным окном края слоя гаснут маской (солнце, дождь и снег не режутся прямой линией), по панели — целиком.
@@ -273,7 +275,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(/\$\("#day"\)\.textContent = wxDay\(data\.day\);/.test(widget) && !/\$\("#day"\)\.textContent = humanDay/.test(widget), "render: дата в шапке — через wxDay");
   check(/\.w \.head #day \{ flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(css), "дата в шапке не переносится на вторую строку");
   check(/\.w \.head\.wx-on \{ gap: 5px; \}/.test(css) && /\.w \.head\.wx-on \.wx-chip \{ padding: 3px 5px; \}/.test(css), "шапка с плашкой — плотнее (wx-on): промежутки и поля плашки по 5 px");
-  check(/const widgetPrefs = \(\) => \(\{ weatherChip: "off", \.\.\./.test(main), "main.js: «Погода в шапке» уходит сайту всегда, невыбранная — «Нет»");
+  check(/const widgetPrefs = \(\) => \(\{ weatherChip: "off", [^\n]*\.\.\./.test(main), "main.js: «Погода в шапке» уходит сайту всегда, невыбранная — «Нет»");
   check(/weatherChip: shownChip\(w\)/.test(site) && /refusedPrefs\(patch, r\)/.test(site), "сайт: значение погоды — по ответу программы, непринятая настройка возвращается");
   check(/«29\u00a0ноября,\u00a0Вс»/.test(site) && /«29\u00a0нояб\.,\u00a0Вс»/.test(site), "сайт: пример даты в подсказке не рвётся переносом");
   check(/weatherChipVer \?\? 1\) < 2\) \{\n\s*delete settings\.widget\.weatherChip;\n\s*settings\.widget\.weatherChipVer = 2;/.test(main), "main.js: прежний выбор «Погода в шапке» сбрасывается один раз");

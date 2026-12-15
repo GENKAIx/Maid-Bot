@@ -1,7 +1,7 @@
 // Движок сценариев копии виджета на «Возможностях»: чистая логика без DOM. Сценарий — список шагов «когда → что поменять
 // в состоянии»; WidgetDemo.tsx играет их таймерами, а при prefers-reduced-motion сразу берёт итог (finalState).
 // Курсор, меню и нажатия здесь — имена целей (data-k в разметке), место на экране считает отрисовка (DemoView.tsx).
-import { EX_PLANS, typeTimes } from "./look";
+import { EX_NAP, EX_PLANS, typeTimes } from "./look";
 import { changeGroup, type DemoGroup, exampleGroup, GROUP_HOLD_MS } from "./group";
 import { DEMOS, type Card, type Demo, type Fx, type HabitMore, type LpKind } from "./demos";
 
@@ -9,10 +9,9 @@ export interface Plan { time: string; title: string; color: string; fresh?: bool
 export interface Habit extends HabitMore { t: string; done?: boolean; fresh?: boolean; n?: number; streak?: number }
 export interface Task { t: string; due?: string; done?: boolean; fresh?: boolean; sunk?: boolean; flash?: boolean }
 
-/** Содержимое облачка под текстом: утреннее письмо, «пока вас не было», итог повтора. */
+/** Содержимое облачка под текстом: утреннее письмо, итог повтора. */
 export type Extra =
   | { kind: "morning"; plans: [string, string][]; note: string }
-  | { kind: "recap"; rows: { time?: string; what: string; sub?: string; btn: string }[] }
   | { kind: "made"; text: string };
 
 export interface Bubble {
@@ -343,14 +342,12 @@ export function script(key: string | null): Script {
     hold(typeMs(m));
     press("bub:act0", 1300);
     at(320, (d) => lpOpen(d, "tod"));
-  } else if (sc === "away") {
-    const a: Omit<Bubble, "id" | "type"> = { label: "Пока вас не было · 27 мин", text: "С возвращением! Пропущено одно напоминание.", close: true,
-      extra: { kind: "recap", rows: [{ time: "14:30", what: "Созвон", sub: "прошло, пока вас не было", btn: "Перенести" }, { what: "Привычки: 1 вопрос", btn: "Ответить" }] } };
-    at(0, (d) => { d.clock = "14:28"; d.sub = "через 2 мин"; d.plans = d.plans.slice(1); });
-    at(500, (d) => { d.pose = "sleep"; d.folded = true; });
-    at(2800, (d) => { d.folded = false; d.pose = "surprised"; d.clock = "14:55"; d.sub = "через 1 ч 5 мин"; d.plans = d.plans.slice(1); });
-    at(1300, (d) => { d.pose = "letter"; say(d, a); });
-    hold(typeMs(a));
+  } else if (sc === "nap") {
+    const joke = { text: EX_NAP.joke, close: true };
+    at(500, (d) => { d.pose = EX_NAP.pose; });
+    go("maid", 1800);
+    hit((d) => { d.pose = EX_NAP.wake; say(d, joke); });
+    hold(typeMs(joke));
   } else if (sc === "tick") {
     const name = "Записаться к стоматологу";
     go(`task:${name}:mark`, 600);

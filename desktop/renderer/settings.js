@@ -24,7 +24,7 @@ async function loadCfg() {
   const s = await maid.settings();
   const w = s.widget ?? {};
   cfg = { opacity: w.opacity ?? 0.92, side: w.side === "center" ? "right" : w.side ?? "right", size: w.size ?? "m", sections: { ...cfg.sections, ...w.sections }, clock: dialOff(w.plans ?? "list"), dateLead: w.dateLead ?? "1", doneTasks: w.doneTasks === "hide" ? "hide" : "keep", laterTasks: w.laterTasks === "show" ? "show" : "hide", proposalWait: secs(w.proposalWait, 12), clashWait: secs(w.clashWait, 10), mute: Boolean(w.mute), typing: ["quiet", "off"].includes(w.typing) ? w.typing : "sound", typeSpeed: ["slow", "fast"].includes(w.typeSpeed) ? w.typeSpeed : "normal", accent: ACCENTS[w.accent] ? w.accent : "violet", textSize: TEXT_ZOOM[w.textSize] ? w.textSize : "m", taskCount: Number.isInteger(w.taskCount) && w.taskCount >= 1 && w.taskCount <= 500 ? w.taskCount : 100, doneHabits: w.doneHabits === "hide" ? "hide" : "dim",
-    napAfter: [0, 5, 15, 30, 60].includes(w.napAfter) ? w.napAfter : 15, napNight: w.napNight !== false, napRecap: w.napRecap !== false, napFold: w.napFold !== false,
+    napDay: w.napDay !== false,
     popSound: ["chime", "off"].includes(w.popSound) ? w.popSound : "bubble", xpBar: ["event", "off"].includes(w.xpBar) ? w.xpBar : "always",
     fx: ["quiet", "festive"].includes(w.fx) ? w.fx : "normal", volume: Number.isInteger(w.volume) && w.volume >= 0 && w.volume <= 150 ? w.volume : 50,
     weatherMorning: w.weatherMorning !== false, weatherChip: ["noon", "day"].includes(w.weatherChip) ? w.weatherChip : "off" }; // «plans» — с тех пор, как появился список (старое «clock» не переносим: по умолчанию теперь список)
@@ -36,6 +36,7 @@ async function loadCfg() {
   }
   localStorage.removeItem("maid.mute");
   applyCfg();
+  if (!cfg.napDay || cfg.side === "none") wakeDayNap();
   testMarkShow(s);
 }
 // Тестовый аккаунт (main.js settings:enter-test, 27.11.2026): метка «ТЕСТ» в шапке и на свёрнутой карточке, чтобы не перепутать

@@ -57,7 +57,7 @@ const s = {
   say: (t) => said.push(t), play: (n) => sounds.push(n),
 };
 s.ubCanOpen = () => s.canOpen;
-s.wakeUp = () => { s.napping = false; s.woke++; };
+s.wakeDayNap = () => { if (s.napping) { s.napping = false; s.woke++; } };
 vm.createContext(s);
 vm.runInContext(`${layout}\n${src}\nglobalThis.C = { CMDS, cmdWord, cmdFind, cmdExact };`, s);
 const C = s.C;
@@ -89,7 +89,7 @@ check(s.cmdTry("/уборка") === "bad" && ran.length === 0 && said.at(-1)?.in
 s.data = null;
 check(s.cmdTry("/уборка") === "bad" && said.at(-1)?.includes("загружается"), "без данных — не та фраза");
 s.data = {}; s.canOpen = true;
-// Спит — команда будит её (Enter, пойманный списком, до nap.js не доходит).
+// Команда из чата прерывает дневную дремоту.
 s.napping = true;
 check(s.cmdTry("/уборка") === "run" && s.woke === 1 && !s.napping && ran.join() === "cmd", "команда не разбудила Рину");
 

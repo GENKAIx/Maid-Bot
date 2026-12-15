@@ -43,12 +43,13 @@ test("meta.poses = MOODS виджета (52), звуки — 5 файлов", ()
 
 // С 30.11.2026 записи LINES в lines.js нет: LINES — это RINA.phrases (rinaset.js), без набора с сервера — ровно phrases отсюда.
 // Копию сверили с прежним lines.js при переносе (32 набора, 207 фраз); с 07.12.2026 (решение 80) ещё alarmAllDone и alarmLeft — 209;
-// с 08.12.2026 (решение 87) ещё uborkaOffer, uborkaDone, uborkaMoved, uborkaKept и uborkaEmpty (5 + 5 + 3 + 2 + 2) — 226.
+// с 08.12.2026 (решение 87) ещё uborkaOffer, uborkaDone, uborkaMoved, uborkaKept и uborkaEmpty (5 + 5 + 3 + 2 + 2) — 226;
+// с 15.12.2026 ещё 7 реплик дневной дремоты (napJoke) — 233.
 test("phrases — это LINES виджета (порядок, m, h, day)", () => {
   const ctx = vm.createContext({ localStorage: { getItem: () => null, setItem() {} } });
   vm.runInContext(require("./rina-env.cjs").rinaSrc + read("lines.js") + "\n;globalThis.__L = LINES;", ctx);
   assert.match(read("lines.js"), /\nconst LINES = RINA\.phrases;/);
-  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 226);
+  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 233);
   const lines = JSON.parse(JSON.stringify(ctx.__L));
   assert.deepEqual(Object.keys(D.phrases), Object.keys(lines));
   assert.deepEqual(D.phrases, lines);
@@ -64,7 +65,7 @@ test("phrases — это LINES виджета (порядок, m, h, day)", () =
   }
   // Позу фразы (m) программа читает только через lineItem: тычки по зонам и делам (кроме «думает» — там thinkPick),
   // sayOnce и «Ответили в списке». У остальных наборов pose: false — админка не показывает выбор позы.
-  const reads = ["poke", "pokeCap", "pokeBow", "pokeCheek", "pokeChest", "pokeTea", "pokeClean", "pokeWoke", "pokeNight",
+  const reads = ["poke", "pokeCap", "pokeBow", "pokeCheek", "pokeChest", "pokeTea", "pokeClean", "napJoke", "pokeWoke", "pokeNight",
     "firstDone", "allDone", "stale", "eveningLeft", "answered"];
   for (const k of Object.keys(D.meta.phrases)) assert.equal(D.meta.phrases[k].pose, reads.includes(k) ? undefined : false, `meta.phrases.${k}.pose`);
 });
@@ -111,7 +112,7 @@ test("значения по умолчанию совпадают с кодом"
   };
   const pics = (id, i = 0) => D.events[id].steps[i].pics.map((p) => [p.name, p.chance]);
   const step = (id, i = 0) => [D.events[id].steps[i].pics.map((p) => p.name).join("|"), D.events[id].steps[i].sec];
-  // Пробуждение: удивилась 1,3 с → машет 4,5 с.
+  // Сохранённое для старых версий пробуждение: удивилась 1,3 с → машет 4,5 с.
   assert.deepEqual([step("sleep_wake", 0), step("sleep_wake", 1)], [["surprised", 1.3], ["hello", 4.5]]);
   // Фон: шансы 5 %, 10 %, 25 %, 12 %, молча.
   assert.deepEqual([D.events.bg_bedtime.chance, D.events.bg_chores.chance, D.events.bg_good_day.chance, D.events.bg_bad_day.chance], [0.05, 0.1, 0.25, 0.12]);

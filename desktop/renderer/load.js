@@ -138,9 +138,9 @@ let offlineSince = 0;
 function backOnline() {
   online = true;
   settle();
-  if (napping) return;
   const waiting = outbox.some((x) => x.state === "later");
   if (waiting) retryOutbox(null);
+  if (napping) return;
   if (Date.now() - offlineSince >= OFFLINE_SAY_MS && $("#bubble").classList.contains("hidden"))
     say(waiting ? "Связь вернулась — отправляю то, что ждало." : BACK_LINES[Math.floor(Math.random() * BACK_LINES.length)], { ms: 4500, mood: rinaMood("net_back") });
   else reactEv("net_back_short");

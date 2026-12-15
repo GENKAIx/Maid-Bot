@@ -15,7 +15,6 @@ interface MaidBridge {
   switchBack(): Promise<any>;
   trackNow(): Promise<any>;
   trackConsent(answer: "yes" | "no"): Promise<any>;
-  idle(): Promise<any>;
   changed(): void;
   openMain(): void;
   openSection(path: string): void;

@@ -87,9 +87,9 @@ function cmdExact(q) {
     cmdBox.replaceChildren();
     chatInput.removeAttribute("aria-activedescendant");
   };
-  /** Можно ли выполнить сейчас: спящую Рину команда будит (Enter, пойманный здесь, до nap.js не доходит); нельзя — фраза, false. */
+  /** Команда из чата прерывает дневную дремоту. Если выполнить нельзя — фраза и false. */
   const cmdCan = (c) => {
-    if (napping) wakeUp();
+    wakeDayNap();
     const why = c.why?.() ?? "";
     if (why) say(why, { ms: 5000, stay: collapsed });
     return !why;

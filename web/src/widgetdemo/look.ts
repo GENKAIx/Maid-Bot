@@ -4,6 +4,8 @@
 export const WIDGET_ACCENT: Record<"violet" | "blue" | "green" | "pink" | "amber", [string, string]> = { violet: ["#b79cff", "#4fd09a"], blue: ["#8ab8ff", "#5ec8f0"], green: ["#7fd9a8", "#4fd09a"], pink: ["#ff9cc8", "#ff7eb3"], amber: ["#ffc46b", "#f2b84b"] };
 export const MAID_W = { s: 160, m: 196, l: 236 };
 export const TEXT_ZOOM = { s: 0.9, m: 1, l: 1.12 };
+/** Дневная дремота и первая шутка napJoke из набора программы на ПК. */
+export const EX_NAP = { pose: "snooze", wake: "shy", joke: "Я просто прикрыла глаза на пару минут…" };
 
 // Примеры идут в порядке времени. Цвет каждого плана остаётся с ним при смене ближайшего (clock.js, ARC_COLORS).
 export const EX_PLANS = [

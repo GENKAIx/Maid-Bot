@@ -2,8 +2,9 @@ import type { BarLook } from "../winframe";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components";
 import { todayKey } from "../format";
+import { navigate } from "../router";
 import { refusedPrefs, shownChip } from "../widgetprefs";
-import { EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
+import { EX_NAP, EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
 import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
 import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
 import { WidgetSection } from "../widgetdemo/WidgetSection";
@@ -22,7 +23,7 @@ export interface WidgetPrefs {
   plans?: "list" | "off"; dateLead?: "0" | "1" | "3" | "7"; doneTasks?: "keep" | "hide"; laterTasks?: "hide" | "show";
   proposalWait?: number; clashWait?: number; mute?: boolean; typing?: "sound" | "quiet" | "off"; typeSpeed?: "slow" | "normal" | "fast";
   accent?: Accent; textSize?: "s" | "m" | "l"; taskCount?: number; doneHabits?: "dim" | "hide";
-  napAfter?: 0 | 5 | 15 | 30 | 60; napNight?: boolean; napRecap?: boolean; napFold?: boolean; popSound?: Pop;
+  napDay?: boolean; popSound?: Pop;
   xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
   weatherChip?: "noon" | "day" | "off";
   /** Громкость звуков виджета, % (0…150, по умолчанию 50; 100 — как было до настройки; desktop/renderer/course.js sfxLevel). */
@@ -119,7 +120,7 @@ const DEFAULTS: Required<WidgetPrefs> = {
   show: true, opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true },
   plans: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal",
   accent: "violet", textSize: "m", taskCount: 100, doneHabits: "dim",
-  napAfter: 15, napNight: true, napRecap: true, napFold: true, popSound: "bubble", xpBar: "always", fx: "normal",
+  napDay: true, popSound: "bubble", xpBar: "always", fx: "normal",
   weatherChip: "off", volume: 50,
 };
 const ACCENTS: [Accent, string][] = [["violet", "Сиреневый"], ["blue", "Голубой"], ["green", "Мятный"], ["pink", "Розовый"], ["amber", "Янтарный"]];
@@ -320,10 +321,10 @@ function blip(base: number) {
 // с облачком, панель «Планы дня» слева), с примером дел, уменьшенный под колонку. Любая настройка меняет его сразу; сцены
 // (отметить задачу, вопрос «добавить?», сон…) играют при выборе, при наведении на вариант и по кнопкам над виджетом.
 
-export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "pins" | "xp" | "plans" | "add" | "clash" | "sleep";
+export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "pins" | "xp" | "plans" | "add" | "clash" | "nap" | "mini";
 interface Scene { name: SceneName; id: number; loud: boolean }
 /** Кнопки сцен над виджетом. */
-const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["sleep", "Уснуть"], ["plans", "Планы дня"]];
+const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["nap", "Вздремнуть"], ["mini", "Мини-вид"], ["plans", "Планы дня"]];
 
 const EX_CLOCK = "10:40";
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
@@ -407,7 +408,7 @@ function AskBubble({ kind, wait, onEnd }: { kind: "add" | "clash"; wait: number;
 
 type Bub = { key: number; kind: "say"; text: string; loud: boolean } | { key: number; kind: "add" | "clash"; wait: number };
 const ST0 = { tick: "" as "" | "check" | "leave" | "fill" | "fly", ticked: false, habit: "" as "" | "check" | "leave", habitTicked: false,
-  arrive: "" as "" | "done" | "count" | "habit" | "later" | "pins", xpShow: false, fly: 0, sleeping: false, folded: false, plans: false, happy: false };
+  arrive: "" as "" | "done" | "count" | "habit" | "later" | "pins", xpShow: false, fly: 0, nap: "" as "" | "sleep" | "wake", folded: false, plans: false, happy: false };
 
 /** Живой виджет: p — что показать (выбранное или примеряемое), scene — какую сцену проиграть. */
 function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; opacity: number; scene: Scene; big: boolean }) {
@@ -493,12 +494,15 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
         setBub({ key: Date.now(), kind: scene.name, wait: scene.name === "add" ? p.proposalWait : p.clashWait });
         if (loud && !p.mute) pop(p.popSound);
         break;
-      case "sleep":
-        if (!p.napAfter) { say("Не засыпаю — даже если вы ушли.", loud); break; }
+      case "nap":
         setBub(null);
-        set({ sleeping: true, folded: p.napFold });
+        set({ nap: "sleep" });
+        later(8000, () => setSt((s) => s.nap === "sleep" ? { ...s, nap: "" } : s));
+        break;
+      case "mini":
+        setBub(null);
+        set({ folded: true });
         later(4200, () => setSt(ST0));
-        later(4600, () => say(p.napRecap ? "Пока вас не было: напоминание про врача, и посылка ждёт с 16:00." : "Я тут!", loud));
         break;
     }
     return () => { timers.current.forEach(clearTimeout); timers.current = []; };
@@ -556,18 +560,24 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
       disabled={t === EX_TASKS[0].t && !!st.tick} onClick={() => setCheckedTasks((prev) => ({ ...prev, [t]: !checked }))} />
   );
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - ((now.getDay() + 6) % 7) + i); return d; });
-  const face = st.sleeping ? "sleep" : st.happy ? "happy" : "idle";
+  const sleeping = st.nap === "sleep" && p.napDay && p.show && p.side !== "none";
+  const face = sleeping ? EX_NAP.pose : st.nap === "wake" ? EX_NAP.wake : st.happy ? "happy" : "idle";
+  const wake = () => {
+    set({ nap: "wake" });
+    say(EX_NAP.joke, scene.loud);
+    later(4200, () => { set({ nap: "" }); setBub(null); });
+  };
   return (
     <div className="wv-desk" ref={desk} aria-label="Пример виджета на рабочем столе">
       {p.show === false && <div className="wv-off">Виджет выключен — на рабочем столе его нет.<br />Включите «Виджет на рабочем столе».</div>}
-      <div ref={win} className={`wv-win${p.side === "left" ? " side-left" : ""}${p.side === "none" ? " no-maid" : ""}${st.folded ? " folded" : ""}${st.sleeping ? " sleeping" : ""}${p.show === false ? " off" : ""}`}
+      <div ref={win} className={`wv-win${p.side === "left" ? " side-left" : ""}${p.side === "none" ? " no-maid" : ""}${st.folded ? " folded" : ""}${sleeping ? " sleeping" : ""}${p.show === false ? " off" : ""}`}
         style={{ "--accent": a1, "--accent-2": a2, "--wop": opacity, "--maid-w": `${MAID_W[p.size]}px` } as CSSProperties}>
         <div className={`wv-pc${st.plans ? " on" : ""}`}>
           <div className="wv-pc-head"><b>Планы дня</b><span>{wd}, {now.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</span></div>
           <div className="wv-pc-days">{week.map((d, i) => <i key={i} className={d.toDateString() === now.toDateString() ? "on" : ""}>{["пн", "вт", "ср", "чт", "пт", "сб", "вс"][i]}<br />{d.getDate()}</i>)}</div>
           <ul>{EX_PLANS.map((plan, i) => <li key={plan.time} className={i === 0 ? "now" : ""} style={{ "--c": plan.color } as CSSProperties}><b>{plan.time}</b>{plan.title}</li>)}</ul>
         </div>
-        <div className="wv-col">
+        <div className="wv-col" onClickCapture={sleeping ? wake : undefined}>
           <div className="wv-perch">
             {bub && <div ref={bubble} key={bub.key} className={`wv-bubble fx-${p.fx}${bub.kind === "say" && p.fx === "festive" && bub.text.includes("{") ? " glow" : ""}`}>
               {bub.kind === "say"
@@ -575,7 +585,10 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                 : <AskBubble kind={bub.kind} wait={bub.wait} onEnd={() => bub.kind === "add" ? later(900, () => setBub(null)) : later(400, () => say("Хорошо, оставила оба.", false))} />}
               {beep > 0 && bub.kind === "say" && p.typing === "sound" && <span className="wv-beep" key={beep}>♪</span>}
             </div>}
-            <div className="wv-maid"><img src={`/maid/${face}.webp`} alt="" /><span className="wv-zz">z</span><span className="wv-zz b">z</span></div>
+            <div className="wv-maid">
+              <img src={`/maid/${face}.webp`} alt="" /><span className="wv-zz">z</span><span className="wv-zz b">z</span>
+              {sleeping && <button className="wv-wake" aria-label="Разбудить Рину" title="Разбудить Рину" />}
+            </div>
           </div>
           <div ref={panel} className={`wv-w${p.xpBar === "event" ? " xp-event" : p.xpBar === "off" ? " xp-off" : ""}${st.xpShow ? " xp-show" : ""}`}>
             <div className="wv-head">
@@ -649,6 +662,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
 export function Widget() {
   const bridge = desktop();
   const [p, setP] = useState<Required<WidgetPrefs> | null>(null);
+  const [canNap, setCanNap] = useState(false);
   const [opacity, setOpacity] = useState(DEFAULTS.opacity);
   // Итог и сбой сохранения — плашка: сбой красный (role="alert"), итог обычный (role="status").
   const [msg, say] = useNote();
@@ -678,6 +692,8 @@ export function Widget() {
     // Программа не ответила — причина и «Повторить» вместо вечной крутилки.
     bridge.widget().then((w) => {
       const all = fromProgram(w);
+      // Программа с новым режимом сна отдаёт этот флаг даже до первого изменения настроек.
+      setCanNap(typeof w?.napDay === "boolean");
       setP(all);
       setOpacity(all.opacity);
       setVolume(all.volume);
@@ -744,7 +760,7 @@ export function Widget() {
           <button className="wp-pv-btn" onClick={() => setPvBig((b) => !b)}>{pvBig ? "Мельче" : "Крупнее"}</button>
           <button className="wp-pv-btn" aria-expanded={!pvMin} onClick={() => setPvMin((m) => !m)}>{pvMin ? "Развернуть" : "Свернуть"}</button>
         </div>
-        <div className="wp-scenes">{SCENES.map(([n, l]) => <button key={n} onClick={() => play(n)}>{l}</button>)}</div>
+        <div className="wp-scenes">{SCENES.map(([n, l]) => n === "nap" && (!canNap || !p.napDay || !p.show || p.side === "none") ? null : <button key={n} onClick={() => play(n)}>{l}</button>)}</div>
         <WidgetPreview p={shown} opacity={peek ? shown.opacity : opacity} scene={scene} big={pvBig} />
       </aside>
       <div className="wp-main">
@@ -857,17 +873,12 @@ export function Widget() {
 
         <section className="card wp-sec reveal">
           <h3>Сон</h3>
-          <Setting title="Засыпает, если вас нет" hint={p.napAfter ? "Компьютер не трогали — дремлет и молчит, уведомления копит в ящике" : "Не спит, даже если вы ушли"}
-            side={<Segment label="Засыпает через" value={p.napAfter} onPick={(napAfter) => { void save({ napAfter }); play("sleep"); }} {...peekOf("napAfter", "Засыпает через", "sleep")}
-              options={[[5, "5 мин"], [15, "15 мин"], [30, "30 мин"], [60, "Час"], [0, "Не засыпать"]]} />} />
-          {p.napAfter !== 0 && <>
-            <Setting title="Ночью засыпает быстрее" hint="После отбоя — уже через 3 минуты"
-              side={<Toggle label="Ночью засыпает быстрее" on={p.napNight} set={(napNight) => save({ napNight })} />} />
-            <Setting title="Сворачивать панель во сне" hint="Засыпая, сворачивает панель в карточку, проснувшись — разворачивает"
-              side={<Toggle label="Сворачивать панель во сне" on={p.napFold} set={(napFold) => { void save({ napFold }); play("sleep"); }} />} />
-            <Setting title="Рассказывать, что было" hint="Проснувшись, пересказывает, что пришло, пока вас не было"
-              side={<Toggle label="Рассказывать, что было" on={p.napRecap} set={(napRecap) => { void save({ napRecap }); play("sleep"); }} />} />
-          </>}
+          {canNap ? <>
+            <Setting title="От отбоя до подъёма" hint="Рина спит в виджете. Панель не сворачивается, важные напоминания приходят как обычно. Время можно изменить в разделе «Рина → Персонализация → О вас»."
+              side={<button onClick={() => navigate("/persona")}>Изменить время</button>} />
+            <Setting title="Дневная дремота" hint="Иногда Рина дремлет пару минут. Щелчок по виджету разбудит её, и она отшутится."
+              side={<Toggle label="Дневная дремота" on={p.napDay} set={(napDay) => { void save({ napDay }); play(napDay && p.side !== "none" ? "nap" : "none"); }} />} />
+          </> : <Setting title="Сон по расписанию и дневная дремота" hint="Чтобы включить новый режим сна Рины, обновите программу на ПК." />}
         </section>
 
         <section className="card wp-sec reveal">

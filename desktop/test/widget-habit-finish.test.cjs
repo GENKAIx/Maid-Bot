@@ -1,7 +1,7 @@
 // Закончить и удалить привычку из меню виджета (habitmark.js editHabit, 05.12.2026): «⏸ Закончить привычку» — облачко «Закончила…»
 // с «Хорошо» и «↩ Вернуть», висит до ответа; салют, как «Курс пройден» (habitparty.js hpFinishSalute → hpSaluteFrom), — только после
 // «Хорошо» (облачко его больше не прячет) и только когда сервер закончил её сейчас (вернул undo); повторное «Закончить» (undo нет),
-// «Вернуть» — без салюта. Свёрнута, спит, эффекты «Тихо» — без салюта. «× Удалить» — «она в корзине на сайте».
+// «Вернуть» — без салюта. Свёрнута, эффекты «Тихо» — без салюта. «× Удалить» — «она в корзине на сайте».
 // Запуск: node desktop/test/widget-habit-finish.test.cjs
 const fs = require("fs");
 const path = require("path");
@@ -65,11 +65,16 @@ const run = async (o, act = "finish") => { const t = make(o); await t.ctx.editHa
     const { log } = await run({ reply: { id: 7, undo: null } });
     check(log.salute.length === 0 && log.tracks.length === 0 && log.fly === 1 && log.said[0].buttons.length === 0 && log.said[0].ms === 5000, `undo нет — ни «Хорошо», ни салюта (${JSON.stringify(log.said[0])})`);
   }
-  // Свёрнута, спит, эффекты «Тихо» — без салюта, строка всё равно улетает.
-  for (const [what, o] of [["свёрнута", { collapsed: true }], ["спит", { napping: true }], ["эффекты «Тихо»", { cfg: { fx: "quiet" } }]]) {
+  // Свёрнута, эффекты «Тихо» — без салюта, строка всё равно улетает.
+  for (const [what, o] of [["свёрнута", { collapsed: true }], ["эффекты «Тихо»", { cfg: { fx: "quiet" } }]]) {
     const { log } = await run({ reply: { id: 7, undo: 41 }, ...o });
     log.said[0]?.buttons[0]?.run();
     check(log.salute.length === 0 && log.fly === 1, `${what} — «Хорошо» без салюта (${log.salute.length})`);
+  }
+  {
+    const { log } = await run({ reply: { id: 7, undo: 41 }, napping: true });
+    log.said[0]?.buttons[0]?.run();
+    check(log.salute.length === 1, "после отбоя завершение привычки работает как днём");
   }
   // Ошибка сервера — ни салюта, ни улёта.
   {

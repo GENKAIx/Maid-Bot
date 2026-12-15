@@ -37,9 +37,9 @@ function bubbleCard(c) {
   return el;
 }
 function say(text, { kind = "", label = "", hero = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
-  // Спит — молчит (её будит человек; ответы и уведомления сначала будят — см. wakeUp, pollNotices). Идёт экскурсия — говорит
-  // только она (tour); уведомления при этом всё равно ложатся в ящик.
-  if (napping || (touring && !tour)) return;
+  // В экскурсии говорит только она. Ночью ответы и напоминания по-прежнему видны.
+  if (touring && !tour) return;
+  if (napping) wakeDayNap();
   ibToastOff(); // «Прочитано · ↩ Вернуть» над списком (inbox.js) — только у своего списка
   const b = $("#bubble");
   delete b.dataset.quip;

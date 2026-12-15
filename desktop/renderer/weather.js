@@ -127,7 +127,7 @@ function wxFxCalm() {
  *  Повторная фраза — сцена с начала. true — играет. */
 function wxFx(w) {
   const scene = wxScene(w);
-  if (!scene || wxFxCalm() || napping || touring || collapsed || $("#bubble").classList.contains("hidden")) return false;
+  if (!scene || wxFxCalm() || touring || collapsed || $("#bubble").classList.contains("hidden")) return false;
   wxFxStop();
   const stage = $("#stage"), panel = $("#w");
   const layer = document.createElement("div");

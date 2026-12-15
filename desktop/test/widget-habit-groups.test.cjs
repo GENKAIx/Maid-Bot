@@ -22,7 +22,7 @@ const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n");
 const read_ = read; // ниже имя read заняты списками прочитанных писем
 const src = { hg: read("renderer/habitgroup.js"), ask: read("renderer/groupask.js"), panel: read("renderer/panel.js"), inbox: read("renderer/inbox.js"),
-  notices: read("renderer/notices.js"), alarm: read("renderer/alarmside.js"), side: read("renderer/habitside.js"), nap: read("renderer/nap.js"),
+  notices: read("renderer/notices.js"), alarm: read("renderer/alarmside.js"), side: read("renderer/habitside.js"),
   bubble: read("renderer/bubble.js"), view: read("renderer/bubbleview.js"), mark: read("renderer/habitmark.js"), css: read("renderer/style.css"), main: read("src/main.js"),
   html: read("renderer/widget.html"), fx: read("renderer/rowfx.js") };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -270,8 +270,6 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
   c.alCommit({ rows: [{ res: { s: "done" }, noticeIds: [7] }, { res: { s: "skipped" }, noticeIds: [7] }] });
   check(same([...new Set(read)], [7]), "⏰: разобраны все ряды — письмо прочитано");
   check(/const gl = n\.buttons\?\.some\(\(b\) => \/\^hgroup:\/\.test\(b\.data \?\? ""\)\) \? hgLetterOf\(n\) : null;/.test(src.alarm) && /for \(const id of gl\.ids\) \{/.test(src.alarm), "⏰: письмо группы — по ряду на привычку");
-  check(/\/\^\(\?:habit\|hgroup\):\/\.test\(x\.data \?\? ""\)/.test(src.nap), "«Пока вас не было»: письмо группы — среди вопросов о привычках");
-  check(/const news = missed\.filter\(\(n\) => !ibSettled\(n\)/.test(src.nap), "«Пока вас не было» не пересказывает отвеченное письмо группы (ibSettled)");
   check(/inbox\.filter\(\(x\) => !grp\(x\) && x\.buttons/.test(src.side), "отметка в панели привычки не читает письмо группы (hsHush)");
   check(/if \(\(n\.buttons \?\? \[\]\)\.some\(\(x\) => \/\^hgroup:\/\.test\(x\.data \?\? ""\)\) && hgSay\(n, emotion\)\) return;/.test(src.notices) && /hgSay\(n, n\.emotion, extra\)\) return;/.test(src.inbox), "письмо группы показывается своим облачком (и из ящика)");
   check(/return g \? `Привычки · \$\{g\.title\}` : "Привычки";/.test(src.view), "метка облачка «Привычки · Утро»");

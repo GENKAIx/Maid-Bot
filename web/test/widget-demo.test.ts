@@ -299,20 +299,16 @@ test("итог ключевых сценариев: списки меняютс�
   assert.equal(finalState("stats2").lp?.kind, "weight");
   assert.equal(finalState("plans0").lp?.kind, "sat");
   assert.equal(finalState("rina0").lp?.kind, "tod");
-  // rina8 — проспала два плана, часы ушли вперёд; channels0 — отметка щелчком и «Планы дня».
-  assert.equal(finalState("rina8").clock, "14:55");
-  assert.equal(finalState("rina8").plans.length, 2);
-  assert.equal(finalState("rina8").folded, false);
+  // channels0 — отметка щелчком и «Планы дня».
   assert.equal(task(finalState("channels0"), "Записаться к стоматологу")?.done, true);
   assert.equal(finalState("channels0").lp?.spot, true);
 });
 
-test("по ходу сценария: меню правой кнопки, окно «Повтор», запись голоса, свёрнутый вид", () => {
+test("по ходу сценария: меню правой кнопки, окно «Повтор», запись голоса", () => {
   const seen = (k: string, f: (s: DemoState) => boolean) => { const sc = script(k); let s = sc.start; for (const st of sc.steps) { s = applyStep(s, st); if (f(s)) return true; } return false; };
   assert.ok(seen("tasks5", (s) => s.menu?.kind === "list" && s.menu.items.some((i) => i !== "hr" && i.text === "↪ Перенести…") && s.click?.rc === true), "меню задачи открывается правой кнопкой");
   assert.ok(seen("plans3", (s) => s.menu?.kind === "repeat" && s.menu.days.join() === "пн,ср"), "в окне «Повтор» выбирается среда");
   assert.ok(seen("words1", (s) => s.rec), "голос: строка ввода пишет");
-  assert.ok(seen("rina8", (s) => s.folded && s.pose === "sleep"), "без человека виджет свёрнут, Рина спит");
   assert.ok(seen("tasks6", (s) => s.inbox === 2 && s.lp === null), "у будильника два напоминания");
   assert.ok(seen("tasks0", (s) => s.input === "купить хлеб"), "фраза печатается в строке ввода");
   assert.ok(seen("channels0", (s) => s.xp.fly?.text === "+10 ✦" && s.burst !== null), "отметка: искры и «+10 ✦»");
@@ -450,12 +446,38 @@ test("реплики и кнопки облачка — дословно как 
   assert.equal(baseState().plans.length, 4);
 });
 
-test("свёрнутый вид (rina8): планы и привычки в счёте, отсчёт в ближайшей из двух плашек", () => {
-  const sc = script("rina8");
-  let s = sc.start;
-  for (const st of sc.steps) { s = applyStep(s, st); if (s.folded) break; }
-  assert.ok(s.folded);
+test("rina8: дремота не сворачивает панель и не меняет планы, по щелчку Рина отшучивается", () => {
+  const { start, steps } = script("rina8");
+  let state = start, seenNap = false, woke = false;
+  for (const st of steps) {
+    state = applyStep(state, st);
+    assert.equal(state.folded, false);
+    assert.deepEqual(state.plans, start.plans);
+    assert.equal(state.clock, start.clock);
+    if (state.pose === "snooze") {
+      seenNap = true;
+      assert.equal(state.bubble, null);
+      assert.match(html(state), /wv-win wd-win sleeping/);
+    }
+    if (state.click && !woke) {
+      assert.ok(seenNap);
+      assert.equal(state.cur?.k, "maid");
+      assert.equal(state.pose, "shy");
+      assert.equal(state.bubble?.text, "Я просто прикрыла глаза на пару минут…");
+      assert.doesNotMatch(html(state), /wd-win sleeping/);
+      woke = true;
+    }
+  }
+  assert.ok(woke);
+});
+
+test("свёрнутый вид: планы и привычки в счёте, отсчёт в ближайшей из двух плашек", () => {
+  const s = baseState();
+  s.folded = true;
+  s.clock = "14:28";
+  s.plans = s.plans.slice(1);
   const out = html(s);
+  assert.doesNotMatch(out, /folded sleeping/);
   const mini = out.slice(out.indexOf('<div class="wv-mini">'), out.indexOf("</div>", out.indexOf('<div class="wv-mini">')));
   assert.match(mini, /<span class="mc">14:28<\/span><span class="mt"><span>Дела на сегодня<\/span><small>1 из 5<\/small><\/span>/);
   assert.match(mini, /<span class="ring" title="Сделано 1 из 5">.*stroke-dasharray="20 100"/);

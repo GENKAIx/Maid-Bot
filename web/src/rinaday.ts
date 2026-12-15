@@ -28,7 +28,7 @@ export const MARKS: DayMark[] = [
   { key: "evening_time", name: "Итог дня", hint: "оценка дня", api: "settings", lo: 480, hi: 1199 },
   { key: "bed", name: "Отбой", hint: "дальше тишина", api: "you", lo: 840, hi: 1439, sleep: true },
 ];
-/** Отбой «сама» (виджет узнаёт его сам) стоит на шкале пунктиром здесь — 23:00; сдвинули — стал своим временем. */
+/** Отбой «Сама» — время сна Рины в виджете. На шкале пунктир, сдвинули — стало своим временем. */
 export const BED_AUTO = "23:00";
 
 /** «ЧЧ:ММ» → минуты от полуночи; не время — null. */
@@ -66,7 +66,7 @@ export function span(min: number): string {
   const h = Math.floor(min / 60), m = min % 60;
   return `${h} ч${m ? ` ${m} мин` : ""}`;
 }
-/** Подпись переключателя «Тихие часы». Отбой «сама» сервер не знает — тихих часов без своего отбоя нет (server/src/you.ts quietNow). */
+/** «Тихие часы» требуют своего отбоя (server/src/you.ts quietNow), в отличие от сна Рины. */
 export function quietText(on: boolean, wake: string, bed: string): string {
   if (!on) return "выключены";
   if (bed === "auto") return "нужен свой отбой — сдвиньте метку";

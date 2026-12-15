@@ -249,7 +249,7 @@ check(!/class="muted">🔥/.test(widget), "старого серого «🔥N»
 check(html.indexOf('src="habitparty.js"') > html.indexOf('src="course.js"') && html.indexOf('src="habitparty.js"') < html.indexOf('src="widget.js"'), "habitparty.js подключён после course.js и до widget.js");
 for (const k of ["habitsAll", "habitsSalute", "flame7", "flame30", "flame100"]) check(vm.runInContext(`RINA.phrases.${k}?.length`, ctx) > 0, `реплики ${k} в наборе Рины`);
 check(/function hpSound[^]*?if \(cfg\.mute\) return/.test(src), "звуки праздника молчат при «Звуки выключены»");
-check(/if \(collapsed \|\| napping\) return/.test(src), "свёрнута или спит — без праздника");
+check(/if \(collapsed\) return/.test(src), "свёрнута — без праздника");
 check(/prefers-reduced-motion: reduce[^}]*\.w \.flame\.flare em/.test(css) && /function hpDots[^]*?if \(hpStill\(\)\) return/.test(src), "«уменьшить движение»: без вспышек и частиц");
 check(/animUntil = Math\.max\(animUntil/.test(src), "пока идёт волна или салют, список не перерисовывается");
 

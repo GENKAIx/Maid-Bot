@@ -11,24 +11,44 @@ const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const root = path.join(__dirname, "..", "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const widget = widgetSrc(), main = read("desktop/src/main.js"), site = read("web/src/screens/Widget.tsx");
-const fn = (name) => { const s = widget.match(new RegExp(String.raw`\nfunction ${name}\([^]*?\n\}`))?.[0]; check(s, `нет ${name} в widget.js`); return s ?? ""; };
-const decl = (re, what) => { const s = widget.match(re)?.[0]; check(s, `нет ${what}`); return s ?? ""; };
-
+const nap = read("desktop/renderer/nap.js");
 const store = {};
 const posted = [];
+const at = (h, m = 0) => new Date(2026, 10, 20, h, m);
+let now = +at(10);
+let roll = 1;
+const timers = new Map(), poses = [], jokes = [];
+const bubble = { hidden: true, classList: { contains: () => bubble.hidden }, dataset: {} };
 const ctx = {
+  Date: class extends Date {
+    constructor(...args) { args.length ? super(...args) : super(now); }
+    static now() { return now; }
+  },
+  Math: { random: () => roll },
+  setInterval: (f, ms) => timers.set(ms, f),
+  document: { activeElement: null },
+  data: {}, cfg: { napDay: true, side: "right" }, state: "idle", online: true, moodUntil: 0, sulkUntil: 0,
+  dayMood: "ok", touring: false, rinaHush: false, lp: null, grabbed: false,
+  $: (q) => q === "#bubble" ? bubble : { value: "" },
+  rinaRoll: () => false,
+  setState: (v) => { ctx.state = v; poses.push(v); },
+  lineItem: (key) => ({ t: key, m: "shy" }),
+  say: (text, opt) => jokes.push({ text, ...opt }),
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   maid: { api: async (m, p, b) => { posted.push([m, p, b]); return {}; } },
 };
 vm.createContext(ctx);
-vm.runInContext([
-  decl(/\nconst nightMin = .*/, "nightMin"), decl(/\nlet daySleep = .*/, "daySleep"), decl(/\nlet oldSleep = .*/, "oldSleep"),
-  fn("wakeMinFrom"), fn("daySleepSync"), fn("sleepMove"), fn("bedtime"), fn("afterBedtime"),
-  "this.sync = daySleepSync; this.after = afterBedtime; this.get = () => daySleep; this.old = (x) => { oldSleep = x; };",
-].join("\n"), ctx);
+vm.runInContext(nap + `
+  this.sync = daySleepSync; this.after = afterBedtime; this.get = () => daySleep; this.old = (x) => { oldSleep = x; };
+  this.awakeAt = () => napWokeAt; this.rest = restState;
+`, ctx);
+const tick = timers.get(5000), ambient = timers.get(30_000);
 
-const at = (h, m = 0) => new Date(2026, 10, 20, h, m);
 (async () => {
+  roll = 0;
+  ambient();
+  check(ctx.state === "idle" && poses.length === 0, "не задремала при запуске");
+  roll = 1;
   // Сервер без подъёма и отбоя (старый) — 7:00 и «сама», ничего не шлём.
   ctx.old({ bed: "23:00", wake: 8 });
   ctx.sync({});
@@ -64,6 +84,76 @@ const at = (h, m = 0) => new Date(2026, 10, 20, h, m);
   check(!ctx.after(at(23, 40)) && ctx.after(at(23, 45)) && ctx.after(at(6, 29)) && !ctx.after(at(6, 30)), "ночь — от отбоя 23:45 до подъёма 6:30");
   ctx.sync({ wake: 7, wake_at: "13:00" });
   check(ctx.get().wakeMin === 420, "подъём после полудня не бывает — 7:00");
+
+  // В старой версии «Сама» училась по уходам от ПК. Даже при старой истории отбой теперь в 23:00.
+  store["maid.bedtimes"] = "[1260,1260,1260]";
+  ctx.sync({ bed: "auto" });
+  check(!ctx.after(at(22, 59)) && ctx.after(at(23)), "не учимся по простою за ПК");
+  check(!/maid\.idle|watchAway|pointermove|keydown|napRecap|foldAnimated/.test(nap), "нет привязки к вводу, пересказу или сворачиванию");
+  now = +at(23);
+  tick(); tick(); ambient();
+  check(poses.join() === "sleep" && !ctx.wakeDayNap(true) && !jokes.length, "ночью спит непрерывно, щелчок не начинает день");
+  ctx.sync({ bed: "00:30", wake_at: "06:10" });
+  check(ctx.state === "idle", "отбой изменён на сайте — поза обновилась сразу");
+  now = +at(24, 30);
+  ctx.state = "think";
+  tick();
+  check(ctx.state === "think" && ctx.rest() === "sleep", "отбой не прерывает ответ");
+  ctx.state = ctx.rest();
+  now = +at(30, 10);
+  tick();
+  check(ctx.state === "idle" && ctx.awakeAt() === now && !jokes.length, "встала по минутам без приветствия");
+
+  // «Выигравший» бросок только в спокойную минуту, а не при чтении сообщения или работе с панелью.
+  roll = 0;
+  ambient();
+  check(ctx.state === "idle", "в 06:10 дневной дремоты нет");
+  now = +at(35);
+  for (const [k, busy] of Object.entries({ touring: true, rinaHush: true, grabbed: true, state: "think", online: false, lp: {}, moodUntil: now + 5000 })) {
+    const prev = ctx[k];
+    ctx[k] = busy; ambient();
+    check(ctx.rest() === "idle", "дремоте мешает " + k);
+    ctx[k] = prev;
+  }
+  ctx.cfg.napDay = false;
+  ambient();
+  check(ctx.state === "idle", "дремота отключается");
+  ctx.cfg.napDay = true;
+  bubble.hidden = false;
+  ambient();
+  check(ctx.state === "idle", "есть сообщение — не засыпает");
+  bubble.hidden = true;
+  roll = 0.1;
+  ambient();
+  check(ctx.state === "idle", "случайная дремота выпадает редко");
+  roll = 0;
+  ambient();
+  check(ctx.state === "sleep" && ctx.wakeDayNap(true) && ctx.rest() === "idle", "тычок прервал дневную дремоту");
+  check(jokes.length === 1 && jokes[0].text === "napJoke" && jokes[0].mood === "shy" && jokes[0].stay && bubble.dataset.quip === "1", "шутка с позой не раскрывает панель");
+  check(!ctx.wakeDayNap(true) && jokes.length === 1, "не шутит дважды");
+  now += 119 * 60_000;
+  ambient();
+  check(ctx.state === "idle", "после тычка выдерживает перерыв");
+  now += 60_000;
+  ambient();
+  now += 119_000;
+  tick();
+  check(ctx.state === "sleep", "две минуты ещё не истекли");
+  now += 1000;
+  tick();
+  check(ctx.state === "idle" && ctx.awakeAt() === now && jokes.length === 1, "через две минуты проснулась молча");
+  now = +at(40);
+  ambient();
+  check(ctx.state === "sleep", "после перерыва снова может задремать");
+  ctx.wakeDayNap();
+  check(ctx.state === "idle" && jokes.length === 1, "уведомление прерывает дремоту без шутки");
+  now = +at(43);
+  ambient();
+  check(ctx.state === "idle", "в 19 часов уже не дремлет");
+  ctx.__preview = {};
+  now = +at(49);
+  tick();
+  check(ctx.state === "idle", "в админке ночь не прерывает предпросмотр");
 
   // Настроек «Утро» и «Отбой» у виджета больше нет: ни в main.js, ни на сайте. Строка-указатель «Подъём и отбой: теперь
   // в Персонализации» тоже убрана (ревью И-05, 04.12.2026): подъём и отбой — в «Рина → Персонализация».

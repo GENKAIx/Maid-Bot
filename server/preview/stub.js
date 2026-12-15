@@ -142,7 +142,7 @@
   });
   // Настройки виджета для показа: без звука (включается кнопкой), не засыпает, эффекты «празднично» (каждая реплика может
   // быть с эффектом — правило «не чаще одной из трёх» показу мешало бы), погода видна весь день.
-  P.settings = { server: "", widget: { mute: true, napAfter: 0, napFold: false, fx: "festive", weatherChip: "day", weatherMorning: false, typing: "sound" } };
+  P.settings = { server: "", widget: { mute: true, napDay: false, fx: "festive", weatherChip: "day", weatherMorning: false, typing: "sound" } };
 
   const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
   const api = async (method, path, body) => {
@@ -175,7 +175,6 @@
     trackNow: async () => ({}),
     // Учёт времени за ПК (desktop main.js tracker:consent): в витрине учёта нет и вопроса нет (в settings нет trackAsk).
     trackConsent: async () => ({ consent: null, enabled: false, stale: true }),
-    idle: async () => 0,
     changed: quiet("changed"),
     openMain: quiet("openMain"),
     openSection: quiet("openSection"),

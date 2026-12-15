@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { rinaDefaults } from "../../server/src/rina.ts";
 import { ADMIN_ACTIONS, ADMIN_LIVE_STAGE, ADMIN_SECTIONS, adminNavGroups, adminSection, type RinaAdminData } from "../src/admin.ts";
-import { applyEdit, bodyOf, type RinaProblem, type RinaTab } from "../src/rina.ts";
+import { applyEdit, bodyOf, phrasePreview, phrasesOf, type RinaProblem, type RinaTab } from "../src/rina.ts";
 import { Album, EventCard, History, PhraseRow, ProblemList, RinaEditor } from "../src/screens/AdminRina.tsx";
 import { sample } from "./rina-sample.ts";
 
@@ -143,6 +144,23 @@ test("редактор Рины: «Фразы» — наборы, подстан
   assert.ok(!only.includes("<script>x"), "текст фразы экранирован");
   const vars = page("phrases", {});
   assert.ok(!vars.includes("{n}"), "у «Тычка» подстановок нет");
+});
+
+test("редактор Рины: в старом черновике доступна дневная дремота, в предпросмотре видны правки текста и позы", () => {
+  const def = rinaDefaults();
+  const old = { ...data().draft, body: { v: 1, events: {}, phrases: { back: [{ t: "Привет!" }] } } };
+  // Вкладка открывает первый набор. Для проверки выбираем дремоту из настоящего набора сервера.
+  const html = page("phrases", { draft: old, defaults: { ...def, meta: { ...def.meta, phrases: { napJoke: def.meta.phrases.napJoke } } } });
+  assert.ok(html.includes("Дневная дремота") && html.includes("Я просто прикрыла глаза на пару минут…"));
+  assert.ok(html.includes("/maid/shy.webp") && html.includes("В облачке"));
+  const patch = { t: "[шёпот]Тсс[/]…", m: "shh" };
+  const edited = applyEdit(old.body, { op: "phrase", key: "napJoke", i: 0, patch }, def);
+  const ph = phrasesOf(edited, def, "napJoke")[0];
+  assert.deepEqual(phrasePreview(edited, def, "napJoke", ph), {
+    kind: "say", text: patch.t, own: true, mood: "shh", emotion: "neutral", pin: true,
+  });
+  assert.deepEqual(edited.phrases.back, old.body.phrases.back);
+  assert.ok(!("napJoke" in old.body.phrases));
 });
 
 test("редактор Рины: «Альбом» — 52 позы, где используется каждая (события и фразы черновика)", () => {

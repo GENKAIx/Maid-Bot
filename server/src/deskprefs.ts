@@ -36,6 +36,8 @@ export const DeskPrefs = z.object({
   textSize: oneOf("s", "m", "l"),
   taskCount: z.number().int().min(1).max(500),
   doneHabits: oneOf("dim", "hide"),
+  napDay: z.boolean(),
+  // Старые ПК продолжают присылать настройки сна по бездействию.
   napAfter: z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(30), z.literal(60)]),
   napNight: z.boolean(),
   napRecap: z.boolean(),

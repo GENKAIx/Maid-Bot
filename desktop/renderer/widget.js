@@ -349,6 +349,7 @@ function settle() {
 function setState(s) {
   if (s !== "idle") leaveIdle();
   state = s;
+  if (s === "think") wakeDayNap();
   // Думает — сразу, поверх любой реакции.
   // Какая картинка — из набора Рины (base_think, base_sleep; по умолчанию 50/50).
   if (s === "think") { clearTimeout(moodTimer); moodUntil = 0; thinkPick = rinaPick("base_think") ?? (Math.random() < 0.5 ? "think" : "think2"); }
@@ -377,9 +378,8 @@ maid.on("grab", (on) => {
 maid.on("changed", () => { loadCfg(); load(); });
 // Отметили или поправили что-то на сайте в главном окне (или в быстрой записи) — перечитать день сразу, не ждать опроса (5 с).
 maid.on("data", () => load());
-maid.on("thinking", (on) => { wakeUp(); setState(on ? "think" : restState()); });
+maid.on("thinking", (on) => setState(on ? "think" : restState()));
 maid.on("reply", (r) => {
-  wakeUp();
   remember(r.heard ?? "", r);
   say(r.text, { emotion: r.emotion, ms: 12000, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, sound: r.changes?.length ? "ding" : null, mood: heardMood(r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)] });
   if (r.weather) wxFx(r.weather); // ответ из быстрой записи на «какая погода?» — сцена погоды (weather.js)
@@ -426,10 +426,16 @@ function maidClick(e) {
     if (b.dataset.notice && !b.dataset.choices) inboxRead(Number(b.dataset.notice));
     return void hideBubble();
   }
+  if (wakeDayNap(true)) return;
   const zone = e ? pokeZoneAt(e) : ""; // куда попали: чепчик, бант, щёки, грудь (fun.js)
   clickTimer = setTimeout(() => poke(zone), 230);
 }
 $("#maid").addEventListener("click", maidClick);
+// Обычные кнопки виджета выполняют своё действие. Фигурка обрабатывает тычок сама (выше).
+document.addEventListener("click", (e) => {
+  if (!dayNapUntil || e.target.closest("#maid") || (dragMoved && e.detail)) return;
+  if (e.target.closest("#w, #mini, #planClock, #modePanel, #inbox, .pl-menu")) wakeDayNap(true);
+}, true);
 // Зажали левую кнопку на горничной на секунду и не потащили окно — погладили (album.js).
 $("#maid").addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
@@ -719,12 +725,9 @@ async function dayCheck() {
 }
 // Опрос сервера (ревью Н-20): день (dayCheck) и письма (pollNotices) — каждый своим ходом, и следующий запрос — только когда
 // вернулся прошлый (main.js ждёт ответа до 90 с: раньше при медленном сервере запросы копились десятками). Неудачи подряд — реже
-// (POLL_MS: 5 → 10 → 30 → 60 с), удача — снова 5 с; спит (человека нет за ПК) — не чаще раза в минуту (POLL_NAP_MS), проснулась —
-// сразу (pollKick); вход устарел — опрос стоит до нового входа (load прошёл → pollResume).
+// (POLL_MS: 5 → 10 → 30 → 60 с), удача — снова 5 с. Вход устарел — опрос стоит до нового входа (load прошёл → pollResume).
 const POLL_MS = [5_000, 10_000, 30_000, 60_000];
-const POLL_NAP_MS = 60_000;
-/** Пауза до следующего опроса: fails — неудач подряд, nap — спит. */
-const pollDelay = (fails, nap) => Math.max(POLL_MS[Math.min(fails, POLL_MS.length - 1)], nap ? POLL_NAP_MS : 0);
+const pollDelay = (fails) => POLL_MS[Math.min(fails, POLL_MS.length - 1)];
 /** Опрос одной ручки: fn() → true (удача), "stale" (вход устарел — встать), иначе неудача. */
 function poller(fn, onWait = (_at) => {}) {
   const p = { busy: false, fails: 0, timer: 0, halted: false };
@@ -738,7 +741,7 @@ function poller(fn, onWait = (_at) => {}) {
     try { r = await fn(); } catch {} finally { p.busy = false; }
     if (r === "stale") { p.halted = true; p.fails = 0; return; }
     p.fails = r === true ? 0 : p.fails + 1;
-    const wait = pollDelay(p.fails, napping);
+    const wait = pollDelay(p.fails);
     p.timer = setTimeout(p.run, wait);
     onWait(Date.now() + wait);
   };
@@ -746,8 +749,6 @@ function poller(fn, onWait = (_at) => {}) {
 }
 const dayPoll = poller(() => dayCheck(), (at) => { loadNextAt = at; }); // «Новая попытка через 10 с» в панели без данных
 const noticePoll = poller(() => pollNotices());
-/** Проснулась: опросить сейчас же, не дожидаясь минутной паузы сна (вставший из‑за входа — не трогать). */
-function pollKick() { for (const p of [dayPoll, noticePoll]) if (!p.busy && !p.halted) p.run(); }
 /** Снова вошли (load прошёл): вставший опрос идёт снова, первый — через обычные 5 с. */
 function pollResume() {
   for (const p of [dayPoll, noticePoll]) {

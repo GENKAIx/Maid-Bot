@@ -2143,6 +2143,8 @@ const WIDGET_PREFS = {
   textSize: oneOf("s", "m", "l"),
   taskCount: (v) => Number.isInteger(v) && v >= 1 && v <= 500,
   doneHabits: oneOf("dim", "hide"),
+  napDay: (v) => typeof v === "boolean",
+  // Настройки сна по бездействию принимаем для совместимости со старыми версиями.
   napAfter: oneOf(0, 5, 15, 30, 60),
   napNight: (v) => typeof v === "boolean",
   napRecap: (v) => typeof v === "boolean",
@@ -2157,7 +2159,8 @@ const WIDGET_PREFS = {
 };
 // «Погода в шапке» уходит сайту всегда, и невыбранная («Нет»): у прежних версий значением по умолчанию было «До полудня», и сайт
 // по пустому месту отличает их от этой (web/src/widgetprefs.ts shownChip).
-const widgetPrefs = () => ({ weatherChip: "off", ...Object.fromEntries(Object.keys(WIDGET_PREFS).filter((k) => k in settings.widget).map((k) => [k, settings.widget[k]])) });
+// Так же сайт по наличию napDay узнаёт, что эта версия умеет дремать днём.
+const widgetPrefs = () => ({ weatherChip: "off", napDay: true, ...Object.fromEntries(Object.keys(WIDGET_PREFS).filter((k) => k in settings.widget).map((k) => [k, settings.widget[k]])) });
 ipcMain.handle("app:widget-get", (e) => (fromApp(e) ? widgetPrefs() : null));
 // Настройки виджета в учётной записи (И-02, решение 64; deskprefs.js, каталог 05): вид, клавиши, список игр — с сервера и на сервер.
 /** Почему пришедшее с другого ПК сочетание здесь не взято (занято другой программой) — сайту в «Программе»; "" — всё взято. */
@@ -2369,8 +2372,6 @@ ipcMain.handle("app:tracker-set", (e, patch) => {
   if (typeof patch.pause === "boolean" && patch.pause !== trackerPaused()) saved = setPause(patch.pause) && saved;
   return { ...trackerView(), ...(saved ? {} : { saveError: SAVE_FAIL }) };
 });
-// Сколько секунд человек не трогал мышь и клавиатуру (горничная засыпает, когда его нет; заблокированный экран — тоже нет).
-ipcMain.handle("idle", () => (powerMonitor.getSystemIdleState(1) === "locked" ? 86_400 : powerMonitor.getSystemIdleTime()));
 // Отладка: electron . --inspect → в инспекторе main maidDebug()
 global.maidDebug = () => ({
   grabbed, hovering, typing, regions, mouseOn, focused: widget?.isFocused(), focusable: widget?.isFocusable?.(),

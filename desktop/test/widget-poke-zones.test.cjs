@@ -25,7 +25,7 @@ const ctx = {
   say: () => {}, react: () => {}, play: () => {}, popTone: () => {},
   line: (k) => k, lineItem: (k) => ({ t: k, m: "neutral" }),
   quipLog: said,
-  state: "idle", mood: "", moodUntil: 0, napWokeAt: 0, pokedAwake: false, thinkPick: "think2", night: false,
+  state: "idle", mood: "", moodUntil: 0, napWokeAt: 0, thinkPick: "think2", night: false,
   afterBedtime: () => ctx.night,
   setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; },
   clearTimeout: (id) => { if (id) timers[id - 1] = null; },
@@ -89,7 +89,7 @@ try {
   ctx.state = "idle";
   // Только что разбудили — помечает, что приветствие не нужно.
   ctx.napWokeAt = ctx.clock + fresh - 500;
-  check(poke("cheek", fresh)[0] === "pokeWoke" && vm.runInContext("pokedAwake", ctx) === true, `тычок сразу после сна: ${said}`);
+  check(poke("cheek", fresh)[0] === "pokeWoke", `тычок сразу после сна: ${said}`);
   ctx.napWokeAt = 0;
   // Ночь — через раз.
   ctx.night = true;
@@ -138,15 +138,13 @@ check((fun.match(/, POKE_HOLD\);/g) ?? []).length === 1, "8 с у обычног
   check(R.poke_more.steps[0].sec === 8 && R.poke_annoyed.steps[0].sec === 8, "8 с — не у всех тычков (обычный, «вы закончили?», «хватит»)");
 }
 check(/how \? 3800 : 3200, POKE_HOLD\)/.test(fun), "облачко тычка изменилось");
-// Щелчок передаёт место в poke; разбуженная тычком не здоровается, если новостей нет.
+// Щелчок передаёт место в poke после проверки дневной дремоты.
 check(/const zone = e \? pokeZoneAt\(e\) : "";/.test(widget) && /setTimeout\(\(\) => poke\(zone\), 230\)/.test(widget), "maidClick не передаёт место тычка");
-check(/napWokeAt = Date\.now\(\);\s*pokedAwake = false;/.test(widget), "wakeUp не запоминает время пробуждения");
-// С 30.11.2026 «удивилась → машет» — цепочка sleep_wake (rinaset.js reactEv): та же проверка обрывает второй шаг и облачко.
-check(/const quiet = \(\) => napping \|\| \(pokedAwake && !news\.length\);\s*reactEv\("sleep_wake", \{ stop: quiet \}\);\s*setTimeout\(\(\) => \{\s*if \(quiet\(\)\) return;/.test(widget), "разбуженная тычком всё равно здоровается");
+check(/if \(wakeDayNap\(true\)\) return;\s+const zone =/.test(widget), "шутку перебьёт обычный тычок");
 
 // У каждого случая — хотя бы пять реплик, позы — из списка анимаций.
 const moods = new Set([...widget.match(/const MOODS = \[([^\]]+)\]/)[1].matchAll(/"([\w-]+)"/g)].map((m) => m[1]));
-for (const key of ["pokeCap", "pokeBow", "pokeCheek", "pokeChest", "pokeTea", "pokeClean", "pokeThink", "pokeWoke", "pokeNight"]) {
+for (const key of ["pokeCap", "pokeBow", "pokeCheek", "pokeChest", "pokeTea", "pokeClean", "pokeThink", "pokeWoke", "pokeNight", "napJoke"]) {
   const set = vm.runInContext(`RINA_DEFAULT.phrases.${key}`, ctx) ?? [];
   const count = set.length;
   check(count >= 5, `${key}: реплик ${count}, нужно хотя бы 5`);

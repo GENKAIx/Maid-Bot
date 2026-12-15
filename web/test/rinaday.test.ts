@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bounds, fromScale, MARKS, place, quietText, span, toScale } from "../src/rinaday.ts";
+import { BED_AUTO, bounds, fromScale, MARKS, place, quietText, span, toScale } from "../src/rinaday.ts";
 
 // «День Рины» (web/src/rinaday.ts, экран RinaDay.tsx, 30.11.2026): шкала суток от 04:00, метки не перескакивают друг через друга,
 // у каждой — свои пределы, как у сервера; подпись тихих часов.
@@ -35,10 +35,14 @@ test("пределы: сосед, сохранённый не по порядк�
   assert.equal(fromScale(hi), "23:30");
 });
 
+test("без своего отбоя Рина спит с 23:00, а тихие часы не действуют", () => {
+  assert.equal(BED_AUTO, "23:00");
+  assert.match(quietText(true, "07:00", "auto"), /нужен свой отбой/);
+});
+
 test("тихие часы: подпись", () => {
   assert.equal(quietText(true, "06:00", "00:15"), "00:15–06:00, 5 ч 45 мин, молчу");
   assert.equal(quietText(true, "07:00", "23:00"), "23:00–07:00, 8 ч, молчу");
   assert.equal(quietText(false, "07:00", "23:00"), "выключены");
-  assert.match(quietText(true, "07:00", "auto"), /нужен свой отбой/);
   assert.equal(span(345), "5 ч 45 мин");
 });

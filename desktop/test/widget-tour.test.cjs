@@ -87,7 +87,7 @@ check(/fromApp\(e\)/.test(tourIpc) && /send\("tour"\)/.test(tourIpc), "app:widge
 
 // Пока идёт экскурсия, облачко — её: прочие реплики и вопросы-хвосты молчат (уведомления копятся в ящике).
 check(/^let touring = false;/m.test(widget), "в widget.js нет touring");
-check(/if \(napping \|\| \(touring && !tour\)\) return;/.test(widget), "say() не молчит во время экскурсии");
+check(/if \(touring && !tour\) return;/.test(widget), "say() не молчит во время экскурсии");
 // С 0.1.53 хвосты сами не спрашивают вовсе (лежат под будильником, inbox.js) — значит, и экскурсию не перебьют.
 check(!/setInterval|setTimeout/.test(tails), "хвосты снова всплывают сами (таймер в tails.js) — перебьют экскурсию");
 

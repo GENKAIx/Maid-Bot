@@ -8,10 +8,23 @@ import { test } from "node:test";
 
 const src = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
 
+test("сон по расписанию и дневная дремота заменяют прежние настройки простоя ПК", () => {
+  const sleep = src.slice(src.indexOf("<h3>Сон</h3>")).split("</section>")[0];
+  assert.doesNotMatch(src, /napAfter|napNight|napRecap|napFold|Пока вас не было/);
+  assert.match(src, /napDay: true/);
+  assert.match(src, /setCanNap\(typeof w\?\.napDay === "boolean"\)/);
+  assert.match(sleep, /От отбоя до подъёма/);
+  assert.match(sleep, /navigate\("\/persona"\)/);
+  assert.match(sleep, /<Toggle label="Дневная дремота" on=\{p.napDay\}/);
+  assert.match(sleep, /обновите программу на ПК/);
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.wv-maid \.wv-wake \{[^}]*pointer-events: auto;/, "можно разбудить Рину щелчком по ней");
+});
+
 test("каждая настройка виджета из DEFAULTS сохраняется со страницы", () => {
   const body = src.match(/const DEFAULTS: Required<WidgetPrefs> = \{([\s\S]*?)\n\};/)?.[1] ?? "";
   const keys = [...body.matchAll(/(\w+): /g)].map((m) => m[1]).filter((k) => !["next", "habits", "tasks"].includes(k));
-  assert.ok(keys.length >= 25, `ключей мало: ${keys.length}`);
+  assert.ok(keys.length >= 24, `ключей мало: ${keys.length}`);
   for (const k of keys) assert.match(src, new RegExp(`save\\(\\{ ${k}`), `нет сохранения «${k}»`);
 });
 
@@ -20,7 +33,7 @@ test("каждая настройка виджета из DEFAULTS сохран�
 test("«Так это выглядит»: живая копия виджета со сценами, без больших превью у настроек", () => {
   const aside = src.slice(src.indexOf('<aside className={`wp-aside'), src.indexOf("</aside>"));
   assert.match(aside, /<WidgetPreview p=\{shown\} opacity=\{peek \? shown\.opacity : opacity\} scene=\{scene\} big=\{pvBig\} \/>/);
-  assert.match(src, /const SCENES: \[SceneName, string\]\[\] = \[\["say", "Ещё реплику"\], \["tick", "Отметить задачу"\], \["add", "Вопрос «добавить\?»"\], \["sleep", "Уснуть"\], \["plans", "Планы дня"\]\];/);
+  assert.match(src, /const SCENES: \[SceneName, string\]\[\] = \[\["say", "Ещё реплику"\], \["tick", "Отметить задачу"\], \["add", "Вопрос «добавить\?»"\], \["nap", "Вздремнуть"\], \["mini", "Мини-вид"\], \["plans", "Планы дня"\]\];/);
   for (const gone of ["function Cards", "function Perch", "function Choices", "<Cards ", "<Choices ", "dm-mini", "wm-stage"]) assert.ok(!src.includes(gone), `осталось «${gone}»`);
   assert.ok(!src.includes("Всё сохраняется само"), "подпись над настройками убрана (просьба владельца 01.12.2026)");
   // Подписей под переключателями нет, у цвета — только название (владелец, 01.12.2026); полные названия — в подсказке и над копией.
@@ -51,7 +64,7 @@ test("копия виджета на сайте — те же цвета, раз
   // Числа копии лежат в widgetdemo/look.ts — общие с копией виджета на «Возможностях» (07.12.2026); экран берёт их оттуда.
   const look = readFileSync(new URL("../src/widgetdemo/look.ts", import.meta.url), "utf8");
   assert.match(look, /const TYPE_CPS = \{ slow: 22, normal: 35, fast: 60 \};/, "скорость печати — как у виджета");
-  assert.match(src, /import \{ EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT \} from "\.\.\/widgetdemo\/look";/, "экран «Виджет» берёт числа из общего файла");
+  assert.match(src, /import \{ EX_NAP, EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT \} from "\.\.\/widgetdemo\/look";/, "экран «Виджет» берёт числа из общего файла");
   const clock = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8");
   const { EX_PLANS } = await import("../src/widgetdemo/look.ts");
   const colors = JSON.parse(clock.match(/const ARC_COLORS = (\[.*?\]);/)![1]) as string[];

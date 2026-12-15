@@ -141,7 +141,7 @@ function hpAfterRender() {
   if (!hpParty || ibAlarmOn()) return;
   const p = hpParty;
   hpParty = null;
-  if (collapsed || napping) return;
+  if (collapsed) return;
   setTimeout(() => hpPlay(p), 30);
 }
 
@@ -223,7 +223,7 @@ function hpCourseSalute(el) {
 // облачко закрыто, строка уже улетела — те же три залпа, что «Курс пройден», у Рины, без комет и без своего облачка. Панель
 // свёрнута, Рина спит или эффекты «Тихо» (cfg.fx quiet) — без салюта; «уменьшить движение» — без залпов (hpSaluteFrom). true — пошёл.
 function hpFinishSalute() {
-  if (collapsed || napping || cfg.fx === "quiet" || !$("#face")) return false;
+  if (collapsed || cfg.fx === "quiet" || !$("#face")) return false;
   maid.track?.("maid.party.salute"); // в счётчик «Рины» (usage.js) — как салют дня
   hpSaluteFrom([], () => {}, 150);
   return true;

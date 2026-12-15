@@ -38,7 +38,7 @@ function Maid({ pose }: { pose: string }) {
     return () => { im.onload = im.onerror = null; };
   }, [pose]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="wv-maid">
+    <div className="wv-maid" data-k="maid">
       <img src={`/maid/${shown}.webp`} alt="" onError={(e) => { const im = e.currentTarget; if (!im.src.endsWith("/maid/idle-still.webp")) im.src = "/maid/idle-still.webp"; }} />
       <span className="wv-zz">z</span><span className="wv-zz b">z</span>
     </div>
@@ -84,9 +84,6 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
         <div className="wd-note">{ex.note}</div>
       </div>}
       {ex?.kind === "made" && <div className="wd-block"><div className="wd-pills"><span>{ex.text}</span></div></div>}
-      {ex?.kind === "recap" && <div className="wd-recaps">{ex.rows.map((r) => (
-        <div key={r.what} className="wd-recap"><div><span>{r.time && <b>{r.time} </b>}{r.what}</span>{r.sub && <small>{r.sub}</small>}</div><span className="wd-rbtn">{r.btn}</span></div>
-      ))}</div>}
       {b.cards && <div className="wd-cards">{b.cards.map((c, i) => <CardRow key={`${c.title}|${c.detail ?? ""}`} c={c} i={i} />)}</div>}
       {b.amend !== undefined && <div className="wd-amend">
         <div className={cx("wd-amend-line", b.amend && "on")} data-k="bub:amend">
@@ -384,7 +381,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
   const typedTail = s.input.length > 27 ? s.input.slice(-27) : s.input;
   const vars = { "--accent": a1, "--accent-2": a2, "--maid-w": `${maidW}px`, "--peek": `${Math.round(maidW * 0.13)}px` } as CSSProperties;
   return (
-    <div ref={win} className={cx("wv-win wd-win", solo && "solo", s.folded && "folded sleeping")} style={vars}>
+    <div ref={win} className={cx("wv-win wd-win", solo && "solo", s.folded && "folded", (s.pose === "sleep" || s.pose === "snooze") && "sleeping")} style={vars}>
       <div className="wv-col" ref={col}>
         <div className={cx("wd-lp", !s.lp && "hidden", lp && isDay(lp.kind) && "pc")}>
           {lp && <LpBody key={lp.n} lp={lp} plans={s.plans} hit={s.hit} burst={s.burst} />}

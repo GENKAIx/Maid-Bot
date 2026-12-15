@@ -174,11 +174,8 @@ async function pollNotices() {
       // В ящик непрочитанного (значок у головы) и сразу сказать; напоминание с кнопками — звонит в колокольчик.
       // Вопрос о привычке, которую уже отметили (пришёл позже отметки), — ни в ящик, ни в облачко (inbox.js, ibSettled).
       if (!inboxAdd({ ...n, emotion })) continue;
-      // Спит (человека нет) — не будит и не звенит: перескажет, когда он вернётся.
-      if (napping) { missed.push(n); continue; }
       // Открыта панель дел ⏰ (решение 80): облачка нет — письмо уже в ящике и молча вливается в панель (alarmside.js alTick).
       if (ibAlarmOn()) continue;
-      unheardAt = Date.now();
       sayNotice(n, emotion);
     }
     return true;

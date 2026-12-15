@@ -53,7 +53,7 @@ check(ctx.tick(later + 60_000) === false && said.length === 1, "второй р�
 // Кнопки «you:…» в облачке уходят на сервер (/api/you/button), ответ — её словами.
 check(/\/\^you:\\w\+:\\w\+\$\/\.test\(x\.data\)/.test(widget) && /"\/api\/you\/button", \{ data: x\.data \}/.test(widget), "ветка кнопок «you:» в облачке");
 // Тикер покоя зовёт вопрос.
-check(/else if \(youAskTick\(\)\) return;/.test(widget), "тикер покоя не зовёт youAskTick");
+check(/youAskTick\(\) \|\| tryDayNap\(\)\) return;/.test(widget), "вопрос о вас важнее дневной дремоты");
 
 console.log(bad ? `${bad} из ${n} проверок не прошли` : `OK: ${n} проверок вопросов Рины`);
 process.exit(bad ? 1 : 0);

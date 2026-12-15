@@ -119,7 +119,6 @@ function poke(zone = "") {
   // Первый тычок серии — по тому, чем занята (ночью — через раз, чтобы не одно и то же); иначе — по месту, куда попали.
   const busy = pokes === 1 ? pokeBusy(now) : "";
   const how = busy && (busy !== "night" || Math.random() < 0.6) ? busy : zone && Math.random() < POKE_ZONE_CHANCE ? zone : "";
-  if (how === "woke") pokedAwake = true; // «О, вы вернулись!» после такого не нужно (wakeUp)
   const p = lineItem(POKE_KEY[how] ?? "poke");
   popTone(Math.floor(Math.random() * 8), { vol: 0.2, soft: true });
   quip(p.t, how === "think" ? thinkPick : p.m, how ? 3800 : 3200, POKE_HOLD);

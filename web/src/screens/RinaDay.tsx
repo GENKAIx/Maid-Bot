@@ -154,11 +154,11 @@ export function RinaDay({ me, onMe }: { me: DayMe; onMe: (fresh: DayMe) => void 
   }
   const lastMin = minutes(me.habit_last) ?? 0, firstMin = minutes(me.habit_first) ?? 0;
   const bedAuto = you.bed === "auto";
-  const timeText = (i: number) => (MARKS[i].key === "bed" && bedAuto ? "сама" : fromScale(t[i]));
+  const timeText = (i: number) => fromScale(t[i]);
 
   const toggle = (
     <button type="button" className="rd-quiet" aria-pressed={quiet}
-      onClick={() => save({ me: { ...me, quiet_hours: quiet ? 0 : 1 }, you: { ...you } }, quiet ? "тихие часы выключены" : "тихие часы включены", snapNow())}>
+      onClick={() => save({ me: { ...me, quiet_hours: quiet ? 0 : 1 }, you: { ...you } }, quiet ? "тихие часы выключены" : bedAuto ? "для тихих часов нужен свой отбой" : "тихие часы включены", snapNow())}>
       <span className="rd-tg" aria-hidden="true" />
       <span><b>Тихие часы</b><small>{quietText(quiet, you.wake, you.bed)}</small></span>
     </button>
@@ -204,8 +204,8 @@ export function RinaDay({ me, onMe }: { me: DayMe; onMe: (fresh: DayMe) => void 
               <i>{i + 1}</i>
               <span>{m.name}
                 {m.key === "bed" && !bedAuto
-                  ? <button type="button" className="link rd-auto" onClick={() => save({ me: { ...me }, you: { ...you, bed: "auto" } }, "отбой узнаю сама", snapNow())}>пусть узнаёт сама</button>
-                  : <small>{m.key === "bed" ? "узнаю сама, по уходу от ПК" : m.hint}</small>}
+                  ? <button type="button" className="link rd-auto" onClick={() => save({ me: { ...me }, you: { ...you, bed: "auto" } }, `Рина засыпает в ${BED_AUTO}, без тихих часов`, snapNow())}>Вернуть «Сама»</button>
+                  : <small>{m.key === "bed" ? "Сама · без тихих часов" : m.hint}</small>}
               </span>
               <b>{timeText(i)}</b>
               <button type="button" className="rd-st" disabled={t[i] <= lo && !(m.key === "bed" && bedAuto)} aria-label={`${m.name}: на 15 минут раньше`} onClick={() => step(i, -STEP)}>−</button>

@@ -1970,6 +1970,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-win.folded .wv-perch { --peek: calc(var(--maid-w, 196px) * .4); bottom: calc(100% - var(--peek)); }
 .wv-maid { position: relative; flex: none; width: var(--maid-w, 196px); aspect-ratio: 400 / 427; transition: width .35s cubic-bezier(.3, 1.3, .5, 1); }
 .wv-maid img { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; }
+.wv-maid .wv-wake { position: absolute; inset: 0; padding: 0; background: transparent; border: 0; pointer-events: auto; }
 .wv-zz { position: absolute; right: 22%; top: 18%; font-weight: 800; color: #cfc6ff; font-size: 18px; opacity: 0; }
 .wv-win.sleeping .wv-zz { animation: wvZz 1.6s ease-out infinite; }
 .wv-win.sleeping .wv-zz.b { animation-delay: .8s; right: 14%; top: 10%; font-size: 14px; }

@@ -27,8 +27,8 @@ export type Fx =
  *  панель дел под ⏰ (alarm). */
 export type LpKind = "spend" | "sleep7" | "sleep8" | "weight" | "games" | "hmark" | "hside" | "tod" | "sat" | "sun" | "alarm";
 /** Сценарий со своим ходом (без «фраза → ответ»): голос, поправка, отмена, меню задачи, хвосты в панели дел ⏰, повтор, пересечение, «Пора»,
- *  вопрос о привычке, привычка слева, утро, «пока вас не было», отметка щелчком. */
-export type Scene = "mic" | "amend" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "ask" | "hgroup" | "hside" | "morning" | "away" | "tick";
+ *  вопрос о привычке, привычка слева, утро, дневная дремота, отметка щелчком. */
+export type Scene = "mic" | "amend" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick";
 
 export interface Demo {
   /** Фраза, которую «печатают» в строке ввода (или в строке поправки — у words4). */
@@ -96,7 +96,7 @@ export const DEMOS: Record<string, Demo> = {
   // Рина
   rina0: { sc: "morning" },
   rina7: { say: "у меня аллергия на орехи", rep: "Запомнила.", cards: [{ kind: "trait", title: "Аллергия на орехи" }] },
-  rina8: { sc: "away" },
+  rina8: { sc: "nap" },
   // Виджет и Telegram
   channels0: { sc: "tick" },
 };

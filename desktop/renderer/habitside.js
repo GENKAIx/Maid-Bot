@@ -21,7 +21,7 @@ let hsSeenV = null;
 function hsOpen(id) {
   if (ubOn()) return; // идёт уборка списка (решение 87): панель привычки не открывается, нажатие пропадает
   if (lpHabitOpenId() === id) return lpClose({ user: true });
-  if (cfg.clock === "off" || collapsed || napping) return maid.openSection(`/habits?h=${id}`);
+  if (cfg.clock === "off" || collapsed) return maid.openSection(`/habits?h=${id}`);
   hsFetch(id, true);
 }
 

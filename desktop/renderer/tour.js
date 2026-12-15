@@ -42,7 +42,7 @@ let tourFirst = false;
 let tourAt = -1; // какой шаг на экране
 
 function startTour(first = false) {
-  if (touring || napping) return;
+  if (touring) return;
   touring = true;
   tourFirst = first;
   tourAt = -1;

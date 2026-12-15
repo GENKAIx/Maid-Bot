@@ -63,7 +63,8 @@ try {
   check(said.length === 1 && /отправля/i.test(said[0][0]), `ждали сообщения — сказать «отправляю»: ${JSON.stringify(said)}`);
   back(5_000, { outbox: [{ state: "later" }] });
   check(retried.length === 1, "короткий обрыв — ждущие тоже отправить сразу");
-  back(60_000, { napping: true });
+  back(60_000, { napping: true, outbox: [{ state: "later" }] });
+  check(retried.length === 1, "ночью тоже досылаем сообщения");
   check(!said.length && !reacted.length, `спит — молчит: ${JSON.stringify(said)} / ${reacted}`);
 } catch (e) {
   bad++;

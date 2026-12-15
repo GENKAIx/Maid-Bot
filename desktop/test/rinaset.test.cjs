@@ -147,6 +147,20 @@ test("отбраковка фраз: неверные выпадают, пуст
   assert.deepEqual(merge([{ t: "Ой", m: "shy", x: 1 }]), [{ m: "shy", t: "Ой" }]);
 });
 
+test("дневная дремота: к старому набору добавляются шутки, а после правки берутся текст, эффект и поза из админки", () => {
+  const s = sandbox({ rnd: [0, 0, 0] });
+  s.run(read("wordfx.js"));
+  s.run(read("lines.js"));
+  s.run('rinaApply({ phrases: { back: [{ t: "С возвращением!" }] } }, "2:old")');
+  assert.deepEqual(clone(s.run("LINES.napJoke")), clone(D.phrases.napJoke));
+  assert.deepEqual(clone(s.run('lineItem("napJoke")')), { m: "shy", t: "Я просто прикрыла глаза на пару минут…" });
+  const next = s.run('lineItem("napJoke")');
+  assert.equal(next.m, "gasp");
+  assert.equal(next.t, s.run("WORDFX_OWN") + "[ой]Ой[/]! Я долго моргала?");
+  s.run('rinaApply({ phrases: { napJoke: [{ t: "[шёпот]Тсс[/]…", m: "shh" }] } }, "3:new")');
+  assert.deepEqual(clone(s.run('lineItem("napJoke")')), { m: "shh", t: s.run("WORDFX_OWN") + "[шёпот]Тсс[/]…" });
+});
+
 test("rinaApply: те же объекты (LINES живой), тег и память «maid.rina»; при запуске — из памяти", () => {
   const s = sandbox();
   s.run(read("lines.js").replace(/\n(const|let) /g, "\nvar ").replace(/^(const|let) /, "var ") + "\n;this.__L = LINES;");
@@ -279,7 +293,7 @@ function background(hour, rnd, { night = false, bubble = false, dayMood = "ok" }
   const s = sandbox({ rnd });
   s.ctx.Date.prototype.getHours = () => hour;
   Object.assign(s.ctx, {
-    online: true, dayMood, restState: () => "idle", youAskTick: () => false, afterBedtime: () => night,
+    online: true, dayMood, youAskTick: () => false, tryDayNap: () => false, afterBedtime: () => night,
     $: () => ({ classList: { contains: () => !bubble } }),
     setInterval: (f, ms) => { assert.equal(ms, 30_000); s.fire = f; },
   });
@@ -302,7 +316,7 @@ test("фон: сцена только вместо выпавшего до 11 ч
   assert.deepEqual(fire(11, [0, 0.1, 0]), [["tea", 6000, true]]);
   assert.deepEqual(fire(11, [0, 0.2, 0]), [["fan-1", 6000, true]]);
   assert.deepEqual(fire(11, [0.2, 0.1, 0.99], { dayMood: "good" }), [["flower-1", 5000, true]]);
-  assert.deepEqual(fire(10, [0, 0, 0], { night: true }), [["bedtime", 6000, true]]);
+  assert.deepEqual(fire(10, [0, 0, 0], { night: true }), [], "ночью нет фоновых занятий, даже если в наборе включено «Марш спать»");
   assert.deepEqual(fire(10, [0, 0, 0], { bubble: true }), []);
   const s = background(10, [0, 0, 0]);
   s.run("RINA.events.bg_polish.on = false");
@@ -340,7 +354,7 @@ test("ожидание стабильно до реакции, раздумий 
   let r = 0.8, bubble = false;
   s.ctx.Math.random = () => r;
   Object.assign(s.ctx, {
-    online: true, moodTimer: 0, moodOfBubble: false, thinkPick: "", napPick: "",
+    online: true, moodTimer: 0, moodOfBubble: false, thinkPick: "", napPick: "", wakeDayNap() {},
     $: () => ({ classList: { contains: () => !bubble } }),
     moodSound() {}, showMood: (pose) => { s.ctx.mood = pose; },
   });
