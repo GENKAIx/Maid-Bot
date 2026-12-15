@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { FOLD_CHEVRON } from "./parts";
 
 type Kind = "habits" | "tasks";
 type Count = { done: number; total: number };
@@ -45,7 +46,7 @@ export function WidgetSection({ kind, done, total, afterGroup = false, interacti
   }, [kind, done, total, full, afterGroup, fold, still]);
   useEffect(() => { if (panel.current) panel.current.inert = folded; }, [folded]);
   const title = <>
-    <svg className="wv-section-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></svg>
+    {FOLD_CHEVRON}
     {kind === "habits" ? "Привычки" : "Задачи"} · <span key={bump} className={bump ? "wd-bump" : undefined}>{done}/{total}</span>
   </>;
   return <>

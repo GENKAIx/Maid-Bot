@@ -168,7 +168,8 @@ const folded = (() => { try { return JSON.parse(localStorage.getItem("maid.folde
 // как у TaskBox на сайте; подсказка (title) — прежняя. Счётчик «2/5» у «Задач» — своя кнопка рядом, не внутри.
 const tickBtn = (cls, attrs, label, inner = "", tip = "") =>
   `<button type="button" class="${cls}" ${attrs} aria-label="${esc(label)}"${tip ? ` title="${esc(tip)}"` : ""}>${inner}</button>`;
-const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${!closed}" aria-controls="section-${key}"><svg class="fold-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg><span>${esc(text)}${count}</span></button>`;
+const FOLD_ICON = `<svg class="fold-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg>`;
+const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="button" class="fold-t" data-fold-btn="${key}" aria-expanded="${!closed}" aria-controls="section-${key}">${FOLD_ICON}<span>${esc(text)}${count}</span></button>`;
 // Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
 // в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
 // вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
@@ -595,13 +596,11 @@ function render() {
     return `<span class="t"><b>${esc(g.title)}</b>${fire}</span>`;
   };
   const groupToggle = (open) => ` role="button" tabindex="0" aria-expanded="${open}"`;
-  const groupChevron = `<svg class="chev" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>`;
   const groupItem = (g, open) => {
     const tip = `Сделано ${g.done} из ${g.total}${g.need_today < g.total ? `, достаточно ${g.need_today}` : ""}`;
     return `<li class="grow${g.over ? " over" : ""}${open ? " open" : ""}${hgColorClass(g)}" data-group="${g.id}"`
       + `${groupToggle(open)} aria-label="${esc(`Группа ${g.title}. ${tip}`)}">`
-      + `${groupName(g)}<span class="gmeta${g.closed ? " counted" : ""}" title="${esc(tip)}">${g.closed ? HABIT_TICK : ""}${g.done}/${g.total}</span>`
-      + `${groupChevron}</li>`;
+      + `${FOLD_ICON}${groupName(g)}<span class="gmeta${g.closed ? " counted" : ""}" title="${esc(tip)}">${g.closed ? HABIT_TICK : ""}${g.done}/${g.total}</span></li>`;
   };
   const memItem = (h, g, nextUp) => dayItem(h).replace(/^<li class="/, `<li class="mem${hgColorClass(g)}${nextUp ? " next-up" : ""} `);
   const otherDaysItem = (g, count, open) => {
@@ -614,7 +613,7 @@ function render() {
   const groupLaterItem = (g, open, toggle) => {
     const when = hgLaterWhen(g, data.day, WD_SHORT, LP_MON_SHORT);
     return `<li class="glater${open ? " open" : ""}${hgColorClass(g)}" data-glater="${g.id}"${toggle ? groupToggle(open) : ""}>`
-      + `${groupName(g)}${when ? `<span class="g-when">${esc(when)}</span>` : ""}${toggle ? groupChevron : ""}</li>`;
+      + `${toggle ? FOLD_ICON : ""}${groupName(g)}${when ? `<span class="g-when">${esc(when)}</span>` : ""}</li>`;
   };
   const allTasks = taskRows();
   const later = allTasks.filter(asleep).sort((a, b) => a.due_date.localeCompare(b.due_date));

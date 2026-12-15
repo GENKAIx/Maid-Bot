@@ -106,6 +106,24 @@ test("«Слева» и «Плавно»: шеврон перед названи
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.wv-section-body, \.wv-section-chevron \{ transition: none;/);
 });
 
+test("группа «На одной оси»: цветной шеврон раздела перед названием, счётчик у правого края", () => {
+  const demo = html(script("habits7").start);
+  const example = renderToStaticMarkup(createElement(GroupRow, {
+    g: { ...exampleGroup(), open: true, done: 1, total: 3 }, onAction: () => {},
+  }));
+  const chevron = demo.match(/<h4 [^>]*>(<svg class="wv-section-chevron".*?<\/svg>)Привычки/)?.[1];
+  assert.ok(chevron);
+  for (const view of [demo, example]) {
+    const header = view.match(/<li class="wv-grow[^"]*"[^>]*>(.*?)<\/li>/)?.[1] ?? "";
+    assert.ok(header.startsWith(chevron + '<span class="t"><b>Вечер</b>'));
+    assert.match(header, /<span class="wv-gmeta">1\/3<\/span>(?:<button .*?<\/button>)?$/);
+  }
+  const css = read("../styles.css");
+  assert.doesNotMatch(css, /\.wv-grow::before|\.wv-grow \.t[^{]*\{[^}]*(?:nowrap|ellipsis)/);
+  assert.match(css, /\.wv-list li\.wv-grow \{[^}]*padding: 5px 0;/);
+  assert.match(css, /\.wv-grow \.wv-section-chevron \{[^}]*margin-right: 0; color: var\(--group-color\)/);
+});
+
 test("раздел сворачивается по последней отметке с учётом анимации группы, а не при опросе, удалении или отмене", () => {
   const before = { done: 2, total: 3 }, full = { done: 3, total: 3 };
   assert.equal(collapseDelay("habits", before, full, false), 880);

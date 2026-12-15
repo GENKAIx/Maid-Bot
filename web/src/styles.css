@@ -2108,23 +2108,21 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 /* Группа отделена линией от соседнего блока. Часов в её заголовке нет. */
 .wv-list li:is(.wv-grow, .wv-mem) { --group-color: var(--gc, var(--muted)); align-items: center; }
 .wv-list li.wv-grow { --group-ink: color-mix(in srgb, var(--group-color) 66%, currentColor);
-  min-height: 30px; padding: 6px 5px 6px 0; border-radius: 7px; cursor: default;
+  min-height: 30px; padding: 5px 0; border-radius: 7px; cursor: default;
   background: linear-gradient(90deg, color-mix(in srgb, var(--group-color) 13%, transparent), transparent); }
-.wv-list li.wv-grow::before { content: ""; flex: none; width: 3px; height: 15px; margin-inline: 6.5px; border-radius: 4px; background: var(--group-color); }
 .wv-list li + li.wv-grow { margin-top: 11px; }
 .wv-list li + li.wv-grow::after { content: ""; position: absolute; inset: -9px 0 auto; border-top: 1px solid color-mix(in srgb, var(--muted) 24%, transparent); }
-.wv-grow .t { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.wv-grow .t b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.wv-grow .wv-section-chevron { --section-fold: .15s; margin-right: 0; color: var(--group-color); }
+.wv-grow:not(.open) .wv-section-chevron { transform: rotate(-90deg); }
+.wv-grow .t b { font-weight: 700; }
 .wv-flame { display: inline-flex; flex: none; font-size: .9em; color: var(--muted); }
 .wv-flame i { font-style: normal; transform-origin: 50% 80%; }
-.wv-list li:not(.wv-grow) > .t > .wv-flame { margin-left: 4px; }
+.wv-list li > .t > .wv-flame { margin-left: 4px; }
 .wv-gmeta { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .92em; font-weight: 700; color: var(--group-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wv-gmeta.done { color: var(--accent-2); }
 .wv-gmeta svg { width: 16px; height: 16px; }
 .wv-gmeta .bg { fill: currentColor; opacity: .14; }
 .wv-gmeta .fg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.wv-chev { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); transition: transform .15s; }
-.wv-grow:not(.open) .wv-chev { transform: rotate(-90deg); }
 .wv-list .wv-group-action { position: absolute; inset: 0; z-index: 1; cursor: pointer; background: transparent; padding: 0; border: 0; border-radius: 6px; }
 .wv-list .wv-group-action:hover { background: color-mix(in srgb, var(--muted) 10%, transparent); }
 .wv-list .wv-group-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -2143,7 +2141,7 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 @keyframes wvGroupDraw { from { stroke-dashoffset: 12; } }
 @keyframes wvGroupSparks { from { transform: scale(.5); opacity: 0; } 30% { opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .wv-list li.wv-group-body, .wv-grow .wv-chev { transition: none; }
+  .wv-list li.wv-group-body { transition: none; }
   .wv-grow.celebrate, .wv-grow.celebrate .wv-gmeta :is(svg, .fg) { animation: none; }
   .wv-grow.celebrate .wv-gmeta::before { content: none; }
 }
@@ -2171,7 +2169,6 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-list li.wv-later { --node: 2.5px; color: var(--muted); }
 .wv-later .wv-dot { flex: none; width: 5px; height: 5px; margin-inline: 5.5px; background: currentColor; border-radius: 50%; }
 .wv-later .wv-when { flex: none; font-size: .85em; line-height: 16px; padding: 1px 7px; border-radius: 8px; background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .wv-chev { transition: none; } }
 .wv-due { margin-left: auto; font-size: 11px; color: var(--muted); background: rgba(255, 255, 255, .06); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
 .wv-due.near { color: #ffd76a; }
 .wv-list li.arrive, .wv-pin.arrive, .wv-hol.arrive { animation: wvArrive .7s cubic-bezier(.2, .9, .3, 1.25) both; }

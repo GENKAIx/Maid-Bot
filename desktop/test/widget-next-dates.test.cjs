@@ -71,7 +71,7 @@ check(/\.w \.head \.hol-pop \{[^}]*left: 8px; right: 8px;/.test(css), "спис�
 // Сворачивание «Привычки» и «Задачи» щелчком по заголовку.
 check(/data-fold="habits"/.test(render) && /data-fold="tasks"/.test(render) && /closest\("h4\[data-fold\]"\)[^]*?toggleFold\(/.test(widget), "заголовки не сворачивают списки");
 check(/localStorage\.setItem\("maid\.folded"/.test(widget) && /\.w h4\.folded \+ \.fold-body:not\(\.moving\) \{ display: none;/.test(css), "свёрнутое не запоминается или список не прячется");
-check(/\.w h4 \.fold-icon \{ width: 16px; height: 16px;/.test(css) && /\.w h4 \.fold-t \{[^}]*gap: 10px/.test(css) && !/\.w h4\.fold-h::after/.test(css), "шеврон должен стоять слева на оси отметок, без прежней стрелки справа");
+check(/\.w \.fold-icon \{ width: 16px; height: 16px;/.test(css) && /\.w h4 \.fold-t \{[^}]*gap: 10px/.test(css) && !/\.w h4\.fold-h::after/.test(css), "шеврон должен стоять слева на оси отметок, без прежней стрелки справа");
 check(!/\.w \.next \.nx-hero \{[^}]*background:/.test(css), "у ближайшего плана снова подложка");
 // Решение 55: «горения» у строки нет — ни искр, ни колец, ни цвета углей; начался без ответа — как идущий.
 check(!/heatSparks|emberRing|emberDot|nx-hero\.heat|nx-hero\.burn/.test(css) && !/heat \$\{heat\.level\}/.test(render), "у ближайшего снова «горение»");

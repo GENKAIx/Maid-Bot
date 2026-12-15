@@ -913,8 +913,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Решение 110. Шеврон стоит на оси отметок, подпись — на оси названий. */
 .w h4.fold-h { display: flex; align-items: center; cursor: pointer; user-select: none; min-height: 26px; margin: 0; border-radius: 5px; }
 .w .fold-block { margin-top: 3px; }
-.w h4 .fold-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1;
-  stroke-linecap: round; stroke-linejoin: round; color: color-mix(in srgb, var(--text) 40%, var(--muted)); }
+.w .fold-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1;
+  stroke-linecap: round; stroke-linejoin: round; }
+.w h4 .fold-icon { color: color-mix(in srgb, var(--text) 40%, var(--muted)); }
 .w h4.folded .fold-icon { transform: rotate(-90deg); }
 .w .fold-body { display: flow-root; }
 .w h4.folded + .fold-body:not(.moving) { display: none; }
@@ -1128,15 +1129,16 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
   --group-color: var(--gc, var(--muted));
   --group-ink: color-mix(in srgb, var(--group-color) 66%, var(--text));
 }
-.w .list li:is(.grow, .glater) { min-height: 30px; padding: 5px 5px 5px 0; border-radius: 7px; user-select: none; }
-.w .list li:is(.grow, .glater)::after {
-  content: ""; order: -1; flex: none; margin-inline: 6.5px; width: 3px; height: 15px; border-radius: 4px; background: var(--group-color);
+.w .list li:is(.grow, .glater) { min-height: 30px; padding: 5px 0; border-radius: 7px; user-select: none; }
+/* Полоска заменяет шеврон только у строк, которые нельзя раскрыть. */
+.w .list li.glater:not([aria-expanded])::after {
+  content: ""; order: -1; flex: none; margin-inline: 6.5px; width: 3px; height: 15px; border-radius: 4px; background: var(--group-color); opacity: .68;
 }
 .w .list li:is(.grow, .glater)[aria-expanded] { cursor: pointer; }
 .w .list li:is(.grow, .glater, .habit.later):focus-visible, .w .list .g-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .w .list li.grow { background: linear-gradient(90deg, color-mix(in srgb, var(--group-color) 13%, transparent), transparent); }
 .w .list li.glater { color: var(--muted); background: rgba(255, 255, 255, .025); }
-.w .list li.glater::after { opacity: .68; }
+.w .list li.glater .fold-icon { opacity: .83; }
 .w .list .g-when { flex: none; font-size: .86em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .w .list li:is(.grow, .glater)[aria-expanded]:hover { color: var(--text); background: rgba(255, 255, 255, .055); }
 .w .list li:is(.grow, .glater) .t > b { font-weight: 700; }
@@ -1146,14 +1148,12 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list .gmeta .mk { width: 16px; height: 16px; }
 .w .list .gmeta .mk-bg { fill: currentColor; opacity: .14; }
 .w .list .gmeta .mk-fg { stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.w .list .chev { flex: none; width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
-.w .list li:is(.grow, .glater) .chev { color: var(--muted); transition: transform .15s; }
-.w .list li:is(.grow, .glater):not(.open) .chev { transform: rotate(-90deg); }
-.w .list li:is(.grow, .glater):hover .chev { color: var(--text); }
-@media (prefers-reduced-motion: reduce) { .w .list li:is(.grow, .glater) .chev { transition: none; } }
+.w .list .fold-icon { color: var(--group-color); }
+.w .list [aria-expanded="false"] > .fold-icon { transform: rotate(-90deg); }
 
 /* «Галочка». Свет и искры только у счётчика. Отрицательная задержка продолжает эффект после опроса. */
 @media (prefers-reduced-motion: no-preference) {
+  .w .list .fold-icon { transition: transform .15s; }
   .w .list .grow.hg-finish { animation: hgGlow .8s ease-out var(--hg-delay); }
   .w .list .hg-finish .gmeta { position: relative; }
   .w .list .hg-finish .mk { animation: hgPop .48s ease-out var(--hg-delay); }
@@ -1167,7 +1167,7 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
       radial-gradient(circle at 25% 85%, currentColor 1.3px, transparent 1.8px);
     opacity: 0; animation: hgSparks .62s ease-out var(--hg-delay);
   }
-  .w .list .hg-finish .chev { animation: hgTurn .3s ease-out calc(var(--hg-delay) + .8s) forwards; }
+  .w .list .hg-finish .fold-icon { animation: hgTurn .3s ease-out calc(var(--hg-delay) + .8s) forwards; }
   .w .habit-list li.mem.hg-fold { animation: hgFold var(--hg-fold-time) cubic-bezier(.25,.7,.25,1) var(--hg-fold-delay) forwards; }
 }
 @keyframes hgGlow { 25% { box-shadow: inset 0 0 0 20px color-mix(in srgb, var(--accent-2) 12%, transparent); } }

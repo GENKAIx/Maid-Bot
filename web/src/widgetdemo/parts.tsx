@@ -136,6 +136,8 @@ export function MiniWidget({ plans, clock, day, habitDone, habitTotal }: MiniWid
 /** Залитая отметка привычки — как HABIT_TICK в desktop/renderer/habitmark.js. */
 export const HABIT_TICK = <svg viewBox="0 0 18 18" aria-hidden="true"><circle className="bg" cx="9" cy="9" r="8" /><path className="fg" d="M5.5 9.2l2.3 2.3 4.6-4.8" /></svg>;
 
+export const FOLD_CHEVRON = <svg className="wv-section-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></svg>;
+
 /** Привычка «несколько раз в день»: кольцо из need долей, отмеченные — зелёные (как HABIT_RING в widget.js). */
 export function HabitRing({ n, need }: { n: number; need: number }) {
   const r = 8, c = 2 * Math.PI * r, seg = c / need;
@@ -173,11 +175,11 @@ export function GroupRow({ g, k, cls = "", pressed, sparks, onAction, toggleRef 
   return (<>
     <li className={`wv-grow${g.open ? " open" : ""}${g.celebrating ? " celebrate" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)}
       title={`${g.t}: сделано ${g.done} из ${g.total}${need < g.total ? `, достаточно ${need}` : ""}`}>
+      {FOLD_CHEVRON}
       <span className="t"><b>{g.t}</b><WidgetFlame streak={g.streak} /></span>
       <span className={closed ? "wv-gmeta done" : "wv-gmeta"}>
         {closed && HABIT_TICK}{g.done}/{g.total}
       </span>
-      <svg className="wv-chev" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg>
       {onAction && <button type="button" className="wv-group-action" ref={toggleRef} aria-expanded={g.open}
         aria-label={`${g.t}, сделано ${g.done} из ${g.total}`} onClick={() => onAction("fold")} />}
     </li>

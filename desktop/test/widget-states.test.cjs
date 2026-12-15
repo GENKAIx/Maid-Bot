@@ -111,7 +111,7 @@ vm.runInContext(`${line("const RELOGIN_DEV")}\n${bind}\nthis.bind = bindRelogin;
   const tctx = {};
   vm.createContext(tctx);
   const tickSrc = widget.match(/\nconst tickBtn = [^]*?<\/button>`;\n/)?.[0] ?? "";
-  vm.runInContext(`${esc}\nconst folded = { tasks: true };\n${tickSrc}\n${widget.match(/\n(const foldBtn = [^\n]*)/)?.[1] ?? ""}\nthis.tickBtn = tickBtn; this.foldBtn = foldBtn;`, tctx);
+  vm.runInContext(`${esc}\nconst folded = { tasks: true };\n${tickSrc}\n${line("const FOLD_ICON =")}\n${line("const foldBtn =")}\nthis.tickBtn = tickBtn; this.foldBtn = foldBtn;`, tctx);
   const b = tctx.tickBtn("check", 'data-done="5"', "Сделано: Купить <хлеб>");
   check(b === '<button type="button" class="check" data-done="5" aria-label="Сделано: Купить &lt;хлеб&gt;"></button>', `квадратик задачи: ${b}`);
   check(/title="Состоялось"/.test(tctx.tickBtn("check", 'data-plan="1"', "Состоялось: X", "", "Состоялось")), "подсказка кнопки потерялась");
