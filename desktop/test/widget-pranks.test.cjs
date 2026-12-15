@@ -53,11 +53,11 @@ function fixture(roll = 0, storage = new Map()) {
 
 test("ровно пять сценок, один бросок на ступень, аквариум только с 10 до 20", () => {
   for (const [step, roll, hour, want] of [
-    [4, 0, 12, ""], [5, 0, 12, "claw"], [5, .07999, 12, "claw"], [5, .08, 12, "receipt"],
-    [5, .17999, 12, "receipt"], [5, .18, 12, ""], [6, 0, 12, ""],
-    [7, 0, 9, ""], [7, 0, 10, "fish"], [7, .04999, 19, "fish"], [7, 0, 20, ""],
-    [7, .05, 20, "cat"], [7, .11999, 9, "cat"], [7, .12, 12, ""],
-    [9, 0, 12, ""], [10, .05999, 12, "basket"], [10, .06, 12, ""], [11, 0, 12, ""],
+    [4, 0, 12, ""], [5, 0, 12, "claw"], [5, .09999, 12, "claw"], [5, .10, 12, "receipt"],
+    [5, .19999, 12, "receipt"], [5, .20, 12, ""], [6, 0, 12, ""],
+    [7, 0, 9, ""], [7, 0, 10, "fish"], [7, .09999, 19, "fish"], [7, 0, 20, ""],
+    [7, .10, 20, "cat"], [7, .19999, 9, "cat"], [7, .20, 12, ""],
+    [9, 0, 12, ""], [10, .09999, 12, "basket"], [10, .10, 12, ""], [11, 0, 12, ""],
   ]) {
     const { api, bubble } = fixture(roll);
     assert.equal(api.start(step, at(hour)), !!want);
@@ -154,7 +154,7 @@ test("корзина сохраняет дела при отмене, истеч
 
 test("один чек на серию, три поглаживания оплачивают, без внимания долг прощается", () => {
   for (const payNow of [true, false]) {
-    const { ctx, api, pay, stamp } = fixture(.09);
+    const { ctx, api, pay, stamp } = fixture(.15);
     assert.equal(api.start(5, at()), true);
     assert.equal(api.touch(), true);
     assert.match(pay.textContent, /0\/3/);

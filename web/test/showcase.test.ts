@@ -226,7 +226,7 @@ test("Витрина: пять проделок запускаются в нас
     assert.equal(cropOf(c.group), "panel");
     assert.equal(c.demo, undefined);
     assert.deepEqual(c.play(), { kind: "prank", id: c.id });
-    assert.match(c.sub, /тычок.*%/);
+    assert.match(c.sub, /тычок.*· 10 %$/);
   }
 });
 

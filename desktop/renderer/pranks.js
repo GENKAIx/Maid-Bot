@@ -2,6 +2,7 @@
 // Для каждой ступени один бросок. Если сцена недоступна, её доля остаётся обычному тычку.
 (() => {
   const GAP = 20 * 60_000;
+  const CHANCE = .10; // доля каждой сценки на её тычке
   const KEY = "maid.prankAt";
   const scenes = { basket: prankBasket, fish: prankFish, claw: prankClaw, receipt: prankReceipt, cat: prankCat };
   let active = null;
@@ -9,9 +10,9 @@
   try { previous = Number(localStorage.getItem(KEY)) || 0; } catch {}
 
   function pickPrank(count, hour, roll) {
-    if (count === 5) return roll < .08 ? "claw" : roll < .18 ? "receipt" : "";
-    if (count === 7) return roll < .05 ? (hour >= 10 && hour < 20 ? "fish" : "") : roll < .12 ? "cat" : "";
-    return count === 10 && roll < .06 ? "basket" : "";
+    if (count === 5) return roll < CHANCE ? "claw" : roll < 2 * CHANCE ? "receipt" : "";
+    if (count === 7) return roll < CHANCE ? (hour >= 10 && hour < 20 ? "fish" : "") : roll < 2 * CHANCE ? "cat" : "";
+    return count === 10 && roll < CHANCE ? "basket" : "";
   }
 
   // Учитываем и открытые задачи, переехавшие на сегодня в ленту планов. Строки, которые
@@ -245,13 +246,13 @@
     }
     show();
     pay.disabled = true;
-    const maid = $("#maid");
-    ctx.cleanup = () => maid.querySelectorAll(".prank-heart").forEach(el => el.remove());
+    const figure = $("#maid");
+    ctx.cleanup = () => figure.querySelectorAll(".prank-heart").forEach(el => el.remove());
     pay.onclick = ctx.tap = () => {
       if (pay.disabled || ctx.elapsed >= 8900) return;
       paid++;
       boop("boop");
-      ctx.hearts(maid, paid === 2);
+      ctx.hearts(figure, paid === 2);
       if (paid === 3) return settleBill();
       show();
       ctx.sound("pop");
