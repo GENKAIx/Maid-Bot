@@ -21,7 +21,7 @@
     row.setProperty("--peek", "calc(var(--maid-w) * .13)");
     document.getElementById("bubble").style.marginBottom = "calc(var(--maid-w) * .46)";
   }
-  const PREVIEW_KINDS = ["anim", "say", "weather", "holiday"];
+  const PREVIEW_KINDS = ["anim", "say", "weather", "holiday", "prank"];
   const post = (msg) => parent.postMessage({ maidPreview: 1, ...msg }, location.origin);
   let timers = [];
   const later = (ms, f) => timers.push(setTimeout(f, ms)); // setTimeout из stub.js — уже с замедлением
@@ -33,6 +33,7 @@
     run++;
     for (const t of timers) clearTimeout(t);
     timers = [];
+    try { widgetPranks.stop(); } catch {}
     try { bubblefxStop(); } catch {}
     try { stopType(); } catch {}
     try { hideBubble(); } catch {}
@@ -51,6 +52,8 @@
   const play = {
     // Анимация горничной: та же react(), что у событий виджета; ms — сколько держать (у forget — свой один показ).
     anim: (x) => { react(x.id, x.ms || 6000); },
+    // Показ в iframe на тестовых данных. Без серии тычков, случайного выбора и ожидания.
+    prank: (x) => { widgetPranks.preview(x.id); },
     // Реплика в облачке: own — своя реплика с пометками [эффект]слово[/] (как из lines.js), mark — значок облачка поверх.
     say: (x) => {
       try { bubblefxSince = 99; } catch {}

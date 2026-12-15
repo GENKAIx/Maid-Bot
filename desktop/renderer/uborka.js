@@ -664,7 +664,7 @@ function ubTick() {
 
 // --- предложение Рины ---
 function ubOfferTick(now = new Date()) {
-  if (!data) return false;
+  if (!data || widgetPranks.active) return false;
   const busy = !online || napping || touring || collapsed || Boolean(lp) || Boolean(ub) || ubOpening || rinaHush
     || !$("#bubble").classList.contains("hidden") || groupItems("alarm").length > 0;
   let modeDay = null;

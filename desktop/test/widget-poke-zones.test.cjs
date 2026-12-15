@@ -21,6 +21,7 @@ const said = [];
 const timers = [];
 let rnd = 0;
 const ctx = {
+  widgetPranks: { start: () => false, touch: () => false },
   $: () => ({ classList: { contains: () => true, remove() {}, add() {} }, dataset: {}, offsetWidth: 0, getBoundingClientRect: () => ({ left: 100, top: 50, width: 200, height: 213.5 }) }),
   say: () => {}, react: () => {}, play: () => {}, popTone: () => {},
   line: (k) => k, lineItem: (k) => ({ t: k, m: "neutral" }),

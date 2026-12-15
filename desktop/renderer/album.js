@@ -35,6 +35,7 @@ let pettedAt = 0; // щелчок сразу после — не тычок (wid
 function pet() {
   pettedAt = Date.now();
   pokes = 0;
+  if (widgetPranks.touch()) return;
   boop("boop");
   popTone(5, { vol: 0.18, soft: true });
   if (Date.now() < sulkUntil) {

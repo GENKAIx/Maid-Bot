@@ -293,6 +293,7 @@ function background(hour, rnd, { night = false, bubble = false, dayMood = "ok" }
   const s = sandbox({ rnd });
   s.ctx.Date.prototype.getHours = () => hour;
   Object.assign(s.ctx, {
+    widgetPranks: { active: false },
     online: true, dayMood, youAskTick: () => false, tryDayNap: () => false, afterBedtime: () => night,
     $: () => ({ classList: { contains: () => !bubble } }),
     setInterval: (f, ms) => { assert.equal(ms, 30_000); s.fire = f; },

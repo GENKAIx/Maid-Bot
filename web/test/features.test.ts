@@ -22,7 +22,7 @@ test("список: девять разделов по порядку, в каж
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= 10, `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 79);
+  assert.equal(FEATURE_ROWS.length, 80);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -36,9 +36,9 @@ test("список: девять разделов по порядку, в каж
   }
 });
 
-test("раздел «Режимы» (решение 88): что такое режим, «Уборка списка» со всеми входами, предложение Рины и команды через «/»", () => {
+test("раздел «Режимы» (решения 88 и 116): уборка списка, команды и проделки Рины", () => {
   const modes = SECTIONS.find((s) => s.id === "modes")!;
-  assert.deepEqual(modes.rows.map((r) => r.id), ["widget-modes", "uborka", "uborka-offer", "commands"]);
+  assert.deepEqual(modes.rows.map((r) => r.id), ["widget-modes", "uborka", "uborka-offer", "commands", "rina-pranks"]);
   for (const r of modes.rows) assert.ok(r.on.includes("widget") && r.pc, `${r.id}: режимы — в программе на компьютере`);
   const ub = modes.rows.find((r) => r.id === "uborka")!;
   assert.match(ub.where!, /«Разобрать»/);
@@ -48,6 +48,10 @@ test("раздел «Режимы» (решение 88): что такое ре�
   for (const s of SECTIONS) if (s.id !== "modes") assert.ok(!s.rows.some((r) => ["uborka", "widget-modes", "commands"].includes(r.id)), s.id);
   assert.deepEqual(shownSections(ALL, "/уборка").map((s) => s.id), ["modes"], "поиск по команде находит раздел");
   assert.equal(featureSection("modes"), "modes");
+  const pranks = modes.rows.find((r) => r.id === "rina-pranks")!;
+  assert.deepEqual(pranks.on, ["widget"]);
+  assert.match(pranks.where!, /развёрнутом виджете.*подряд/);
+  for (const q of ["Кот на смене", "Домашний аквариум", "Чек за тычки", "Хватайка", "Все в корзину"]) assert.ok(matchRow(pranks, q), q);
 });
 
 test("«С чего начать»: семь строк с номерами 1..7 по порядку", () => {

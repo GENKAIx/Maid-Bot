@@ -86,6 +86,7 @@ function sulkFor(now) {
 }
 function poke(zone = "") {
   globalThis.maid?.track?.("widget.poke"); // счётчик фич (main.js, usage.js)
+  if (widgetPranks.touch()) return;
   const now = Date.now();
   if (now < sulkUntil) {
     sulkFor(now);
@@ -95,6 +96,11 @@ function poke(zone = "") {
   }
   pokes = now - lastPoke < 4000 ? pokes + 1 : 1;
   lastPoke = now;
+  // Если ничего не выпало, включая десятый тычок, остаётся обычная реакция.
+  if (widgetPranks.start(pokes, now)) {
+    pokes = 0;
+    return;
+  }
   if (pokes >= 10) {
     globalThis.maid?.track?.("maid.sulk"); // обиделась — в счётчик «Рины» (usage.js)
     pokes = 0;
@@ -210,7 +216,7 @@ function dayEvent(now = new Date()) {
   return null;
 }
 function tickDayEvents() {
-  if (!data || !online || napping || rinaHush || Date.now() < sulkUntil || !$("#bubble").classList.contains("hidden")) return;
+  if (!data || !online || napping || rinaHush || widgetPranks.active || Date.now() < sulkUntil || !$("#bubble").classList.contains("hidden")) return;
   const ev = dayEvent();
   if (ev) sayOnce(data.day, ...ev);
 }

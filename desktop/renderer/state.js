@@ -7,6 +7,14 @@ let grabbed = false;
 let collapsed = false;
 /** Открыта панель дел ⏰ (alarmside.js, решение 80): Рина молчит — ни реплик дня (fun.js tickDayEvents), ни реакций списка. */
 let rinaHush = false;
+// Проделки подключаются после списков, облачка и реакций.
+const widgetPranks = {
+  active: false,
+  start: (_count, _now) => false,
+  touch: () => false,
+  stop: () => {},
+  preview: (_id) => false,
+};
 // Уборка списка (uborka.js, решение 87): крючки — значения ставит uborka.js (грузится позже), ранние файлы зовут через них.
 /** Идёт уборка (колода или её итог). */
 let ubOn = () => false;

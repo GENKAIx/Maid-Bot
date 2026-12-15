@@ -1,0 +1,47 @@
+/* Крупность и привязка к краю совпадают с фигуркой. Вся область нажатия остаётся внутри #maid. */
+.maid .catGuest {
+  position: absolute;
+  inset: 0 0 var(--peek, 26px);
+  width: 100%;
+  height: calc(100% - var(--peek, 26px));
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: 35%;
+  outline-offset: -14px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.maid .catGuest[hidden] { display: none; }
+.maid .catGuest:focus-visible { outline: 2px solid var(--accent); }
+.maid .catGuest:active { cursor: grabbing; }
+.maid .catGuest > svg {
+  display: block;
+  position: absolute;
+  width: 100%;
+  left: -3%;
+  top: 100%;
+  transform: translateY(-81%);
+  overflow: visible;
+}
+.catGuest * { pointer-events: none; }
+.prank-cat .catPawPrint {
+  position: absolute;
+  width: 28px;
+  height: 27px;
+  color: color-mix(in srgb, var(--bad) 60%, white);
+  filter: drop-shadow(0 1px 5px color-mix(in srgb, var(--bad) 42%, transparent));
+  pointer-events: none;
+}
+.catGuest .catSleep {
+  position: absolute;
+  top: 24%;
+  left: 16%;
+  font-size: 17px;
+  font-weight: 800;
+  color: color-mix(in srgb, var(--warn) 40%, white);
+  text-shadow: 0 2px 6px var(--ink);
+  opacity: 0;
+}
+.catGuest .catSleep + .catSleep { top: 11%; left: 7%; font-size: 24px; }

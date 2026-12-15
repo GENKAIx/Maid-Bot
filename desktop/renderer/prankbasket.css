@@ -1,0 +1,52 @@
+/* Уведомления и облачко остаются вне слоя. Сворачивание и прокрутку списков не меняем. */
+#w:has(> .prank-basket) > :is(#next, #body, #pins) { transition: opacity .65s ease; }
+#w:has(> .prank-basket.tin-gathered) > :is(#next, #body, #pins) { opacity: 0; }
+
+.prank-basket .tin {
+  position: absolute; width: 160px; height: 178px; left: -80px; top: -53px; transform-origin: 80px 53px;
+  filter: drop-shadow(0 10px 13px #130a2a52); pointer-events: none; z-index: 3;
+}
+.tin svg { width: 100%; height: 100%; overflow: visible; }
+.tinLid { transform-origin: 142px 56px; }
+.tinEyes { transform-origin: 80px 118px; }
+.tinNote {
+  width: 256px; height: 34px; position: absolute; left: -128px; top: -17px; z-index: 4; pointer-events: none;
+  background: linear-gradient(170deg, #fffcff, #eadfff); color: #32234e; padding: 0 11px;
+  font-size: 13px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; white-space: nowrap;
+  box-shadow: 0 3px 8px #170e4066; border-radius: 7px; border: 1px solid #fff;
+}
+.tinNote:not([hidden]) { display: flex; align-items: center; gap: 7px; }
+.tinNote span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tinNote b { margin-left: auto; font-size: 11px; color: #655282; }
+.tinNote i { width: 15px; height: 15px; flex: none; border: 1.6px solid #78629d; border-radius: 4px; display: grid; place-items: center; }
+.tinNote.planPaper { background: linear-gradient(165deg, #fff, #b8dbff); color: #264c75; }
+.tinNote.habitPaper { background: linear-gradient(165deg, #fff, #aff0d3); color: #174a47; }
+.tinNote.habitPaper i { border-radius: 50%; border-color: #388a70; }
+.tinNote.crossed i { background: #38a476; color: #fff; border: 0; }
+.tinNote.crossed span { text-decoration: line-through; }
+.tinNote.planPaper i { border-radius: 50%; border: 2px solid #579be6; width: 10px; height: 10px; }
+.tinNote svg, .tinText svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tinNote i svg { width: 12px; height: 12px; stroke-width: 3; }
+.tinText {
+  position: absolute; inset: 0 0 auto; z-index: 5; visibility: hidden; display: flex; flex-direction: column;
+  align-items: center; text-align: center; gap: 7px; pointer-events: none;
+}
+.tinText strong {
+  display: flex; align-items: center; gap: 7px; font-size: 17px; letter-spacing: -.03em; color: var(--warn);
+}
+.tinText.urgent strong { color: var(--bad); }
+.tinText svg { width: 18px; height: 18px; }
+.tinText strong svg { width: 20px; height: 20px; }
+.tinText em { font-size: 24px; font-variant-numeric: tabular-nums; font-style: normal; font-weight: 780; letter-spacing: -.035em; margin-left: 4px; }
+.tinTime { height: 4px; width: 222px; border-radius: 4px; overflow: hidden; background: #ffffff1a; }
+.tinTime i { display: block; width: 100%; height: 100%; transform-origin: 0 50%; background: var(--warn); border-radius: inherit; }
+.urgent .tinTime i { background: var(--bad); }
+.tinText small { font-size: 13px; color: #c9c1db; letter-spacing: -.02em; }
+.tinText button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #665589; background: #3e325c;
+  color: #f6eeff; padding: 0 16px; height: 40px; border-radius: 11px; margin-top: 5px;
+  font-size: 13px; font-weight: 680; pointer-events: auto;
+}
+.tinText button:hover { background: #563d89; }
+.tinText button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.tinText button:disabled { opacity: 1; pointer-events: none; }

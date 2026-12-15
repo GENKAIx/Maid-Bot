@@ -26,6 +26,7 @@ const ctx = {
   clearTimeout: () => {},
   Date: { now: () => 10_000 },
   pettedAt: 0,
+  collapsed: false,
   clickTimer: 0,
 };
 vm.createContext(ctx);
@@ -37,6 +38,11 @@ try {
   calls.length = 0;
   ctx.click();
   check(calls.join() === "poke", `облачка нет — щелчок должен тыкать: ${calls}`);
+  check(ctx.clickTimer === 0, "на открытой панели тычок сразу, без ожидания второго щелчка");
+  ctx.collapsed = true;
+  ctx.click();
+  check(ctx.clickTimer === 1, "на свёрнутой панели осталось ожидание двойного щелчка");
+  ctx.collapsed = false;
   calls.length = 0;
   bubble.hidden = false;
   ctx.click();

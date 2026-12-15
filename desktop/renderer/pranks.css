@@ -1,0 +1,67 @@
+/* Один временный слой поверх панели. Скролл и строки под ним остаются на месте. */
+.prank-layer { position: absolute; inset: 0; z-index: 12; overflow: hidden; }
+.prank-fish, .prank-cat { pointer-events: none; }
+.w.bare:has(> .prank-receipt, > .prank-fish) { flex-basis: 380px; }
+.w.bare:has(> .prank-fish) .scroll { flex: 1 1 0; }
+.w:has(> .prank-layer) #gear { visibility: hidden; }
+.prank-close {
+  position: absolute; z-index: 40; right: 10px; top: 11px; width: 28px; height: 28px;
+  padding: 0; display: grid; place-items: center; border-radius: 50%; pointer-events: auto;
+  background: #302943; color: #e4ddf8; border: 1px solid #ffffff27;
+}
+.prank-close:hover { background: #493e62; color: #fff; }
+.prank-heart { position: absolute; width: 13px; top: 45%; color: var(--bad); pointer-events: none; }
+.prank-heart:nth-of-type(even) { color: color-mix(in srgb, var(--bad), white); }
+
+/* Термопринтер */
+.prank-receipt {
+  display: grid; place-items: center; container: till / size;
+  background: radial-gradient(ellipse at 50% 40%, #493452 0%, #21192f 80%);
+}
+.prank-till { position: relative; width: 270px; text-align: center; padding-top: 12px; }
+.prank-slot {
+  position: absolute; inset: 0 0 auto; height: 24px; border-radius: 12px; background: #21192e;
+  border: 3px solid #695581; box-shadow: inset 0 5px 12px #0e0a1a;
+}
+.prank-roll { margin: auto; width: 246px; overflow: hidden; filter: drop-shadow(0 8px 8px #11092369); }
+.prank-slip {
+  position: relative; color: #39233e; padding: 21px 17px 26px; line-height: 1.3; font-size: 15px;
+  background: linear-gradient(#cebeba, #fff7df 4%, #fff9e7 84%, #f8eaca);
+  clip-path: polygon(0 0,100% 0,100% 100%,95% 98%,90% 100%,85% 98%,80% 100%,75% 98%,70% 100%,65% 98%,60% 100%,55% 98%,50% 100%,45% 98%,40% 100%,35% 98%,30% 100%,25% 98%,20% 100%,15% 98%,10% 100%,5% 98%,0 100%);
+  animation: prank-print .95s steps(30) both;
+}
+.prank-slip svg { color: #cb526e; }
+.prank-slip strong { display: block; font-size: 20px; letter-spacing: -.04em; font-weight: 790; }
+.prank-slip small { font-size: 11px; color: #755c55; }
+.prank-items { border-block: 1px dashed #aa8e7b; padding: 8px 0; margin: 13px auto 10px; font-size: 13px; }
+.prank-items div { display: flex; justify-content: space-between; margin: 5px auto; font-weight: 550; }
+.prank-barcode {
+  margin: 18px auto 3px; width: 164px; height: 25px;
+  background: repeating-linear-gradient(90deg, #403043 0 3px, transparent 3px 6px, #403043 6px 7px, transparent 7px 10px,
+    #403043 10px 15px, transparent 15px 19px, #403043 19px 21px, transparent 21px 23px);
+}
+.prank-stamp {
+  position: absolute; top: 44%; left: 10%; width: 80%; padding: 5px 0; border-radius: 7px; border: 4px double #236d60;
+  color: #16604d; background: #e1ffe9ef; font-size: 23px; font-weight: 850; letter-spacing: .07em;
+  transform: rotate(-14deg); animation: prank-paid .32s ease-out;
+}
+.prank-pay {
+  margin-top: 22px; width: 200px; min-height: 44px; border: 1px solid #ffe7f836; border-radius: 13px;
+  font-weight: 650; color: #fff5fc; background: #965076; animation: prank-pay-in .25s .8s both;
+}
+.prank-pay:hover { background: #ac517f; border-color: #ffcfea; }
+.prank-pay:disabled { opacity: 1; background: #245b51; pointer-events: none; }
+@container till (max-height: 430px) {
+  .prank-till { margin-top: 18px; }
+  .prank-slip { padding-block: 11px 17px; }
+  .prank-slip svg { height: 23px; }
+  .prank-items { margin-block: 8px; padding-block: 4px; }
+  .prank-barcode { margin-top: 10px; height: 17px; }
+  .prank-pay { margin-top: 12px; min-height: 38px; }
+}
+@keyframes prank-print { from { transform: translateY(-100%); } }
+@keyframes prank-pay-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes prank-paid {
+  from { opacity: 0; transform: rotate(-24deg) scale(1.7); }
+  65% { opacity: 1; transform: rotate(-14deg) scale(.93); }
+}

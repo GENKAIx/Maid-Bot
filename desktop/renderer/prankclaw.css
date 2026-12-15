@@ -1,0 +1,40 @@
+/* Автомат перекрывает текущую панель. Выбор доступен лишь на билетах. */
+.clawMachine { position: absolute; inset: 0; overflow: hidden; pointer-events: none; isolation: isolate; }
+.clawCab { position: absolute; inset: 2px; overflow: hidden; border-radius: 17px; border: 2px solid #e7b6ff; background: radial-gradient(ellipse at 50% 70%,#784d9e 0%,transparent 68%),linear-gradient(180deg,#171637,#432a65 65%,#33204c); box-shadow: inset 0 0 0 5px #8f5bad,inset 0 0 25px 3px #a445f6,0 0 17px #e497f446; }
+.clawCab:before { content: ''; position: absolute; inset: 6px; border-radius: 10px; background: linear-gradient(119deg,transparent 11%,#fdfaff0b 11% 22%,transparent 22% 24%,#fdfaff0b 24% 26%,transparent 26% 62%,#ffe8ff09 62% 69%,transparent 69%); border: 1px solid #f1b3ff4f; }
+.clawCab>svg { position: absolute; inset: 50px 8px 34px; width: calc(100% - 16px); height: calc(100% - 84px); }
+.clawTitle,.clawBase { display: flex; align-items: center; gap: 8px; justify-content: center; position: absolute; left: 0; right: 0; background: linear-gradient(#ba7dea 0%,#9051cb 9%,#5f31a2 95%,#c997ff); box-shadow: 0 6px 16px #21122e70; }
+.clawTitle { top: 0; height: 45px; padding-bottom: 2px; border-bottom: 3px solid #f7baff; color: #fff4c4; text-shadow: 0 2px 0 #872d80,0 0 11px #ffd0a087; font-size: 19px; letter-spacing: .065em; font-weight: 850; }
+.clawBase { height: 33px; bottom: 0; background: linear-gradient(#9b67d8,#7144ba 20%,#48298a); border-top: 2px solid #eeadff; }
+.clawTitle i,.clawBase i { width: 7px; height: 7px; border-radius: 50%; background: #ffdf89; box-shadow: 0 0 8px #f7d15c,0 1px 3px #64253a; }
+.clawTitle i:nth-of-type(even),.clawBase i:nth-of-type(even) { background: #ffa2db; box-shadow: 0 0 8px #ff5db9; }
+.clawBase span { width: 102px; height: 13px; border: 2px solid #cb8ef5; background: #241539; border-radius: 7px; box-shadow: inset 0 3px 4px #0e0828; }
+.clawRail { position: absolute; left: 11px; right: 11px; top: 49px; height: 9px; border-radius: 5px; border: 1.5px solid #27193a; background: linear-gradient(#fffeff,#aeadff 52%,#6966b2); box-shadow: 0 3px 5px #0006; }
+.clawTicket { opacity: 0; position: absolute; top: 0; left: 0; width: 228px; height: 44px; margin: -22px 0 0 -114px; padding: 0; background: none; border: 0; display: flex; justify-content: flex-start; touch-action: manipulation; pointer-events: auto; font: 650 14px/1.1 Onest, sans-serif; }
+.clawPaper { position: relative; display: flex; align-items: center; text-align: left; width: 100%; height: 100%; background: linear-gradient(150deg,#ffffff55,transparent 72%),var(--ticket); color: #32223d; border: 2px solid #ffffff92; border-radius: 13px; box-shadow: 0 3px 0 #291740ac,inset 0 -3px 0 #4831491a,0 5px 12px #10082e4d; }
+.clawTicket:enabled:hover .clawPaper,.clawWinner .clawPaper { box-shadow: 0 0 0 2px white,0 0 20px var(--ticket); }
+.clawTicket:focus-visible { outline: 2px solid white; border-radius: 14px; }
+.clawTicket:disabled { opacity: 1; cursor: default; }
+.clawPaper>b { color: #412352be; font-size: 15px; text-align: center; padding: 4px 8px 4px 10px; margin-right: 10px; border-right: 2px dashed #633b5b54; font-variant-numeric: tabular-nums; }
+.clawPaper>span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; max-width: 153px; }
+.clawWinner { z-index: 5; }
+.clawReveal::before {
+  content: ""; position: absolute; top: 4px; right: 15px; width: 5px; height: 5px; border-radius: 50%;
+  box-shadow: -2px -24px #fff3ac, 16px -18px #ffa5d1, 21px 0 #fff, 14px 18px #ffe2aa, 2px 22px #ffa5d1,
+              -13px 15px #fff, -20px -1px #fff3ac, -18px -20px #ffa5d1;
+  animation: clawGlitter .68s ease-out both;
+}
+@keyframes clawGlitter {
+  from { transform: scale(.2); opacity: 0; }
+  32% { opacity: 1; }
+  to { transform: rotate(20deg) scale(2.4); opacity: 0; }
+}
+.clawWinner .clawPaper>span { max-width: 126px; }
+.clawPaper>svg { width: 16px; height: 16px; margin-left: auto; margin-right: 9px; flex-shrink: 0; fill: #5937567a; }
+.clawPrize { opacity: 0; position: absolute; width: 60px; height: 66px; right: -13px; top: -30px; filter: drop-shadow(0 3px 3px #35204275); transform-origin: 50% 69%; }
+.clawMotor { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 8; }
+.clawWheel,.clawWire,.clawPaw { position: absolute; }
+.clawWheel { left: -17px; top: 43px; width: 34px; height: 17px; border: 2px solid #271737; background: linear-gradient(180deg,#ffb4db,#eb619a 65%); border-radius: 8px; box-shadow: inset 0 2px 0 #ffe9f5; }
+.clawWire { top: 52px; left: -3px; width: 6px; background: repeating-linear-gradient(45deg,#a8a6e8 0 3px,#605898 3px 6px); border-inline: 1px solid #170f38; }
+.clawPaw { left: -60px; top: 0; width: 120px; height: 102px; filter: drop-shadow(0 4px 5px #1509244d); transform-origin: 50% 12px; }
+.clawRadiance { opacity: 0; position: absolute; left: 50%; top: 0; margin: -150px 0 0 -150px; width: 300px; height: 300px; border-radius: 50%; background: repeating-conic-gradient(#fff18a41 0deg 10deg,transparent 10deg 25deg); mask-image: radial-gradient(black,transparent 69%); }

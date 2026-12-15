@@ -42,6 +42,8 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
   if (napping) wakeDayNap();
   ibToastOff(); // «Прочитано · ↩ Вернуть» над списком (inbox.js) — только у своего списка
   const b = $("#bubble");
+  // Оповещение или ответ прерывает проделку до смены текста и позы.
+  if (b.dataset.prank) widgetPranks.stop();
   delete b.dataset.quip;
   delete b.dataset.trackask; // вопрос про учёт времени (trackask.js) сменило другое облачко — это не ответ
   delete b.dataset.hg; // письмо группы привычек (groupask.js) сменило другое облачко

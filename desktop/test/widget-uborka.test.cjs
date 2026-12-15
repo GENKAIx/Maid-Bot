@@ -83,6 +83,7 @@ const said = [], calls = [], plays = [], cnt = { react: 0, load: 0, render: 0, h
 let asked = null, intervals = [], reply = () => ({}), rm = false;
 const store = {};
 const s = {
+  widgetPranks: { active: false },
   console, Math, JSON, Map, Set, Number, String, Promise, Object, Array, Boolean, RegExp, Error, Date: FakeDate,
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
   document: doc,
@@ -612,6 +613,9 @@ async function sim() {
   s.data.tasks = pad(15);
   check(U.ubOfferTick(at14) === false && !said.length, "предложила при 15 задачах");
   s.data.tasks = pad(16);
+  s.widgetPranks.active = true;
+  check(U.ubOfferTick(at14) === false && !said.length, "предложение уборки прервало проделку");
+  s.widgetPranks.active = false;
   check(U.ubOfferTick(at14) === true && said[0][1].label === "Уборка" && /11 давних задач/.test(said[0][0]), `предложение: ${said[0]?.[0]}`);
   check(RINA.phrases.uborkaOffer.some((p) => p.t.replace("{n}", "11 давних задач") === said[0][0]) && !/[—–]/.test(said[0][0]) && !/(^|\s)(ты|вы)(\s|[,.?!])/i.test(said[0][0]), "фраза предложения");
   check(U.ubStore().offerAt === at14.getTime() && store["maid.modeOffer"] === T, "предложение не запомнилось");

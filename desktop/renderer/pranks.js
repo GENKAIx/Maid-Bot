@@ -1,0 +1,270 @@
+// Пять реакций на серию тычков. Всё, что относится к розыгрышу, живёт только до закрытия слоя.
+// Для каждой ступени один бросок. Если сцена недоступна, её доля остаётся обычному тычку.
+(() => {
+  const GAP = 20 * 60_000;
+  const KEY = "maid.prankAt";
+  const scenes = { basket: prankBasket, fish: prankFish, claw: prankClaw, receipt: prankReceipt, cat: prankCat };
+  let active = null;
+  let previous = 0;
+  try { previous = Number(localStorage.getItem(KEY)) || 0; } catch {}
+
+  function pickPrank(count, hour, roll) {
+    if (count === 5) return roll < .08 ? "claw" : roll < .18 ? "receipt" : "";
+    if (count === 7) return roll < .05 ? (hour >= 10 && hour < 20 ? "fish" : "") : roll < .12 ? "cat" : "";
+    return count === 10 && roll < .06 ? "basket" : "";
+  }
+
+  // Учитываем и открытые задачи, переехавшие на сегодня в ленту планов. Строки, которые
+  // ещё улетают после отметки или удаления, не должны превращаться в билеты.
+  function tickets() {
+    const open = (data.tasks ?? []).filter(t => (!t.status || t.status === "open") && t.title
+      && !doneNow.has(t.id) && !binTasks.has(t.id) && !leavingRows.has("t" + t.id) && !asleep(t)
+      && (cfg.sections.tasks || (cfg.sections.next && t.due_date === data.day)));
+    return taskSort(open).slice(0, 5).map(({ id, title, due_date, due_time }) => ({ id, title, due_date, due_time }));
+  }
+
+  function countRows() {
+    const count = selector => document.querySelectorAll(selector).length;
+    // Под заголовком закрытой группы нет отдельных строк, берём состав с сервера.
+    const hidden = new Set([...document.querySelectorAll("#section-habits .grow:not(.open)")].map(el => Number(el.dataset.group)));
+    const grouped = (data.habits ?? []).filter(h => hidden.has(h.group_id)).length;
+    return {
+      plans: count("#next:not(.hidden) .nx-row:not(.nx-task), #section-tasks .soon-plan"),
+      habits: count("#section-habits li.habit") + grouped,
+      // taskIdsShown включает и строки за кнопкой «Ещё». Дела со сроком сегодня вынесены в планы.
+      tasks: (cfg.sections.tasks ? taskIdsShown.length : 0) + count("#next:not(.hidden) .nx-task, #section-tasks li.did"),
+    };
+  }
+
+  // Никакой записи и отката снимка. Изменились дела в другом окне — убираем старые
+  // копии, показываем обычный список, уже обновлённый через load().
+  function version(id) {
+    if (id === "claw") return JSON.stringify(tickets());
+    if (id === "basket") return JSON.stringify([data.tasks, data.done_today, data.events, data.upcoming,
+      data.habits, data.habits_later, data.habit_groups]);
+    return "";
+  }
+
+  function busy() {
+    return !data || !online || collapsed || grabbed || touring || rinaHush || ubOn() || lp
+      || state !== "idle" || napping || cfg.side === "none" || cfg.fx === "quiet" || document.hidden
+      || Voice.on || pictures.length || chatInput.value.trim() || document.activeElement?.matches("input,textarea,[contenteditable]")
+      || $("#w").classList.contains("hist-open") || $("#w").classList.contains("hidden");
+  }
+
+  function start(id) {
+    if (!Object.hasOwn(scenes, id) || active || busy() || bubblefxCalm() || taskDrag || taskBinBusy
+      || leavingRows.size || Date.now() < animUntil || $(".pl-menu") || $("#reloginForm")) return false;
+    const bubble = $("#bubble"), panel = $("#w");
+    if (!bubble.classList.contains("hidden") && !bubble.dataset.quip) return false;
+    const tasks = id === "claw" ? tickets() : [];
+    const counts = id === "basket" ? countRows() : null;
+    if (id === "claw" && !tasks.length) return false;
+    if (counts && !(counts.plans + counts.habits + counts.tasks)) return false;
+
+    const root = document.createElement("div");
+    root.className = "prank-layer prank-" + id;
+    const close = document.createElement("button");
+    close.className = "prank-close";
+    close.type = "button";
+    close.title = "Закончить проделку";
+    close.setAttribute("aria-label", close.title);
+    close.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8m0-8-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+
+    const { day, account } = data;
+    let snapshot = data;
+    const stamp = version(id);
+    const events = [];
+    const blocked = [];
+    const since = performance.now();
+    let raf = 0;
+    let nextCheck = 0;
+    const ctx = {
+      root, tasks, counts, elapsed: 0, duration: 0, frame: null, cleanup: null, tap: null,
+      at(ms, fn) { events.push({ ms, fn }); },
+      sound: play, hearts,
+      say(text, pose, ms = 3000) {
+        if (ctx !== active) return;
+        delete bubble.dataset.prank;
+        say(text, { mood: pose, ms, quiet: true, stay: true });
+        bubble.dataset.prank = id;
+        bubble.dataset.quip = "1";
+      },
+      finish(keepLine = false) {
+        if (ctx !== active) return;
+        active = null;
+        widgetPranks.active = false;
+        cancelAnimationFrame(raf);
+        try {
+          ctx.cleanup?.();
+        } finally {
+          root.remove();
+          for (const el of blocked) el.inert = false;
+          if (bubble.dataset.prank === id) {
+            delete bubble.dataset.prank;
+            if (!keepLine && !bubble.classList.contains("hidden")) hideBubble();
+          }
+        }
+      },
+    };
+
+    // Снимок — только на время запуска. Сверяем содержимое при замене объекта,
+    // даже если сервер прислал ещё один экземпляр тех же данных.
+    function tick(now) {
+      if (ctx !== active) return;
+      try {
+        const t = ctx.elapsed = Math.max(0, now - since);
+        if (!data || day !== data.day || account !== data.account || collapsed || napping || state !== "idle"
+          || !online || touring || rinaHush || cfg.fx === "quiet") return ctx.finish();
+        if (snapshot !== data) {
+          if (stamp !== version(id)) return ctx.finish();
+          snapshot = data;
+        }
+        if (t >= nextCheck) {
+          nextCheck = t + 200;
+          if (busy() || bubblefxCalm()) return ctx.finish();
+        }
+        if (t >= ctx.duration) return ctx.finish(true);
+        while (active === ctx && events.length && events[0].ms <= t) events.shift().fn();
+        if (active === ctx) ctx.frame?.(t);
+        if (active === ctx) raf = requestAnimationFrame(tick);
+      } catch (error) {
+        ctx.finish();
+        throw error;
+      }
+    }
+
+    active = ctx;
+    widgetPranks.active = true;
+    try {
+      // Кот не мешает списку, у аквариума остаётся доступ к шапке и чату.
+      if (id !== "cat") {
+        for (const el of panel.children) {
+          if (id === "fish" && !el.matches("#body, #next, #pins")) continue;
+          if (!el.inert) { blocked.push(el); el.inert = true; }
+        }
+      }
+      panel.append(root);
+      close.onclick = () => ctx.finish();
+      scenes[id](ctx);
+      if (active !== ctx) return false;
+      root.append(close);
+      events.sort((a, b) => a.ms - b.ms);
+      tick(since);
+      return active === ctx;
+    } catch (error) {
+      ctx.finish();
+      throw error;
+    }
+  }
+
+  widgetPranks.stop = () => active?.finish();
+  widgetPranks.touch = () => {
+    if (!active) return false;
+    active.tap?.();
+    return true;
+  };
+  widgetPranks.start = (count, now) => {
+    if (count !== 5 && count !== 7 && count !== 10) return false;
+    if ("__preview" in globalThis || (previous > 0 && now >= previous && now - previous < GAP) || afterBedtime()) return false;
+    const id = pickPrank(count, new Date(now).getHours(), Math.random());
+    if (!id || !start(id)) return false;
+    previous = now;
+    try { localStorage.setItem(KEY, String(now)); } catch {}
+    return true;
+  };
+  // Витрина админки использует этот же код с тестовым днём. В приложении нет принудительного запуска.
+  widgetPranks.preview = id => "__preview" in globalThis && start(id);
+  document.addEventListener("keydown", e => {
+    if (active && e.key === "Escape") {
+      e.preventDefault();
+      widgetPranks.stop();
+    }
+  }, true);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) widgetPranks.stop(); });
+  document.addEventListener("pointerdown", e => {
+    if (active && !e.target.closest(".prank-layer, #maid, #bubble")) widgetPranks.stop();
+  }, true);
+
+  function hearts(parent, right) {
+    for (let i = 0; i < 6; i++) {
+      const heart = document.createElement("span");
+      heart.className = "prank-heart";
+      heart.setAttribute("aria-hidden", "true");
+      heart.innerHTML = '<svg viewBox="0 0 20 18" fill="currentColor"><path d="M10 17C-9 5 5 -5 10 4C15 -5 29 5 10 17Z"/></svg>';
+      heart.style.left = right ? "72%" : "23%";
+      parent.append(heart);
+      const angle = Math.PI * (i + .5) / 6;
+      const x = Math.cos(angle) * 44, y = -24 - Math.sin(angle) * 32;
+      const pop = heart.animate([
+        { transform: "scale(.3)", opacity: 0 },
+        { opacity: 1, offset: .25 },
+        { transform: `translate(${x}px, ${y}px) rotate(${x}deg)`, opacity: 0 },
+      ], { duration: 550 + (i % 3) * 65 });
+      pop.onfinish = () => heart.remove();
+    }
+  }
+
+  function prankReceipt(ctx) {
+    ctx.duration = 10800;
+    const root = ctx.root;
+    root.innerHTML = `
+      <div class="prank-till">
+        <div class="prank-slot"></div>
+        <div class="prank-roll">
+          <div class="prank-slip">
+            <svg width="34" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 19h2.5q2 0 3-2l4-4q1.5-2-1.5-2l-5 3H9h4q2 0 2-1.5T13 11H7l-4 3H2v5h4q3 1 6 0ZM12 8.5S8 6.4 8 4a2.1 2.1 0 0 1 4-.8 2.1 2.1 0 0 1 4 .8q0 2.4-4 5.3Z"/>
+            </svg>
+            <strong>Чек за тычки</strong>
+            <small>Касса № 1 · Кассир Рина</small>
+            <div class="prank-items">
+              <div>Тычки по голове<b>5 шт.</b></div>
+              <div>Поправить чепчик<b>1 раз</b></div>
+              <div>Надуть щёки<b>бесплатно</b></div>
+            </div>
+            <b>Итого 3 поглаживания</b>
+            <div class="prank-barcode"></div>
+            <small>R I N A &nbsp; 0 0 0 0 0 5</small>
+            <div class="prank-stamp" hidden></div>
+          </div>
+        </div>
+        <button type="button" class="prank-pay"></button>
+      </div>`;
+    const pay = $(".prank-pay", root), stamp = $(".prank-stamp", root);
+    let paid = 0;
+    const show = () => { pay.textContent = "Погладить · " + paid + "/3"; };
+    function settleBill() {
+      const forgiven = paid < 3;
+      pay.disabled = true;
+      pay.textContent = forgiven ? "За счёт заведения" : "Оплачено!";
+      stamp.textContent = forgiven ? "ПРОЩЕНО" : "ОПЛАЧЕНО";
+      stamp.hidden = false;
+      ctx.sound(forgiven ? "pop" : "ding");
+      ctx.say(forgiven ? "Ладно, за счёт заведения." : "М-м… Сдачи не будет.", forgiven ? "smug" : "blush");
+    }
+    show();
+    pay.disabled = true;
+    const maid = $("#maid");
+    ctx.cleanup = () => maid.querySelectorAll(".prank-heart").forEach(el => el.remove());
+    pay.onclick = ctx.tap = () => {
+      if (pay.disabled || ctx.elapsed >= 8900) return;
+      paid++;
+      boop("boop");
+      ctx.hearts(maid, paid === 2);
+      if (paid === 3) return settleBill();
+      show();
+      ctx.sound("pop");
+      ctx.say(paid === 1 ? "Ещё два!" : "И ещё разочек…", "happy");
+    };
+    ctx.say("Пять тычков… Минутку!", "write", 1600);
+    ctx.at(1000, () => { ctx.sound("send"); pay.disabled = false; });
+    ctx.at(1600, () => {
+      if (!paid) ctx.say(obTy() ? "С тебя три поглаживания." : "С вас три поглаживания.", "list", 5300);
+    });
+    ctx.at(8900, () => {
+      if (paid < 3) settleBill();
+      else ctx.say("Чек нужен?", "giggle");
+    });
+  }
+})();

@@ -102,12 +102,27 @@ export function usedCount(ids: (string | undefined)[], usage: (id: string | unde
 // в нём проиграть. Карточки — из реестра (анимации, эффекты) и features.ts (примеры «Возможностей»): новая анимация или эффект в коде
 // попадает в витрину сама, а показ без своего примера (WORDFX_SAMPLES и др.) — ошибка теста web/test/showcase.test.ts.
 
+// На карточке — условия обычного запуска. «Играть» сразу показывает сценку на тестовом дне.
+const PRANKS = [
+  { id: "basket", title: "Всё в корзину", sub: "10-й тычок · есть дела · 6 %", ms: 12_500,
+    line: "Корзину тоже почистим?", text: "Дела летят в корзину. Отмените автоудаление или дождитесь конца отсчёта. Через 7 секунд всё вернётся." },
+  { id: "fish", title: "Домашний аквариум", sub: "7-й тычок · с 10 до 20 · 5 %", ms: 60_000,
+    line: "Делам тоже надо поплавать.", text: "Аквариум останется на минуту. Щёлкните по воде, чтобы покормить рыбок. На третье кормление приплывут ещё два малька." },
+  { id: "claw", title: "Хватайка", sub: "5-й тычок · есть задачи · 8 %", ms: 9500,
+    line: "Сыграем на одно дело?", text: "На билетах до пяти открытых задач. Выберите билет или доверьте выбор Рине. Задача останется открытой." },
+  { id: "receipt", title: "Чек за тычки", sub: "5-й тычок · 10 %", ms: 10_800,
+    line: "Пять тычков… Минутку!", text: "Погладьте Рину три раза, чтобы оплатить чек. Через 9 секунд Рина простит долг." },
+  { id: "cat", title: "Кот на смене", sub: "7-й тычок · 7 %", ms: 14_500,
+    line: "Всё, я на перерыв. Вот замена.", text: "Погладьте кота три раза, чтобы увидеть следы лап. Если его не трогать, он уснёт." },
+] as const;
+
 /** Что проиграть в виджете (server/preview/control.js, виды — PREVIEW_KINDS там же). */
 export type PreviewPlay =
   | { kind: "anim"; id: string; ms: number }
   | { kind: "say"; text: string; own?: boolean; emotion: string; mood?: string | false; pin?: boolean; heard?: string; mark?: string }
   | { kind: "weather"; sky: string; icon: string; temp: string; text: string; say: string; pose: string; emotion: string }
   | { kind: "holiday"; party: "flame" | "wave" | "salute"; tier?: number }
+  | { kind: "prank"; id: typeof PRANKS[number]["id"] }
   /** Пример «Возможностей»: играет копия виджета сайта (WidgetDemo) по ключу сценария; в iframe не уходит. */
   | { kind: "demo"; key: string };
 
@@ -144,7 +159,7 @@ export function bigViewKey(key: string, opts: { field?: boolean; handled?: boole
   return key === "ArrowLeft" ? "prev" : "next";
 }
 
-export type ShowGroup = "anim-base" | "anim-event" | "anim-once" | "wordfx" | "bubble" | "gait" | "weather" | "holiday" | "scene";
+export type ShowGroup = "anim-base" | "anim-event" | "anim-once" | "wordfx" | "bubble" | "gait" | "weather" | "holiday" | "prank" | "scene";
 export const SHOW_GROUPS: { id: ShowGroup; title: string; src: string }[] = [
   { id: "anim-base", title: "Анимации: основа", src: "widget.js baseMood" },
   { id: "anim-event", title: "Анимации: по событию", src: "widget.js react" },
@@ -154,13 +169,15 @@ export const SHOW_GROUPS: { id: ShowGroup; title: string; src: string }[] = [
   { id: "gait", title: "Походка букв", src: "style.css, widget.js TYPE_GAIT" },
   { id: "weather", title: "Погода над панелью", src: "weather.js" },
   { id: "holiday", title: "Праздники привычек", src: "habitparty.js" },
+  { id: "prank", title: "Проделки", src: "pranks.js" },
   { id: "scene", title: "Примеры «Возможностей»", src: "web/src/widgetdemo/demos.ts" },
 ];
 /** Кнопки фильтра: группы анимаций — одной кнопкой. */
 export type ShowFilter = "all" | "anim" | ShowGroup;
 export const SHOW_FILTERS: { id: ShowFilter; title: string }[] = [
   { id: "all", title: "Все" }, { id: "anim", title: "Анимации" }, { id: "wordfx", title: "Слова" }, { id: "bubble", title: "Облачко" },
-  { id: "gait", title: "Походка" }, { id: "weather", title: "Погода" }, { id: "holiday", title: "Праздники" }, { id: "scene", title: "Примеры" },
+  { id: "gait", title: "Походка" }, { id: "weather", title: "Погода" }, { id: "holiday", title: "Праздники" },
+  { id: "prank", title: "Проделки" }, { id: "scene", title: "Примеры" },
 ];
 
 /** Эмоции ответа сервера (server/src/personas.ts EMOTIONS) — выбор настроения у реплик. */
@@ -290,6 +307,10 @@ export function showcaseCards(reg: Registry, scenes: ShowScene[]): ShowCard[] {
       still: { icon: party === "flame" ? "🔥" : party === "salute" ? "🎆" : "🌊", text: h.title },
       play: (mood) => ({ kind: "holiday", party, tier: party === "flame" ? Number(mood || 7) : undefined }) });
   });
+  for (const { id, title, sub, text, line, ms } of PRANKS) {
+    out.push({ key: `prank:${id}`, group: "prank", id, title, sub, text, ms,
+      still: { text: line }, play: () => ({ kind: "prank", id }) });
+  }
   for (const f of scenes) {
     out.push({ key: `scene:${f.key}`, group: "scene", id: f.key, title: f.title, sub: f.say ? `«${f.say}»` : "без фразы: показ в виджете", text: f.text, ms: SCENE_MS,
       still: { text: f.res ?? f.say ?? f.title }, demo: f.key, say: f.say,
@@ -307,10 +328,10 @@ export function filterCards(cards: ShowCard[], filter: ShowFilter, q: string): S
 }
 
 /** Что видно в карточке (слева и сверху окно виджета прозрачное и пустое): face — горничная, облачко и верх панели
- *  (анимации, слова, облачко, походка), panel — горничная и вся панель (погода, праздники привычек, сценарии). */
+ *  (анимации, слова, облачко, походка), panel — горничная и вся панель (погода, праздники привычек, проделки, сценарии). */
 export const PREVIEW_CROPS = { face: { x: 120, y: 140, w: 500, h: 360 }, panel: { x: 150, y: 120, w: 470, h: 640 } } as const;
 export type PreviewCrop = keyof typeof PREVIEW_CROPS;
-export const cropOf = (g: ShowGroup): PreviewCrop => (g === "weather" || g === "holiday" || g === "scene" ? "panel" : "face");
+export const cropOf = (g: ShowGroup): PreviewCrop => (g === "weather" || g === "holiday" || g === "prank" || g === "scene" ? "panel" : "face");
 /** Масштаб окна виджета под ширину (и высоту, если она задана) места; w × h — видимая часть окна. */
 export const previewScale = (width: number, height = Infinity, w = PREVIEW_W, h = PREVIEW_H) => Math.max(0.1, Math.min(1, width / w, height / h));
 

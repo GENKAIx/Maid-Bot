@@ -56,6 +56,31 @@ test("Фразы: предпросмотр передаёт разметку в 
   assert.deepEqual(errors, []);
 });
 
+test("Витрина: проделки запускаются вручную на тестовом дне и останавливаются при смене карточки", async () => {
+  const ctx = runStub();
+  const origin = "https://maid.test", parent = { postMessage() {} };
+  const handlers: Record<string, (e: unknown) => Promise<void>> = {};
+  const calls: string[] = [];
+  const data = await ctx.maid.api("GET", "/api/today") as { tasks: { title: string }[] };
+  assert.ok(data.tasks.some((t) => t.title === "Позвонить маме"), "для хватайки есть билеты");
+  Object.assign(ctx, {
+    parent, data, location: { origin }, document: { getElementById: () => null },
+    addEventListener: (key: string, handler: (e: unknown) => Promise<void>) => { handlers[key] = handler; },
+    widgetPranks: { stop: () => calls.push("stop"), preview: (id: string) => calls.push(id) },
+  });
+  vm.runInContext(readFileSync(new URL("../preview/control.js", import.meta.url), "utf8"), ctx);
+  const play = (id: string, from = origin) => handlers.message({
+    source: parent, origin: from, data: { maidPreview: 1, cmd: "play", play: { kind: "prank", id } },
+  });
+  await play("basket", "https://other.test");
+  assert.deepEqual(calls, []);
+  const ids = ["basket", "fish", "claw", "receipt", "cat"];
+  for (const id of ids) await play(id);
+  await handlers.message({ source: parent, origin, data: { maidPreview: 1, cmd: "stop" } });
+  assert.deepEqual(calls, [...ids.flatMap((id) => ["stop", id]), "stop"]);
+  assert.equal(ctx.localStorage.getItem("maid.prankAt"), null);
+});
+
 async function stand() {
   config.allowedChatIds.splice(0, Infinity, OWNER, FRIEND);
   config.adminChatIds.splice(0, Infinity);
@@ -124,6 +149,7 @@ test("живой показ: файлы виджета — только адми
     const at = (name: string) => text.search(new RegExp(`src="/admin-preview/${name.replace(/[./]/g, "\\$&")}\\?v=[0-9a-f]{16}"`));
     assert.ok(at("preview/stub.js") >= 0 && at("preview/stub.js") < at("renderer/common.js"), "заглушка — первым скриптом");
     assert.ok(at("preview/control.js") > at("renderer/tails.js"), "управление — последним");
+    assert.ok(at("renderer/pranks.js") > at("renderer/prankcat.js") && at("renderer/pranks.js") < at("preview/control.js"));
     for (const [p, type] of [["/admin-preview/renderer/widget.js", "text/javascript"], ["/admin-preview/renderer/style.css", "text/css"],
       ["/admin-preview/assets/star.png", "image/png"], ["/admin-preview/preview/stub.js", "text/javascript"], ["/admin-preview/preview/control.js", "text/javascript"]] as const) {
       const r = await s.raw(p, cookie);

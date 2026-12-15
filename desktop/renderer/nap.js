@@ -107,7 +107,7 @@ function youAskTick(now = Date.now()) {
 }
 
 setInterval(() => {
-  if (state !== "idle" || afterBedtime() || youAskTick() || tryDayNap()) return;
+  if (widgetPranks.active || state !== "idle" || afterBedtime() || youAskTick() || tryDayNap()) return;
   // Изредка, пока ничего не происходит, — занимается своим: чай (утром чаще), веер, уборка, поклон. Всё это — молча: событий нет.
   // Шансы, позы и секунды — из набора Рины (bg_*; утром до 11 ч поза — по bg_chores_morning, бросок — тот же bg_chores).
   if (online && Date.now() > moodUntil && $("#bubble").classList.contains("hidden") && rinaRoll("bg_chores")) {

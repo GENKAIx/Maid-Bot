@@ -12,7 +12,7 @@ import { REGISTRY } from "../src/registry.gen.ts";
 import { DEMO_ROWS } from "../src/features.ts";
 import {
   animWhen, bigViewKey, BUBBLE_SAMPLES, previewRemain, PREVIEW_SLOW, wordfxPlain, cropOf, filterCards, frameStart, HOLIDAY_PLAY, liveSet, playerStep, PREVIEW_CROPS, PREVIEW_H, PREVIEW_LIVE_MAX, PREVIEW_W,
-  previewScale, SCENE_MS, sceneList, secText, SHOW_EMOTIONS, SHOW_GROUPS, showcaseCards, sizeText, usageIndex, usedCount, WEATHER_SAMPLES, WORDFX_SAMPLES,
+  previewScale, SCENE_MS, sceneList, secText, SHOW_EMOTIONS, SHOW_FILTERS, SHOW_GROUPS, showcaseCards, sizeText, usageIndex, usedCount, WEATHER_SAMPLES, WORDFX_SAMPLES,
   runPlay, runRemain, runSpeed, runStarted, posterOf, preloadAll, preloadText, previewTagged, PRELOAD_PARALLEL, type PreloadState, type PreviewFile,
 } from "../src/showcase.ts";
 
@@ -165,7 +165,7 @@ test("живой показ: карточки совпадают с анимац
   assert.deepEqual(idsOf("scene"), DEMO_ROWS.map((r) => r.demo));
   assert.equal(idsOf("scene").length, 38);
   const n = REGISTRY.anims.length + REGISTRY.effects.wordfx.length + REGISTRY.effects.bubble.length + REGISTRY.effects.gait.length
-    + REGISTRY.effects.weather.length + REGISTRY.effects.holidays.length + SCENES.length;
+    + REGISTRY.effects.weather.length + REGISTRY.effects.holidays.length + 5 + SCENES.length;
   assert.equal(CARDS.length, n);
   assert.equal(new Set(CARDS.map((c) => c.key)).size, CARDS.length, "ключи карточек разные");
   for (const g of SHOW_GROUPS) assert.ok(CARDS.some((c) => c.group === g.id), `группа ${g.id} не пустая`);
@@ -213,6 +213,21 @@ test("живой показ: у каждого показа — свой при�
   assert.deepEqual(SHOW_EMOTIONS, JSON.parse(server.match(/export const EMOTIONS = (\[[^\]]*\])/)![1]), "настроения = эмоции сервера");
   assert.deepEqual(CARDS.find((c) => c.group === "holiday" && c.id === "flame")!.play("30"), { kind: "holiday", party: "flame", tier: 30 });
   assert.equal(CARDS.find((c) => c.key === "anim:forget")!.ms, REGISTRY.anims.find((a) => a.id === "forget")!.ms, "forget — один показ");
+});
+
+test("Витрина: пять проделок запускаются в настоящем виджете, целиком видна панель", () => {
+  assert.ok(SHOW_FILTERS.some((f) => f.id === "prank" && f.title === "Проделки"));
+  const cards = filterCards(CARDS, "prank", "");
+  assert.deepEqual(cards.map((c) => [c.id, c.ms]), [
+    ["basket", 12_500], ["fish", 60_000], ["claw", 9500], ["receipt", 10_800], ["cat", 14_500],
+  ]);
+  assert.deepEqual(filterCards(CARDS, "prank", "все в корзину").map((c) => c.id), ["basket"]);
+  for (const c of cards) {
+    assert.equal(cropOf(c.group), "panel");
+    assert.equal(c.demo, undefined);
+    assert.deepEqual(c.play(), { kind: "prank", id: c.id });
+    assert.match(c.sub, /тычок.*%/);
+  }
 });
 
 test("живой показ: поиск и фильтр, кто живой, масштаб, кадр окна", () => {

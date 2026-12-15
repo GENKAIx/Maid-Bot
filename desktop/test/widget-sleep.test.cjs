@@ -20,6 +20,7 @@ let roll = 1;
 const timers = new Map(), poses = [], jokes = [];
 const bubble = { hidden: true, classList: { contains: () => bubble.hidden }, dataset: {} };
 const ctx = {
+  widgetPranks: { active: false },
   Date: class extends Date {
     constructor(...args) { args.length ? super(...args) : super(now); }
     static now() { return now; }
@@ -109,6 +110,10 @@ const tick = timers.get(5000), ambient = timers.get(30_000);
   ambient();
   check(ctx.state === "idle", "в 06:10 дневной дремоты нет");
   now = +at(35);
+  ctx.widgetPranks.active = true;
+  ambient();
+  check(ctx.state === "idle", "дневная дремота не прерывает проделку");
+  ctx.widgetPranks.active = false;
   for (const [k, busy] of Object.entries({ touring: true, rinaHush: true, grabbed: true, state: "think", online: false, lp: {}, moodUntil: now + 5000 })) {
     const prev = ctx[k];
     ctx[k] = busy; ambient();
