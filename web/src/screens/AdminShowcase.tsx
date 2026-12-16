@@ -151,6 +151,12 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
             <h2 className="adm-h2">{g.title} <span className="adm-muted">· {list.length} · {g.src}</span>
               {g.id === "scene" && <> · <a className="adm-link" href="/features" onClick={(e) => { e.preventDefault(); navigate("/features"); }}>страница «Возможности»</a></>}
             </h2>
+            {g.id === "prank" && (
+              <p className="adm-muted adm-small">
+                Шанс проделки за 10 тычков — 50 %. Сценка может начаться уже на 5-м или 7-м тычке.
+                Доля корзины входит в эти 50 %. Остаток делится поровну между доступными сценками. После показа — пауза 20 минут.
+              </p>
+            )}
             <div className="adm-live-grid">
               {list.map((c) => (
                 <LiveCard key={c.key} card={c} poster={posterFor(c)} live={isLive(c)} active={playing === c.key && !big} sound={sound}

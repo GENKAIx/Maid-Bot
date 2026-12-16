@@ -76,10 +76,10 @@ try {
   check(!calls.length, `отпустили после «погладить» — ни тычка, ни закрытия: ${calls}`);
   // На свёрнутой панели третий быстрый щелчок отменяет отложенный разворот.
   const timer = new Map(), zones = [];
-  let next = 0, folds = 0;
+  let next = 0, folds = 0, delay = 0;
   Object.assign(ctx, {
     pettedAt: 0, collapsed: true, pokeZoneAt: e => e.zone,
-    setTimeout: f => { timer.set(++next, f); return next; },
+    setTimeout: (f, ms) => { delay = ms; timer.set(++next, f); return next; },
     clearTimeout: id => timer.delete(id),
     maid: {}, foldAnimated: () => { folds++; },
     poke: (zone, taps = 1) => { ctx.lastPoke = 10000; ctx.pokes += taps; zones.push(zone); },
@@ -87,7 +87,11 @@ try {
   bubble.hidden = true;
   const hit = detail => ctx.click({ detail, zone: "cap" });
   const flush = () => { for (const f of timer.values()) f(); timer.clear(); };
-  hit(1); hit(2); flush();
+  hit(1);
+  check(delay === 230, "задержка одиночного тычка не увеличилась");
+  hit(2);
+  check(delay === 400, "хватает времени на третий тычок при медленной отрисовке");
+  flush();
   check(folds === 1 && ctx.pokes === 0, "двойной щелчок раскрывает карточку без тычков");
   for (let i = 0; i < 10; i++) {
     hit(i % 2 + 1);
@@ -95,6 +99,10 @@ try {
   }
   flush();
   check(folds === 1 && ctx.pokes === 10 && zones.every(z => z === "cap"), "серия не раскрывает карточку сама");
+  ctx.pokes = 0;
+  hit(1); flush();
+  hit(2); flush();
+  check(ctx.pokes === 2 && folds === 1, "после ответа на первый тычок второй продолжает серию даже с detail=2");
 } catch (e) {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 }

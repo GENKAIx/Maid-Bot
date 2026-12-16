@@ -1,19 +1,32 @@
 // Пять реакций на серию тычков. Всё, что относится к розыгрышу, живёт только до закрытия слоя.
-// Для каждой ступени один бросок. Если сцена недоступна, её доля остаётся обычному тычку.
+// Один выбор на серию. У выбранной сценки свой момент запуска.
 (() => {
   const GAP = 20 * 60_000;
-  const CHANCE = .10; // доля каждой сценки на её тычке
-  const NIGHT_BASKET_CHANCE = .15;
+  const SERIES_PERCENT = 50;
   const KEY = "maid.prankAt";
   const scenes = { basket: prankBasket, fish: prankFish, claw: prankClaw, receipt: prankReceipt, cat: prankCat };
   let active = null;
+  let pending = null;
   let previous = 0;
   try { previous = Number(localStorage.getItem(KEY)) || 0; } catch {}
 
-  function pickPrank(count, hour, night, roll) {
-    if (count === 5) return roll < CHANCE ? "claw" : roll < 2 * CHANCE ? "receipt" : "";
-    if (count === 7) return roll < CHANCE ? (hour >= 10 && hour < 20 ? "fish" : "") : roll < 2 * CHANCE ? "cat" : "";
-    return count === 10 && roll < (night ? NIGHT_BASKET_CHANCE : CHANCE) ? "basket" : "";
+  const fishHours = hour => hour >= 10 && hour < 20;
+
+  function pickPrank(hour, night) {
+    const roll = Math.random() * 100;
+    if (roll >= SERIES_PERCENT) return null;
+
+    // У корзины своя доля всех серий. Остаток поровну делят доступные сценки.
+    const { plans, habits, tasks } = countRows();
+    const basket = plans + habits + tasks > 0 ? (night ? 15 : 10) : 0;
+    const rest = SERIES_PERCENT - basket;
+    if (roll >= rest) return { id: "basket", step: 10 };
+    const choices = [];
+    if (tickets().length) choices.push({ id: "claw", step: 5 });
+    choices.push({ id: "receipt", step: 5 });
+    if (fishHours(hour)) choices.push({ id: "fish", step: 7 });
+    choices.push({ id: "cat", step: 7 });
+    return choices[Math.floor(roll * choices.length / rest)];
   }
 
   // Учитываем и открытые задачи, переехавшие на сегодня в ленту планов. Строки, которые
@@ -60,11 +73,16 @@
       || (collapsed ? miniPlanId !== null || $("#miniInput").value.trim() : $("#w").classList.contains("hidden"));
   }
 
-  function start(id, night) {
-    if (!Object.hasOwn(scenes, id) || active || busy(night) || bubblefxCalm() || taskDrag || taskBinBusy
+  function canStart(night) {
+    if (active || busy(night) || bubblefxCalm() || taskDrag || taskBinBusy
       || leavingRows.size || Date.now() < animUntil || $(".pl-menu") || $("#reloginForm")) return false;
+    const bubble = $("#bubble");
+    return bubble.classList.contains("hidden") || !!bubble.dataset.quip;
+  }
+
+  function start(id, night) {
+    if (!Object.hasOwn(scenes, id) || !canStart(night)) return false;
     const bubble = $("#bubble"), panel = $("#w");
-    if (!bubble.classList.contains("hidden") && !bubble.dataset.quip) return false;
     const tasks = id === "claw" ? tickets() : [];
     const counts = id === "basket" ? countRows() : null;
     if (id === "claw" && !tasks.length) return false;
@@ -190,19 +208,33 @@
     }
   }
 
-  widgetPranks.stop = () => active?.finish();
+  widgetPranks.stop = () => {
+    pending = null;
+    active?.finish();
+  };
   widgetPranks.touch = () => {
     if (!active) return false;
     active.tap?.();
     return true;
   };
   widgetPranks.start = (count, now) => {
+    if (count <= 5) pending = null;
     if (count !== 5 && count !== 7 && count !== 10) return false;
-    if ("__preview" in globalThis || (previous > 0 && now >= previous && now - previous < GAP)) return false;
+    if ("__preview" in globalThis || !data || active || (previous > 0 && now >= previous && now - previous < GAP)) return false;
     const time = new Date(now);
     const night = afterBedtime(time);
-    const id = pickPrank(count, time.getHours(), night, Math.random());
-    if (!id || !start(id, night)) return false;
+    if (count === 5) {
+      if (!canStart(night)) return false;
+      const choice = pickPrank(time.getHours(), night);
+      if (choice) pending = { ...choice, account: data.account, day: data.day };
+    }
+    if (!pending || count !== pending.step) return false;
+    const choice = pending;
+    pending = null;
+    if (choice.account !== data.account || choice.day !== data.day) return false;
+    // Между пятым и седьмым тычком часы могли перейти на 20:00.
+    const id = choice.id === "fish" && !fishHours(time.getHours()) ? "cat" : choice.id;
+    if (!start(id, night)) return false;
     previous = now;
     try { localStorage.setItem(KEY, String(now)); } catch {}
     return true;

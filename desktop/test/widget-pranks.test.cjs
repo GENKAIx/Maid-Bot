@@ -55,59 +55,101 @@ function fixture(roll = 0, storage = new Map()) {
   return { ctx, api, panel, body, bubble, fixed, handlers, pay, stamp, lines, storage };
 }
 
-test("ровно пять сценок, один бросок на ступень, аквариум только с 10 до 20", () => {
-  for (const [step, roll, hour, want] of [
-    [4, 0, 12, ""], [5, 0, 12, "claw"], [5, .09999, 12, "claw"], [5, .10, 12, "receipt"],
-    [5, .19999, 12, "receipt"], [5, .20, 12, ""], [6, 0, 12, ""],
-    [7, 0, 9, ""], [7, 0, 10, "fish"], [7, .09999, 19, "fish"], [7, 0, 20, ""],
-    [7, .10, 20, "cat"], [7, .19999, 9, "cat"], [7, .20, 12, ""],
-    [9, 0, 12, ""], [10, .09999, 12, "basket"], [10, .10, 12, ""], [11, 0, 12, ""],
-  ]) {
-    const { api, bubble } = fixture(roll);
-    assert.equal(api.start(step, at(hour)), !!want);
-    assert.equal(bubble.dataset.prank ?? "", want);
+// Обычная серия заканчивается на первой сценке или десятом тычке.
+function series(api, now) {
+  for (let step = 1; step <= 10; step++) {
+    if (api.start(step, now)) return step;
   }
-});
+  return 0;
+}
 
-test("ночью на десятом тычке с делами 15 % для корзины. Остальные шансы и время аквариума прежние", () => {
-  for (const [step, roll, want] of [
-    [5, .0999, "claw"], [5, .10, "receipt"], [5, .20, ""],
-    [7, 0, ""], [7, .10, "cat"], [7, .20, ""],
-    [10, .10, "basket"], [10, .14999, "basket"], [10, .15, ""],
+test("один розыгрыш на 5-м тычке, активируется только выбранная ступень", () => {
+  for (const [hour, roll, step, want] of [
+    [12, 0, 5, "claw"], [12, .09999, 5, "claw"], [12, .10, 5, "receipt"],
+    [10, .20, 7, "fish"], [19, .29999, 7, "fish"], [12, .30, 7, "cat"],
+    [12, .40, 10, "basket"], [20, .30, 7, "cat"], [21, .39999, 7, "cat"],
+    [2, .34999, 7, "cat"], [2, .35, 10, "basket"], [2, .49999, 10, "basket"],
+    [12, .50, 0, ""], [21, .50, 0, ""], [2, .99999, 0, ""],
   ]) {
-    const { ctx, api, bubble, storage } = fixture(roll);
+    const { ctx, api, bubble, storage } = fixture();
     ctx.afterBedtime = t => t.getHours() === 2;
-    ctx.state = "sleep";
-    ctx.napping = true;
-    assert.equal(api.start(step, at(2)), !!want);
+    if (hour === 2) { ctx.state = "sleep"; ctx.napping = true; }
+    let draws = 0;
+    ctx.Math.random = () => { draws++; return roll; };
+    assert.equal(series(api, at(hour)), step);
+    assert.equal(draws, 1);
     assert.equal(bubble.dataset.prank ?? "", want);
     assert.equal(storage.has("maid.prankAt"), !!want);
     if (!want) continue;
     ctx.frame(500);
     assert.equal(api.active, true);
-    if (want === "basket") assert.equal(ctx.scene.night, true);
+    if (want === "basket") assert.equal(ctx.scene.night, hour === 2);
     api.stop();
-    assert.equal(ctx.state, "sleep");
-    assert.equal(ctx.napping, true);
-    assert.equal(api.start(step, at(2) + gap - 1), false);
+    assert.equal(ctx.napping, hour === 2);
+    assert.equal(series(api, at(hour) + gap - 1), 0);
+    assert.equal(draws, 1, "во время паузы повторного розыгрыша нет");
   }
 });
 
+test("ровно 50 % полных серий днём, вечером и ночью, в том числе без задач и с пустым виджетом", () => {
+  // 120 равных интервалов делят без остатка и 40 % на три части, и ночные 35 % на три.
+  for (const [hour, items, expected] of [
+    [12, "tasks", { claw: 12, receipt: 12, fish: 12, cat: 12, basket: 12 }],
+    [21, "tasks", { claw: 16, receipt: 16, cat: 16, basket: 12 }],
+    [2, "tasks", { claw: 14, receipt: 14, cat: 14, basket: 18 }],
+    [12, "plans", { receipt: 16, fish: 16, cat: 16, basket: 12 }],
+    [21, "plans", { receipt: 24, cat: 24, basket: 12 }],
+    [2, "plans", { receipt: 21, cat: 21, basket: 18 }],
+    [12, "empty", { receipt: 20, fish: 20, cat: 20 }],
+    [21, "empty", { receipt: 30, cat: 30 }],
+    [2, "empty", { receipt: 30, cat: 30 }],
+  ]) {
+    const hits = {};
+    for (let i = 0; i < 120; i++) {
+      const { ctx, api, bubble } = fixture((i + .5) / 120);
+      ctx.afterBedtime = () => hour === 2;
+      if (items !== "tasks") { ctx.data.tasks = []; ctx.taskIdsShown = []; }
+      if (items === "plans") ctx.document.querySelectorAll = s => s.includes(".soon-plan") ? [{}] : [];
+      series(api, at(hour));
+      const key = bubble.dataset.prank ?? "none";
+      hits[key] = (hits[key] ?? 0) + 1;
+    }
+    assert.deepEqual(hits, { ...expected, none: 60 }, hour + " / " + items);
+  }
+});
+
+test("прерванная серия не переносится, смена дня, аккаунта или исчезновение дел отменяет корзину", () => {
+  for (const reason of ["pause", "day", "account", "empty", "stop"]) {
+    const { ctx, api, storage } = fixture(.43);
+    assert.equal(api.start(5, at()), false);
+    if (reason === "pause") { api.start(1, at()); ctx.Math.random = () => .8; api.start(5, at()); }
+    if (reason === "day") ctx.data.day = "2026-12-17";
+    if (reason === "account") ctx.data.account++;
+    if (reason === "empty") ctx.taskIdsShown = [];
+    if (reason === "stop") api.stop();
+    assert.equal(api.start(10, at()), false, reason);
+    assert.equal(storage.size, 0);
+  }
+  const { api, bubble } = fixture(.21);
+  assert.equal(api.start(5, at(20) - 500), false);
+  assert.equal(api.start(7, at(20)), true);
+  assert.equal(bubble.dataset.prank, "cat", "после 20:00 вместо аквариума появляется кот");
+});
+
 test("раскрываем карточку только для выбранной сцены, не прерываем ввод и просмотр планов", () => {
-  for (const block of ["", "roll", "empty", "draft", "plans", "notice", "nap", "think"]) {
-    const { ctx, api, panel, bubble, storage } = fixture(block === "roll" ? .2 : .13);
+  for (const block of ["", "roll", "draft", "plans", "notice", "nap", "think"]) {
+    const { ctx, api, panel, bubble, storage } = fixture(block === "roll" ? .5 : .38);
     ctx.collapsed = true;
     panel.classList.contains = name => name === "hidden" && ctx.collapsed;
     ctx.napping = true;
     ctx.state = "sleep";
     ctx.afterBedtime = () => true;
-    if (block === "empty") ctx.taskIdsShown = [];
     if (block === "draft") ctx.$("#miniInput").value = "Черновик";
     if (block === "plans") ctx.miniPlanId = 3;
     if (block === "notice") bubble.hidden = false;
     if (block === "nap") ctx.dayNapUntil = at(3);
     if (block === "think") ctx.state = "think";
-    assert.equal(api.start(10, at(2)), !block, block);
+    assert.equal(series(api, at(2)), block ? 0 : 10, block);
     assert.equal(ctx.collapsed, !!block, block);
     assert.equal(storage.has("maid.prankAt"), !block, block);
     assert.equal(ctx.document.body.children.length, block ? 0 : 1);
@@ -118,7 +160,7 @@ test("раскрываем карточку только для выбранно
 });
 
 test("возврат к карточке дожидается финала и не зависит от курсора на месте прежней головы", () => {
-  const { ctx, api, panel, bubble } = fixture(.13);
+  const { ctx, api, panel, bubble } = fixture(.38);
   const src = fs.readFileSync(path.join(__dirname, "../renderer/bubble.js"), "utf8");
   let again;
   Object.assign(ctx, {
@@ -128,9 +170,8 @@ test("возврат к карточке дожидается финала и н
   });
   panel.matches = s => s === ":hover";
   vm.runInNewContext(src.slice(src.indexOf("let refoldTimer"), src.indexOf("// Взялись за панель")), ctx);
-  assert.equal(api.start(10, at(2)), false);
   ctx.afterBedtime = () => true;
-  assert.equal(api.start(10, at(2)), true);
+  assert.equal(series(api, at(2)), 10);
   bubble.hidden = true;
   ctx.refoldLater();
   again();
@@ -145,9 +186,9 @@ test("возврат к карточке дожидается финала и н
 });
 
 test("быстрые тычки по прежнему месту головы не попадают в задачи под котом", () => {
-  const { ctx, api } = fixture(.11);
+  const { ctx, api } = fixture(.31);
   ctx.collapsed = true;
-  assert.equal(api.start(7, at()), true);
+  assert.equal(series(api, at()), 7);
   const guard = ctx.document.body.children[0];
   assert.equal(guard.style.top, "350px");
   ctx.frame(700);
@@ -169,18 +210,17 @@ test("нет проделок во время дневного сна, ввод�
   ]) {
     const { ctx, api, storage } = fixture();
     Object.assign(ctx, overrides);
-    assert.equal(api.start(7, at()), false, Object.keys(overrides).join());
+    assert.equal(series(api, at()), 0, Object.keys(overrides).join());
     assert.equal(storage.size, 0);
   }
   const { ctx, api, bubble } = fixture();
   bubble.hidden = false;
-  assert.equal(api.start(7, at()), false);
+  assert.equal(series(api, at()), 0);
   bubble.dataset.quip = "1";
   ctx.data.tasks = [];
   ctx.taskIdsShown = [];
-  assert.equal(api.start(5, at()), false);
-  assert.equal(api.start(10, at()), false);
-  assert.equal(api.start(7, at()), true);
+  assert.equal(series(api, at()), 5);
+  assert.equal(bubble.dataset.prank, "receipt");
 });
 
 test("20 минут с запуска даже после перезагрузки. Витрина не запускается сама и не тратит шанс", () => {
@@ -188,9 +228,9 @@ test("20 минут с запуска даже после перезагрузк
   assert.equal(api.preview("cat"), false);
   assert.equal(api.start(5, at()), true);
   api.stop();
-  const second = fixture(0, storage);
-  assert.equal(second.api.start(7, at() + gap - 1), false);
-  assert.equal(second.api.start(7, at() + gap), true);
+  const second = fixture(.28, storage);
+  assert.equal(series(second.api, at() + gap - 1), 0);
+  assert.equal(series(second.api, at() + gap), 7);
   const preview = fixture();
   preview.ctx.__preview = {};
   assert.equal(preview.api.start(5, at()), false);
@@ -234,10 +274,10 @@ test("билеты берутся из открытых задач, максим
 
 test("корзина сохраняет дела при отмене, истечении времени и смене данных", () => {
   for (const reason of ["timeout", "Escape", "day", "account", "rename", "collapse", "visibility"]) {
-    const { api, ctx, handlers } = fixture();
+    const { api, ctx, handlers } = fixture(.45);
     Object.freeze(ctx.data.tasks[0]);
     Object.freeze(ctx.data.tasks);
-    assert.equal(api.start(10, at()), true);
+    assert.equal(series(api, at()), 10);
     assert.equal(ctx.scene.counts.tasks, 1);
     if (reason === "Escape") handlers.keydown({ key: "Escape", preventDefault() {} });
     if (reason === "visibility") { ctx.document.hidden = true; handlers.visibilitychange(); }

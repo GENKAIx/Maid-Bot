@@ -51,6 +51,8 @@ test("раздел «Режимы» (решения 88 и 116): уборка с�
   const pranks = modes.rows.find((r) => r.id === "rina-pranks")!;
   assert.deepEqual(pranks.on, ["widget"]);
   assert.match(pranks.where!, /развёрнутом виджете.*подряд/);
+  assert.match(pranks.text, /за серию из десяти щелчков — 50 % в любое время суток/);
+  assert.match(pranks.text, /20 минут/);
   for (const q of ["Кот на смене", "Домашний аквариум", "Чек за тычки", "Хватайка", "Все в корзину"]) assert.ok(matchRow(pranks, q), q);
 });
 

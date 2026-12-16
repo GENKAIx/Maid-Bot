@@ -432,20 +432,22 @@ function maidClick(e) {
   if (wakeDayNap(true)) return;
   const zone = e ? pokeZoneAt(e) : ""; // куда попали: чепчик, бант, щёки, грудь (fun.js)
   if (!collapsed) return poke(zone);
-  const series = Date.now() - lastPoke < POKE_GAP ? pokes : 0;
+  // Если Рина уже ответила на первый тычок, второй продолжает серию, даже при detail=2.
+  if (pokes && Date.now() - lastPoke < POKE_GAP) return poke(zone);
   const taps = pending + 1;
-  // Не запускаем сразу три реплики и три звука. После начала серии больше не ждём.
-  if (series + taps >= 3 || (series + taps === 2 && e?.detail !== 2)) return poke(zone, taps);
+  if (taps >= 3 || (taps === 2 && e?.detail !== 2)) return poke(zone, taps);
   pendingTaps = taps;
+  // На двойном щелчке оставляем время на третий, даже когда окно занято отрисовкой.
+  const single = taps === 1;
   clickTimer = setTimeout(() => {
     pendingTaps = 0;
     if (!collapsed) return;
-    if (series + taps === 1) return poke(zone);
+    if (single) return poke(zone);
     pokes = 0;
     maid.track?.("widget.fold");
     autoOpened = false;
     foldAnimated(false);
-  }, 230);
+  }, single ? 230 : 400);
 }
 $("#maid").addEventListener("click", maidClick);
 // Обычные кнопки виджета выполняют своё действие. Фигурка обрабатывает тычок сама (выше).

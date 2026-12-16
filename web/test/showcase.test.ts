@@ -232,7 +232,8 @@ test("Витрина: пять проделок запускаются в нас
       assert.deepEqual(c.play("day"), c.play());
       assert.deepEqual(c.play("night"), { kind: "prank", id: "basket", night: true });
     } else {
-      assert.match(c.sub, /тычок.*· 10 %$/);
+      assert.match(c.sub, /^[57]-й тычок/);
+      assert.doesNotMatch(c.sub, /%/);
       assert.equal(c.moods, undefined);
       assert.deepEqual(c.play("night"), c.play());
     }
@@ -275,6 +276,7 @@ test("живой показ: раздел рисуется — группы, к�
   assert.equal((html.match(/aria-label="Настроение реплики"/g) ?? []).length, withMood, "настроение — у слов и походки");
   assert.equal((html.match(/aria-label="Рубеж серии"/g) ?? []).length, 1);
   assert.equal((html.match(/aria-label="Время суток"/g) ?? []).length, 1);
+  assert.match(html, /Шанс проделки за 10 тычков — 50 %/);
   assert.match(html, /aria-label="Время суток"><option value="day" selected="">Днём<\/option><option value="night">После отбоя<\/option>/);
   assert.equal((html.match(/<img class="adm-live-poster" src="\/maid\/[\w-]+\.webp"/g) ?? []).length, ALBUM_CARDS.length, "без пропуска — картинки сайта");
   assert.ok(!html.includes("<iframe"), "без пропуска виджетов нет");

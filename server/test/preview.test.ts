@@ -89,6 +89,23 @@ test("Витрина: проделки запускаются вручную н�
   assert.equal(ctx.localStorage.getItem("maid.prankAt"), null);
 });
 
+test("Витрина: серия из десяти тычков не запускает розыгрыш и не меняет время последней проделки", {
+  skip: existsSync(new URL("renderer/pranks.js", DESK)) ? false : "нет desktop/",
+}, async () => {
+  const ctx = runStub();
+  const api = {} as { start: (count: number, now: number) => boolean };
+  const unexpected = () => assert.fail("Витрина запустила случайную проделку");
+  Object.assign(ctx, {
+    data: await ctx.maid.api("GET", "/api/today"), widgetPranks: api,
+    document: { addEventListener() {} }, afterBedtime: () => false,
+    Math: Object.assign(Object.create(Math), { random: unexpected }),
+    prankBasket: unexpected, prankClaw: unexpected, prankFish: unexpected, prankCat: unexpected,
+  });
+  vm.runInContext(readFileSync(new URL("renderer/pranks.js", DESK), "utf8"), ctx);
+  for (let i = 1; i <= 10; i++) assert.equal(api.start(i, Date.now() + i * 300), false);
+  assert.equal(ctx.localStorage.getItem("maid.prankAt"), null);
+});
+
 async function stand() {
   config.allowedChatIds.splice(0, Infinity, OWNER, FRIEND);
   config.adminChatIds.splice(0, Infinity);
