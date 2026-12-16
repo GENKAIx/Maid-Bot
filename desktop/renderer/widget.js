@@ -187,6 +187,7 @@ let napPick = "sleep";
 function baseMood() {
   if (state === "think") return thinkPick;
   if (!online) return basePick("base_offline", "offline");
+  if (widgetPranks.restPose) return widgetPranks.restPose;
   // Есть просроченные задачи — недовольна, но сон важнее (fun.js, dueMood).
   const due = typeof dueMood !== "undefined" ? dueMood : "";
   if (state === "sleep") return napPick;

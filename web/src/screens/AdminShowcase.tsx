@@ -5,7 +5,7 @@ import { REGISTRY } from "../registry.gen";
 import { recolorIsOwn, recolorPixels, SHOW_EYES, SHOW_HAIR, type RecolorOption } from "../recolor";
 import {
   bigViewKey, filterCards, frameStart, liveSet, runPlay, runRemain, runSpeed, runStarted, type ShowRun, PLAYER_SPEEDS, playerStep, cropOf, PREVIEW_CROPS, PREVIEW_H, PREVIEW_SLOW, PREVIEW_W, previewScale, secText, SHOW_FILTERS,
-  SHOW_GROUPS, sceneList, showcaseCards, sizeText, usageIndex, usedCount, animWhen, posterOf, preloadAll, preloadText, PREVIEW_FILES_URL,
+  SHOW_GROUPS, sceneList, showcaseCards, showDuration, sizeText, usageIndex, usedCount, animWhen, posterOf, preloadAll, preloadText, PREVIEW_FILES_URL,
   type AnimInfo, type PreloadState, type PreviewFile, type PreviewPlay, type ShowCard, type ShowFilter, type UsageNum,
 } from "../showcase";
 import { navigate } from "../router";
@@ -76,7 +76,7 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
   const [visible, setVisible] = useState<string[]>([]);
   const [onScreen, setOnScreen] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
-  const [big, setBig] = useState<string | null>(null);
+  const [big, setBig] = useState<{ key: string; mood?: string } | null>(null);
   const shown = useMemo(() => filterCards(cards, filter, q), [cards, filter, q]);
   // Настоящий виджет (iframe) — только с пропуском; пример «Возможностей» играет копия сайта, ей пропуск не нужен.
   const liveKeys = liveSet(visible, recent, playing, undefined, onScreen);
@@ -95,10 +95,10 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
     if (r && left !== null) timer.current = window.setTimeout(() => setPlaying((p) => (p === r.key ? null : p)), left);
   }, []);
   // Нажали «играть»: эта карточка — играющая (прежняя остановится), её виджет — живой в первую очередь; по окончании — снова тихо.
-  const onPlay = useCallback((c: ShowCard, k: number) => {
+  const onPlay = useCallback((c: ShowCard, k: number, mood: string) => {
     setPlaying(c.key);
     setRecent((r) => [c.key, ...r.filter((x) => x !== c.key)].slice(0, 12));
-    run.current = runPlay(c.key, c.ms, k);
+    run.current = runPlay(c.key, showDuration(c, mood), k);
     arm();
   }, [arm]);
   // Виджет карточки принял play (после ready) — показ пошёл, ставим его конец.
@@ -117,8 +117,8 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
   const onEnd = useCallback((c: ShowCard) => setPlaying((p) => (p === c.key ? null : p)), []);
   useEffect(() => () => clearTimeout(timer.current), []);
   const counts = (f: ShowFilter) => filterCards(cards, f, "").length;
-  const bigList = big && !shown.some((c) => c.key === big) ? cards : shown;
-  const bigIdx = big ? bigList.findIndex((c) => c.key === big) : -1;
+  const bigList = big && !shown.some((c) => c.key === big.key) ? cards : shown;
+  const bigIdx = big ? bigList.findIndex((c) => c.key === big.key) : -1;
 
   return (
     <>
@@ -160,7 +160,7 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
             <div className="adm-live-grid">
               {list.map((c) => (
                 <LiveCard key={c.key} card={c} poster={posterFor(c)} live={isLive(c)} active={playing === c.key && !big} sound={sound}
-                  onVisible={onVisible} onPlay={onPlay} onStarted={onStarted} onSpeed={onSpeed} onEnd={onEnd} onBig={() => { setPlaying(null); setBig(c.key); }} />
+                  onVisible={onVisible} onPlay={onPlay} onStarted={onStarted} onSpeed={onSpeed} onEnd={onEnd} onBig={(mood) => { setPlaying(null); setBig({ key: c.key, mood }); }} />
               ))}
             </div>
           </section>
@@ -168,7 +168,7 @@ export function LiveShow({ cards = CARDS, pass: given, files: givenFiles }: { ca
       })}
       {big && bigIdx >= 0 && (
         <BigView card={bigList[bigIdx]} poster={posterFor(bigList[bigIdx])} live={pass === "ok"} sound={sound} n={bigIdx + 1} total={bigList.length}
-          onClose={() => setBig(null)} onStep={(d) => setBig(bigList[(bigIdx + d + bigList.length) % bigList.length].key)} />
+          initialMood={big.mood} onClose={() => setBig(null)} onStep={(d) => setBig({ key: bigList[(bigIdx + d + bigList.length) % bigList.length].key })} />
       )}
     </>
   );
@@ -225,9 +225,9 @@ function Preload({ files }: { files: PreviewFile[] }) {
 /** Карточка: виджет (или картинка, пока он не запущен), название, описание и кнопки. */
 function LiveCard({ card, poster, live, active, sound, onVisible, onPlay, onStarted, onSpeed, onEnd, onBig }: {
   card: ShowCard; poster?: string | null; live: boolean; active: boolean; sound: boolean;
-  onVisible: (key: string, on: boolean, screen: boolean) => void; onPlay: (c: ShowCard, k: number) => void; onStarted: (c: ShowCard) => void;
+  onVisible: (key: string, on: boolean, screen: boolean) => void; onPlay: (c: ShowCard, k: number, mood: string) => void; onStarted: (c: ShowCard) => void;
   onSpeed: (c: ShowCard, k: number) => void; onEnd: (c: ShowCard) => void;
-  onBig: () => void;
+  onBig: (mood: string) => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   const [slow, setSlow] = useState(false);
@@ -243,14 +243,15 @@ function LiveCard({ card, poster, live, active, sound, onVisible, onPlay, onStar
     screen.observe(el);
     return () => { near.disconnect(); screen.disconnect(); onVisible(card.key, false, false); onVisible(card.key, false, true); };
   }, [card.key, onVisible]);
-  const go = (m = mood) => { setOrder((o) => ({ n: (o?.n ?? 0) + 1, play: card.play(m || undefined) })); onPlay(card, slow ? PREVIEW_SLOW : 1); };
+  const go = (m = mood) => { setOrder((o) => ({ n: (o?.n ?? 0) + 1, play: card.play(m || undefined) })); onPlay(card, slow ? PREVIEW_SLOW : 1, m); };
+  const openBig = () => onBig(mood);
   return (
     <article ref={ref} className={`adm-live-card ${active ? "on" : ""}`}>
       {/* Пример «Возможностей» после показа остаётся на итоге: копии виджета приказ нужен и когда карточка уже не играет.
           Не играющая карточка — сразу итог (hold): запустили другую — эта останавливается, вернулась на экран — сама не играет. */}
       <PreviewBox card={card} poster={poster} live={live} order={active || card.demo ? order : null} active={active} slow={slow} sound={sound} onStarted={() => onStarted(card)} onEnd={() => onEnd(card)} />
       <div className="adm-live-meta">
-        <button className="adm-live-title" onClick={onBig} title="Большой просмотр">
+        <button className="adm-live-title" onClick={openBig} title="Большой просмотр">
           <b>{card.title}</b> <span className="adm-muted adm-num">{card.sub}</span>
         </button>
         <p className="adm-muted adm-small">{card.text}</p>
@@ -258,7 +259,7 @@ function LiveCard({ card, poster, live, active, sound, onVisible, onPlay, onStar
       </div>
       <Controls card={card} active={active} slow={slow} mood={mood} onPlay={() => go()}
         onSlow={() => { setSlow(!slow); if (active) onSpeed(card, slow ? 1 : PREVIEW_SLOW); }}
-        onMood={(m) => { setMood(m); go(m); }} onBig={onBig} />
+        onMood={(m) => { setMood(m); go(m); }} onBig={openBig} />
     </article>
   );
 }
@@ -276,7 +277,7 @@ function SceneMore({ card }: { card: ShowCard }) {
 function Controls({ card, active, slow, mood, onPlay, onSlow, onMood, onBig }: {
   card: ShowCard; active: boolean; slow: boolean; mood: string; onPlay: () => void; onSlow: () => void; onMood: (m: string) => void; onBig?: () => void;
 }) {
-  const moodLabel = card.group === "prank" ? "Время суток" : card.group === "holiday" ? "Рубеж серии" : "Настроение реплики";
+  const moodLabel = card.group === "prank" ? "Сценарий корзины" : card.group === "holiday" ? "Рубеж серии" : "Настроение реплики";
   return (
     <div className="adm-row adm-live-ctl">
       <button className="adm-btn small primary" onClick={onPlay}>{active ? "↻ ещё раз" : "▶ играть"}</button>
@@ -355,16 +356,19 @@ function DemoFrame({ demo, n, hold, onStarted, onEnd }: { demo: string; n: numbe
 }
 
 /** Большой просмотр: виджет крупно (можно трогать: тычок, облачко), подробности; у анимаций — покадровый проигрыватель. */
-function BigView({ card, poster, live, sound, n, total, onClose, onStep }: {
+function BigView({ card, poster, live, sound, n, total, initialMood, onClose, onStep }: {
   card: ShowCard; poster?: string | null; live: boolean; sound: boolean; n: number; total: number; onClose: () => void; onStep: (d: number) => void;
+  initialMood?: string;
 }) {
   const [slow, setSlow] = useState(false);
-  const [mood, setMood] = useState(card.moods?.[0]?.id ?? "");
+  const firstMood = initialMood ?? card.moods?.[0]?.id ?? "";
+  const [mood, setMood] = useState(firstMood);
+  const hint = card.moods?.find((m) => m.id === mood)?.hint;
   const [order, setOrder] = useState<{ n: number; play: PreviewPlay } | null>(null);
   const [frames, setFrames] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const go = (m = mood) => setOrder((o) => ({ n: (o?.n ?? 0) + 1, play: card.play(m || undefined) }));
-  useEffect(() => { setMood(card.moods?.[0]?.id ?? ""); setFrames(false); setOrder({ n: 1, play: card.play(card.moods?.[0]?.id) }); }, [card]);
+  useEffect(() => { setMood(firstMood); setFrames(false); setOrder({ n: 1, play: card.play(firstMood || undefined) }); }, [card, firstMood]);
   useEffect(() => { dialog.current?.focus(); }, []);
   const act = (k: ReturnType<typeof bigViewKey>) => {
     if (k === "close") onClose();
@@ -401,6 +405,7 @@ function BigView({ card, poster, live, sound, n, total, onClose, onStep }: {
             </dl>
           )}
           {!frames && <Controls card={card} active={Boolean(order)} slow={slow} mood={mood} onPlay={() => go()} onSlow={() => setSlow(!slow)} onMood={(m) => { setMood(m); go(m); }} />}
+          {hint && <p className="adm-muted adm-small">{hint}</p>}
           {a && (
             <button className={`adm-btn small ${frames ? "on" : ""}`} aria-pressed={frames} onClick={() => setFrames(!frames)}>
               {frames ? "← живой виджет" : "Покадрово и перекраска (картинка сайта)"}

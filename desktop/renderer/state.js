@@ -10,11 +10,12 @@ let rinaHush = false;
 // Проделки подключаются после списков, облачка и реакций.
 const widgetPranks = {
   active: false,
+  restPose: "",
   start: (_count, _now) => false,
   sulkBasket: (_now) => false,
   touch: () => false,
   stop: () => {},
-  preview: (_id, _night = false) => false,
+  preview: (_id, _night = false, _basketMode = "") => false,
 };
 // Уборка списка (uborka.js, решение 87): крючки — значения ставит uborka.js (грузится позже), ранние файлы зовут через них.
 /** Идёт уборка (колода или её итог). */

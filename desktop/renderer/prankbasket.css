@@ -42,6 +42,10 @@
 .tinTime i { display: block; width: 100%; height: 100%; transform-origin: 0 50%; background: var(--warn); border-radius: inherit; }
 .urgent .tinTime i { background: var(--bad); }
 .tinText small { font-size: 13px; color: #c9c1db; letter-spacing: -.02em; }
+.tin-rest strong { color: var(--text); }
+.tin-rest strong svg, .tin-rest em { color: var(--accent); }
+.tin-rest .tinTime i { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.tin-actions { display: flex; justify-content: center; gap: 8px; }
 .tinText button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #665589; background: #3e325c;
   color: #f6eeff; padding: 0 16px; height: 40px; border-radius: 11px; margin-top: 5px;
@@ -50,3 +54,8 @@
 .tinText button:hover { background: #563d89; }
 .tinText button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 .tinText button:disabled { opacity: 1; pointer-events: none; }
+.prank-basket[data-basket-mode="break"] .tin-actions button { padding: 0 10px; gap: 5px; }
+.tinText button.tin-more { background: var(--brand); border-color: var(--accent); }
+.tinText button.tin-more:hover { background: #7952db; }
+.tin-more b { font-size: 11px; font-weight: 600; opacity: .85; }
+.prank-basket[data-basket-mode="tea"] :is(.tin-more, .tinTime, .tinText em) { display: none; }

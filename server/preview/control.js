@@ -53,7 +53,11 @@
     // Анимация горничной: та же react(), что у событий виджета; ms — сколько держать (у forget — свой один показ).
     anim: (x) => { react(x.id, x.ms || 6000); },
     // Показ в iframe на тестовых данных. Без серии тычков, случайного выбора и ожидания.
-    prank: (x) => { widgetPranks.preview(x.id, x.id === "basket" && x.night === true); },
+    prank: (x) => {
+      const basket = x.id === "basket";
+      const mode = ["revenge", "break", "irony", "care", "tea"].includes(x.basketMode) ? x.basketMode : "revenge";
+      widgetPranks.preview(x.id, basket && x.night === true, basket ? mode : "");
+    },
     // Реплика в облачке: own — своя реплика с пометками [эффект]слово[/] (как из lines.js), mark — значок облачка поверх.
     say: (x) => {
       try { bubblefxSince = 99; } catch {}

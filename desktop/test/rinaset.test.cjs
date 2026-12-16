@@ -356,6 +356,7 @@ test("ожидание стабильно до реакции, раздумий 
   s.ctx.Math.random = () => r;
   Object.assign(s.ctx, {
     online: true, moodTimer: 0, moodOfBubble: false, thinkPick: "", napPick: "", wakeDayNap() {},
+    widgetPranks: { restPose: "" },
     $: () => ({ classList: { contains: () => !bubble } }),
     moodSound() {}, showMood: (pose) => { s.ctx.mood = pose; },
   });
@@ -382,6 +383,11 @@ test("ожидание стабильно до реакции, раздумий 
   assert.equal(s.ctx.mood, "idle");
   s.run('reactEv("bg_polish"); setState("sleep")');
   assert.equal(s.ctx.mood, "sleep");
+  s.run('widgetPranks.restPose = "tea"; settle()');
+  assert.equal(s.ctx.mood, "tea", "между репликами продлённой корзины Рина пьёт чай");
+  assert.equal(s.ctx.state, "sleep", "проделка не меняет режим сна");
+  s.run('widgetPranks.restPose = ""; settle()');
+  assert.equal(s.ctx.mood, "sleep", "после перерыва возвращается ночная поза");
   s.run('setState("idle"); reactEv("bg_polish"); setState("think")');
   assert.equal(s.ctx.mood, "think");
   s.run('setState("idle"); reactEv("bg_polish"); online = false; settle()');

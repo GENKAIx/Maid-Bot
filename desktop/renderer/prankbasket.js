@@ -1,10 +1,74 @@
+// Настроение выбираем только внутри уже запущенной корзины, в том числе за обиду.
+function basketMood() {
+  const roll = Math.random();
+  return roll < .30 ? "revenge" : roll < .60 ? "break" : roll < .85 ? "irony" : "care";
+}
+
+/** Время от начала полёта, слова, поза, время на чтение.
+ * @returns {Array<[number, string, string, number]>}
+ */
+function basketDialogue(mode, night, empty) {
+  const ty = obTy();
+  if (mode === "revenge") return [
+    [0, night ? "Не надо было меня будить." : "Я же предупреждала…", "angry", 2200],
+    [2350, "Корзину тоже почистим?", "smug", 2800],
+    [5360, empty ? "Дел нет. Собрала тычки." : "Сроки исчезнут первыми.", "tea", 2700],
+    [8150, "Ну что, прощаемся?", "deadpan", 1650],
+  ];
+  if (mode === "irony") return [
+    [0, "Добро пожаловать в идеальный мир!", "proud", 2300],
+    [3000, "Задач нет.", "smug", 1400],
+    [5200, "Планов нет.", "smug", 1400],
+    [7800, "Можно [шёпот]лежать[/].", "tea", 2800],
+  ];
+  if (mode === "care") return [
+    [0, "А если вот так?", "think", 1900],
+    [2900, "Ну как? Полегче стало?", "listen", 2100],
+    [6000, empty ? "Побудем немного в тишине?" : ty
+      ? "Мне кажется, ты слишком много на себя берёшь."
+      : "Мне кажется, вы слишком много на себя берёте.", "worried", 3300],
+    [10300, "Я рядом.", "happy", 1800],
+  ];
+  if (mode === "tea") return [[0, "Поставлю чайник…", "happy", 1800]];
+  if (night) return [
+    [0, "Не надо было меня будить…", "pout", 2200],
+    [2900, empty ? "Всё. Даже тычки спят." : "Вот. Теперь и дела спят.", "tea", 2300],
+    [6900, "Остался один человек, который никак не угомонится.", "deadpan", 3800],
+  ];
+  const story = Math.random();
+  if (story < 1 / 3) return [
+    [0, "Всё. Достали.", "pout", 1600],
+    [2650, ty ? "А теперь представь…" : "А теперь представьте…", "smug", 1900],
+    [5150, ty ? "Тебе сегодня вообще ничего не надо делать." : "Вам сегодня вообще ничего не надо делать.", "tea", 3000],
+    [10200, "Классно, да?..", "happy", 1800],
+  ];
+  if (story < 2 / 3) return [
+    [0, "Так. А ну-ка…", "think", 1600],
+    [2700, ty ? "[шёпот]Слышишь?[/]" : "[шёпот]Слышите?[/]", "listen", 1350],
+    [6800, "Это звук отсутствия обязательств.", "deadpan", 2400],
+    [10400, "Я бы тоже так хотела.", "tea", 1900],
+  ];
+  return [
+    [0, ty ? "Давай я кое-что сделаю…" : "Давайте я кое-что сделаю…", "smug", 2200],
+    [2800, ty ? "А ты сделай вид, что так и было." : "А вы сделайте вид, что так и было.", "giggle", 2450],
+    [6400, "У нас есть несколько секунд.", "tea", 2150],
+    [9800, ty ? "Наслаждайся." : "Наслаждайтесь.", "tea", 1900],
+  ];
+}
+
 // «Всё в корзину». Ни одной записи в корзине приложения. Летают снимки видимых строк,
 // а сами списки продолжают обновляться под прозрачным слоем и сохраняют положение прокрутки.
 function prankBasket(ctx) {
   const { root, counts } = ctx;
   const panel = root.parentElement;
+  const mode = ctx.basketMode || basketMood();
+  const revenge = mode === "revenge";
+  const pause = mode === "break";
+  const { plans, habits, tasks } = counts;
+  const empty = !(plans || habits || tasks);
+  root.dataset.basketMode = mode;
   const start = 2800;
-  let end = start + 7000;
+  let end = mode === "tea" ? Infinity : start + (revenge ? 7000 : 10000);
   ctx.duration = end + 2700;
   root.classList.add("prank-basket");
   const bin = document.createElement("div");
@@ -46,29 +110,90 @@ function prankBasket(ctx) {
   const lid = bin.querySelector(".tinLid"), eyes = bin.querySelector(".tinEyes"), papers = bin.querySelector(".tinPapers");
 
   const msg = document.createElement("div");
-  msg.className = "tinText";
+  msg.className = revenge ? "tinText" : "tinText tin-rest";
   msg.innerHTML = `
     <strong>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M12 6.7V12l3.75 2"/></svg>
-      Автоудаление <em role="timer">00:07</em>
+      <svg viewBox="0 0 24 24" aria-hidden="true">${revenge
+        ? '<circle cx="12" cy="12" r="9.25"/><path d="M12 6.7V12l3.75 2"/>'
+        : '<path d="M3 9h14v4a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6Zm14 1h2a3 3 0 0 1 0 6h-2M7 6c2-2-2-2 0-4m6 4c2-2-2-2 0-4M3 22h15"/>'}</svg>
+      <span></span><em role="timer"></em>
     </strong>
     <div class="tinTime"><i></i></div>
-    <small></small>
-    <button type="button" disabled>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v5h5M4.6 8a8.3 8.3 0 1 1-.2 7.8"/></svg>
-      Отменить удаление
-    </button>`;
-  const countText = msg.querySelector("em"), bar = msg.querySelector(".tinTime i"), cancel = msg.querySelector("button");
-  const { plans, habits, tasks } = counts;
-  const empty = !(plans || habits || tasks);
-  msg.querySelector("small").textContent = [
+    ${revenge ? "<small></small>" : ""}
+    <div class="tin-actions">
+      ${pause ? '<button class="tin-more" type="button" title="Продлить на 30 секунд" disabled>Ещё немного <b>+30 с</b></button>' : ""}
+      <button class="tin-return" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v5h5M4.6 8a8.3 8.3 0 1 1-.2 7.8"/></svg>
+        ${revenge ? "Отменить удаление" : "Вернуть дела"}
+      </button>
+    </div>`;
+  const countText = msg.querySelector("em"), bar = msg.querySelector(".tinTime i");
+  const cancel = /** @type {HTMLButtonElement} */ (msg.querySelector(".tin-return"));
+  const more = /** @type {HTMLButtonElement | null} */ (msg.querySelector(".tin-more"));
+  const title = msg.querySelector("strong span");
+  title.textContent = revenge ? "Автоудаление" : mode === "irony" ? "Бесплатный период" : "Передышка";
+  if (revenge) msg.querySelector("small").textContent = [
     plans && plans + " " + plural(plans, "план", "плана", "планов"),
     habits && habits + " " + plural(habits, "привычка", "привычки", "привычек"),
     tasks && tasks + " " + plural(tasks, "задача", "задачи", "задач"),
   ].filter(Boolean).join(" · ") || "В корзине только тычки";
   root.append(msg);
 
-  let rescued = false;
+  let rescued = false, extensions = 0;
+  let lines = basketDialogue(mode, ctx.night, empty);
+  let origin = 0;
+  function speak(t) {
+    // Если пропустили несколько кадров, не проигрываем очередь облачков разом.
+    while (lines.length > 1 && lines[1][0] <= t - origin) lines.shift();
+    if (!lines.length || lines[0][0] > t - origin) return;
+    const [, text, pose, ms] = lines.shift();
+    ctx.say(text.includes("[/]") ? WORDFX_OWN + text : text, pose, ms);
+  }
+  function pourTea() {
+    // Поза между репликами принадлежит сценке. Ночной сон и чужие реакции остаются в силе.
+    widgetPranks.restPose = "tea";
+    ctx.cleanup = () => {
+      widgetPranks.restPose = "";
+      settle();
+    };
+  }
+  function teatime() {
+    pourTea();
+    end = ctx.duration = Infinity;
+    root.dataset.basketMode = "tea";
+    title.textContent = "Чаепитие";
+    if (more) {
+      more.disabled = true;
+      cancel.focus({ preventScroll: true });
+    }
+    const hour = new Date().getHours();
+    const part = ctx.night ? "эта ночь" : hour < 12 ? "это утро" : hour < 18 ? "этот день" : "этот вечер";
+    origin = ctx.elapsed;
+    lines = [
+      [0, obTy() ? "Знаешь…" : "Знаете…", "tea", 1500],
+      [2700, "Дела никуда не денутся.", "tea", 2350],
+      [6100, `А вот ${part} — [шёпот]вполне[/].`, "tea", 3300],
+    ];
+    speak(origin);
+  }
+  if (mode === "tea") ctx.at(start, teatime);
+  if (more) more.onclick = () => {
+    if (!root.isConnected || ctx.elapsed < start || ctx.elapsed >= end || end === Infinity) return;
+    extensions++;
+    if (extensions === 5 && Math.random() < .1) return teatime();
+    end += 30000;
+    ctx.duration = end + 2700;
+    if (extensions === 1) pourTea();
+    lines = [];
+    const remarks = [
+      "Ну ладно. Ещё полминутки.",
+      obTy() ? "А тебе понравилось, смотрю." : "А вам понравилось, смотрю.",
+      "Мы так до завтра просидим.",
+      "Пойду за второй чашкой.",
+      obTy() ? "Знаешь что… А давай." : "Знаете что… А давайте.",
+    ];
+    if (extensions <= remarks.length) ctx.say(remarks[extensions - 1], "tea", 2600);
+  };
   cancel.onclick = () => {
     if (!root.isConnected || ctx.elapsed < start || ctx.elapsed >= end) return;
     // Отмена и ноль на таймере ведут в одну и ту же анимацию возврата.
@@ -76,6 +201,7 @@ function prankBasket(ctx) {
     end = ctx.elapsed;
     ctx.duration = end + 2700;
     cancel.disabled = true;
+    if (more) more.disabled = true;
   };
 
   const clip = (x) => Math.min(1, Math.max(0, x));
@@ -122,10 +248,10 @@ function prankBasket(ctx) {
   const header = panel.querySelector("#head");
   const head = header.offsetTop + header.offsetHeight;
   const foot = root.clientHeight - panel.querySelector("#chat").offsetTop;
-  const messageH = msg.offsetHeight;
-  let previousCount, returning = false, restored = false;
+  let previousCount, waitingBefore, returning = false, restored = false;
   ctx.frame = (t) => {
     const width = root.clientWidth, height = root.clientHeight;
+    const messageH = msg.offsetHeight;
     const room = height - head - foot;
     const scale = Math.min(1.05, Math.max(.5, (room - messageH - 20) / 150));
     const mid = (head + height - foot) / 2, openingX = width - 72, openingY = height - foot - 97;
@@ -149,18 +275,28 @@ function prankBasket(ctx) {
     msg.style.transform = "translateY(" + (restingY + 120 * scale + 8) + "px)";
     msg.style.opacity = String(smooth((t - start + 80) / 280) * (1 - smooth((back - 140) / 230)));
     msg.style.visibility = t > start - 80 && back < 370 ? "visible" : "hidden";
-    cancel.disabled = !waiting;
-    const remaining = clip(-back / 7000) * 7;
-    const count = Math.ceil(remaining);
-    if (count !== previousCount) {
-      msg.classList.toggle("urgent", count <= 3);
-      countText.textContent = "00:" + String(count).padStart(2, "0");
-      if (waiting && count <= 3) ctx.sound("pop");
-      previousCount = count;
+    if (waiting !== waitingBefore) {
+      cancel.disabled = !waiting;
+      if (more) more.disabled = !waiting || end === Infinity;
     }
-    bar.style.transform = "scaleX(" + remaining / 7 + ")";
-    countText.style.transform = "scale(" + (waiting && count <= 3 ? 1 + .105 * (1 - smooth((count - remaining) * 3)) : 1) + ")";
+    if (t < end) speak(t);
+    if (end !== Infinity) {
+      const remaining = Math.max(0, end - Math.max(start, t)) / 1000;
+      const count = Math.ceil(remaining);
+      const urgent = revenge && count <= 3;
+      if (count !== previousCount) {
+        msg.classList.toggle("urgent", urgent);
+        countText.textContent = String(Math.floor(count / 60)).padStart(2, "0") + ":" + String(count % 60).padStart(2, "0");
+        if (waiting && urgent) ctx.sound("pop");
+        previousCount = count;
+      }
+      bar.style.transform = "scaleX(" + clip(-back / Math.max(1, end - start)) + ")";
+      if (revenge) countText.style.transform = "scale(" + (waiting && urgent ? 1 + .105 * (1 - smooth((count - remaining) * 3)) : 1) + ")";
+    }
 
+    // Пока пьём чай, не обновляем скрытые копии строк на каждом кадре.
+    if (waiting && waitingBefore) return;
+    waitingBefore = waiting;
     // Не меняем классы или свойства самих строк. Даже при перерисовке всегда вернётся актуальный список.
     root.classList.toggle("tin-gathered", t >= 660 && back < 990);
     notes.forEach(({ note, x, y }, i) => {
@@ -180,19 +316,25 @@ function prankBasket(ctx) {
     });
     if (back >= 0 && !returning) {
       returning = true;
-      ctx.say(rescued ? "Вовремя! Всё на месте." : "Шучу! Всё цело.", "giggle", 2000);
-      ctx.sound("send");
+      if (revenge) {
+        ctx.say(rescued ? "Вовремя! Всё на месте." : "Шучу! Всё цело.", "giggle", 2000);
+        ctx.sound("send");
+      } else if (empty) {
+        ctx.say("Ладно, прощаю!", "happy", 2700);
+      } else if (mode === "irony" && !rescued) {
+        ctx.say("К сожалению, бесплатный период закончился.", "deadpan", 3500);
+      } else if (mode === "care") {
+        ctx.say(obTy() ? "Давай по одному, хорошо?" : "Давайте по одному, хорошо?", "happy", 2700);
+      } else {
+        ctx.say(rescued ? "Хорошо. Возвращаю дела." : "Ладно. Возвращаемся в реальность.", "tea", 2900);
+      }
     }
-    if (back >= 2020 && !restored) {
+    if (revenge && back >= 2020 && !restored) {
       restored = true;
       ctx.say(empty ? "Ладно, прощаю!" : "Всё на месте. Даже сроки!", "proud", 2700);
       ctx.sound("ding");
     }
   };
 
-  ctx.say(ctx.night ? "Не надо было меня будить." : "Я же предупреждала…", "angry", 2200);
   ctx.at(510, () => ctx.sound("send"));
-  ctx.at(2350, () => ctx.say("Корзину тоже почистим?", "smug", 2800));
-  ctx.at(5360, () => { if (!rescued) ctx.say(empty ? "Дел нет. Собрала тычки." : "Сроки исчезнут первыми.", "tea", 2700); });
-  ctx.at(8150, () => { if (!rescued) ctx.say("Ну что, прощаемся?", "deadpan", 1650); });
 }

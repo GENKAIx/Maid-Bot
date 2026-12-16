@@ -228,7 +228,7 @@ body.admin-body { background: #0f1114; }
 .adm-live-title b { font-weight: 600; }
 .adm-live-title span { font-size: 11.5px; }
 .adm-live-ctl { align-items: center; margin-top: auto; }
-.adm-live-mood { font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--a-line); background: var(--a-panel-2); color: var(--a-text); max-width: 140px; }
+.adm-live-mood { font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--a-line); background: var(--a-panel-2); color: var(--a-text); max-width: min(174px, 100%); }
 html.win-own .adm-live-shade { -webkit-app-region: no-drag; }
 /* Программа без полосы Windows: сверху полоса 32 px (styles.css .win-strip) и кнопки окна в цвет админки — админка стоит под
    ними и прокручивается сама, а не всей страницей: под полосу и кнопки ничего не заезжает. */

@@ -60,31 +60,39 @@ test("Витрина: проделки запускаются вручную н�
   const ctx = runStub();
   const origin = "https://maid.test", parent = { postMessage() {} };
   const handlers: Record<string, (e: unknown) => Promise<void>> = {};
-  const calls: ("stop" | { id: string; night: boolean })[] = [];
+  const calls: ("stop" | { id: string; night: boolean; basketMode: string })[] = [];
   const data = await ctx.maid.api("GET", "/api/today") as { tasks: { title: string }[] };
   assert.ok(data.tasks.some((t) => t.title === "Позвонить маме"), "для хватайки есть билеты");
   Object.assign(ctx, {
     parent, data, location: { origin }, document: { getElementById: () => null },
     addEventListener: (key: string, handler: (e: unknown) => Promise<void>) => { handlers[key] = handler; },
-    widgetPranks: { stop: () => calls.push("stop"), preview: (id: string, night: boolean) => calls.push({ id, night }) },
+    widgetPranks: { stop: () => calls.push("stop"), preview: (id: string, night: boolean, basketMode: string) => calls.push({ id, night, basketMode }) },
   });
   vm.runInContext(readFileSync(new URL("../preview/control.js", import.meta.url), "utf8"), ctx);
-  const play = (id: string, night?: unknown, from = origin) => handlers.message({
-    source: parent, origin: from, data: { maidPreview: 1, cmd: "play", play: { kind: "prank", id, night } },
+  const play = (id: string, night?: unknown, basketMode?: unknown, from = origin, source = parent) => handlers.message({
+    source, origin: from, data: { maidPreview: 1, cmd: "play", play: { kind: "prank", id, night, basketMode } },
   });
-  await play("basket", true, "https://other.test");
+  await play("basket", true, "tea", "https://other.test");
+  await play("basket", true, "tea", origin, { postMessage() {} });
   assert.deepEqual(calls, []);
   const ids = ["basket", "fish", "claw", "receipt", "cat"];
+  const modes = ["break", "irony", "care", "tea", "revenge"];
   for (const id of ids) await play(id);
   await play("basket", true);
-  await play("basket", "true");
-  await play("cat", true);
+  for (const mode of modes) await play("basket", false, mode);
+  await play("basket", true, "break");
+  await play("basket", "true", "__proto__");
+  await play("basket", false, ["tea"]);
+  await play("cat", true, "tea");
   await handlers.message({ source: parent, origin, data: { maidPreview: 1, cmd: "stop" } });
   assert.deepEqual(calls, [
-    ...ids.flatMap((id) => ["stop", { id, night: false }]),
-    "stop", { id: "basket", night: true },
-    "stop", { id: "basket", night: false },
-    "stop", { id: "cat", night: false }, "stop",
+    ...ids.flatMap((id) => ["stop", { id, night: false, basketMode: id === "basket" ? "revenge" : "" }]),
+    "stop", { id: "basket", night: true, basketMode: "revenge" },
+    ...modes.flatMap((basketMode) => ["stop", { id: "basket", night: false, basketMode }]),
+    "stop", { id: "basket", night: true, basketMode: "break" },
+    "stop", { id: "basket", night: false, basketMode: "revenge" },
+    "stop", { id: "basket", night: false, basketMode: "revenge" },
+    "stop", { id: "cat", night: false, basketMode: "" }, "stop",
   ]);
   assert.equal(ctx.localStorage.getItem("maid.prankAt"), null);
 });

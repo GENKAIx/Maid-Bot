@@ -12,7 +12,7 @@ import { REGISTRY } from "../src/registry.gen.ts";
 import { DEMO_ROWS } from "../src/features.ts";
 import {
   animWhen, bigViewKey, BUBBLE_SAMPLES, previewRemain, PREVIEW_SLOW, wordfxPlain, cropOf, filterCards, frameStart, HOLIDAY_PLAY, liveSet, playerStep, PREVIEW_CROPS, PREVIEW_H, PREVIEW_LIVE_MAX, PREVIEW_W,
-  previewScale, SCENE_MS, sceneList, secText, SHOW_EMOTIONS, SHOW_FILTERS, SHOW_GROUPS, showcaseCards, sizeText, usageIndex, usedCount, WEATHER_SAMPLES, WORDFX_SAMPLES,
+  previewScale, SCENE_MS, sceneList, secText, SHOW_EMOTIONS, SHOW_FILTERS, SHOW_GROUPS, showcaseCards, showDuration, sizeText, usageIndex, usedCount, WEATHER_SAMPLES, WORDFX_SAMPLES,
   runPlay, runRemain, runSpeed, runStarted, posterOf, preloadAll, preloadText, previewTagged, PRELOAD_PARALLEL, type PreloadState, type PreviewFile,
 } from "../src/showcase.ts";
 
@@ -227,16 +227,33 @@ test("Витрина: пять проделок запускаются в нас
     assert.equal(c.demo, undefined);
     assert.deepEqual(c.play(), { kind: "prank", id: c.id });
     if (c.id === "basket") {
-      assert.match(c.sub, /10-й тычок.*днём 10 %, ночью 15 %/);
+      assert.match(c.sub, /10-й тычок.*днём 10\u00a0%, ночью 15\u00a0%/);
       assert.match(c.text, /дуется.*15-м дополнительном тычке.*100 %.*пустым списком.*во время паузы/);
-      assert.deepEqual(c.moods, [{ id: "day", label: "Днём" }, { id: "night", label: "После отбоя" }]);
+      assert.match(c.text, /месть и передышка.*по 30 %.*ирония — 25 %.*забота — 15 %/);
+      assert.deepEqual(c.moods?.map((m) => m.id), ["day", "night", "break", "night-break", "irony", "care", "tea"]);
       assert.deepEqual(c.play("day"), c.play());
       assert.deepEqual(c.play("night"), { kind: "prank", id: "basket", night: true });
+      assert.deepEqual(c.play("night-break"), { kind: "prank", id: "basket", night: true, basketMode: "break" });
+      for (const basketMode of ["break", "irony", "care", "tea"]) {
+        assert.deepEqual(c.play(basketMode), { kind: "prank", id: "basket", basketMode });
+      }
+      for (const m of c.moods!) {
+        const ms = m.id === "tea" ? 60_000 : ["day", "night"].includes(m.id) ? 12_500 : 15_500;
+        assert.equal(showDuration(c, m.id), ms);
+        assert.ok(m.hint);
+        if (m.id.endsWith("break")) assert.match(m.hint, /10 секунд.*«Ещё немного».*30 секунд.*«Вернуть дела».*пятом продлении.*10 %.*без таймера/);
+        else assert.doesNotMatch(m.hint, /Ещё немного/);
+      }
+      assert.deepEqual(c.play("unknown"), c.play());
+      assert.equal(showDuration(c, "unknown"), c.ms);
+      assert.deepEqual(filterCards(CARDS, "prank", "чаепитие"), [c]);
     } else {
       assert.match(c.sub, /^[57]-й тычок/);
       assert.doesNotMatch(c.sub, /%/);
       assert.equal(c.moods, undefined);
       assert.deepEqual(c.play("night"), c.play());
+      assert.deepEqual(c.play("tea"), c.play());
+      assert.equal(showDuration(c, "tea"), c.ms);
     }
   }
 });
@@ -276,11 +293,11 @@ test("живой показ: раздел рисуется — группы, к�
   const withMood = CARDS.filter((c) => c.group === "wordfx" || c.group === "gait").length;
   assert.equal((html.match(/aria-label="Настроение реплики"/g) ?? []).length, withMood, "настроение — у слов и походки");
   assert.equal((html.match(/aria-label="Рубеж серии"/g) ?? []).length, 1);
-  assert.equal((html.match(/aria-label="Время суток"/g) ?? []).length, 1);
+  assert.equal((html.match(/aria-label="Сценарий корзины"/g) ?? []).length, 1);
   assert.match(html, /Шанс проделки за 10 тычков — 50 %/);
   assert.match(html, /20 минут для случайных проделок/);
   assert.match(html, /15-м дополнительном тычке.*100 %/);
-  assert.match(html, /aria-label="Время суток"><option value="day" selected="">Днём<\/option><option value="night">После отбоя<\/option>/);
+  assert.match(html, /aria-label="Сценарий корзины"><option value="day" selected="">Месть днём<\/option><option value="night">Месть ночью<\/option>.*Передышка ночью.*Ирония.*Забота.*Чаепитие<\/option><\/select>/);
   assert.equal((html.match(/<img class="adm-live-poster" src="\/maid\/[\w-]+\.webp"/g) ?? []).length, ALBUM_CARDS.length, "без пропуска — картинки сайта");
   assert.ok(!html.includes("<iframe"), "без пропуска виджетов нет");
   const still = CARDS.filter((c) => !c.poster).length;
@@ -302,7 +319,7 @@ test("живой показ: «медленно» тянет конец пока
   assert.equal(previewRemain(9000, 20_000, 1), 1500, "уже кончился — только хвост");
   assert.equal(previewRemain(9000, 0, 0), 10_500, "ноль — обычная скорость");
   const src = readFileSync(new URL("../src/screens/AdminShowcase.tsx", import.meta.url), "utf8");
-  assert.match(src, /onPlay\(card, slow \? PREVIEW_SLOW : 1\)/, "карточка передаёт свою скорость");
+  assert.match(src, /onPlay\(card, slow \? PREVIEW_SLOW : 1, m\)/, "карточка передаёт свою скорость и выбранный сценарий");
   assert.match(src, /runRemain\(r\)/, "таймер конца — по скорости (runRemain → previewRemain)");
   assert.match(src, /if \(active\) onSpeed\(card/, "переключили посреди показа — таймер переставляется");
 });
@@ -488,7 +505,7 @@ test("живой показ: виджет грузится дольше ms+1,5 �
   r = runStarted(runPlay("anim:a", ms, 1), "anim:a", 9000);
   assert.deepEqual([r!.done, r!.at, runRemain(r)], [0, 9000, ms + 1500]);
   const src = readFileSync(new URL("../src/screens/AdminShowcase.tsx", import.meta.url), "utf8");
-  assert.match(src, /run\.current = runPlay\(c\.key, c\.ms, k\)/, "«играть» — показ ждёт запуска виджета");
+  assert.match(src, /run\.current = runPlay\(c\.key, showDuration\(c, mood\), k\)/, "«играть» — показ ждёт запуска виджета и учитывает длину сценария");
   const frame = readFileSync(new URL("../src/screens/AdminWidgetPreview.tsx", import.meta.url), "utf8");
   assert.match(frame, /send\(\{ cmd: "play", play: order\.play \}\); startedTo\.current\?\.\(\);/, "play ушёл — WidgetFrame сообщает наверх");
   assert.match(src, /onStarted=\{\(\) => onStarted\(card\)\}/, "карточка передаёт запуск в LiveShow");

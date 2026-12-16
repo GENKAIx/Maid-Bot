@@ -104,8 +104,8 @@ export function usedCount(ids: (string | undefined)[], usage: (id: string | unde
 
 // На карточке — условия обычного запуска. «Играть» сразу показывает сценку на тестовом дне.
 const PRANKS = [
-  { id: "basket", title: "Всё в корзину", sub: "10-й тычок · днём 10 %, ночью 15 %", ms: 12_500,
-    line: "Корзину тоже почистим?", text: "На 10-м тычке нужны дела. Пока Рина дуется, на 15-м дополнительном тычке шанс — 100 %, даже с пустым списком и во время паузы. Поглаживание или прощение сбрасывает счёт. Через 7 секунд всё вернётся." },
+  { id: "basket", title: "Всё в корзину", sub: "10-й тычок · днём 10\u00a0%, ночью 15\u00a0%", ms: 12_500,
+    line: "Корзину тоже почистим?", text: "На 10-м тычке нужны дела. Пока Рина дуется, на 15-м дополнительном тычке шанс — 100 %, даже с пустым списком и во время паузы. В корзине месть и передышка выпадают по 30 %, ирония — 25 %, забота — 15 %." },
   { id: "fish", title: "Домашний аквариум", sub: "7-й тычок · с 10:00 до 20:00", ms: 60_000,
     line: "Делам тоже надо поплавать.", text: "Аквариум останется на минуту. Щёлкните по воде, чтобы покормить рыбок. На третье кормление приплывут ещё два малька." },
   { id: "claw", title: "Хватайка", sub: "5-й тычок · есть открытые задачи", ms: 9500,
@@ -116,13 +116,29 @@ const PRANKS = [
     line: "Всё, я на перерыв. Вот замена.", text: "Погладьте кота три раза, чтобы увидеть следы лап. Если его не трогать, он уснёт." },
 ] as const;
 
+type BasketPlay = { night?: true; basketMode?: "revenge" | "break" | "irony" | "care" | "tea" };
+type ShowMood = { id: string; label: string; ms?: number; hint?: string };
+const REVENGE_HINT = "Автоудаление шуточное. Дела вернутся через 7 секунд или сразу по кнопке «Отменить удаление».";
+const BREAK_HINT = "Пауза длится 10 секунд. «Ещё немного» добавляет 30 секунд, «Вернуть дела» завершает паузу. При пятом продлении с шансом 10 % начнётся чаепитие без таймера.";
+const RETURN_HINT = "Список появится через 10 секунд. Нажмите «Вернуть дела», чтобы показать его раньше.";
+const BASKET_MOODS: (ShowMood & { play: BasketPlay })[] = [
+  { id: "day", label: "Месть днём", play: {}, hint: REVENGE_HINT },
+  { id: "night", label: "Месть ночью", play: { night: true }, hint: REVENGE_HINT },
+  { id: "break", label: "Передышка", play: { basketMode: "break" }, ms: 15_500, hint: BREAK_HINT },
+  { id: "night-break", label: "Передышка ночью", play: { basketMode: "break", night: true }, ms: 15_500, hint: BREAK_HINT },
+  { id: "irony", label: "Ирония", play: { basketMode: "irony" }, ms: 15_500, hint: RETURN_HINT },
+  { id: "care", label: "Забота", play: { basketMode: "care" }, ms: 15_500, hint: RETURN_HINT },
+  // В сетке ограничиваем показ минутой. В большом просмотре можно оставить чай до нажатия кнопки.
+  { id: "tea", label: "Чаепитие", play: { basketMode: "tea" }, ms: 60_000, hint: "При пятом продлении передышки с шансом 10 % Рина подаст чай. Таймер исчезнет. Нажмите «Вернуть дела», когда отдохнёте." },
+];
+
 /** Что проиграть в виджете (server/preview/control.js, виды — PREVIEW_KINDS там же). */
 export type PreviewPlay =
   | { kind: "anim"; id: string; ms: number }
   | { kind: "say"; text: string; own?: boolean; emotion: string; mood?: string | false; pin?: boolean; heard?: string; mark?: string }
   | { kind: "weather"; sky: string; icon: string; temp: string; text: string; say: string; pose: string; emotion: string }
   | { kind: "holiday"; party: "flame" | "wave" | "salute"; tier?: number }
-  | { kind: "prank"; id: typeof PRANKS[number]["id"]; night?: true }
+  | ({ kind: "prank"; id: typeof PRANKS[number]["id"] } & BasketPlay)
   /** Пример «Возможностей»: играет копия виджета сайта (WidgetDemo) по ключу сценария; в iframe не уходит. */
   | { kind: "demo"; key: string };
 
@@ -256,10 +272,14 @@ export interface ShowCard {
   /** Пример «Возможностей»: фраза, которую в нём говорят Рине. */
   say?: string;
   /** Выбор настроения или варианта; первый — по умолчанию. */
-  moods?: { id: string; label: string }[];
+  moods?: ShowMood[];
   play: (mood?: string) => PreviewPlay;
   /** Анимация из реестра — для большого просмотра (покадровый проигрыватель). */
   anim?: AnimInfo;
+}
+
+export function showDuration(card: ShowCard, mood?: string): number {
+  return card.moods?.find((m) => m.id === mood)?.ms ?? card.ms;
 }
 
 /** Пример «Возможностей» для витрины: ключ сценария и подписи строки списка (features.ts). */
@@ -308,9 +328,9 @@ export function showcaseCards(reg: Registry, scenes: ShowScene[]): ShowCard[] {
       play: (mood) => ({ kind: "holiday", party, tier: party === "flame" ? Number(mood || 7) : undefined }) });
   });
   for (const { id, title, sub, text, line, ms } of PRANKS) {
+    const moods = id === "basket" ? BASKET_MOODS : undefined;
     out.push({ key: `prank:${id}`, group: "prank", id, title, sub, text, ms,
-      moods: id === "basket" ? [{ id: "day", label: "Днём" }, { id: "night", label: "После отбоя" }] : undefined,
-      still: { text: line }, play: (mood) => id === "basket" && mood === "night" ? { kind: "prank", id, night: true } : { kind: "prank", id } });
+      moods, still: { text: line }, play: (mood) => ({ kind: "prank", id, ...moods?.find((m) => m.id === mood)?.play }) });
   }
   for (const f of scenes) {
     out.push({ key: `scene:${f.key}`, group: "scene", id: f.key, title: f.title, sub: f.say ? `«${f.say}»` : "без фразы: показ в виджете", text: f.text, ms: SCENE_MS,
@@ -325,7 +345,7 @@ export function filterCards(cards: ShowCard[], filter: ShowFilter, q: string): S
   const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
   const words = norm(q).split(/\s+/).filter(Boolean);
   return cards.filter((c) => (filter === "all" || c.group === filter || (filter === "anim" && c.group.startsWith("anim-")))
-    && words.every((w) => norm(`${c.title} ${c.id} ${c.sub} ${c.text}`).includes(w)));
+    && words.every((w) => norm(`${c.title} ${c.id} ${c.sub} ${c.text}`).includes(w) || c.moods?.some((m) => norm(m.label).includes(w))));
 }
 
 /** Что видно в карточке (слева и сверху окно виджета прозрачное и пустое): face — горничная, облачко и верх панели

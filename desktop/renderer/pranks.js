@@ -80,7 +80,7 @@
     return bubble.classList.contains("hidden") || !!bubble.dataset.quip;
   }
 
-  function start(id, night, allowEmptyBasket = false) {
+  function start(id, night, allowEmptyBasket = false, basketMode = "") {
     if (!Object.hasOwn(scenes, id) || !canStart(night)) return false;
     const bubble = $("#bubble"), panel = $("#w");
     const tasks = id === "claw" ? tickets() : [];
@@ -113,7 +113,7 @@
     let raf = 0;
     let nextCheck = 0;
     const ctx = {
-      root, tasks, counts, night, elapsed: 0, duration: 0, frame: null, cleanup: null, tap: null,
+      root, tasks, counts, night, basketMode, elapsed: 0, duration: 0, frame: null, cleanup: null, tap: null,
       at(ms, fn) { events.push({ ms, fn }); },
       sound: play, hearts,
       say(text, pose, ms = 3000) {
@@ -251,7 +251,8 @@
     return true;
   };
   // Выбор произвольной сценки доступен только на витрине админки с тестовым днём.
-  widgetPranks.preview = (id, night = false) => "__preview" in globalThis && start(id, night);
+  widgetPranks.preview = (id, night = false, basketMode = "") =>
+    "__preview" in globalThis && start(id, night, false, basketMode || "revenge");
   document.addEventListener("keydown", e => {
     if (active && e.key === "Escape") {
       e.preventDefault();
