@@ -162,7 +162,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     }
   });
 
-  test(`${kind}: habits_yesterday — и привычки не сегодняшнего дня («пн ср пт» во вторник)`, async () => {
+  test(`${kind}: habits_yesterday показывает вчерашнюю отметку с другого устройства, даже если сегодня у привычки выходной`, async () => {
     const store = await open();
     const { u, call, close } = await api(store);
     const today = dayKey(new Date(), TZ);
@@ -170,10 +170,19 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     try {
       const only = await store.addHabit({ user_id: u.id, title: "Бассейн", days: String(isoWeekday(Y)), times: "[]", start_date: addDays(today, -30), end_date: null, message_id: null });
       const fresh = await store.addHabit({ user_id: u.id, title: "Новая", days: "1234567", times: "[]", start_date: today, end_date: null, message_id: null });
-      const t = (await call<{ habits_yesterday: YRow[]; habits: { id: number }[] }>("GET", "/api/today")).json;
+      const readDay = async () => (await call<{ habits_yesterday: YRow[]; habits: { id: number }[] }>("GET", "/api/today")).json;
+      const t = await readDay();
       assert.deepEqual(t.habits_yesterday.map((h) => h.id), [only], "вчерашний день есть, а начатой сегодня — нет");
+      assert.equal(t.habits_yesterday[0].status, null);
       assert.ok(!t.habits.some((h) => h.id === only), "в сегодняшнем списке её нет");
       assert.ok(t.habits.some((h) => h.id === fresh));
+      // Пока на ПК висит вчерашний вопрос, на телефоне поставили галочку. Обновлённый день виджета
+      // должен дать ответ по habits_yesterday, даже когда в сегодняшнем списке этой привычки нет.
+      const marked = await call<Marked>("POST", `/api/habits/${only}/mark`, { day: Y, status: "done" });
+      assert.equal(marked.status, 200);
+      const updated = await readDay();
+      assert.deepEqual(updated.habits_yesterday, [{ id: only, title: "Бассейн", need: 1, status: "done", count: 1, auto: false }]);
+      assert.ok(!updated.habits.some((h) => h.id === only));
     } finally {
       await close();
       await store.close();

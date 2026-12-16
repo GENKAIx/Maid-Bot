@@ -530,7 +530,7 @@ $("#w").addEventListener("pointerdown", e => {
 });
 // Облачко спрашивает о привычке за день («… — сегодня сделали?») или о задаче с прошедшим сроком (tails.js), а ответили не в нём:
 // галочкой в списке, в Telegram, на сайте. Тогда облачко с вопросом закрывается, оповещение прочитано, и она коротко реагирует.
-// dataset.ask: «h:id:день» — привычка, «t:id» — задача; пусто — не вопрос.
+// dataset.ask: «h:id:день» — привычка, «t:id» — задача (askDue — срок на момент вопроса); пусто — не вопрос.
 function bubbleAsk(buttons) {
   const m = buttons.map((x) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(x.data ?? "")).find(Boolean);
   return m ? `h:${m[1]}:${m[2]}` : "";
@@ -549,10 +549,10 @@ function answeredInList(key) {
 }
 // Данные дня обновились: на вопрос уже ответили в другом месте.
 function askSettled() {
-  const ask = $("#bubble").dataset.ask ?? "";
+  const { ask = "", askDue } = $("#bubble").dataset;
   let m = /^h:(\d+):(.+)$/.exec(ask);
   if (m && habitAnswered(Number(m[1]), m[2])) return answeredInList(ask); // и вчерашний вопрос, отмеченный за вчера
   m = /^t:(\d+)$/.exec(ask);
-  if (m && !(data.tasks ?? []).some((t) => t.id === Number(m[1]))) answeredInList(ask);
+  if (m && !tailsOf().some((t) => t.id === Number(m[1]) && (!askDue || t.due_date === askDue))) return answeredInList(ask);
   tailsSettled(); // список из нескольких хвостов: закрытые где-то ещё строки уходят (tails.js)
 }

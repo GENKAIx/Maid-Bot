@@ -2245,6 +2245,11 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
    зелёная заливка с галочкой, «понятно» — фиолетовая, пропуск и удалено — бледный с минусом. Ряд «Вчера» панели привычки —
    те же значок и «↩» (.lp-yest). Никаких style= в разметке (CSP). */
 .al-head { gap: 6px; }
+.al-head .lp-x { position: relative; }
+.al-head .lp-x .al-countdown {
+  position: absolute; inset: 1px; width: 24px; height: 24px; pointer-events: none;
+  color: var(--accent); transform: rotate(-90deg); stroke-linecap: butt;
+}
 /* Для полосы виджета (4 px) оставляем место за правым краем списка даже при смене вкладки. */
 .lp.alarm .lp-page.hab { margin-right: -4px; scrollbar-width: auto; scrollbar-gutter: stable; }
 .al-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); }

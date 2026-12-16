@@ -1,15 +1,15 @@
 // ⏰ — панель дел слева «Вчера · Сегодня» (решение 80, вариант В ревью docs/review/ревью-входящие-вопросы-привычек-2026-12-07.html).
 // Без Electron и браузера: inbox.js, alarmside.js и startButtons из notices.js в vm с подставными maid.api, lpOpen / lpDraw / lpClose,
 // moveAsk, load и данными дня. Проверяет: вкладки и счётчики, что лежит в рядах, значок = сделано с верным seen / if_status /
-// if_active, «Пропустить» и ✕, перенос с копией во «Сегодня», «↩», отметку в другом месте (тихо, «с телефона»), 409 и ошибку
+// if_active, «Пропустить» и ✕, перенос без повторного вопроса, «↩», отметку в другом месте (тихо, «с телефона»), 409 и ошибку
 // связи, busy, полночь, итоговую реплику (alSummary), молчание Рины, пока панель открыта, значок ⏰ при нуле и «Позже» за вчера.
 // Решение 82 (блок 18): какой ряд раскрыт — при открытии, после действия, при смене вкладки, после свёртки щелчком, при сверке
 // (отметили в другом месте), новых письмах, полуночи, «↩» и выборе дня переноса (и когда выбор дня остался на другой вкладке);
 // неудавшаяся «↩» раскрытие не двигает; на вкладке было нечего разбирать и появился ряд — раскрыт первый, после свёртки — нет.
 // Решения 83 и 97 (блок 19): «Прочитать все» — когда видна, что убирает (ничего не отмечая), число у ⏰, «Прочитано: N · ↩ Вернуть» 5 с,
 // порядок и раскрытие после «Вернуть», сверка и новые письма убранное не возвращают, отметили в другом месте за 5 с — ряд
-// возвращается с итогом, итог при закрытии, полночь, вторая вкладка, занятый ряд, копия переноса, повторное открытие;
-// копия переноса не прячет завтрашний хвост; «↩» переноса снимает убранную копию (итог, «Вернуть»); убранное, отмеченное в
+// возвращается с итогом, итог при закрытии, полночь, вторая вкладка, занятый ряд, повторное открытие;
+// перенос не прячет завтрашний хвост и не входит в «Вернуть» другой вкладки; убранное, отмеченное в
 // другом месте после 5 с, — разобрано (сверка и закрытие); свёртка щелчком и смена вкладки за 5 с до «Вернуть».
 // Блок 20: всё разобрано — панель закрывается сама (AL_DONE_MS) с итогом; «↩» за это время отменяет закрытие.
 const fs = require("fs");
@@ -94,7 +94,7 @@ const realSet0 = s.setTimeout, realClear0 = s.clearTimeout;
 Object.defineProperty(s, "lp", { get: () => lp, set: (v) => { lp = v; }, enumerable: true });
 vm.createContext(s);
 const startButtons = notices.match(/\nfunction startButtons\(n\) \{[^]*?\n\}/)[0];
-vm.runInContext(`${rinaSrc}\n${lines}\n${inboxSrc}\n${startButtons}\n${alarm}\n
+vm.runInContext(`${rinaSrc}\n${lines}\n${read("renderer/habitgroup.js")}\n${inboxSrc}\n${startButtons}\n${alarm}\n
 reactEv = () => { globalThis.__reactEv = (globalThis.__reactEv ?? 0) + 1; };
 globalThis.A = { open: () => ibAlarmOpen(), get al() { return al; }, alSummary, alAct, alRefresh, startButtons, drawInbox, inboxAdd, get inbox() { return inbox; }, get hidden() { return ibHidden; }, alarmN: () => groupItems("alarm").length, tails: () => tailsOf().map((t) => t.id).join() };`, s);
 const A = s.A;
@@ -196,7 +196,7 @@ async function sim() {
   check(A.al.focus === "h:3:2026-12-06", `после ✕ у последнего ряда раскрыт не первый сверху: ${A.al.focus}`);
   check(/data-al="skip"/.test(page) && !/data-al="move"|al-del/.test(page.slice(page.indexOf('data-alrow="h:3')))?.valueOf(), "у привычки есть перенос или ✕");
 
-  // 6. Перенос вчера → сегодня: «→ сегодня», копия во «Сегодня»; «↩» убирает копию.
+  // 6. Перенос вчера → сегодня: один результат с «↩» во «Вчера», число вопросов на сегодня не растёт.
   setup();
   A.open(); await flush();
   s.reply = () => ({ undo: 401 });
@@ -206,27 +206,27 @@ async function sim() {
   await asked.go(T, "12:00");
   check(JSON.stringify(calls.at(-1)) === JSON.stringify(["POST", "/api/events/21", { date: T, time: "12:00", end_time: "13:30", if_active: true }]), "перенос плана: не та длительность или нет if_active");
   check(row("p:21").res?.s === "moved" && /→ сегодня/.test(page), "ряд во «Вчера» без «→ сегодня»");
-  check(row("p:21>")?.tab === "t" && !row("p:21>").res, "копии во «Сегодня» нет");
+  check(tabN("t") === 2 && A.al.rows.filter((r) => r.id === 21).length === 1, "после переноса план спросили повторно");
   check(s.farPlans.size === 0, "перенесённый план остался в farPlans (карточка справа)");
   s.data.events.push({ id: 21, title: "Встреча", time: "12:00", end_time: "13:30", date_iso: T, status: "active" }); // план уже на сегодня
   await tap("p:21", "undo");
-  check(JSON.stringify(calls.at(-1)) === JSON.stringify(["POST", "/api/undo", { messageId: 401 }]) && !row("p:21>") && !row("p:21").res, "«↩» переноса не убрал копию");
+  check(JSON.stringify(calls.at(-1)) === JSON.stringify(["POST", "/api/undo", { messageId: 401 }]) && tabN("t") === 2 && !row("p:21").res, "«↩» переноса не вернула исходный план");
   // Задача: перенос с сегодня по умолчанию, «↩» — прежний срок с if_status open.
   await tap("t:10", "move");
   check(asked.day === T && asked.time === undefined, "перенос задачи: не сегодня или с полем времени");
   await asked.go(T);
-  check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ due_date: T, if_status: "open" }) && row("t:10>")?.tab === "t", "перенос задачи: не due_date с if_status, нет копии");
+  check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ due_date: T, if_status: "open" }) && row("t:10").res?.s === "moved" && tabN("t") === 2, "перенос задачи: не due_date с if_status, либо вырос счётчик");
   s.data.tasks[0].due_date = T;
   await tap("t:10", "undo");
-  check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ due_date: "2026-12-05", if_status: "open" }) && !row("t:10>"), "«↩» переноса задачи не вернул срок или копию");
+  check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ due_date: "2026-12-05", if_status: "open" }) && !row("t:10").res && tabN("t") === 2, "«↩» переноса задачи не вернул срок");
   s.data.tasks[0].due_date = "2026-12-05";
 
-  // 11 (часть). Итог: перенос на сегодня оставляет копию в остатке — «Разобрали 0 из 1» не говорит, «Перенесли 1» говорит.
+  // 11 (часть). Перенос единственного дела завершает разбор.
   const ses = (ids, acts, mv = [], del = []) => ({ ids, acts, mv: new Set(mv), del: new Set(del) });
   const R = (key, res = null) => ({ key, res });
   check(A.alSummary(ses(["a", "b"], 2), [R("a", { s: "done" }), R("b", { s: "done", ext: true })]) === "Отлично, всё разобрано ✓", "всё разобрано — не та фраза");
   check(A.alSummary(ses(["a", "b", "c"], 2, ["a"], ["b"]), [R("a", { s: "moved" }), R("b", { s: "deleted" }), R("c")]) === "Разобрали 2 из 3. Остальное подождёт под ⏰.\nПеренесли 1 · Удалили 1", "N из M и факты");
-  check(A.alSummary(ses(["a"], 1, ["a"]), [R("a", { s: "moved" }), R("a>")]) === "Перенесли 1", "только перенос на сегодня — не одна строка «Перенесли 1»");
+  check(A.alSummary(ses(["a"], 1, ["a"]), [R("a", { s: "moved" })]) === "Отлично, всё разобрано ✓\nПеренесли 1", "перенос не засчитан как разбор");
   check(A.alSummary(ses(["a", "b"], 0), [R("a", { s: "done", ext: true }), R("b")]) === null, "ничего не нажимали — Рина говорит");
   check(A.alSummary(ses(["a", "b"], 1), [R("a"), R("b")]) === null, "нажимали, но ничего не вышло — Рина говорит");
 
@@ -459,7 +459,7 @@ async function sim() {
   await asked.go(T, "12:00");
   check(row("p:21").res?.s === "moved" && A.al.focus === H3 && onRow() === H3, `перенос состоялся: раскрыт ${A.al.focus}, а не следующий неразобранный`);
   s.lpClose({ quiet: true });
-  // Раскрытый ряд отметили с телефона, пока выбирали день: раскрытие стоит, после «← Назад» — переходит дальше.
+  // Во время выбора дня задачу закрыли с телефона. Старый выбор уже не может повторно перенести её.
   setup();
   A.open(); await flush();
   bubbleHidden = false;
@@ -468,24 +468,10 @@ async function sim() {
   await tap("t:10", "move");
   s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
   await sync("p3");
-  check(row("t:10").res?.ext && A.al.focus === "t:10", "раскрытие ушло с ряда, пока выбирали день");
-  asked.back();
-  check(A.al.focus === H3 && onRow() === H3, `после выбора дня раскрытие не перешло с разобранного ряда: ${A.al.focus}`);
+  check(row("t:10").res?.ext && A.al.pick === null && A.al.focus === H3 && onRow() === H3, "в панели остался выбор срока закрытой задачи");
+  await asked.go(T);
+  check(!calls.length, "после отметки с телефона ушёл повторный перенос");
   bubbleHidden = true;
-  s.lpClose({ quiet: true });
-  // То же, но облачко закрыли мимо (✕, щелчок мимо), новых данных нет — раскрытие переводит секундный тик.
-  setup();
-  A.open(); await flush();
-  bubbleHidden = false;
-  tap(H1);
-  tap("t:10");
-  await tap("t:10", "move");
-  s.data = { ...s.data, tasks: [s.data.tasks[1]], done_today: [{ id: 10, title: "Отчёт" }] };
-  await sync("p4");
-  check(row("t:10").res?.ext && A.al.pick === "t:10" && A.al.focus === "t:10", "раскрытие ушло с ряда, пока выбирали день (закрытие мимо)");
-  bubbleHidden = true; // lastJson не меняем
-  tick(); await flush();
-  check(A.al.pick === null && A.al.focus === H3 && onRow() === H3, `облачко закрыли мимо, ряд разобран с телефона: раскрыт ${A.al.focus}`);
   s.lpClose({ quiet: true });
   // Выбор дня остался на «Вчера», перешли в «Сегодня»: там раскрытие живёт — после действия и отметки с телефона раскрыт
   // следующий, ряд можно свернуть и раскрыть; вернулись — ряд выбора дня раскрыт с подписью.
@@ -835,117 +821,71 @@ async function sim() {
   check(A.al.rows.map((r) => r.key).join() === "t:11", `полночь вернула убранное (должен быть один новый хвост): ${A.al.rows.map((r) => r.key)}`);
   s.lpClose({ quiet: true });
   setup();
-  // Копия переноса задачи (срок — сегодня): убрана — только из панели, в ibHidden не пишется; после «Вернуть» снова видна.
+  // Задача после переноса и сверки остаётся только в исходной вкладке с итогом.
   A.open(); await flush();
   s.reply = () => ({ undo: 904 });
   await tap("t:10", "move");
   await asked.go(T);
   s.data.tasks[0].due_date = T;
-  tab("t");
-  check(keysOf("t").includes("t:10>") && hasAll(), "копия переноса не встала во «Сегодня»");
-  sweep();
-  check(A.hidden.length === 0 && keysOf("t") === "" && row("t:10").res?.s === "moved" && A.al.ses.gone.has("t:10>"), `копия переноса скрыта по сроку (завтра не станет хвостом): ${A.hidden}`);
-  back();
-  check(A.hidden.length === 0 && keysOf("t").split(" ").length === 3 && row("t:10>")?.clone === "t:10", "«Вернуть» не вернула копию переноса");
-  // Убрали копию, 5 с вышли; сверка её не возвращает. Назавтра задача с тем же сроком — хвост: под ⏰ и в панели.
-  sweep(); fire();
   await sync("s7");
-  check(keysOf("t") === "" && A.al.ses.gone.has("t:10>") && A.hidden.length === 0, "сверка вернула убранную копию переноса");
-  s.lpClose({ quiet: true });
-  s.data = { ...s.data, day: "2026-12-08", habits: [], habits_yesterday: [], events: [] };
-  check(A.tails() === "10,11", `назавтра убранная копия переноса не стала хвостом: ${A.tails()}`);
-  A.open(); await flush();
-  check(row("t:10") && !row("t:10").res && row("t:10").tab === "y", "назавтра задачи нет в панели");
-  s.lpClose({ quiet: true });
-  // Полночь при открытой панели: убранная копия в эту сессию заново не встаёт (ряд задачи один — исходный, с итогом).
-  setup();
-  A.open(); await flush();
+  tab("t");
+  check(keysOf("t") === `${H2} p:20` && row("t:10").res?.s === "moved" && !/Отчёт/.test(page), "повторный вопрос о задаче после переноса");
+  sweep();
+  check(A.al.ses.gone.size === 2 && !A.hidden.length, "перенос попал в «Прочитать все» вкладки «Сегодня»");
+  tab("y");
+  await tap("t:10", "undo");
+  s.data.tasks[0].due_date = "2026-12-05";
+  tab("t"); back();
+  check(keysOf("t") === `${H2} p:20` && !row("t:10").res && tabN("y") === 4, "отмены изменили состав вкладок");
+  tab("y");
   await tap("t:10", "move");
   await asked.go(T);
   s.data.tasks[0].due_date = T;
-  tab("t"); sweep();
-  await midnight("s8");
-  check(A.al.rows.filter((r) => r.id === 10 && r.k === "t").length === 1 && row("t:10").res?.s === "moved" && A.al.ses.gone.has("t:10>"), "полночь: убранная копия переноса встала заново");
+  s.lpClose({ quiet: true });
+  A.open(); await flush();
+  check(!row("t:10") && tabN("t") === 2, "задача со сроком сегодня вернулась в напоминания");
+  s.lpClose({ quiet: true });
+  s.data = { ...s.data, day: "2026-12-08", habits: [], habits_yesterday: [], events: [] };
+  check(A.tails() === "10,11", "на следующий день просроченную задачу не показали");
+  A.open(); await flush();
+  check(row("t:10")?.tab === "y" && !row("t:10").res, "назавтра задачи нет в панели");
   s.lpClose({ quiet: true });
 
-  // «↩» переноса у исходного ряда после «Прочитать все» по копии: копии нет ни в остатке итога, ни в «Вернуть».
-  const moved10 = async () => {
-    setup();
-    A.open(); await flush();
-    s.reply = (_m, url) => (/habits\/\d+\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 901 } : { undo: 904 });
-    await tap("t:10", "move");
-    await asked.go(T);
-    s.data.tasks[0].due_date = T;
-    tab("t");
-  };
-  const undo10 = async () => {
-    tab("y");
-    await tap("t:10", "undo");
-    s.data.tasks[0].due_date = "2026-12-05";
-  };
-  // а) 5 с вышли: задача снова открыта во «Вчера», в остатке она один раз.
-  await moved10();
-  sweep();
-  check(A.al.ses.gone.size === 3 && /Прочитано: 3/.test(page), "копия и два ряда «Сегодня» не убраны");
-  fire();
-  await undo10();
-  check(JSON.stringify(calls.at(-1)[2]) === JSON.stringify({ due_date: "2026-12-05", if_status: "open" }) && !row("t:10").res, "«↩» переноса после «Прочитать все» не сработала");
-  check(!A.al.ses.gone.has("t:10>") && A.al.ses.gone.size === 2 && A.hidden.length === 0, `убранная копия отменённого переноса осталась в остатке: ${[...A.al.ses.gone.keys()]}`);
-  await tap(H1, "mark"); await tap(H3, "mark"); await tap("p:21", "mark"); await tap("t:10", "mark");
-  check(!A.al.rows.some((r) => !r.res), "во «Вчера» остались неразобранные ряды");
-  said.length = 0; cnt.say = 0;
-  s.lpClose({ user: true });
-  check(said[0]?.[0] === "Разобрали 4 из 6. Остальное подождёт под ⏰.", `задача посчитана в остатке дважды: ${said[0]?.[0]}`);
-  // Убрана только копия (и ещё один ряд), всё остальное разобрано, перенос отменён и задача сделана — убранный ряд один.
-  await moved10();
-  await tap("p:20", "mark");
-  sweep(); fire();
-  await undo10();
-  await tap(H1, "mark"); await tap(H3, "mark"); await tap("p:21", "mark"); await tap("t:10", "mark");
-  said.length = 0; cnt.say = 0;
-  s.lpClose({ user: true });
-  check(said[0]?.[0] === "Разобрали 5 из 6. Остальное подождёт под ⏰.", `после «↩» переноса итог не тот: ${said[0]?.[0]}`);
-  // б) в пределах 5 с: «Прочитано» на 1 меньше, «Вернуть» копию не возвращает.
-  await moved10();
-  sweep();
-  await undo10();
-  tab("t");
-  check(/Прочитано: 2/.test(page) && hasBack(), "«Прочитано» не уменьшилось после «↩» переноса");
-  back();
-  check(keysOf("t") === `${H2} p:20` && !row("t:10>") && A.al.ses.gone.size === 0 && tabN("t") === 2, `«Вернуть» поставила копию отменённого переноса: ${keysOf("t")}`);
-  await sync("s9");
-  check(keysOf("t") === `${H2} p:20` && !row("t:10").res && A.al.rows.filter((r) => r.id === 10).length === 1, "после сверки задача двоится");
+  // При открытии не спрашиваем отмеченные и пропущенные вручную, даже если сегодня другой набор.
+  setup();
+  habitY(3, "done");
+  s.yPlans[0].status = "done";
+  s.data.habits[1].status = "skipped";
+  A.open(); await flush();
+  check(keysOf("y") === `${H1} t:10` && keysOf("t") === "p:20", "вернулись уже разобранные вопросы или потерян автоматический пропуск");
+  check(mail() === "1,2,6" && A.al.ses.ids.length === 3, "устаревшие вопросы остались в ящике или в итоге");
+  s.data.habits[0].status = "done";
+  await sync("answered-today");
+  check(row(H1).res?.s === "covered" && tabN("y") === 1, "вчерашний вопрос остался после отметки сегодня");
   s.lpClose({ quiet: true });
-  // Убрана одна копия (второй ряд был занят запросом): «↩» переноса снимает и «Прочитано · Вернуть».
-  await moved10();
-  let free2;
-  const reply0 = s.reply;
-  s.reply = () => new Promise((ok) => { free2 = () => ok({ status: "done", count: 3, need: 3, undo: 907 }); });
-  const slow3 = tap(H2, "mark");
-  s.reply = () => new Promise((ok) => { const f = free2; free2 = () => { f(); ok({ undo: 908 }); }; });
-  const slow4 = tap("p:20", "mark");
-  sweep();
-  check(A.al.swept?.rows.length === 1 && A.al.swept.rows[0].key === "t:10>", `убрана не одна копия: ${A.al.swept?.rows.map((r) => r.key)}`);
-  free2(); await slow3; await slow4;
-  s.reply = reply0;
-  await undo10();
-  check(!A.al.swept && live().length === 0 && A.al.ses.gone.size === 0, "убранная копия отменённого переноса: «Вернуть» жива");
-  tab("t");
-  check(!hasBack() && !/Здесь пусто/.test(page), "после «↩» переноса на «Сегодня» осталось «Прочитано» или «Здесь пусто»");
+
+  // В частично разобранном письме скрываются только получившие ответ и перешедшие на своё время.
+  setup();
+  s.data.habit_groups = [{ id: 8, remind: "together", due: true, members: [4, 5, 6, 7], left: [5, 6, 7] }];
+  for (const id of [4, 5, 6, 7]) s.data.habits.push({ id, title: `Шаг ${id}`, status: id === 4 ? "done" : null, group_id: 8, in_letter: id !== 5 });
+  addN({ id: 8, kind: "habit", text: "Утро", buttons: [
+    { data: `hgroup:8:${T}:done` }, ...[4, 5, 6, 7].map((id) => q(8, T, id).buttons[0]),
+  ] }, at(T, 9));
+  A.open(); await flush();
+  const groupRows = () => A.al.rows.filter((r) => r.noticeIds.includes(8) && !r.res);
+  check(groupRows().map((r) => r.id).sort().join() === "6,7", "письмо снова спросило про отмеченную или отдельную привычку");
+  s.data.habit_groups[0].over = true;
+  await sync("group-closed");
+  check(!groupRows().length && tabN("t") === 2, "после зачёта группы остались вопросы из общего письма");
   s.lpClose({ quiet: true });
-  // То же у плана: копия «p:21>».
+
+  // Поменялся только вчерашний план, сегодняшняя сводка осталась прежней.
   setup();
   A.open(); await flush();
-  s.reply = () => ({ undo: 909 });
-  await tap("p:21", "move");
-  await asked.go(T, "12:00");
-  s.data.events.push({ id: 21, title: "Встреча", time: "12:00", end_time: "13:30", date_iso: T, status: "active" });
-  tab("t"); sweep();
-  check(A.al.ses.gone.has("p:21>"), "копия плана не убрана");
-  fire();
-  tab("y");
-  await tap("p:21", "undo");
-  check(JSON.stringify(calls.at(-1)) === JSON.stringify(["POST", "/api/undo", { messageId: 909 }]) && !row("p:21").res && !A.al.ses.gone.has("p:21>") && A.al.ses.gone.size === 2, "«↩» переноса плана не сняла убранную копию");
+  s.yPlans = [];
+  s.daySyncSeen = "plan-closed";
+  tick(); await flush();
+  check(row("p:21")?.res?.ext && tabN("y") === 3, "вчерашний план не сверился после отметки с другого устройства");
   s.lpClose({ quiet: true });
 
   // Одна запись — много копий после 5 с: убранное отметили, удалили, перенесли в другом месте — в итоге оно разобрано.
@@ -1006,6 +946,7 @@ async function sim() {
   check(A.al.focus === H3 && onRow() === H3, `«Вернуть» увела раскрытие с ряда, раскрытого руками: ${A.al.focus}`);
   // Свернули, «Прочитать все» при занятом ряду, ответ пришёл (ряд разобран своим нажатием) — «Вернуть» раскрывает первый.
   tap(H3);
+  let free2;
   s.reply = () => new Promise((ok) => { free2 = () => ok({ undo: 910 }); });
   const slow5 = tap("t:10", "mark");
   sweep();
@@ -1023,22 +964,48 @@ async function sim() {
     const tq = [];
     s.setTimeout = (fn, ms) => { tq.push({ fn, ms, off: false }); return tq.length; };
     s.clearTimeout = (id) => { if (tq[id - 1]) tq[id - 1].off = true; };
-    const doneT = () => tq.filter((t) => !t.off && t.ms === 1500);
+    const doneT = () => tq.filter((t) => !t.off && t.ms === 2000);
     s.reply = (_m, url) => (/\/mark$/.test(url) ? { status: "skipped", count: 0, undo: 1 } : { undo: 2 });
     const keys = A.al.rows.filter((r) => !r.res).map((r) => r.key);
     for (const k of keys.slice(0, -1)) await tap(k, "skip");
     check(s.lp?.steps[0].alarm && !doneT().length, "панель собралась закрыться, пока есть неразобранное");
     await tap(keys.at(-1), "skip");
-    check(s.lp?.steps[0].alarm && doneT().length === 1, "всё разобрано — нет отложенного закрытия");
+    const ring = () => /class="lp-btn lp-x"[^>]*>x<svg class="al-countdown"[^>]*><circle/.test(head);
+    check(s.lp?.steps[0].alarm && doneT().length === 1 && ring(), "нет двухсекундного кольца вокруг крестика");
+    const first = doneT()[0];
+    tab("t"); tab("y"); A.alRefresh();
+    check(doneT()[0] === first && ring(), "смена вкладки сбросила обратный отсчёт");
     await tap(keys.at(-1), "undo");
-    for (const t of doneT()) { t.off = true; t.fn(); }
-    check(s.lp?.steps[0].alarm, "закрылась, хотя «↩» вернула неразобранное");
+    check(first.off && !doneT().length && !ring() && s.lp, "«↩» не остановила закрытие");
     said.length = 0;
     await tap(keys.at(-1), "skip");
+    first.fn();
+    check(doneT().length === 1 && s.lp, "устаревший таймер закрыл панель");
+    check(A.inboxAdd(q(77, T, 1)) && tabN("t") === 1 && !ring() && !doneT().length, "новое письмо без смены снимка не остановило отсчёт");
+    tab("t");
+    await tap(`h:1:${T}`, "skip");
     const t = doneT();
     check(t.length === 1, "после повторной отметки нет отложенного закрытия");
     t[0].off = true; t[0].fn();
     check(!s.lp && !A.al && said[0]?.[0] === "Отлично, всё разобрано ✓", `не закрылась сама с итогом: ${said[0]?.[0]}`);
+
+    // Как в свёрнутой карточке после полуночи: последнюю задачу перенесли на сегодня.
+    setup();
+    vm.runInContext("inbox = [];", s);
+    s.data.tasks = [{ id: 10, title: "Купить подарок маме", due_date: Y }];
+    s.collapsed = true;
+    A.open(); await flush();
+    await tap("t:10", "move");
+    const moving = asked.go(T);
+    check(!ring() && !doneT().length, "закрываемся до подтверждения переноса");
+    await moving;
+    s.data.tasks[0].due_date = T;
+    A.alRefresh();
+    check(calls.length === 1 && tabN("y") === 0 && tabN("t") === 0 && A.al.rows.length === 1, "последняя задача снова появилась в будильнике");
+    check(ring() && doneT().length === 1 && /→ сегодня/.test(page), "нет итога переноса или кольца у крестика");
+    doneT()[0].fn();
+    check(!s.lp && said[0]?.[0] === "Отлично, всё разобрано ✓\nПеренесли 1", "перенос последней задачи не закрыл панель с итогом");
+    s.collapsed = false;
     s.setTimeout = realSet0; s.clearTimeout = realClear0;
     setup();
   }

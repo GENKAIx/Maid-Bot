@@ -246,7 +246,7 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
   check(f.hgLetterSettled(f.hgLetterOf(letter("2026-12-01")), yd([])) === false, "день старше вчера — правило не решает (ящик гасит сам)");
   // ящик: ibSettled
   const fnOf = (s, name) => s.match(new RegExp(`\\nfunction ${name}\\([^)]*\\) \\{[^]*?\\n\\}`))?.[0] ?? "";
-  vm.runInContext(`${fnOf(src.inbox, "ibPrevDay")}\n${fnOf(src.inbox, "habitAnswered")}\n${fnOf(src.inbox, "ibSettled")}\nthis.ibSettled = ibSettled; this.setData = (d) => { data = d; };`, c);
+  vm.runInContext(`${fnOf(src.inbox, "ibPrevDay")}\n${fnOf(src.inbox, "habitAnswered")}\n${fnOf(src.inbox, "ibHabitSettled")}\n${fnOf(src.inbox, "ibSettled")}\nthis.ibSettled = ibSettled; this.setData = (d) => { data = d; };`, c);
   c.setData(dayData(G({ done: 1, marked: 1, left: [12, 13, 14] }), { 11: "done" }));
   check(c.ibSettled(letter()) === false, "ящик: письмо группы не гаснет от первой отметки (отметили в другом месте)");
   check(c.ibSettled({ id: 8, buttons: [{ data: `habit:11:${DAY}:done` }] }) === true, "ящик: одиночный вопрос об отмеченной привычке гаснет, как раньше");
@@ -295,7 +295,7 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
     maid: { api: async (m, p, b) => { calls.push([m, p, b]); return api(m, p, b); }, changed() { changes++; }, openSection() {} },
   });
   const fnOf = (s, name) => s.match(new RegExp(`\\nfunction ${name}\\([^)]*\\) \\{[^]*?\\n\\}`))?.[0] ?? "";
-  vm.runInContext(`${fnOf(src.inbox, "ibPrevDay")}\n${fnOf(src.inbox, "habitAnswered")}\n${fnOf(src.inbox, "ibSettled")}\n${src.ask}\nthis.setData = (d) => { data = d; }; this.t = { get ask() { return hgAsk; }, hgBubbleHtml, hgAllAnswered };`, c);
+  vm.runInContext(`${fnOf(src.inbox, "ibPrevDay")}\n${fnOf(src.inbox, "habitAnswered")}\n${fnOf(src.inbox, "ibHabitSettled")}\n${fnOf(src.inbox, "ibSettled")}\n${src.ask}\nthis.setData = (d) => { data = d; }; this.t = { get ask() { return hgAsk; }, hgBubbleHtml, hgAllAnswered };`, c);
   const lt = letter();
   c.inbox.push(lt);
   c.setData(dayData(G({ color: 3 })));
@@ -519,7 +519,7 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
         b.dataset.notice = String(notice ?? "");
         b.dataset.failq = queued ? "1" : "";
       }
-      ${fnOf(src.inbox, "ibPrevDay")}\n${fnOf(src.inbox, "habitAnswered")}\n${fnOf(src.inbox, "ibSettled")}\n${src.ask}
+      ${fnOf(src.inbox, "ibPrevDay")}\n${fnOf(src.inbox, "habitAnswered")}\n${fnOf(src.inbox, "ibHabitSettled")}\n${fnOf(src.inbox, "ibSettled")}\n${src.ask}
       this.setData = (d) => { data = d; };
       this.q = { failRetryNow, failFlush, FAIL_LATER, get n() { return failQueue.length; }, clear() { failQueue = []; } };`, c2);
     const ask2 = () => { c2.rinaHush = false; c2.q.clear(); c2.setData(dayData(G({}))); c2.hgSay(letter()); read2.length = 0; calls2.length = 0; changes2 = 0; };

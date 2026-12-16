@@ -36,7 +36,7 @@ const ctx = vm.createContext({
   },
   Date: NoonDate, JSON, Math, Set, Map, Number, String, Array, console,
 });
-vm.runInContext(src + "\n;globalThis.t = { inboxAdd, inboxTidy, ibPlanSettled, ibLeadMin, get inbox() { return inbox; } };", ctx);
+vm.runInContext(src + "\n;globalThis.t = { inboxAdd, inboxTidy, ibPlanSettled, ibLeadMin, ibPlanDay, alarmSplit, groupItems, get inbox() { return inbox; } };", ctx);
 const t = ctx.t;
 const at = (h, m = 0, d = DAY) => new Date(`${d}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00`).getTime();
 const add = (id, text, when) => { const ok = t.inboxAdd({ id, text, emotion: "neutral", buttons: [], kind: "plan" }); if (ok) t.inbox.find((x) => x.id === id).at = when; return ok; };
@@ -80,6 +80,23 @@ check(add(7, "⏰ Пора: 17:00 — Купить крем для рук", at(1
 t.inbox.push({ id: 8, text: "⏰ Пора: 10:00 — Вчерашнее", buttons: [], kind: "plan", at: at(10, 0, PREV) });
 t.inboxTidy();
 check(has(8), "вчерашнее «Пора» ушло, хотя о вчерашних планах данных нет");
+// /api/notices присылает ISO-время отправки. Виджет получил письмо лишь после полуночи.
+const late = (id, text, sent) => t.inboxAdd({ id, text, kind: "plan", at: new Date(sent).toISOString() });
+const get = (id) => t.inbox.find((x) => x.id === id);
+const sent = at(23, 30, PREV);
+check(late(10, "⏰ Пора: 23:30 — Вчерашний звонок", sent) && get(10).at === sent && t.ibPlanDay(get(10)) === PREV,
+  "вчерашнее письмо ошибочно сверили с сегодняшними планами");
+ctx.data.events.push(ev(11, "Ночной поезд", "00:30"));
+check(late(11, "⏰ Через 1 ч: 00:30 — Ночной поезд", sent) && t.ibPlanDay(get(11)) === DAY, "напоминание накануне о сегодняшнем поезде потеряло день");
+const split = t.alarmSplit(t.groupItems("alarm"));
+check(split.yesterday.some((x) => x.notice.id === 10) && split.today.some((x) => x.notice.id === 11), "в запасном списке планы попали в неверные дни");
+check(!late(12, "⏰ Через 1 ч: 00:30 — Отмечено", sent), "старое напоминание о сегодняшнем отмеченном плане показалось заново");
+check(!late(13, "⏰ Пора: 12:00 — Давнее", at(12, 0, shiftDay(-2))), "письмо за позавчера всплыло при получении");
+check(late(14, "⏰ Через 1 дн.: 12:00 — Вчерашняя поездка", at(12, 0, shiftDay(-2))), "вчерашнее не принято из-за ранней отправки");
+t.inboxTidy();
+check(has(14), "вчерашний план выкинут при сверке по дню письма");
+check(t.inboxAdd({ id: 15, text: "⏰ Пора: 00:30 — Ночной поезд", kind: "plan", at: "?" }) && get(15).at === NoonDate.now(),
+  "неизвестный формат времени не вернулся к часам ПК");
 ctx.data.events = undefined;
 check(add(9, "⏰ Пора: 21:00 — Без данных", at(21)) && has(9), "без data.events напоминание не легло");
 

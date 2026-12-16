@@ -6,28 +6,39 @@
 const TAIL_ROWS = 3;
 /** Поза Рины на ответ (набор Рины: task_tail_*); выключенное событие — без позы. */
 const tailPose = (ev) => { const m = rinaMood(ev); if (m) react(m); };
-// Открытый список хвостов: { ids, redraw }. Задачу из него закрыли или удалили где-то ещё (сайт, Telegram) — список
+// Открытый список хвостов: { keys, redraw }. Задачу из него закрыли, перенесли или удалили где-то ещё — список
 // перерисовывается без неё (tailsSettled, зовёт askSettled в widget.js при каждом обновлении данных; 01.12.2026).
 let tailOpen = null;
 function tailsSettled() {
   if (!tailOpen || $("#bubble").classList.contains("hidden") || !$("#bubbleCards").querySelector(".tail-list")) return (tailOpen = null);
-  const have = new Set((data?.tasks ?? []).map((x) => x.id));
-  if (tailOpen.ids.some((id) => !have.has(id))) tailOpen.redraw();
+  const have = new Set(tailsOf().map(ibTailKey));
+  if (tailOpen.keys.some((key) => !have.has(key))) tailOpen.redraw();
 }
 function askTail(t) {
   if (ubOn()) return; // идёт уборка списка (решение 87): Рина молчит до её конца
-  const first = t;
+  const first = ibTailKey(t);
   maid.track?.("widget.tails");
-  let skip = new Set(); // разобранные в этом облачке — не показывать, даже пока данные не обновились
-  const left = () => [first, ...tailsOf().filter((x) => x.id !== first.id)].filter((x) => x && !skip.has(x.id) && (data.tasks ?? []).some((y) => y.id === x.id));
+  const skip = new Set(); // разобранные в этом облачке — не показывать, даже пока данные не обновились
+  const current = (t) => !skip.has(ibTailKey(t)) && tailsOf().some((x) => ibTailKey(x) === ibTailKey(t));
+  const left = () => {
+    const all = tailsOf().filter((x) => !skip.has(ibTailKey(x)));
+    const i = all.findIndex((x) => ibTailKey(x) === first);
+    if (i > 0) all.unshift(...all.splice(i, 1));
+    return all;
+  };
   // Крестик внизу: закрыть облачко, задачи остаются под будильником.
   const close = `<button class="ghost tail-x" data-tail="close" title="Закрыть, задачи останутся в списке">✕</button>`;
-  const settle = async (t, body, row) => {
+  const settle = async (t, body) => {
+    if (!current(t)) return false; // также при повторе после ошибки связи
     $("#bubble").dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
     try {
-      await maid.api("POST", `/api/tasks/${t.id}`, body);
-      skip.add(t.id);
-      data.tasks = (data.tasks ?? []).filter((x) => x.id !== t.id);
+      await maid.api("POST", `/api/tasks/${t.id}`, { ...body, if_status: "open" });
+      skip.add(ibTailKey(t));
+      // Перенесённая задача остаётся в обычном списке. Более свежий срок из опроса не трогаем.
+      data.tasks = (data.tasks ?? []).flatMap((x) => {
+        if (ibTailKey(x) !== ibTailKey(t)) return [x];
+        return body.due_date ? [{ ...x, due_date: body.due_date }] : [];
+      });
       drawInbox();
       maid.changed();
       return true;
@@ -51,8 +62,10 @@ function askTail(t) {
     say(n === 1 ? `Осталась одна задача — срок был ${tailWhen(all[0].due_date)}. Что с ней?` : `Остались ${n} ${plural(n, "задача", "задачи", "задач")} с прошлых дней. Что с ними?`,
       { ms: 0, label: `Хвосты · ${n}` });
     $("#bubble").dataset.ask = n === 1 ? `t:${all[0].id}` : ""; // одна — закрыли её в списке, облачко закроется (answeredInList)
-    tailOpen = { ids: all.slice(0, TAIL_ROWS).map((x) => x.id), redraw: list };
-    $("#bubbleCards").innerHTML = `<div class="tail-list">${all.slice(0, TAIL_ROWS).map((t) => `<div class="tail-row" data-id="${t.id}">`
+    $("#bubble").dataset.askDue = n === 1 ? all[0].due_date : "";
+    const shown = all.slice(0, TAIL_ROWS).map((x) => ({ ...x }));
+    tailOpen = { keys: shown.map(ibTailKey), redraw: list };
+    $("#bubbleCards").innerHTML = `<div class="tail-list">${shown.map((t) => `<div class="tail-row" data-id="${t.id}">`
       + `<span class="tail-what"><b>${esc(t.title)}</b><small>${esc(tailWhen(t.due_date))}</small></span>`
       + `<button type="button" class="tail-yes" data-choice="done" title="Сделано" aria-label="Сделано: ${esc(t.title)}">✓</button>`
       + `<button type="button" class="tail-move" data-choice="move" title="Перенести" aria-label="Перенести: ${esc(t.title)}">📅</button>`
@@ -63,10 +76,10 @@ function askTail(t) {
     $("#bubbleCards").querySelectorAll("[data-choice]").forEach((btn) => {
       btn.onclick = async () => {
         const row = btn.closest(".tail-row");
-        const t = all.find((x) => x.id === Number(row.dataset.id));
+        const t = shown.find((x) => x.id === Number(row.dataset.id));
         const c = btn.dataset.choice;
-        // Задачу уже закрыли или удалили где-то ещё — не трогать её (иначе она «воскресла» бы сделанной), строка просто уходит.
-        if (!(data.tasks ?? []).some((x) => x.id === t.id)) return gone(row, list);
+        if (row.classList.contains("busy")) return;
+        if (!current(t)) return gone(row, list);
         if (c === "move") return pick(t);
         row.classList.add("busy");
         if (c === "done") {
@@ -88,12 +101,16 @@ function askTail(t) {
     const st = moveAsk({
       title: t.title, label: "Хвосты · перенос", from: t.due_date, day: data.day, back: list, mood: rinaMood("task_tail_pick"),
       go: async (day) => {
+        const b = $("#bubble");
+        if (b.dataset.ask !== `t:${t.id}` || b.classList.contains("hidden")) return;
+        if (!current(t)) return list();
         popTone(2);
         tailPose("task_tail_moved");
         if (await settle(t, { due_date: day })) list();
       },
     });
     $("#bubble").dataset.ask = `t:${t.id}`;
+    $("#bubble").dataset.askDue = t.due_date;
     return st;
   };
 

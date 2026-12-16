@@ -31,7 +31,7 @@ const read = [];
 const bubble = { dataset: {}, classList: { contains: (c) => c === "hidden" && bubble.hidden } };
 const ctx = {
   $: (s) => (s === "#bubble" ? bubble : null),
-  data: { day: "2026-11-17", habits: [{ id: 5, status: null }, { id: 6, status: null }], tasks: [{ id: 9 }] },
+  data: { day: "2026-11-17", habits: [{ id: 5, status: null }, { id: 6, status: null }], tasks: [{ id: 9, due_date: "2026-11-16" }] },
   say: (t, o) => said.push({ t, o }),
   inboxRead: (id) => read.push(id),
   lineItem: () => ({ t: "Поняла, вижу-вижу ✓", m: "happy" }),
@@ -43,6 +43,9 @@ try {
   const inboxFn = (name) => inboxSrc.match(new RegExp(String.raw`\nfunction ${name}\([^]*?\n\}`))?.[0] ?? (check(false, `нет ${name} в inbox.js`), "");
   vm.runInContext(`${inboxFn("ibPrevDay")}
 ${inboxFn("habitAnswered")}
+const ibHidden = [];
+${inboxSrc.match(/const ibTailKey = [^;]+;/)[0]}
+${inboxFn("tailsOf")}
 ${fn("bubbleAsk")}\n${fn("answeredInList")}\n${fn("askSettled")}\nthis.ask = bubbleAsk; this.ans = answeredInList; this.settled = askSettled;`, ctx);
   check(ctx.ask([{ text: "✅ Да", data: "habit:5:2026-11-17:done" }, { text: "Нет", data: "habit:5:2026-11-17:skipped" }]) === "h:5:2026-11-17", "вопрос о привычке не распознан");
   check(ctx.ask([{ text: "ok", data: "rate:2026-11-17:5" }]) === "", "оценка дня — не вопрос о привычке");
@@ -87,6 +90,34 @@ ${fn("bubbleAsk")}\n${fn("answeredInList")}\n${fn("askSettled")}\nthis.ask = bub
   show("h:5:2026-11-15");
   ctx.settled();
   check(!said.length, "позавчерашний вопрос закрылся вчерашней отметкой");
+  // Вчера была по расписанию, сегодня её в списке нет. Минус полуночи и первая из трёх отметок — ещё не ответ.
+  ctx.data.habits_yesterday = [{ id: 8, status: "skipped", count: 0, need: 3, auto: true }];
+  show("h:8:2026-11-16", "42");
+  ctx.settled();
+  check(!said.length, "минус полуночи погасил вчерашний вопрос");
+  ctx.data.habits_yesterday[0] = { id: 8, status: null, count: 1, need: 3, auto: false };
+  ctx.settled();
+  check(!said.length, "неполная вчерашняя отметка ×3 погасила вопрос");
+  ctx.data.habits_yesterday[0] = { id: 8, status: "done", count: 3, need: 3, auto: false };
+  ctx.settled();
+  check(said.length === 1 && read[0] === 42, "нерегулярную привычку отметили вчера с телефона, облачко осталось");
+  // Это уже сверка с данными, а не немедленный ответ кнопке другого дня.
+  ctx.data.habits_yesterday = [{ id: 6, status: "skipped", auto: true }];
+  show("h:6:2026-11-16");
+  ctx.settled();
+  check(said.length === 1 && read[0] === 41, "после сегодняшней отметки и обновления остался вчерашний вопрос");
+  show("t:9", "");
+  bubble.dataset.askDue = "2026-11-16";
+  ctx.settled();
+  check(!said.length, "неизменённая просроченная задача исчезла из вопроса");
+  ctx.data.tasks[0].due_date = ctx.data.day;
+  ctx.settled();
+  check(said.length === 1 && !bubble.dataset.ask, "перенос на сегодня оставил вопрос о просрочке");
+  show("t:9", "");
+  bubble.dataset.askDue = "2026-11-16";
+  ctx.data.tasks[0].due_date = "2026-11-15";
+  ctx.settled();
+  check(said.length === 1, "старый выбор дня остался на месте после смены одного прошлого срока на другой");
   show("t:9", "");
   ctx.data.tasks = [];
   ctx.settled();

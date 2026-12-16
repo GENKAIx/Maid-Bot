@@ -10,7 +10,7 @@
 // прочитано» и кнопка «Прочитать все письма» — она открывает «Историю» в полной версии и гасит значок.
 // Игровое предупреждение прочитано и при ручном открытии из ⚠. Общие правила — кнопка, ✕ или наведение на облачко без кнопок.
 // Письма хранятся здесь же (localStorage) и переживают перезапуск; хвосты берутся из данных дня. Грузится до widget.js.
-// Напоминания (24.11.2026): у каждого свой день (вопрос про привычку — день из кнопки, остальное — когда пришло). В списке —
+// Напоминания (24.11.2026): у каждого свой день (вопрос про привычку — день из кнопки, план — день начала). В списке —
 // вкладки [Вчера N] [Сегодня N] на месте заголовка (один день — одна вкладка); старше вчерашнего гаснет само. Внизу слева
 // «Прочитать все» — гасит открытую вкладку; маленькое облачко над списком «Прочитано: N · ↩ Вернуть» — 5 с. ✕ на строке при
 // наведении (на месте времени) — прочитано, ничего не отмечая.
@@ -20,6 +20,7 @@
 // закрыть её (false — нельзя, например при выключенных часах планов, тогда список в облачке), ibAlarmOn — открыта ли она.
 let ibAlarmOpen = null;
 let ibAlarmOn = () => false;
+let ibAlarmAdded = null; // новое письмо без изменения данных дня тоже должно попасть в открытую панель
 
 const INBOX_KEY = "maid.inbox";
 const INBOX_MAX = 20;
@@ -53,8 +54,8 @@ function saveHidden() {
   try { localStorage.setItem(IB_HIDDEN_KEY, JSON.stringify(ibHidden)); } catch {}
 }
 
-/** День напоминания: у вопроса про привычку и письма группы привычек — из кнопки (habit:ID:день:…, hgroup:GID:день:…),
- *  у остального — когда пришло (по часам ПК). */
+/** День напоминания берётся из кнопки привычки, группы или оценки. Для остальных писем используем сохранённое
+ *  время отправки (для плана ibItemDay дополнительно учитывает опережение). */
 function ibDay(n) {
   const m = n.buttons?.map((b) => /^(?:habit:\d+|hgroup:\d+|rate):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
   if (m) return m[1];
@@ -68,6 +69,7 @@ function ibPrevDay(day) {
 const ibToday = () => (typeof data !== "undefined" && data?.day) || ibDay({ at: Date.now() });
 /** О каком плане напоминание: «📅 Сегодня: 18:00 — X», «⏰ Через 1 ч: 18:00 — X», «⏰ Пора: 18:00 — X» → «18:00 — X»; иначе "". */
 function ibPlanKey(n) {
+  if (n.kind && n.kind !== "plan") return ""; // в другом письме может встретиться та же фраза
   if (n.buttons?.length) return ""; // вопрос про привычку и отложенное с кнопками — не план
   return /^(?:📅 Сегодня|⏰ Пора|⏰ Через [^:]+):\s*(.+)$/.exec(String(n.text ?? "").split("\n")[0])?.[1].trim() ?? "";
 }
@@ -79,6 +81,12 @@ function ibLeadMin(text) {
   for (const [, v, u] of m[1].matchAll(/(\d+)\s*(дн|ч|мин)/g)) min += Number(v) * (u === "дн" ? 1440 : u === "ч" ? 60 : 1);
   return min;
 }
+// «Через 1 ч» в 23:30 относится к следующему дню. В ящике at всегда хранится в миллисекундах.
+function ibPlanDay(n) {
+  return ibDay({ at: (n.at ?? Date.now()) + ibLeadMin(n.text) * 60000 });
+}
+const ibItemDay = (n) => ibPlanKey(n) ? ibPlanDay(n) : ibDay(n);
+const ibDated = (group) => group === "alarm" || group === "date";
 const ibUnesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 /** Напоминание о плане, который уже отметили где угодно (сделан, отменён, удалён, стал задачей) или перенесли на другое время
  *  или день: на его день в данных нет действующего плана с тем же «время — название». Судим только о днях, что знаем целиком:
@@ -87,7 +95,7 @@ const ibUnesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&q
 function ibPlanSettled(n) {
   const key = ibPlanKey(n);
   if (!key || typeof data === "undefined" || !data?.day || !Array.isArray(data.events)) return false;
-  const day = ibDay({ at: (n.at ?? Date.now()) + ibLeadMin(n.text) * 60000 });
+  const day = ibPlanDay(n);
   const last = new Date(Date.parse(`${data.day}T00:00:00Z`) + 14 * 864e5).toISOString().slice(0, 10);
   if (day < data.day || day > last) return false;
   if (day > data.day && !Array.isArray(data.upcoming)) return false;
@@ -97,21 +105,24 @@ function ibPlanSettled(n) {
   return !pool.some((e) => (!e.status || e.status === "active") && line(e) === want);
 }
 
-/** Привычку за этот день уже отметили (где угодно)? Сегодня — status, вчера — yesterday с сервера («none» — не отмечено или
- *  минус, поставленный в полночь сам). 24.11.2026: вопрос, пришедший в 23:00, после полуночи висел, хотя вчерашний день отметили
- *  в полной версии, — сверялся только сегодняшний день. */
+/** Есть ответ на вопрос? Вчерашний вопрос гасит и сегодняшняя отметка, обратное неверно. Вчерашняя привычка может
+ *  не входить в сегодняшнее расписание. Минус полуночи и часть повторов ×N не закрывают вопрос. */
 function habitAnswered(id, day) {
-  const h = data?.habits?.find((x) => x.id === id);
-  if (!h) return false;
-  if (day === data.day) return Boolean(h.status);
-  return day === ibPrevDay(data.day) && Boolean(h.yesterday) && h.yesterday !== "none";
+  if (!data?.day) return false;
+  const marked = (h) => !h?.auto && (h?.status === "done" || h?.status === "skipped");
+  const h = data.habits?.find((x) => x.id === id);
+  if (day === data.day) return marked(h);
+  if (day !== ibPrevDay(data.day)) return false;
+  if (marked(h)) return true;
+  if (Array.isArray(data.habits_yesterday)) return marked(data.habits_yesterday.find((x) => x.id === id));
+  return h?.yesterday === "done" || h?.yesterday === "skipped"; // сервер до решения 80
 }
 
 function noticeGroup(n) {
   if (IB_KIND[n.kind]) return IB_KIND[n.kind];
   // Лежит в ящике с версии до 0.1.53 — вида нет, раздел по кнопкам и началу текста.
   const t = n.text ?? "";
-  if (n.buttons?.some((b) => /^habit:/.test(b.data ?? "")) || /^(⏰|📅)/.test(t)) return "alarm";
+  if (n.buttons?.some((b) => /^(?:habit|hgroup):/.test(b.data ?? "")) || /^(⏰|📅)/.test(t)) return "alarm";
   if (/^🎂/.test(t)) return "date";
   if (/^(🎮|🔍|🏃)/.test(t)) return "warn";
   return "mail";
@@ -163,35 +174,52 @@ function saveInbox() {
   inbox = inbox.slice(-INBOX_MAX);
   localStorage.setItem(INBOX_KEY, JSON.stringify(inbox));
 }
-/** Вопрос о привычке, на который уже ответили: её отметили за день вопроса, а у вчерашнего вопроса — и сегодня (29.11.2026:
- *  за вчера в полночь встал минус, вопрос висел во «Вчера» весь день после сегодняшней галочки). */
-function ibSettled(n) {
-  if (typeof data === "undefined" || !data?.habits) return false;
+/** Отмеченную, удалённую или исключённую из письма привычку не спрашиваем даже в частично разобранной группе. */
+function ibHabitSettled(id, day, group = null) {
+  if (typeof data === "undefined" || !data?.day || !Array.isArray(data.habits)) return false;
   const yesterday = ibPrevDay(data.day);
+  // Отсутствие в полном списке за день означает, что привычку убрали или сменили расписание.
+  // У старого сервера списка за вчера нет, по сегодняшнему расписанию об этом судить нельзя.
+  if (day < yesterday || habitAnswered(id, day)) return true;
+  if (day === yesterday) return Array.isArray(data.habits_yesterday) && !data.habits_yesterday.some((h) => h.id === id);
+  if (day !== data.day) return false; // письмо нового дня пришло раньше данных
+  const h = data.habits.find((x) => x.id === id);
+  if (!h || h.quiet) return true;
+  // Участник со своим временем получает отдельный вопрос даже после зачёта группы.
+  return group == null ? Boolean(h.in_letter) : h.in_letter === false || (h.group_id != null && h.group_id !== group);
+}
+function ibSettled(n) {
+  if (typeof data === "undefined" || !data?.day || !Array.isArray(data.habits)) return false;
   // Письмо группы привычек (кнопки hgroup:…) отвечено по правилу группы (habitgroup.js hgLetterSettled: группа засчитана, всё
   // отмечено, пауза, не её день, уже не «одним письмом», группы нет), а не по первой отмеченной привычке. Вчерашнее письмо
   // уходит и тогда, когда все его привычки отметили сегодня (как у одиночного вопроса).
   if (n.buttons?.some((b) => /^hgroup:/.test(b.data ?? ""))) {
     const l = hgLetterOf(n);
-    return hgLetterSettled(l) || (l.day === yesterday && l.ids.length > 0 && l.ids.every((id) => habitAnswered(id, l.day) || habitAnswered(id, data.day)));
+    if (!l || l.day > data.day) return false;
+    return hgLetterSettled(l) || (l.ids.length > 0 && l.ids.every((id) => ibHabitSettled(id, l.day, l.gid)));
   }
-  return Boolean(n.buttons?.some((b) => {
-    const m = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "");
-    return m && (habitAnswered(Number(m[1]), m[2]) || (m[2] === yesterday && habitAnswered(Number(m[1]), data.day)));
-  }));
+  const m = n.buttons?.map((b) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
+  return Boolean(m && ibHabitSettled(Number(m[1]), m[2]));
 }
 // Новое напоминание с сервера: в ящик и сразу сказать (если вы тут — прочитаете сразу). Вопрос о привычке, которую уже отметили
 // (он пришёл позже отметки: ПК спал, отметили в Telegram), в ящик не кладётся — ответ false, и говорить его не надо (pollNotices).
 // Так же — напоминание о плане, который уже отметили или перенесли (ibPlanSettled).
 function inboxAdd(n) {
-  if (ibSettled(n) || ibPlanSettled({ ...n, at: Date.now() })) return false;
-  if (inbox.some((x) => x.id === n.id)) return true;
+  if (ibSettled(n) || inbox.some((x) => x.id === n.id)) return false;
+  const group = noticeGroup(n);
+  // После сна ПК может забрать вчерашнее «Пора» уже сегодня. /api/notices присылает at в ISO.
+  const sent = ibDated(group) && n.at != null ? new Date(n.at).getTime() : NaN;
+  const at = Number.isFinite(sent) ? sent : Date.now();
+  const note = { id: n.id, text: n.text, emotion: n.emotion, buttons: n.buttons ?? [], kind: n.kind ?? "", at };
+  if (ibPlanSettled(note)) return false;
+  if (Number.isFinite(sent) && typeof data !== "undefined" && data?.day && ibItemDay(note) < ibPrevDay(data.day)) return false;
   // Новое напоминание о плане — прежние о нём же («Через 1 ч» → «Пора») больше не нужны.
   const plan = ibPlanKey(n);
   if (plan) inbox = inbox.filter((x) => ibPlanKey(x) !== plan);
-  inbox.push({ id: n.id, text: n.text, emotion: n.emotion, buttons: n.buttons ?? [], kind: n.kind ?? "", at: Date.now() });
+  inbox.push(note);
   saveInbox();
-  drawInbox(noticeGroup(n));
+  drawInbox(group);
+  if (group === "alarm") ibAlarmAdded?.();
   return true;
 }
 function inboxRead(id) {
@@ -209,16 +237,18 @@ function inboxTidy() {
   if (!data?.habits) return;
   const before = inbox.length;
   const yesterday = ibPrevDay(data.day);
-  inbox = inbox.filter((n) => !ibSettled(n));
-  // План отметили или перенесли — его «Пора» и «скоро» уходят; открытое облачко с таким напоминанием закрывается.
-  const planGone = inbox.filter(ibPlanSettled).map((n) => String(n.id));
-  if (planGone.length) {
-    inbox = inbox.filter((n) => !planGone.includes(String(n.id)));
-    const b = $("#bubble");
-    if (b?.dataset && planGone.includes(b.dataset.notice) && !b.classList.contains("hidden")) hideBubble();
-  }
-  // Напоминания и даты (🎂 «… — завтра», «— сегодня»: слова про день письма) старше вчерашнего гаснут сами (даты — с 01.12.2026).
-  inbox = inbox.filter((n) => !["alarm", "date"].includes(noticeGroup(n)) || ibDay(n) >= yesterday);
+  const b = $("#bubble");
+  inbox = inbox.filter((n) => {
+    const old = ibDated(noticeGroup(n)) && ibItemDay(n) < yesterday;
+    if (!old && !ibSettled(n) && !ibPlanSettled(n)) return true;
+    // Устаревший план или снятый с расписания вопрос закрываем молча. На ручную отметку ответит askSettled,
+    // письмо группы ведёт hgBubbleSync (оба вызываются в render сразу после inboxTidy).
+    if (b?.dataset?.notice === String(n.id) && !b.classList.contains("hidden")) {
+      const m = /^h:(\d+):(.+)$/.exec(b.dataset.ask ?? "");
+      if (ibPlanKey(n) || (m && !habitAnswered(Number(m[1]), m[2]))) hideBubble();
+    }
+    return false;
+  });
   const last = new Map();
   for (const n of inbox) if (ibPlanKey(n)) last.set(ibPlanKey(n), n.id);
   inbox = inbox.filter((n) => !ibPlanKey(n) || last.get(ibPlanKey(n)) === n.id);
@@ -303,7 +333,7 @@ let ibList = null; // открытый список: { g, tab }
 /** Напоминания по дням: хвосты — сегодня (они про сейчас), остальное — по своему дню. */
 function alarmSplit(items) {
   const today = ibToday();
-  const old = (it) => Boolean(it.notice) && ibDay(it.notice) < today;
+  const old = ({ notice: n }) => Boolean(n) && ibItemDay(n) < today;
   return { yesterday: items.filter(old), today: items.filter((it) => !old(it)) };
 }
 function openList(g, items, tab = "", extra = []) {

@@ -287,6 +287,70 @@ const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня
   feed = [walkNote(305, "2026-11-24")];
   await ctx.t2.pollNotices();
   check(said.at(-1).t === "🔁 Гулять — сегодня сделали? (серия 3 🔥)" && t.inbox.some((x) => x.id === 305), `сегодняшний вопрос всплыл как: ${said.at(-1)?.t}`);
+
+  // Полное расписание вчерашнего дня независимо от сегодняшнего. Проверяем и доставку, и повторную сверку.
+  const y = "2026-11-23", day = ctx.data.day;
+  const has = (id) => t.inbox.some((x) => x.id === id);
+  let added = 0;
+  ctx.onAlarm = () => { added++; };
+  vm.runInContext(fs.readFileSync(path.join(root, "renderer", "habitgroup.js"), "utf8") + "\nibAlarmAdded = onAlarm;", ctx);
+  ctx.data.habits = [];
+  ctx.data.habits_yesterday = [{ id: 9, status: "done", auto: false }];
+  bubbleEl.dataset.ask = `h:9:${day}`;
+  t.inboxTidy();
+  check(!has(304) && !has(305), "в ящике остались вчерашняя отвеченная и сегодняшняя снятая с расписания");
+  check(bubbleHidden, "облачко продолжает спрашивать о снятой с расписания привычке");
+  before = said.length;
+  feed = [walkNote(306, y)];
+  await ctx.t2.pollNotices();
+  check(!has(306) && said.length === before && added === 0, "вчерашняя привычка без строки сегодня всплыла после отметки");
+  ctx.data.habits_yesterday[0] = { id: 9, status: "skipped", auto: true };
+  const sent = new Date(at(day, 0)).toISOString();
+  check(t.inboxAdd({ ...walkNote(307, y), at: sent }) && added === 1, "после минуса полуночи законный вопрос за вчера не передан в панель");
+  check(t.ibDay(t.inbox.find((x) => x.id === 307)) === y, "ISO-время доставки после полуночи подменило день из кнопки");
+  t.inboxAdd(walkNote(307, y));
+  t.inboxAdd({ id: 308, kind: "morning", text: "Утро" });
+  check(added === 1, "повторная доставка и обычная почта не должны трогать будильник");
+  bubbleEl.dataset = { ask: `h:9:${y}`, notice: "307" };
+  bubbleHidden = false;
+  ctx.data.habits_yesterday[0].auto = false;
+  t.inboxTidy();
+  check(!has(307) && !t.inboxAdd(walkNote(309, y)), "ручной пропуск не снял вчерашний вопрос");
+  check(!bubbleHidden, "ящик не дождался штатного ответа askSettled на ручную отметку");
+  ctx.data.habits_yesterday = [];
+  check(!t.inboxAdd(walkNote(310, y)) && !t.inboxAdd(walkNote(311, day)), "вопрос об удалённой привычке снова в ящике");
+  ctx.data.habits = [{ id: 9, need: 3, count: 1, status: null, yesterday: "done" }];
+  check(t.inboxAdd(walkNote(312, day)), "привычка ×3 с одной отметкой должна остаться открытой");
+  ctx.data.habits[0].quiet = 1;
+  t.inboxTidy();
+  check(!has(312) && !t.inboxAdd(walkNote(313, day)), "после отключения напоминаний остался вопрос");
+
+  // Вчера один ответ пришёл за вчера, другой за сегодня. До последнего ответа письмо группы остаётся.
+  const group = { id: 1, due: true, remind: "together", members: [8, 9], left: [9], need: 0 };
+  const letter = (id, d) => ({ id, kind: "habit", text: "Привычки", buttons: [
+    { data: `habit:8:${d}:done` }, { data: `habit:9:${d}:done` }, { data: `hgroup:1:${d}:all` },
+  ] });
+  ctx.data.habit_groups = [group];
+  ctx.data.habits = [{ id: 9, group_id: 1, in_letter: true, status: null }];
+  ctx.data.habits_yesterday = [{ id: 8, status: "done" }, { id: 9, status: "skipped", auto: true }];
+  check(t.inboxAdd(letter(314, y)), "первая отметка погасила всё вчерашнее письмо группы");
+  ctx.data.habits[0].status = "done";
+  t.inboxTidy();
+  check(!has(314) && !t.inboxAdd(letter(315, y)), "вчерашнее письмо с отметками за оба дня осталось в ящике");
+  ctx.data.habits[0].status = null;
+  group.over = true;
+  check(!t.inboxAdd(letter(316, day)), "уже засчитанная группа снова спросила при доставке письма");
+  ctx.data.habits[0].in_letter = false;
+  check(t.inboxAdd(walkNote(317, day)), "зачёт группы погасил отдельный вопрос участника со своим временем");
+  ctx.data.habits[0].in_letter = true;
+  t.inboxTidy();
+  check(!has(317), "после перехода на одно письмо группы остался отдельный вопрос");
+  const dated = { text: "⏰ Пора: 09:00 — Давнее", at: new Date(at("2026-11-22", 9)).toISOString() };
+  check(!t.inboxAdd({ ...dated, id: 318, kind: "date" }), "при доставке всплыло напоминание о позавчерашней дате");
+  t.inboxAdd({ ...dated, id: 319, kind: "morning" });
+  t.inboxAdd({ ...dated, id: 320, kind: "game" });
+  t.inboxTidy();
+  check(has(319) && has(320), "старое письмо или предупреждение с похожим на план текстом потерялось");
 })().catch((e) => check(false, `проверка ленты оборвалась: ${e?.stack ?? e}`)).then(() => {
   console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок списка напоминаний`);
   process.exit(bad ? 1 : 0);
