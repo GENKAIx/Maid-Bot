@@ -230,6 +230,7 @@ export async function releasesView(store: Store, yml: string | null, now = new D
   const crash = r ? await releaseCrashes(store, r, now) : null;
   return {
     release: r, file_version: file, served: servedPercent(r), start_percent: RELEASE_START_PERCENT,
+    devices: await store.desktopUpdates(new Date(now.getTime() - 30 * 86_400_000).toISOString()),
     notes: await readNotes(store), notes_max_items: NOTES_MAX_ITEMS, notes_max_len: NOTE_MAX_LEN,
     min_users: RELEASE_CRASH_MIN_USERS, crash_days: RELEASE_CRASH_DAYS,
     small_min_users: RELEASE_CRASH_ABS_MIN_USERS, small_share: RELEASE_CRASH_ABS_SHARE,

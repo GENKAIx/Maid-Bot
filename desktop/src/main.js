@@ -8,6 +8,8 @@ const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, nativeI
 const { addMissingGames, createTracker, foreground, isSkipped, localDay, MORE_GAMES, STEP_MS } = require("./activity.js");
 const { iconKey, newIcons } = require("./icons.js");
 const { createUpdates } = require("./updates.js");
+const { canAutoInstall } = require("./update-guards.js");
+const { createUpdateReporter } = require("./update-status.js");
 const { createUsage, USAGE_EVERY_MS } = require("./usage.js");
 const { createCrashes, CRASH_EVERY_MS } = require("./crashes.js");
 const { QUICK_OPTS, hwndOf, nativeWin32, createQuickFocus } = require("./quickwin.js");
@@ -33,6 +35,7 @@ const DEFAULTS = {
   tracker: { enabled: false, consent: "ask", games: ["dota2.exe", "cs2.exe", "VALORANT-Win64-Shipping.exe", "League of Legends.exe", "GenshinImpact.exe", "Minecraft.Windows.exe", ...MORE_GAMES] },
   keys: { quick: "Alt+Shift+Space" },
   autostart: true,
+  autoUpdate: true,
 };
 
 // Настройки лежат в одной папке и в разработке, и в установленной программе (иначе после установки пропал бы ключ).
@@ -172,6 +175,7 @@ function tidySettings() {
   if (pu !== undefined && !Number.isFinite(pu)) delete settings.tracker.pauseUntil;
   else if (pu > Date.now() + PAUSE_MS) settings.tracker.pauseUntil = Date.now() + PAUSE_MS;
   if (typeof settings.server !== "string") settings.server = DEFAULTS.server;
+  settings.autoUpdate = settings.autoUpdate !== false;
 }
 /** Учёт времени за ПК (решение 62, ревью Б-05): ответ на вопрос (tracker.consent) из файла. Нет ответа в файле — программа стояла до
  *  вопроса: считает, как было (по умолчанию тогда считала), и не спрашивает. «Ещё не ответил» и «Нет» — не считает. */
@@ -1447,7 +1451,7 @@ function refreshTray() {
     { type: "separator" },
     { label: "Запускать с Windows", type: "checkbox", checked: Boolean(settings.autostart), enabled: app.isPackaged,
       click: (it) => { settings.autostart = it.checked; saveSettings(); applyAutostart(); } },
-    ...(updates.state().status === "available" ? [{ label: `Обновить до ${updates.state().next}`, click: () => { countUse("widget.update"); void updates.install(); } }] : []),
+    ...(["available", "waiting", "error"].includes(updates.state().status) && updates.state().next ? [{ label: `Обновить до ${updates.state().next}`, click: () => { countUse("widget.update"); void updates.install(); } }] : []),
     { label: "Выход", click: () => { quitting = true; app.quit(); } },
   ])));
 }
@@ -1736,10 +1740,7 @@ ipcMain.on("widget-ready", (e) => {
   e.sender.send("down", Boolean(settings.widget.down));
   e.sender.send("down-shown");
   e.sender.send("update", updates.state());
-  if (updatedNote !== null) {
-    e.sender.send("updated", { from: updatedNote, to: app.getVersion() });
-    updatedNote = null;
-  }
+  if (e.sender === widget?.webContents) tellUpdated(e.sender);
 });
 /** Вход логином и паролем на сервере: ключ для программы (POST /api/login, как вход сайта). Ошибки — понятными словами. */
 async function loginOnServer(base, login, password, label, moved = false) {
@@ -1820,6 +1821,8 @@ ipcMain.handle("settings:set", (e, patch) => {
   patch = { ...patch };
   // Адрес сервера и ключ меняет только вход (settings:login), свой отложенный ключ и номер тестового — только переход в тест и возврат.
   delete patch.server;
+  delete patch.autoUpdate;
+  delete patch.updateAttempt;
   delete patch.token;
   delete patch.homeTokenEnc;
   delete patch.testId;
@@ -2277,28 +2280,76 @@ ipcMain.handle("app:general-set", (e, patch) => {
   refreshTray();
   return general();
 });
-// Обновление программы: состояние — в главное окно (раздел «Виджет» → «Программа») и в меню значка.
+// Последнее состояние текущего входа. Только технические поля, без пути к файлу и текста ошибки.
+const reportUpdate = createUpdateReporter(async (body) => {
+  const base = serverBase();
+  const key = token();
+  if (!base || !key || !app.isPackaged || loginStale || settings.testId) return;
+  await fetch(base + "/api/desktop/update-status", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
+    headers: { ...maidHeaders(), Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+});
+const safeToUpdate = () => canAutoInstall({
+  powerMonitor, widget, mainWin, quick, settings,
+  busy: () => Boolean(quitting || typing || sitePending || settingsUnread || resaving || resaveTimer || drag || sizing || mainSaveTimer),
+});
+// Сменить сервер можно при входе. Устанавливать без подтверждения можно только из штатного HTTPS-канала.
+const autoAllowed = () => !settingsUnread && SERVER_HOMES.includes(serverBase()) && serverBase()?.startsWith("https:");
 const updates = createUpdates({
-  feed: () => settings.server.replace(/\/$/, "") + "/desktop/",
+  feed: () => serverBase() + "/desktop/",
+  automatic: () => settings.autoUpdate && autoAllowed(),
+  canInstall: safeToUpdate,
   onState: (s) => {
     if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("app:update", s);
     widget?.webContents.send("update", s); // значок-шестерёнка «вышла новая версия» (renderer/inbox.js)
     refreshTray();
+    void reportUpdate(s);
   },
   // Установщик закрывает программу жёстко: вход сайта (localStorage главного окна) и куки сначала пишутся на диск, иначе после обновления — экран входа.
   // Окна закрываем сами: при закрытии окно дописывает своё хранилище, а у установщика — убить процесс.
-  beforeInstall: async () => {
+  beforeInstall: async (next, silent, allowed) => {
     await usage?.atQuit(); // счётчики — до закрытия: установщик закрывает программу жёстко
     await crashes?.atQuit();
-    quitting = true;
     session.defaultSession.flushStorageData();
     await session.defaultSession.cookies.flushStore();
+    // Пока писали данные, человек мог вернуться, начать запись или выключить обновления.
+    if ((silent && !(await safeToUpdate())) || !allowed() || quitting) return false;
+    settings.updateAttempt = { next, silent };
+    if (!saveSettings()) {
+      delete settings.updateAttempt;
+      throw new Error("EACCES settings");
+    }
+    return true;
+  },
+  // После статуса «Установка» оставляем время и на отправку отчёта, и на запись окон.
+  closeWindows: async () => {
+    quitting = true;
     for (const w of BrowserWindow.getAllWindows()) w.close();
     await new Promise((r) => setTimeout(r, 1200));
     session.defaultSession.flushStorageData();
     maidLog("обновление: окна закрыты, данные записаны");
   },
+  recover: () => {
+    quitting = false;
+    delete settings.updateAttempt;
+    saveSettings();
+    if (!widget && settings.widget.show) createWidget();
+    if (!widget) showMain();
+  },
   log: maidLog,
+});
+ipcMain.handle("app:update-auto", (e, enabled) => {
+  if (!fromApp(e) || typeof enabled !== "boolean" || !app.isPackaged) return null;
+  if (settingsUnread || (enabled && !autoAllowed())) throw new Error("Автообновление недоступно");
+  const previous = settings.autoUpdate;
+  settings.autoUpdate = enabled;
+  if (!saveSettings()) {
+    settings.autoUpdate = previous;
+    throw new Error("Не удалось сохранить настройку");
+  }
+  return updates.preferenceChanged();
 });
 ipcMain.handle("app:update-get", (e) => (fromApp(e) ? updates.state() : null));
 ipcMain.handle("app:update-check", (e) => (fromApp(e) ? updates.check() : null));
@@ -2401,6 +2452,19 @@ function updatedFrom(last, now, flag) {
   return null;
 }
 let updatedNote = null; // «обновилась» — виджету один раз (widget-ready)
+let updatedQuietly = false;
+let returnTimer = null;
+function tellUpdated(sender) {
+  clearTimeout(returnTimer);
+  if (updatedNote === null || sender.isDestroyed() || sender !== widget?.webContents) return;
+  // После тихой установки дождаться возвращения человека, иначе он пропустит реплику.
+  if (updatedQuietly && (screenLocked || powerMonitor.getSystemIdleTime() > 15 || !widget.isVisible())) {
+    returnTimer = setTimeout(() => tellUpdated(sender), 5000);
+    return;
+  }
+  sender.send("updated", { from: updatedNote, to: app.getVersion(), silent: updatedQuietly });
+  updatedNote = null;
+}
 maidLog("старт процесса", app.getVersion(), afterUpdate ? "после обновления" : "");
 // Chromium на Windows считает, какие окна перекрыты, и перестаёт их рисовать. Прозрачное окно виджета поверх всех он иногда
 // ошибочно считал перекрытым: окно на месте, а страница скрыта (document.hidden) — виджет пропадал «сам» (17.11.2026).
@@ -2420,7 +2484,10 @@ app.whenReady().then(() => {
   loadSettings();
   tellSettingsNote();
   updatedNote = updatedFrom(settings.lastVersion ?? "", app.getVersion(), afterUpdate);
-  if (settings.lastVersion !== app.getVersion()) {
+  const attempted = settings.updateAttempt;
+  updatedQuietly = attempted?.silent === true && attempted.next === app.getVersion();
+  if (settings.lastVersion !== app.getVersion() || attempted) {
+    delete settings.updateAttempt;
     settings.lastVersion = app.getVersion();
     saveSettings();
   }
@@ -2441,10 +2508,11 @@ app.whenReady().then(() => {
   else if (process.argv.includes("--show")) showMain();
   startTracker();
   armPause(); // пауза «Не считать ближайший час» переживает перезапуск: кончилась, пока программа была закрыта, — снять
-  // Тихая проверка обновления через минуту после запуска и раз в 6 часов: нашлось — пункт «Обновить до …» в меню значка.
+  // Не удалось поставить выпуск — при следующем запуске сообщить и повторить через 15 минут.
   if (app.isPackaged) {
-    setTimeout(() => void updates.check(), 60_000);
-    setInterval(() => void updates.check(), 6 * 3600_000);
+    if (typeof attempted?.next === "string" && updatedFrom(app.getVersion(), attempted.next, false) !== null) updates.failedInstall(attempted.next);
+    else setTimeout(() => void updates.check(), 60_000);
+    setInterval(() => void updates.check(), 30 * 60_000);
   }
   watchWidget();
   setInterval(patrolWidget, 15_000);

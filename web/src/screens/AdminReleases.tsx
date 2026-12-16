@@ -1,9 +1,10 @@
 import { useContext, useState } from "react";
-import { ApiError, post } from "../api";
+import { ApiError, get, post } from "../api";
 import { plural } from "../format";
+import { navigate } from "../router";
 import {
   CRASH_PROCESS_NAMES, crashCompare, notesError, notesFromText, percentError, releaseState, shareText,
-  type CrashesData, type CrashVersion, type ReleaseNotesInfo, type ReleasesData,
+  type CrashesData, type CrashVersion, type ReleaseNotesInfo, type ReleasesData, type UpdateDevice,
 } from "../admin";
 import { AdmBars, AdminLost, Loading, useAdmin } from "./AdminSections";
 import type { ActNote } from "./AdminAlerts";
@@ -82,7 +83,7 @@ export function ReleasesPage({ data, onChanged, note, setNote, ...notesUi }: { d
       </p>
       <div className="adm-kpis">
         <Kpi title="Выпускается" value={r?.version ?? "—"} hint={r ? `с ${dt(r.started_at)}${r.prev ? `, до неё ${r.prev}` : ""}` : "сервер ещё не видел latest.yml"} />
-        <Kpi title="Получают обновление" value={data.served == null ? (r ? "все" : "—") : `${data.served}%`} hint={st.text} tone={st.tone} />
+        <Kpi title="Кому доступно" value={data.served == null ? (r ? "всем" : "—") : `${data.served}%`} hint={st.text} tone={st.tone} />
         <Kpi title="В latest.yml на сервере" value={data.file_version ?? "нет файла"} hint={data.file_version && r && data.file_version !== r.version ? "не та версия, что выпускается" : undefined} />
         {c && <Kpi title={`Падения ${c.version}`} value={shareText(c.active ? c.share : null)} hint={`${c.crashed} из ${c.active} чел. за ${data.crash_days} дн.; ${cmp!.text}`} tone={cmp!.tone} />}
       </div>
@@ -125,8 +126,10 @@ export function ReleasesPage({ data, onChanged, note, setNote, ...notesUi }: { d
           </p>
         </section>
       )}
+      {data.devices && <DeviceUpdates initial={data.devices} version={r?.version} />}
       <section className="adm-panel">
         <b>Версии у людей за 7 дней</b>
+        <p className="adm-muted adm-small">После обновления один человек учитывается и в старой, и в новой версии.</p>
         {data.versions.length ? (
           <div className="adm-scroll">
             <table className="adm-table">
@@ -143,6 +146,82 @@ export function ReleasesPage({ data, onChanged, note, setNote, ...notesUi }: { d
         ) : <span className="adm-muted">Программой на ПК за 7 дней никто не пользовался.</span>}
       </section>
     </div>
+  );
+}
+
+const UPDATE_ERRORS: Record<NonNullable<UpdateDevice["error"]>, string> = {
+  network: "Нет связи с сервером", check: "Ошибка проверки", download: "Ошибка скачивания",
+  install: "Ошибка установки", missing: "Версия недоступна", storage: "Ошибка записи на диск",
+};
+
+function updateStep(d: UpdateDevice, current: boolean) {
+  switch (d.status) {
+    case "checking": return "Проверка";
+    case "available": return "Обновление доступно";
+    case "downloading": return d.percent == null ? "Скачивание" : `Скачивание · ${d.percent} %`;
+    case "waiting": return d.auto ? "Скачано, ждёт паузы" : "Скачано, ждёт установки";
+    case "ready": return "Установка";
+    case "error": return (d.error && UPDATE_ERRORS[d.error]) || "Ошибка обновления";
+    case "latest": return current ? "Установлена" : "Обновлений не было";
+    default: return current ? "Установлена" : "Нет отчёта";
+  }
+}
+
+/** Последние сведения от каждого входа на ПК. Перечитываем отдельно, чтобы не потерять черновик заметок к выпуску. */
+function DeviceUpdates({ initial, version }: { initial: UpdateDevice[]; version?: string }) {
+  const [devices, setDevices] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lost = useContext(AdminLost);
+  async function refresh() {
+    setBusy(true);
+    setError("");
+    try {
+      const fresh = await get<ReleasesData>("/api/admin/releases");
+      if (fresh.release?.version !== version) setError("Вышла новая версия. Откройте раздел заново после сохранения правок.");
+      else if (fresh.devices) setDevices(fresh.devices);
+      else setError("Сервер не прислал список обновлений.");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) lost();
+      else setError("Не удалось обновить список. Попробуйте ещё раз.");
+    } finally { setBusy(false); }
+  }
+  return (
+    <section className="adm-panel adm-al-acts">
+      <div className="adm-row adm-update-head">
+        <b>Обновления на ПК</b>
+        <button type="button" className="adm-btn small" disabled={busy} onClick={() => void refresh()}>
+          {busy ? "Обновляем…" : "Обновить список"}
+        </button>
+      </div>
+      <span className="adm-small adm-muted">
+        Последние сведения по каждому входу с ПК за 30 дней. Старые версии сообщают только номер при подключении.
+      </span>
+      {error && <span className="adm-err" role="alert">{error}</span>}
+      {devices.length ? <div className="adm-scroll adm-update-list">
+        <table className="adm-table">
+          <thead><tr>
+            <th>Пользователь</th><th>На ПК</th><th>Автообновление</th><th>Последний статус</th><th>Когда получен</th><th>Последняя связь</th>
+          </tr></thead>
+          <tbody>{devices.map((d, i) => {
+            const current = Boolean(version && d.version === version);
+            const tone = d.status === "error" ? "bad" : current ? "ok" : d.status === "waiting" ? "warn" : "mute";
+            return <tr key={`${d.user_id}-${i}`}>
+              <td><a className="adm-link adm-num" href={`/admin/account/${d.user_id}`} aria-label={`Аккаунт #${d.user_id}`}
+                onClick={(e) => { e.preventDefault(); navigate(`/admin/account/${d.user_id}`); }}>#{d.user_id}</a></td>
+              <td className="adm-num">{d.version || "—"}</td>
+              <td>{d.auto == null ? "—" : d.auto ? "Включено" : "Выключено"}</td>
+              <td>
+                <span className={`adm-al-st ${tone}`}>{updateStep(d, current)}</span>
+                {d.next && d.next !== d.version && <span className="adm-num"> · {d.next}</span>}
+              </td>
+              <td className="adm-num">{dt(d.reported_at)}</td>
+              <td className="adm-num">{dt(d.last_seen)}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div> : <span className="adm-muted">За 30 дней с компьютера никто не входил.</span>}
+    </section>
   );
 }
 

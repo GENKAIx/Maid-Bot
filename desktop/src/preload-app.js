@@ -44,6 +44,37 @@ function spareBar() {
 }
 window.addEventListener("load", spareBar);
 
+// Не перезапускать программу поверх начатой правки, даже если окно свернули. Заполненные при открытии
+// настройки не мешают. До первого ввода запоминаем исходное значение только в этом окне, без паролей.
+// React может менять defaultValue уже при наборе. Строка записи сама учитывает картинки и голос.
+const originals = new WeakMap();
+function watchEdit({ target: el, type }) {
+  if (!el.matches?.("input,textarea") || el.closest(".composer") ||
+      ["checkbox", "radio", "range", "hidden", "button", "submit", "reset", "search"].includes(el.type)) return;
+  if (type !== "input") {
+    if (el.type !== "password" && !originals.has(el)) originals.set(el, el.value);
+    return;
+  }
+  const initial = el.type === "password" ? "" : originals.get(el) ?? el.defaultValue;
+  if (el.value === initial) {
+    delete el.dataset.updateBusy;
+    originals.delete(el);
+  } else {
+    el.dataset.updateBusy = "true";
+    if (el.type !== "password") originals.set(el, initial);
+  }
+}
+window.addEventListener("focusin", watchEdit, true);
+window.addEventListener("beforeinput", watchEdit, true);
+window.addEventListener("input", watchEdit, true);
+// После успешной отправки React может сам очистить поле без события input.
+window.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  document.querySelectorAll('input[data-update-busy="true"],textarea[data-update-busy="true"]').forEach((target) => {
+    watchEdit({ target, type: "input" });
+  });
+});
+
 contextBridge.exposeInMainWorld("maidDesktop", {
   // Окно без полосы Windows: сайт узнаёт такую программу по этой функции (в прежних её нет) и шлёт цвет и высоту кнопок окна.
   titleBar: (look) => ipcRenderer.invoke("app:titlebar", look),
@@ -71,6 +102,7 @@ contextBridge.exposeInMainWorld("maidDesktop", {
   update: () => ipcRenderer.invoke("app:update-get"),
   checkUpdate: () => ipcRenderer.invoke("app:update-check"),
   installUpdate: () => ipcRenderer.invoke("app:update-install"),
+  setAutoUpdate: (enabled) => ipcRenderer.invoke("app:update-auto", enabled),
   // Тестовый аккаунт (админка «Тестовые аккаунты», web/src/screens/AdminTests.tsx): войти ключом из админки — только со страницы
   // /admin (main.js settings:enter-test проверит, что ключ тестового) — и вернуться в свой. Ответ — { ok, error? }.
   enterTest: (token) => ipcRenderer.invoke("settings:enter-test", token),

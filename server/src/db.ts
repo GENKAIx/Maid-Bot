@@ -1010,6 +1010,19 @@ CREATE TABLE IF NOT EXISTS habit_group_days (
 );
 CREATE INDEX IF NOT EXISTS habit_group_days_user ON habit_group_days (user_id, day_key);
 `,
+  // Шаг 61: последнее состояние обновления программы для каждого входа с ПК. При выходе оно удаляется вместе с ключом.
+  `
+CREATE TABLE IF NOT EXISTS desktop_updates (
+  token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  version TEXT NOT NULL,
+  reported_at TEXT NOT NULL,
+  status TEXT NOT NULL,
+  next_version TEXT,
+  percent INTEGER,
+  auto_update INTEGER NOT NULL,
+  error_code TEXT
+);
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1614,6 +1627,8 @@ export const USER_KEEP = [
 ] as const satisfies readonly (keyof User)[];
 /** Строки не тестовых людей (users.is_test, шаг 41): условие для таблиц со столбцом user_id. */
 const NOT_TEST_SQL = "user_id NOT IN (SELECT id FROM users WHERE is_test = 1)";
+/** У прежних входов без заголовка тип клиента определяется по метке (auth.ts clientFromLabel). */
+const DESKTOP_SESSION_SQL = "(s.client IN ('desktop', 'widget', 'quick') OR (s.client = '' AND s.label IN ('desktop', 'Программа на ПК')))";
 
 /** Статус дня привычки по числу отметок (шаг 42): done — отмечено per_day раз, part — меньше (не «сделано»). */
 export const markNeed = (count: number, need: number): "done" | "part" => (count >= Math.max(1, need) ? "done" : "part");
@@ -1983,6 +1998,24 @@ export class Store {
       "UPDATE sessions SET last_seen = ?, client = COALESCE(NULLIF(?, ''), client), version = COALESCE(NULLIF(?, ''), version) WHERE token_hash = ?",
       now(), client, version, tokenHash,
     );
+  }
+  /** Статус обновления относится к конкретному входу. Фоновая проверка не продлевает срок его действия. */
+  async noteDesktopUpdate(tokenHash: string, version: string, report: {
+    status: string; next?: string; percent?: number; auto: boolean; error?: string;
+  }): Promise<boolean> {
+    return this.transaction(async () => {
+      // После перезапуска версия может поменяться раньше, чем пройдёт минута до следующего touchSession.
+      if (!await this.run(`UPDATE sessions AS s SET version = ? WHERE s.token_hash = ? AND ${DESKTOP_SESSION_SQL}`, version, tokenHash)) return false;
+      await this.run(
+        `INSERT INTO desktop_updates (token_hash, version, reported_at, status, next_version, percent, auto_update, error_code)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (token_hash) DO UPDATE SET version = excluded.version, reported_at = excluded.reported_at,
+           status = excluded.status, next_version = excluded.next_version, percent = excluded.percent,
+           auto_update = excluded.auto_update, error_code = excluded.error_code`,
+        tokenHash, version, now(), report.status, report.next ?? null, report.percent ?? null, report.auto ? 1 : 0, report.error ?? null,
+      );
+      return true;
+    });
   }
   /** Ещё одна минута, в которую человек заходил с этого клиента (час — по его поясу). Не время в сети, а минуты с запросами. */
   async bumpPresence(userId: number, dayKey: string, hour: number, client: string) {
@@ -3496,6 +3529,21 @@ export class Store {
   async adminSessions(since: string): Promise<{ user_id: number; client: string; version: string; label: string; last_seen: string }[]> {
     const rows = await this.all<Record<string, unknown>>("SELECT user_id, client, version, label, last_seen FROM sessions WHERE last_seen >= ?", since);
     return rows.map((r) => ({ user_id: Number(r.user_id), client: String(r.client ?? ""), version: String(r.version ?? ""), label: String(r.label ?? ""), last_seen: String(r.last_seen) }));
+  }
+  /** «Выпуски»: одна строка на вход с ПК, у старых версий без отчёта. Статус прежней версии после обновления не показываем. */
+  async desktopUpdates(since: string) {
+    const rows = await this.all<{
+      user_id: number; version: string; last_seen: string; reported_at: string | null;
+      status: string | null; next: string | null; percent: number | null; auto: number | null; error: string | null;
+    }>(
+      `SELECT s.user_id, s.version, s.last_seen, d.reported_at, d.status, d.next_version AS next,
+              d.percent, d.auto_update AS auto, d.error_code AS error
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       LEFT JOIN desktop_updates d ON d.token_hash = s.token_hash AND d.version = s.version
+       WHERE s.last_seen >= ? AND u.is_test = 0 AND ${DESKTOP_SESSION_SQL}
+       ORDER BY s.last_seen DESC, s.user_id, s.created_at DESC`, since,
+    );
+    return rows.map((r) => ({ ...r, auto: r.auto == null ? null : Boolean(r.auto) }));
   }
   /** Минуты присутствия с fromDay по дням и часам — сумма по всем людям и клиентам (сводно, не по человеку). */
   async adminPresenceHeat(fromDay: string): Promise<{ day: string; hour: number; minutes: number }[]> {

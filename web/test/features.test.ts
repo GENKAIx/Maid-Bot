@@ -22,7 +22,7 @@ test("список: девять разделов по порядку, в каж
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= 10, `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 80);
+  assert.equal(FEATURE_ROWS.length, 81);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -46,7 +46,10 @@ test("виджет двигают мышью, клавиши на ПК откр�
 
 test("раздел «Режимы» (решения 88 и 116): уборка списка, команды и проделки Рины", () => {
   const modes = SECTIONS.find((s) => s.id === "modes")!;
-  assert.deepEqual(modes.rows.map((r) => r.id), ["widget-modes", "uborka", "uborka-offer", "commands", "rina-pranks"]);
+  assert.deepEqual(modes.rows.map((r) => r.id), ["auto-update", "widget-modes", "uborka", "uborka-offer", "commands", "rina-pranks"]);
+  const updates = modes.rows.find((r) => r.id === "auto-update")!;
+  assert.equal(updates.go, "/settings/app");
+  assert.match(updates.text, /30 минут.*5 минут.*черновик.*отключить/);
   for (const r of modes.rows) assert.ok(r.on.includes("widget") && r.pc, `${r.id}: режимы — в программе на компьютере`);
   const ub = modes.rows.find((r) => r.id === "uborka")!;
   assert.match(ub.where!, /«Разобрать»/);

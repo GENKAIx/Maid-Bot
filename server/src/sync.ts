@@ -13,4 +13,4 @@ export function syncOf(userId: number): string {
   return `${boot}.${versions.get(userId) ?? 0}`;
 }
 /** Запросы, которые данные не меняют (счётчики, сбои, время за ПК, альбом Рины, подписки push), — версию не трогают. */
-export const SYNC_QUIET = /^\/api\/(events\/usage|usage|crashes|activity|album|push\/|login|logout|sync)/;
+export const SYNC_QUIET = /^\/api\/(events\/usage|desktop\/update-status$|usage|crashes|activity|album|push\/|login|logout|sync)/;

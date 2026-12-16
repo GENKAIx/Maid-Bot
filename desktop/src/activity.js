@@ -74,7 +74,7 @@ function loadWin32() {
 
 /** Программа на переднем плане: { name: "chrome", path: "C:\…\chrome.exe", site }; окна нет — null; путь не отдали (защищённый
  *  процесс) — name "?". site — сайт из списка SITES, если это браузер и он открыт (заголовок окна читается только у браузеров). */
-function foreground() {
+function foreground({ withSite = true } = {}) {
   if (process.platform !== "win32") return null;
   win32 ??= loadWin32();
   const hwnd = win32.foreground();
@@ -91,7 +91,7 @@ function foreground() {
     const full = buf.toString("utf16le", 0, size[0] * 2);
     const name = path.basename(full).replace(/\.exe$/i, "") || "?";
     let site = null;
-    if (BROWSERS.has(name.toLowerCase())) {
+    if (withSite && BROWSERS.has(name.toLowerCase())) {
       const tb = Buffer.alloc(2 * 512);
       const len = win32.title(hwnd, tb, 512);
       site = siteOf(name, len > 0 ? tb.toString("utf16le", 0, len * 2) : "");

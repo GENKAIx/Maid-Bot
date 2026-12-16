@@ -19,7 +19,7 @@ const autoUpdater = {
   async checkForUpdates() {
     calls++;
     if (fail) throw new Error("net::ERR_NETWORK_IO_SUSPENDED");
-    handlers["update-available"]?.({ version: "0.1.56" });
+    return { isUpdateAvailable: true, updateInfo: { version: "0.1.56" } };
   },
 };
 const timers = [];

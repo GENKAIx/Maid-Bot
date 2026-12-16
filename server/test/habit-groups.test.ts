@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exportJson } from "../src/backup.ts";
-import { Store, habitEffective, type HabitRow, type User } from "../src/db.ts";
+import { SCHEMA_VERSION, Store, habitEffective, type HabitRow, type User } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import {
   GROUP_MAX, GROUP_MAX_HABITS, GroupError, createGroup, deleteGroup, editGroup, groupCount, groupFields, groupPaused, groupStreak, groupViewOf, groupViews,
@@ -67,7 +67,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
 
     // После «перезапуска» — то же.
     const again = await Store.over(store.driver);
-    assert.equal(await again.kvGet("schema_version"), "60");
+    assert.equal(await again.kvGet("schema_version"), String(SCHEMA_VERSION));
     assert.deepEqual((await again.allHabitGroups(u.id)).map((x) => x.id), [a, b]);
     await store.close();
   });

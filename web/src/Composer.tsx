@@ -143,8 +143,8 @@ export function Composer({ onChanged }: { onChanged: () => void }) {
 
   async function stopMic() {
     if (!rec.current.on) return;
-    setRecording(false);
-    const v = await rec.current.stop();
+    // Пока готовится аудио, для тихого перезапуска запись ещё идёт.
+    const v = await rec.current.stop().finally(() => setRecording(false));
     if (!v) return;
     voice.current = { ...v, id: crypto.randomUUID() };
     await sendVoice();
@@ -390,9 +390,12 @@ ${plainReply(r.text)}`;
   const state = reply ? replyState(reply) : "saved";
   const look = reply ? stateLook(reply) : { bad: false, role: "status" as const };
   const prop = openProposal(reply);
+  // Тихое обновление ПК проверяет только этот признак, в том числе в свёрнутом окне.
+  const updateBusy = Boolean(text || pictures.length || recording || busy || acting || voice.current ||
+    state === "clarify" || state === "unsaved" || prop || reply?.reply?.clash);
 
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap" data-update-busy={updateBusy || undefined}>
       {reply && (
         <div className={`toast${look.bad ? " bad" : ""}${state === "clarify" ? " ask" : ""}`} role={look.role}>
           <div className="toast-text">

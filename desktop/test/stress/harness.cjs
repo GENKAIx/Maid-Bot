@@ -138,7 +138,7 @@ function boot(opts = {}) {
     paths: { appData: userData, userData: dir },
     setPath: (k, v) => { app.paths[k] = v; },
     getPath: (k) => app.paths[k],
-    getVersion: () => "0.0.0-stress",
+    getVersion: () => opts.version ?? "0.0.0-stress",
     requestSingleInstanceLock: () => opts.lock !== false,
     // Ошибка запуска (в программе она ушла бы в журнал через unhandledRejection) — в h.bootError, чтобы проверка могла её увидеть.
     whenReady: () => ({ then: (fn) => { ready = ready.then(fn).catch((e) => { boot.lastError = e; proc.emit("unhandledRejection", e); }); return ready; } }),

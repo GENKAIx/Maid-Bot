@@ -42,6 +42,8 @@ const ubListBig = (d) => (d?.tasks ?? []).length > UB_LIST_MIN;
 let hgSay = (_n, _emotion, _extra) => false;
 /** Данные дня обновились: облачко письма группы перерисовать на месте или закрыть (группа отвечена). */
 let hgBubbleSync = () => {};
+/** Пока идёт запрос «Всё сделано», не повторяем его и не перезапускаем программу. */
+let hgSending = false;
 /** Идёт экскурсия (tour.js): облачко — её, прочие реплики молчат. */
 let touring = false;
 let state = "idle"; // idle | think | sleep

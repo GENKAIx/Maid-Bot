@@ -286,7 +286,7 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
     querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, fn) => { e.listeners[k] = fn; } }; return e; };
   const dom = { "#bubble": el(), "#bubbleText": el(), "#bubbleCards": el(), "#bubbleActions": el(), "#body": el() };
   const c = mk({
-    $: (q) => dom[q], hgSay: null, hgBubbleSync: null, inbox: [], typing: null, folded: {},
+    $: (q) => dom[q], hgSay: null, hgBubbleSync: null, hgSending: false, inbox: [], typing: null, folded: {},
     HABIT_TICK: "<tick>", HABIT_SKIP: "<skip>", habitRing: (a, b) => `<ring ${a}/${b}>`,
     ibShown: (n) => n.text, noticeLabel: () => "Привычки · Утро", tgHtml: (s) => s, stopType() {}, fitBubble() {}, popTone: (k) => { tones.push(k); }, reactEv: (k) => { reacts.push(k); }, errText: (e) => e.message,
     lineItem: () => ({ t: "Вижу-вижу", m: null }), inboxRead: (id) => read.push(id), ibSettled: null, rinaHush: false,
@@ -497,7 +497,7 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
     let changes2 = 0, api2 = async () => allOk;
     const dom2 = { "#bubble": el(), "#bubbleText": el(), "#bubbleCards": el(), "#bubbleActions": el(), "#body": el() };
     const c2 = mk({
-      $: (q) => dom2[q], hgSay: null, hgBubbleSync: null, inbox: [], typing: null, folded: {}, napping: false,
+      $: (q) => dom2[q], hgSay: null, hgBubbleSync: null, hgSending: false, inbox: [], typing: null, folded: {}, napping: false,
       HABIT_TICK: "<tick>", HABIT_SKIP: "<skip>", habitRing: () => "", ibShown: (x) => x.text, noticeLabel: () => "", tgHtml: (s) => s, stopType() {}, fitBubble() {}, popTone() {}, reactEv() {},
       lineItem: () => ({ t: "Вижу-вижу", m: null }), inboxRead: (id) => read2.push(id), ibSettled: null, rinaHush: false,
       habitSnoozeStep() {}, closePlanMenu() {}, showPlanMenu() {}, toggleGroupFold() {}, heard: (t, o) => said2.push({ t, o }),

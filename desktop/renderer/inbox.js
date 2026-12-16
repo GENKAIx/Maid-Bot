@@ -147,11 +147,14 @@ function groupItems(id) {
   return id === "alarm" ? [...notes, ...tailsOf().map((t) => ({ key: `t${t.id}`, tail: t }))] : notes;
 }
 
-// Новая версия программы: значок-шестерёнка висит, пока её не поставили («available» — есть, «downloading» / «ready» — ставится).
+// При ручном обновлении оставляем значок до подтверждения, что выпуск больше недоступен.
+// Повторная проверка или отсутствие сети не отменяют уже найденное предложение.
 let ibUpdate = null;
 function inboxUpdate(s) {
   const had = Boolean(ibUpdate);
-  ibUpdate = s && ["available", "downloading", "ready"].includes(s.status) && s.next ? s : null;
+  if (s?.silent || !s?.next) ibUpdate = null;
+  else if (["checking", "error"].includes(s.status)) ibUpdate = { ...s, status: "available" };
+  else ibUpdate = ["available", "downloading", "ready"].includes(s.status) ? s : null;
   drawInbox(ibUpdate && !had ? "update" : "");
 }
 /** Шестерёнка, пока качается и ставится новая версия: крутится (busy), справа — сколько скачано (pct, «59 %»). */

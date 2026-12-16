@@ -447,6 +447,10 @@ html.win-own .admin { position: fixed; inset: 32px 0 0; min-height: 0; overflow-
 }
 /* Этап 4 «Тарифы и управление» (24.11.2026): «Оповещения» и «Копии базы» (screens/AdminAlerts.tsx). */
 .adm-al-acts { display: flex; flex-direction: column; gap: 10px; }
+.adm-update-head { justify-content: space-between; align-items: center; }
+.adm-update-list { max-height: 420px; }
+.adm-update-list th { position: sticky; top: 0; background: var(--a-panel); }
+.adm-update-list td { white-space: nowrap; }
 .adm-al-reason { width: 100%; max-width: 520px; box-sizing: border-box; }
 /* «Что нового» в выпусках (26.11.2026, screens/AdminReleases.tsx). */
 .adm-notes { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; line-height: 1.4; }

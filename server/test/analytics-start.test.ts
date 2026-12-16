@@ -6,7 +6,7 @@ import { AiGate } from "../src/access.ts";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { Billing, signPayload, type StarsApi } from "../src/billing.ts";
-import { BILLING_KINDS, Store } from "../src/db.ts";
+import { BILLING_KINDS, SCHEMA_VERSION, Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { acceptUsage, countPersona, flushFeatures, resetFeatureEvents, USAGE_MAX_KEYS } from "../src/feature-events.ts";
 import { CLIENT_FEATURES, FEATURE_GROUPS, FEATURES, REACT_MOODS, REACT_NAMES, TOUR_STEP_NAMES } from "../src/feature-list.ts";
@@ -55,7 +55,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at; ALTER TABLE habits DROP COLUMN group_id; ALTER TABLE habits DROP COLUMN group_pos; ALTER TABLE habits DROP COLUMN own_days; ALTER TABLE habits DROP COLUMN own_remind;");
       await store.kvSet("schema_version", "27");
       const again = await Store.over(store.driver);
-      assert.equal(await again.kvGet("schema_version"), "60");
+      assert.equal(await again.kvGet("schema_version"), String(SCHEMA_VERSION));
       const t = Date.parse("2026-11-24T12:00:00Z");
       await again.addBillingEvent({ user_id: 5, kind: "trial_started", at: new Date(t) });
       await again.addBillingEvent({ user_id: 5, kind: "paid_first", at: new Date(t + DAY), charge_id: "ch1", amount: 150 });

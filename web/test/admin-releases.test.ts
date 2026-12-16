@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ADMIN_ACTIONS, ADMIN_SECTIONS, adminSection, CRASH_PROCESS_NAMES, crashCompare, notesError, notesFromText, percentError, releaseState,
-  type CrashesData, type ReleasesData,
+  type CrashesData, type ReleasesData, type UpdateDevice,
 } from "../src/admin.ts";
 import { CrashesPage, ReleasesPage, saveReleaseNotes, smallRule } from "../src/screens/AdminReleases.tsx";
 import { ApiError } from "../src/api.ts";
@@ -84,6 +84,27 @@ test("разделы рисуются по готовым данным: выпу
   for (const s of ["renderer/habitparty.js:212:7", "TypeError", "виджет", "новое в этой версии", "процесс упал целиком", "в 6,0 раза чаще прошлой", "Места падений 0.1.94", "С падением"]) {
     assert.ok(cr.includes(s), `в «Падениях» нет «${s}»`);
   }
+});
+
+test("«Выпуски»: на одном аккаунте разные ПК, отдельно последняя связь и отчёт об установке", () => {
+  const render = (devices?: UpdateDevice[]) => renderToStaticMarkup(createElement(ReleasesPage, {
+    data: { ...REL, devices }, onChanged: () => {}, note: null, setNote: () => {},
+  }));
+  const base: UpdateDevice = {
+    user_id: 7, version: "0.1.93", last_seen: "2026-12-17T03:00:00Z", reported_at: "2026-12-12T03:00:00Z",
+    status: "downloading", next: "0.1.94", percent: 35, auto: true, error: null,
+  };
+  const html = render([
+    base, { ...base, status: "waiting", percent: 100 }, { ...base, status: "error", error: "install", auto: false },
+    { ...base, version: "0.1.94", status: "latest", next: null, percent: null },
+    { ...base, user_id: 18, status: null, next: null, percent: null, auto: null, reported_at: null },
+  ]);
+  for (const s of ["Обновления на ПК", "Обновить список", "Последняя связь", "Когда получен", "Скачивание · 35 %",
+    "Скачано, ждёт паузы", "Ошибка установки", "Включено", "Выключено", "Установлена", "Нет отчёта",
+    "href=\"/admin/account/18\"", "Версии у людей за 7 дней"]) assert.ok(html.includes(s), s);
+  assert.equal(html.match(/href="\/admin\/account\/7"/g)?.length, 4);
+  assert.ok(render([]).includes("За 30 дней с компьютера никто не входил"));
+  assert.ok(!render().includes("Обновления на ПК"), "старый сервер без сведений об отдельных ПК");
 });
 
 test("подсказки «Выпусков» после пути назад (пачка 3): прошлый установщик лежит рядом, --from-tag, правило малой базы", () => {

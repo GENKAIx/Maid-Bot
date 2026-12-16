@@ -10,7 +10,7 @@ import { ANNOUNCE_PREFIX, deliverToWidget, resetAnnounceCache, siteAnnouncements
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { config } from "../src/config.ts";
-import { Store } from "../src/db.ts";
+import { SCHEMA_VERSION, Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { Pipeline, RETRY_AFTER_MIN } from "../src/pipeline.ts";
 import { daysToCap, PROGNOSIS_MIN_DAYS, prognosisView, trendLine } from "../src/prognosis.ts";
@@ -51,7 +51,7 @@ for (const [name, open] of BASES) {
   test(`${name}: шаг 36 — переключатели, промокоды, обращения, объявления; одно применение кода на человека`, async () => {
     const store = await open();
     try {
-      assert.equal(await store.kvGet("schema_version"), "60");
+      assert.equal(await store.kvGet("schema_version"), String(SCHEMA_VERSION));
       const p = await people(store);
       await store.setFeatureSwitch("draw", false, NOW, 1);
       await store.setFeatureSwitch("draw", true, NOW, 2);

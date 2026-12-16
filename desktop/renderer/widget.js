@@ -387,7 +387,12 @@ maid.on("sound-test", async () => { await loadCfg(); soundTest(); });
 // Состояние обновления программы — значок-шестерёнка, когда вышла новая версия (inbox.js).
 maid.on("update", inboxUpdate);
 // Программа обновилась (main.js, updatedFrom): сказать об этом один раз, когда виджет огляделся.
-maid.on("updated", (u) => setTimeout(() => say(line("updated", { v: u.to }), { ms: 8000, mood: rinaMood("misc_updated"), emotion: "happy" }), 2500));
+maid.on("updated", (u) => setTimeout(() => {
+  // Напоминание или начатый ответ важнее сообщения об обновлении.
+  if (u.silent && (!widgetCanRestart() || napping)) return;
+  const text = u.silent ? `Пока было тихо, я обновилась до ${u.to} ✨` : line("updated", { v: u.to });
+  say(text, { ms: 8000, mood: rinaMood("misc_updated"), emotion: "happy", quiet: u.silent, stay: u.silent });
+}, 2500));
 
 // Окно сквозное везде, кроме панели, облачка и фигурки: main.js следит за курсором по этим прямоугольникам
 // (forward-события мыши у «сквозного» окна на Windows ненадёжны, поэтому опрос курсора).
@@ -798,4 +803,17 @@ document.addEventListener("visibilitychange", aliveNote);
   grip.addEventListener("lostpointercapture", end);
   grip.addEventListener("dblclick", (e) => { e.stopPropagation(); fitSent = 0; maid.resizeWidget("reset"); setTimeout(render, 60); });
   addEventListener("resize", () => { if (!grip.classList.contains("on")) render(); });
+}
+
+// Перед тихим перезапуском main получает только да/нет. Не полагаемся на фокус окна:
+// текст может остаться и в свёрнутой панели, а действия без связи — пока только в памяти.
+function widgetCanRestart() {
+  if (state === "think" || touring || ubOn() || widgetPranks.active || ibAlarmOn()) return false;
+  if (["#bubble", "#modePanel", "#planClock", "#chatHist"].some((id) => !$(id).classList.contains("hidden"))) return false;
+  if (document.querySelector(".pl-menu, #grip.on, #chat.recording, [role=dialog], [aria-busy=true]")) return false;
+  if ($("#reloginForm") && ($("#rlLogin").value || $("#rlPass").value || $("#rlGo").disabled || !$("#rlServer").classList.contains("hidden"))) return false;
+  if (Voice.on || chatInput.value || $("#miniInput").value || $("#amendInput").value || pictures.length) return false;
+  if (pumping || failFlushing || failQueue.length || outbox.some((m) => !obOnDisk(m) || m.state === "sending" || m.state === "wait")) return false;
+  if (hgSending || taskBinBusy || miniSaving || miniRateBusy || [...habitPending.values()].some((p) => p.n > 0)) return false;
+  return true;
 }

@@ -9,7 +9,7 @@ import { Alerts } from "../src/alerts.ts";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { config } from "../src/config.ts";
-import { Store, type ServerMetricRow } from "../src/db.ts";
+import { SCHEMA_VERSION, Store, type ServerMetricRow } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { Pipeline } from "../src/pipeline.ts";
 import {
@@ -115,7 +115,7 @@ for (const [name, open] of BASES) {
   test(`${name}: хранение снимков — та же минута не дублируется, чтение за период, чистка старше 7 дней`, async () => {
     const store = await open();
     try {
-      assert.equal(await store.kvGet("schema_version"), "60");
+      assert.equal(await store.kvGet("schema_version"), String(SCHEMA_VERSION));
       await store.addServerMetric(row(8 * 1440, { http: 1 }));
       await store.addServerMetric(row(6 * 1440, { http: 2 }));
       await store.addServerMetric(row(5, { http: 3, cpu_sys: null, db_mb: null, disk_free_mb: null, disk_total_mb: null, http_p50: null }));

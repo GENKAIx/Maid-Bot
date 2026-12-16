@@ -172,7 +172,15 @@ t.inboxUpdate({ status: "downloading", version: "0.1.54", next: "0.1.55", percen
 t.openGroup("update");
 check(/Скачиваю версию 0\.1\.55 — 40 %/.test(said.at(-1).text) && !said.at(-1).o.buttons, "во время скачивания снова предлагает обновить");
 t.inboxUpdate({ status: "error", version: "0.1.54", next: "0.1.55", error: "нет связи" });
-check(t.groupItems("update").length === 0, "значок обновления висит после ошибки проверки");
+check(t.groupItems("update").length === 1, "после ошибки пропала уже известная версия");
+t.inboxUpdate({ status: "checking", next: "0.1.55" });
+check(t.groupItems("update").length === 1, "при повторной проверке исчезло предложение");
+for (const status of ["checking", "available", "downloading", "waiting", "ready"]) {
+  t.inboxUpdate({ status, next: "0.1.55", silent: true });
+  check(t.groupItems("update").length === 0, "фоновая установка показала значок: " + status);
+}
+t.inboxUpdate({ status: "error", error: "нет связи" });
+check(!t.groupItems("update").length, "проверка без известной версии предложила обновиться");
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

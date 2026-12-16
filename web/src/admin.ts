@@ -137,12 +137,20 @@ export interface ReleaseInfo {
 }
 /** Пункты «что нового» выпуска (server/src/releases.ts ReleaseNotes): edited_at — правили в админке, by — #id админа (0 — пришли с выпуском). */
 export interface ReleaseNotesInfo { version: string; date: string; notes: string[]; edited_at: string | null; by: number }
+export interface UpdateDevice {
+  user_id: number; version: string; last_seen: string;
+  status: "checking" | "latest" | "available" | "downloading" | "waiting" | "ready" | "error" | null;
+  reported_at: string | null; next: string | null; percent: number | null; auto: boolean | null;
+  error: "network" | "check" | "download" | "install" | "missing" | "storage" | null;
+}
 export interface ReleasesData {
   release: ReleaseInfo | null; file_version: string | null; served: number | null; start_percent: number; min_users: number; crash_days: number;
   /** Правило малой базы автопаузы (ревью К-08): упало не меньше small_min_users людей и не меньше доли small_share людей новой версии. */
   small_min_users?: number; small_share?: number;
   /** История выпусков, новые сверху (не больше 30). */
   notes: ReleaseNotesInfo[]; notes_max_items: number; notes_max_len: number;
+  /** Последняя версия и ход обновления по каждому входу с ПК. Старый сервер список не присылает. */
+  devices?: UpdateDevice[];
   versions: { version: string; active: number; share_people: number; crashed: number; crash_share: number }[];
   crash: { version: string; active: number; crashed: number; share: number; prev: { version: string; active: number; crashed: number; share: number } | null } | null;
 }

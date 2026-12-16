@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
 import { config } from "../src/config.ts";
-import { Store } from "../src/db.ts";
+import { SCHEMA_VERSION, Store } from "../src/db.ts";
 import { callOpenRouterDraw } from "../src/draw.ts";
 import { PgDriver } from "../src/driver.ts";
 import type { ChatMessage, LlmCall } from "../src/llm.ts";
@@ -71,7 +71,7 @@ for (const [name, open] of BASES) {
   test(`${name}: шаг 40 — версии промптов в базе`, async () => {
     const store = await open();
     try {
-      assert.equal(await store.kvGet("schema_version"), "60");
+      assert.equal(await store.kvGet("schema_version"), String(SCHEMA_VERSION));
       assert.deepEqual(await store.promptActive(), []);
       assert.equal(await store.addPromptVersion("chat.rules", "первый", NOW.toISOString(), 7, "проба"), 1);
       assert.equal(await store.addPromptVersion("chat.rules", "второй", NOW.toISOString(), 8, "x".repeat(400)), 2);

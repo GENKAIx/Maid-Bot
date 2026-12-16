@@ -7,14 +7,15 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApi, searchDiary, todayJson } from "../src/api.ts";
-import { hashPassword, issueToken } from "../src/auth.ts";
-import { Store } from "../src/db.ts";
+import { hashPassword, issueToken, tokenHash } from "../src/auth.ts";
+import { SCHEMA_VERSION, Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { habitsOfDay } from "../src/habits.ts";
 import { importWorkbook, parseGames, parsePc } from "../src/import.ts";
 import type { LlmCall } from "../src/llm.ts";
 import { Pipeline } from "../src/pipeline.ts";
 import { Scheduler, type Button } from "../src/scheduler.ts";
+import { syncOf } from "../src/sync.ts";
 import { zonedToUtc } from "../src/time.ts";
 
 // Разделы этапа «Данные» — на SQLite и на Postgres (PGlite в памяти, тот же SQL, что на Render).
@@ -43,6 +44,58 @@ async function setup(open: () => Promise<Store>, answers: unknown[] = []) {
 const msg = (text: string, id: string) => ({ source: "telegram", sourceId: id, text, at: AT });
 
 for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: статус обновления ПК — только для своего входа, без текстов и следов в присутствии`, async () => {
+    const { store, u, pipe } = await setup(open);
+    const token = await issueToken(store, u.id, "desktop", { client: "desktop", version: "0.1.162" });
+    const web = await issueToken(store, u.id, "web");
+    const old = await issueToken(store, u.id, "Программа на ПК");
+    const testUser = await store.createUser({ login: "demo", passwordHash: "", isTest: true, tz: TZ });
+    await issueToken(store, testUser.id, "desktop");
+    const server = createApi({ store, pipeline: pipe }).listen(0);
+    const send = async (body: unknown, key = token, client = "desktop", version = "0.1.162") => {
+      const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/desktop/update-status`, {
+        method: "POST", headers: { authorization: `Bearer ${key}`, "x-maid-client": client, "x-maid-version": version },
+        body: JSON.stringify(body),
+      });
+      await res.json();
+      return res.status;
+    };
+    const report = { status: "downloading", next: "0.1.163", percent: 42, auto: true };
+    try {
+      const seen = new Date(Date.now() - 3 * 60_000).toISOString();
+      await store.driver.run("UPDATE sessions SET last_seen = ? WHERE token_hash = ?", [seen, tokenHash(token)]);
+      const sync = syncOf(u.id);
+      assert.equal(await send(report, "bad"), 401);
+      assert.equal(await send(report, web), 403);
+      assert.equal(await send(report, token, "web"), 400);
+      assert.equal(await send(report, token, "desktop", "bad"), 400);
+      for (const patch of [{ status: "bogus" }, { auto: 1 }, { next: undefined }, { next: "bad" }, { percent: 101 }, { percent: -1 },
+        { percent: 1.5 }, { status: "error", error: "C:/users/secret" }, { user_id: 2 }, { message: "текст" }]) {
+        assert.equal(await send({ ...report, ...patch }), 400);
+      }
+      assert.equal(await send("x".repeat(2000)), 413);
+      assert.equal(await send(report, token, "widget"), 200);
+      const rows = await store.desktopUpdates("2000");
+      assert.equal(rows.length, 2, "два входа с ПК, без сайта и тестового аккаунта");
+      const pc = rows.find((r) => r.status === "downloading")!;
+      assert.ok(Date.parse(pc.reported_at!) > Date.parse(seen));
+      assert.deepEqual(pc, { user_id: u.id, version: "0.1.162", last_seen: seen, reported_at: pc.reported_at, ...report, error: null });
+      assert.equal(rows.find((r) => !r.version)!.auto, null, "старая версия не сообщала о режиме обновления");
+      assert.equal(await send({ status: "error", auto: false, error: "network" }), 200);
+      const again = (await store.desktopUpdates("2000")).find((r) => r.status === "error")!;
+      assert.deepEqual([again.auto, again.error, again.next, again.percent], [false, "network", null, null]);
+      assert.equal(syncOf(u.id), sync, "статус не обновляет данные дня");
+      await store.touchSession(tokenHash(token), "desktop", "0.1.163");
+      assert.ok((await store.desktopUpdates("2000")).every((r) => r.status === null), "ошибка предыдущей версии погашена");
+      assert.equal(await send({ status: "latest", auto: true }, token, "desktop", "0.1.163"), 200);
+      await store.dropSession(tokenHash(token));
+      assert.deepEqual(await store.driver.all("SELECT status FROM desktop_updates"), [], "отчёт ушёл вместе со входом");
+      assert.equal(await send(report), 401);
+      assert.equal(await send(report, old), 200, "старый вход с ПК тоже обновляется");
+      assert.equal((await store.desktopUpdates("9999")).length, 0);
+    } finally { server.close(); await store.close(); }
+  });
+
   test(`${kind}: /api/trash/restore — общий возврат и отмена со старыми сроками, защита от устаревшего списка`, async () => {
     const { store, u, pipe } = await setup(open);
     const token = await issueToken(store, u.id, "web");
@@ -799,7 +852,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
 for (const [kind, open] of Object.entries(BACKENDS)) {
   test(`${kind}: задача — kept_at (шаг 59) пишется, читается и снимается`, async () => {
     const { store, u } = await setup(open);
-    assert.equal(await store.kvGet("schema_version"), "60");
+    assert.equal(await store.kvGet("schema_version"), String(SCHEMA_VERSION));
     const id = await store.addTask({ user_id: u.id, title: "Давняя", priority: "normal", category: "", due_date: null, notes: "", message_id: null });
     assert.equal((await store.task(id))!.kept_at ?? null, null);
     const at = "2026-12-08T11:20:00.000Z";

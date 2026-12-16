@@ -46,6 +46,7 @@ interface Bridge {
   update?(): Promise<Upd | null>;
   checkUpdate?(): Promise<Upd | null>;
   installUpdate?(): Promise<Upd | null>;
+  setAutoUpdate?(enabled: boolean): Promise<Upd | null>;
   onUpdate?(cb: (s: Upd) => void): () => void;
   // Настройки виджета пришли из учётной записи (правили на другом ПК) — перечитать; в прежних версиях нет. Возвращает отписку.
   onWidgetPrefs?(cb: () => void): () => void;
@@ -70,16 +71,20 @@ interface Bridge {
 }
 /** Учёт времени на этом ПК: включён ли, ответ на вопрос («ask», «yes», «no»; null — программа стояла до вопроса), конец паузы. */
 export interface TrackerState { enabled: boolean; consent: "ask" | "yes" | "no" | null; pauseUntil: string | null }
-interface Upd { version: string; status: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error" | "dev"; next?: string; percent?: number; error?: string }
+interface Upd {
+  version: string; status: "idle" | "checking" | "latest" | "available" | "downloading" | "waiting" | "ready" | "error" | "dev";
+  next?: string; percent?: number; error?: string; auto?: boolean; silent?: boolean;
+}
 /** Подсказка под «Версия программы» по состоянию обновления. */
 function updHint(u: Upd): string {
   const v = `Сейчас ${u.version}`;
   switch (u.status) {
     case "checking": return `${v} · проверяем…`;
-    case "latest": return `${v} — это последняя версия`;
+    case "latest": return `${v} · обновлений нет`;
     case "available": return `${v} · есть новая ${u.next}`;
     case "downloading": return `Скачиваем ${u.next ?? "новую версию"}… ${Math.round(u.percent ?? 0)} %`;
-    case "ready": return "Ставим новую версию — программа перезапустится сама";
+    case "waiting": return `${v} · версия ${u.next} скачана`;
+    case "ready": return "Устанавливаем обновление. Программа перезапустится сама.";
     case "error": return `${v} · ${u.error ?? "не получилось проверить"}`;
     case "dev": return `${v} · обновляется только установленная программа`;
     default: return v;
@@ -90,28 +95,79 @@ declare global {
 }
 export const desktop = () => window.maidDesktop;
 
-/** Обновление программы на ПК — первая карточка «Настроек». В браузере и в старых версиях программы её нет. */
+/** «Настройки → Программа → Вход и устройства». В браузере нет карточки, в старой программе нет переключателя. */
 export function UpdateCard() {
   const bridge = desktop();
   const [upd, setUpd] = useState<Upd | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!bridge?.update) return;
+    let active = true;
+    let received = false;
+    const off = bridge.onUpdate?.((state) => { received = true; setUpd(state); });
     void bridge.update().then((u) => {
+      if (!active || received) return;
       setUpd(u);
       if (u && (u.status === "idle" || u.status === "error")) void bridge.checkUpdate?.().catch(() => null);
-    }).catch(() => null);
-    return bridge.onUpdate?.(setUpd);
-  }, [bridge]);
-  if (!bridge || !upd) return null;
-  const busy = upd.status === "checking" || upd.status === "downloading" || upd.status === "ready";
+    }).catch(() => { if (active && !received) setProblem("Не удалось узнать версию программы."); });
+    return () => { active = false; off?.(); };
+  }, [bridge, retry]);
+  if (!bridge?.update) return null;
+  if (!upd) return problem ? <LoadError error={problem} onRetry={() => { setProblem(""); setRetry((t) => t + 1); }} /> : null;
+  async function changeAuto(enabled: boolean) {
+    setSaving(true);
+    setProblem("");
+    try {
+      const state = await bridge?.setAutoUpdate?.(enabled);
+      if (state?.auto !== enabled) throw new Error();
+      setUpd(state);
+    } catch {
+      setProblem("Не удалось сохранить настройку. Попробуйте ещё раз.");
+    } finally { setSaving(false); }
+  }
+  function run(install: boolean) {
+    setProblem("");
+    const task = install ? bridge?.installUpdate?.() : bridge?.checkUpdate?.();
+    void task?.catch(() => setProblem(install ? "Не удалось запустить обновление." : "Не удалось проверить обновления."));
+  }
+  return <UpdateRows upd={upd} saving={saving} problem={problem} run={run}
+    change={bridge.setAutoUpdate ? (enabled) => void changeAuto(enabled) : undefined} />;
+}
+
+export function UpdateRows({ upd, saving, problem, run, change }: {
+  upd: Upd; saving: boolean; problem: string; run: (install: boolean) => void; change?: (enabled: boolean) => void;
+}) {
+  const busy = saving || ["checking", "downloading", "ready"].includes(upd.status);
+  const install = upd.status === "available" || upd.status === "waiting";
+  const label = "Автоматически обновлять программу";
   return (
-    <Card title="Программа на компьютере" className="reveal">
-      <div className="row">
-        <span className="grow">{updHint(upd)}</span>
-        {upd.status === "dev" ? null : upd.status === "available"
-          ? <button className="primary" onClick={() => void bridge.installUpdate?.()}>Обновить до {upd.next}</button>
-          : <button disabled={busy} onClick={() => void bridge.checkUpdate?.()}>Проверить</button>}
+    <Card className="set-card">
+      <div className="set-row">
+        <div className="set-row-text">
+          <b>Программа на компьютере</b>
+          <span role={upd.status === "error" ? "alert" : "status"}>{updHint(upd)}</span>
+        </div>
+        {upd.status !== "dev" && <div className="set-row-side">
+          <button type="button" disabled={busy} onClick={() => run(false)}>Проверить</button>
+          {install && <button type="button" className="primary" disabled={busy} onClick={() => run(true)}>
+            {upd.status === "waiting" ? "Установить сейчас" : `Обновить до ${upd.next}`}
+          </button>}
+        </div>}
       </div>
+      {change && upd.auto !== undefined && upd.status !== "dev" && <div className="set-row">
+        <div className="set-row-text">
+          <b>{label}</b>
+          <span>{upd.auto
+            ? "Обновления скачиваются в фоновом режиме. Сверните главное окно, и программа перезапустится после 5 минут бездействия на этом ПК. Если есть черновик, установка подождёт."
+            : "Программа проверяет обновления. Установку запускаете вы."}</span>
+        </div>
+        <div className="set-row-side">
+          <Toggle label={label} on={upd.auto} set={change} disabled={saving || upd.status === "ready"} />
+        </div>
+      </div>}
+      {problem && <NoteBar note={{ bad: true, text: problem }} />}
     </Card>
   );
 }
@@ -162,8 +218,8 @@ function Setting({ title, hint, side, children }: { title: string; hint?: string
     </div>
   );
 }
-function Toggle({ on, set, label }: { on: boolean; set: (on: boolean) => void; label: string }) {
-  return <button role="switch" aria-checked={on} aria-label={label} className={`wp-toggle${on ? " on" : ""}`} onClick={() => set(!on)}><i /></button>;
+function Toggle({ on, set, label, disabled }: { on: boolean; set: (on: boolean) => void; label: string; disabled?: boolean }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className={`wp-toggle${on ? " on" : ""}`} onClick={() => set(!on)}><i /></button>;
 }
 
 /** Число задач в списке виджета: сохраняется по Enter или уходу с поля; не число от 1 до 500 — возвращается прежнее. */

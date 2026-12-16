@@ -74,7 +74,7 @@ export function createApi(deps: ApiDeps) {
     const token = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
     // Клиент и версия — из заголовков X-Maid-Client / X-Maid-Version по белому списку (auth.ts clientMeta); IP не храним.
     // Пачка счётчиков уходит и из фоновой вкладки, и при выходе — присутствия она не отмечает (auth.ts quiet).
-    const quiet = m === "POST" && (p === "/api/events/usage" || p === "/api/events/crash");
+    const quiet = m === "POST" && (p === "/api/events/usage" || p === "/api/events/crash" || p === "/api/desktop/update-status");
     const auth = await authByToken(store, token, clientMeta(req.headers), { quiet });
     if (!auth) throw new HttpError(401, "нужен вход (логин и пароль) или ключ");
     const u = auth.user;

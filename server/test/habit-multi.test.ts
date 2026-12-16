@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApi } from "../src/api.ts";
 import { hashPassword } from "../src/auth.ts";
-import { Store, type HabitRow } from "../src/db.ts";
+import { SCHEMA_VERSION, Store, type HabitRow } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { habitLine, habitMonth, habitStats, habitsOfDay, markTimesOf } from "../src/habits.ts";
 import type { LlmCall } from "../src/llm.ts";
@@ -100,7 +100,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await store.driver.exec("ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at; ALTER TABLE habits DROP COLUMN group_id; ALTER TABLE habits DROP COLUMN group_pos; ALTER TABLE habits DROP COLUMN own_days; ALTER TABLE habits DROP COLUMN own_remind;");
     await store.kvSet("schema_version", "41");
     const again = await Store.over(store.driver);
-    assert.equal(await again.kvGet("schema_version"), "60");
+    assert.equal(await again.kvGet("schema_version"), String(SCHEMA_VERSION));
     assert.equal((await again.habit(h))!.per_day, 1);
     const old = (await again.marksOf(u.id, "2026-11-08", "2026-11-10")).filter((m) => m.habit_id === h);
     assert.deepEqual(old.map((m) => [m.day_key, m.status, Number(m.count), JSON.parse(m.stamps!).length]), [
