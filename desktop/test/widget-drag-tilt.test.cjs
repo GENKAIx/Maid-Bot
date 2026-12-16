@@ -16,7 +16,7 @@ function stand(cfg = {}) {
   });
   const dom = Object.fromEntries(["#head", "#maid", "#mini", "#maidLean"].map((k) => [k, node()]));
   const ctx = vm.createContext({
-    cfg, mood: "idle", grabbed: false, $: (k) => dom[k], document: node(), window: node(),
+    cfg, mood: "idle", $: (k) => dom[k], document: node(), window: node(),
     maid: { dragWidget: (p) => calls.push(p), on: (k, fn) => { events[k] = fn; } },
     petTimer: 17, clearTimeout(key) { if (ctx.petTimer === key) ctx.petTimer = 0; },
     performance: { now: () => now }, matchMedia: () => reduced,
@@ -33,7 +33,7 @@ function stand(cfg = {}) {
   };
   const transform = () => dom["#maidLean"].style.transform || "";
   const angle = () => Number(/rotate\(([-.\de+]+)deg/.exec(transform())?.[1] ?? 0);
-  const shift = (x, y = 0, native = false) => events["drag-shift"]({ x, y, native });
+  const shift = (x, y = 0) => events["drag-shift"]({ x, y });
   const down = (key = "#maid", button = false) =>
     dom[key].pointerdown({ button: 0, screenX: 100, screenY: 200, pointerId: 1, target: { closest: () => button } });
   const travel = (x, y = 0) => { for (let n = 0; n < 14; n++) { shift(x, y); step(); } };
@@ -145,23 +145,36 @@ test("перенос по вертикали, отпускание за окно
   }
 });
 
-test("перемещение средствами Windows, тихие эффекты, скрытая фигурка и системное ограничение движения", () => {
-  const native = stand();
-  native.ctx.grabbed = true;
-  native.shift(35, 0, true);
-  native.step();
-  assert.ok(native.angle() < 0);
-  native.events["drag-shift"](null);
-  native.settle();
-  assert.equal(native.transform(), "");
-  native.shift(-18, 0, true);
-  native.step();
-  assert.ok(native.angle() > 0);
-  native.events["drag-shift"](null);
-  native.ctx.cfg.fx = "quiet";
-  native.step();
-  assert.equal(native.transform(), "");
-  assert.equal(native.frames.size, 0);
+test("правая кнопка не начинает перенос, после перетаскивания Рина сразу принимает новый тычок", () => {
+  const t = stand(), maid = t.dom["#maid"];
+  const point = { pointerId: 1, screenX: 100, screenY: 200 };
+  maid.pointerdown({ ...point, button: 2 });
+  maid.pointermove(point);
+  maid.pointerup(point);
+  assert.deepEqual(t.calls, []);
+  let blocked = 0;
+  const click = { detail: 1, stopImmediatePropagation() { blocked++; }, preventDefault() {} };
+  t.down();
+  maid.pointermove({ ...point, screenX: 120 });
+  maid.pointerup({ ...point, screenX: 120 });
+  maid.click(click);
+  assert.equal(blocked, 1, "гасим только щелчок в конце переноса");
+  assert.deepEqual(t.calls, ["start", "move", "end"]);
+  t.down();
+  maid.pointerup(point);
+  maid.click(click);
+  assert.equal(blocked, 1, "следующий тычок проходит");
+});
+
+test("выключили эффекты при переносе, скрытая фигурка и системное ограничение движения", () => {
+  const moving = stand();
+  moving.down();
+  moving.travel(35);
+  assert.ok(moving.angle() < 0);
+  moving.ctx.cfg.fx = "quiet";
+  moving.step();
+  assert.equal(moving.transform(), "");
+  assert.equal(moving.frames.size, 0);
   for (const cfg of [{ fx: "quiet" }, { side: "none" }, {}]) {
     const t = stand(cfg);
     t.reduced.matches = !cfg.fx && !cfg.side;

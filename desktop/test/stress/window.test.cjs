@@ -52,17 +52,25 @@ test("наклон: без pointermove сдвиг приходит от followCu
   assert.deepEqual(shifts(), [{ x: -70, y: -6 }, { x: 30, y: 0 }]);
 });
 
-test("наклон: ручное перемещение в режиме «Взять виджет», без эффекта при обычной перестановке", async (t) => {
+test("у виджета нет отдельного режима перемещения, клики принимает только под курсором", async (t) => {
   const h = await start(t);
   const w = h.widget(), b = w.getBounds();
-  const move = () => w.emit("will-move", {}, { ...b, x: b.x + 18 });
-  move();
+  assert.equal(h.electron.globalShortcut.isRegistered("Alt+Shift+M"), false);
+  assert.equal(h.electron.globalShortcut.isRegistered("Alt+Shift+Space"), true);
+  assert.ok(!h.menus.at(-1).some((i) => /отпустить виджет/i.test(i.label)));
+  assert.equal(h.electron.ipcMain.listenerCount("grab"), 0);
   h.send("grab", [true]);
-  move();
+  assert.equal(w.ignoreMouse, true, "старое сообщение не перехватывает мышь на прозрачной части");
+  w.emit("will-move", {}, { ...b, x: b.x + 18 });
   w.emit("moved");
-  h.send("grab", [false]);
-  move();
-  assert.deepEqual(h.sent.filter((s) => s.channel === "drag-shift").map((s) => s.args[0]), [{ x: 18, y: 0, native: true }, null]);
+  assert.ok(!h.sent.some((s) => s.channel === "drag-shift" || s.channel === "grab"));
+  h.screen.cursor = { x: b.x + 40, y: b.y + 100 };
+  h.send("regions", [[{ x: 30, y: 80, w: 40, h: 60 }]]);
+  h.peek("hoverCheck()");
+  assert.equal(w.ignoreMouse, false, "над фигуркой клики доступны");
+  h.screen.cursor = { x: b.x + 200, y: b.y + 100 };
+  h.peek("hoverCheck()");
+  assert.equal(w.ignoreMouse, true, "за пределами фигурки клики сквозные");
 });
 
 const SCREENS = { "1920×1080 (100 %)": [1920, 1080], "1280×720 (150 %)": [1280, 720], "960×540 (200 %)": [960, 540] };

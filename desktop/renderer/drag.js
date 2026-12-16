@@ -9,7 +9,7 @@ let dragFrom = null;
 let dragMoved = false;
 
 // «Наклон», сила 60%. Окно едет за мышью без задержки. Инерция есть только у картинки внутри #maid.
-// Смещения приходят от main.js и при неровных pointermove в окне без фокуса, и при переносе средствами Windows.
+// Смещения приходят от main.js даже при неровных pointermove в окне без фокуса.
 const dragTilt = (() => {
   const layer = $("#maidLean");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -61,11 +61,11 @@ const dragTilt = (() => {
     }
     frame = requestAnimationFrame(tick);
   }
-  function move(x, y, native) {
+  function move(x, y) {
     dx += x;
     dy += y;
     if (!held && Math.hypot(dx, dy) <= DRAG_SLOP) return;
-    if (!native) dragMoved = true;
+    dragMoved = true;
     if (!enabled()) return reset();
     const now = performance.now();
     const ms = held ? Math.max(5, now - lastMove) : 16;
@@ -89,16 +89,15 @@ const dragTilt = (() => {
     lastMove = now;
     run(now);
   }
-  maid.on("drag-shift", (d) => {
-    if (!d) return release();
-    if (d.native ? grabbed : dragEl) move(d.x, d.y, d.native);
+  maid.on("drag-shift", ({ x, y }) => {
+    if (dragEl) move(x, y);
   });
   return { release, reset };
 })();
 
 function draggable(el, skip) {
   el.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || grabbed || skip(e)) return;
+    if (e.button !== 0 || skip(e)) return;
     // Сохраняем адресата click у плашки. Движение и отпускание по-прежнему всплывают до #mini.
     const handle = el === $("#mini") && e.target.closest("[data-mini-open]");
     (handle || el).setPointerCapture(e.pointerId);

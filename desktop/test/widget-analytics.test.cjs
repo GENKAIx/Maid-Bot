@@ -39,7 +39,7 @@ function tourWorld() {
   });
   const ctx = {
     console, tracks,
-    touring: false, napping: false, collapsed: false, autoOpened: false, grabbed: false, data: { day: "2026-11-24" },
+    touring: false, napping: false, collapsed: false, autoOpened: false, data: { day: "2026-11-24" },
     chatInput: el(),
     localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) },
     document: { querySelectorAll: () => [], body: { appendChild: (x) => x }, createElement: () => el() },

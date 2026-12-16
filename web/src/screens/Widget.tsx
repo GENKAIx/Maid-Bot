@@ -32,7 +32,8 @@ export interface WidgetPrefs {
 type Pop = "bubble" | "chime" | "off";
 /** Общее программы на ПК (раньше — только в меню значка у часов). */
 // keysNote — сочетание, пришедшее из учётной записи (правили на другом ПК), здесь занято другой программой: осталось прежнее.
-export interface General { autostart: boolean; canAutostart: boolean; keys: { quick: string; grab: string }; error?: string; keysNote?: string }
+export interface General { autostart: boolean; canAutostart: boolean; keys: { quick: string }; error?: string; keysNote?: string }
+type GeneralPatch = Partial<Pick<General, "autostart" | "keys">>;
 type Accent = "violet" | "blue" | "green" | "pink" | "amber";
 interface Bridge {
   widget(): Promise<WidgetPrefs | null>;
@@ -40,7 +41,7 @@ interface Bridge {
   resetWidget(): Promise<void>;
   // В старых версиях программы этого нет — тогда раздела «Программа» на странице нет.
   general?(): Promise<General | null>;
-  saveGeneral?(patch: { autostart?: boolean; keys?: Partial<General["keys"]> }): Promise<General | null>;
+  saveGeneral?(patch: GeneralPatch): Promise<General | null>;
   // Обновление программы (desktop/src/updates.js); в старых версиях нет — строки «Версия программы» тогда нет.
   update?(): Promise<Upd | null>;
   checkUpdate?(): Promise<Upd | null>;
@@ -744,7 +745,7 @@ export function Widget() {
     if (volume !== p!.volume) await save({ volume });
     setHeard(soundTestNote(await bridge!.soundTest!().catch(() => null), volume));
   }
-  async function saveGen(patch: { autostart?: boolean; keys?: Partial<General["keys"]> }) {
+  async function saveGen(patch: GeneralPatch) {
     const r = await bridge!.saveGeneral?.(patch).catch(() => null);
     if (!r) return fail("Не сохранилось: перезапустите программу «Горничная».");
     setGen(r);
@@ -897,8 +898,6 @@ export function Widget() {
           {gen.keysNote && <p className="muted small wp-foot" role="status">{gen.keysNote}</p>}
           <Setting title="Быстрая запись" hint="Окошко, чтобы написать горничной из любой программы"
             side={<KeyPicker label="Быстрая запись" value={gen.keys.quick} onPick={(quick) => void saveGen({ keys: { quick } })} />} />
-          <Setting title="Взять или отпустить виджет" hint="Виджет ловит мышь — его можно двигать и нажимать"
-            side={<KeyPicker label="Взять или отпустить виджет" value={gen.keys.grab} onPick={(grab) => void saveGen({ keys: { grab } })} />} />
         </section>}
       </div>
       </div>

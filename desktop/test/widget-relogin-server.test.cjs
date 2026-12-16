@@ -34,7 +34,7 @@ const el = (id) => (els[id] ??= { id, value: "", textContent: "", disabled: fals
 const sent = [];
 let answer = async () => {};
 const ctx = {
-  $: (q) => el(q.slice(1)), grabbed: false, loadFail: "x", setTimeout, Date,
+  $: (q) => el(q.slice(1)), loadFail: "x", setTimeout, Date,
   maid: { settings: async () => ({ server: ctx.server }), login: async (f) => { sent.push(f); return answer(f); }, focusInput() {} },
   load: async () => { ctx.loaded = true; },
 };

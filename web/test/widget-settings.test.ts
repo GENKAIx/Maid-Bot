@@ -8,6 +8,14 @@ import { test } from "node:test";
 
 const src = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
 
+test("в разделе «Программа» клавиши настраиваются только для быстрой записи", () => {
+  const section = src.slice(src.indexOf("<h3>Программа</h3>")).split("</section>")[0];
+  assert.equal(section.match(/<KeyPicker /g)?.length, 1);
+  assert.match(section, /value=\{gen\.keys\.quick\}/);
+  assert.match(section, /saveGen\(\{ keys: \{ quick \} \}\)/);
+  assert.doesNotMatch(section, /keys\.grab|отпустить виджет/i);
+});
+
 test("сон по расписанию и дневная дремота заменяют прежние настройки простоя ПК", () => {
   const sleep = src.slice(src.indexOf("<h3>Сон</h3>")).split("</section>")[0];
   assert.doesNotMatch(src, /napAfter|napNight|napRecap|napFold|Пока вас не было/);

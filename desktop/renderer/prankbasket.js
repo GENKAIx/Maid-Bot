@@ -203,6 +203,10 @@ function prankBasket(ctx) {
     cancel.disabled = true;
     if (more) more.disabled = true;
   };
+  // С первого кадра возврата можно прервать полёт и сразу получить ответ Рины.
+  ctx.tap = () => {
+    if (ctx.elapsed >= end) ctx.finish(true);
+  };
 
   const clip = (x) => Math.min(1, Math.max(0, x));
   const smooth = (phase) => {

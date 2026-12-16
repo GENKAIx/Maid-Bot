@@ -66,7 +66,7 @@ function tryDayNap() {
   const now = Date.now();
   if (now < dayNapAllowedAt || !data || !online || cfg.napDay === false || cfg.side === "none" || "__preview" in globalThis) return false;
   const hour = new Date(now).getHours();
-  if (hour < 10 || hour >= 19 || now < moodUntil || now < sulkUntil || touring || rinaHush || lp || grabbed
+  if (hour < 10 || hour >= 19 || now < moodUntil || now < sulkUntil || touring || rinaHush || lp
     || !$("#bubble").classList.contains("hidden") || $("#chatInput").value || document.activeElement?.matches("input,textarea,[contenteditable]")) return false;
   if (Math.random() >= 1 / 240) return false;
   dayNapUntil = now + 2 * 60_000;

@@ -603,8 +603,8 @@ chatBox.addEventListener("mousedown", (e) => {
   setTimeout(() => chatInput.focus(), 30);
 });
 const histPicked = () => { const sel = getSelection(); return !sel.isCollapsed && $("#chatHist").contains(sel.anchorNode) ? sel.toString() : ""; };
-chatBox.addEventListener("mouseleave", () => { if (document.activeElement !== chatInput && !grabbed && !histPicked()) maid.focusInput(false); });
-chatInput.addEventListener("blur", () => { if (!grabbed) maid.focusInput(false); });
+chatBox.addEventListener("mouseleave", () => { if (document.activeElement !== chatInput && !histPicked()) maid.focusInput(false); });
+chatInput.addEventListener("blur", () => maid.focusInput(false));
 // Enter — отправить, Shift+Enter — новая строка; поле растёт по тексту (до пяти строк, дальше прокрутка).
 function fitChat() {
   chatInput.style.height = "auto";

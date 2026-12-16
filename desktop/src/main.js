@@ -31,7 +31,7 @@ const DEFAULTS = {
   // Учёт времени за ПК (решение 62, 04.12.2026, ревью Б-05): у новой установки выключен, пока человек не ответил «Да» на вопрос
   // виджета (consent: "ask" — ещё не ответил, "yes", "no"). У тех, кто стоял до вопроса, в файле consent нет — считается, как было.
   tracker: { enabled: false, consent: "ask", games: ["dota2.exe", "cs2.exe", "VALORANT-Win64-Shipping.exe", "League of Legends.exe", "GenshinImpact.exe", "Minecraft.Windows.exe", ...MORE_GAMES] },
-  keys: { quick: "Alt+Shift+Space", grab: "Alt+Shift+M" },
+  keys: { quick: "Alt+Shift+Space" },
   autostart: true,
 };
 
@@ -164,7 +164,7 @@ function tidySettings() {
   if (!(Number.isFinite(w.opacity) && w.opacity > 0 && w.opacity <= 1)) w.opacity = DEFAULTS.widget.opacity;
   if (!isObj(w.sections)) w.sections = { ...DEFAULTS.widget.sections };
   // Пустая строка — сочетание выключено (очистили поле в окне настроек): так и остаётся, не к умолчанию.
-  for (const k of Object.keys(DEFAULTS.keys)) if (typeof settings.keys[k] !== "string") settings.keys[k] = DEFAULTS.keys[k];
+  settings.keys = { quick: typeof settings.keys.quick === "string" ? settings.keys.quick : DEFAULTS.keys.quick };
   if (!Array.isArray(settings.tracker.games) || settings.tracker.games.some((g) => typeof g !== "string")) settings.tracker.games = [...DEFAULTS.tracker.games];
   // «Не считать» (список программ) и конец паузы учёта (И-03): не того типа — убрать; пауза дальше часа (правили руками) — час.
   if (settings.tracker.skip !== undefined && !(Array.isArray(settings.tracker.skip) && settings.tracker.skip.every((g) => typeof g === "string"))) delete settings.tracker.skip;
@@ -557,7 +557,6 @@ let mainWin = null;
 let widget = null;
 let quick = null;
 let tray = null;
-let grabbed = false;
 let quitting = false;
 
 const icon = () => nativeImage.createFromPath(path.join(__dirname, "..", "assets", "icon.png"));
@@ -1215,22 +1214,14 @@ function createWidget() {
   widget.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Прозрачность — только у панели (в renderer); сама фигурка всегда непрозрачная.
   widget.loadFile(page("widget.html"));
-  setGrab(false);
+  mouseOn = null;
+  applyMouse();
   widget.on("show", hoverWake);
   hoverWake();
   // Включён щелчком по значку (ждёт отчёта окна — besideWait, или уже прячет содержимое — besideNext) — не показывать на прежнем
   // месте: покажет besideGo, уже рядом с главным окном.
   widget.once("ready-to-show", () => besideWait || besideNext || widget.showInactive());
-  // В режиме «Взять виджет» окно ведёт сама Windows. will-move приходит только при ручном переносе.
-  widget.on("will-move", (_e, next) => {
-    if (!grabbed || drag) return;
-    const prev = widget.getBounds();
-    widget.webContents.send("drag-shift", { x: next.x - prev.x, y: next.y - prev.y, native: true });
-  });
-  widget.on("moved", () => {
-    if (grabbed && !drag) widget.webContents.send("drag-shift", null);
-    rememberWidget();
-  });
+  widget.on("moved", rememberWidget);
   widget.on("focus", () => flog("win-focus"));
   widget.on("blur", () => flog("win-blur"));
   widget.on("closed", () => {
@@ -1254,13 +1245,12 @@ function createWidget() {
   });
 }
 
-/** Взять виджет: можно таскать и кликать. Отпустить: клики идут сквозь него в окна под ним,
- * кроме фигурки и облачка — пока курсор над ними, мышь включается (hover). */
+// Клики по прозрачной части проходят в окно под виджетом. Над фигуркой, панелью и облачком мышь включается.
 let hovering = false;
 let mouseOn = null;
 function applyMouse() {
   if (!widget) return;
-  const on = Boolean(grabbed || hovering || typing);
+  const on = Boolean(hovering || typing);
   if (on === mouseOn) return;
   mouseOn = on;
   widget.setIgnoreMouseEvents(!on, { forward: true });
@@ -1307,7 +1297,7 @@ function hoverTick() {
 /** Завести опрос курсора, если стоит (идёт — не трогать: второй таймер не нужен). */
 function hoverWake() { if (!hoverTimer) hoverTick(); }
 function hoverCheck() {
-  if (!widget || widget.isDestroyed() || grabbed || typing || drag || sizing) return;
+  if (!widget || widget.isDestroyed() || typing || drag || sizing) return;
   const b = widget.getBounds();
   const c = screen.getCursorScreenPoint();
   const x = c.x - b.x;
@@ -1322,15 +1312,6 @@ function hoverCheck() {
     overChat = chat;
     flog("overChat", chat);
   }
-}
-function setGrab(on) {
-  grabbed = on;
-  flog("grab", on);
-  if (!widget) return;
-  mouseOn = null;
-  applyMouse();
-  if (on) widget.focus();
-  widget.webContents.send("grab", on);
 }
 
 // Сторож виджета: виджет иногда пропадал «сам», а в журнале — ничего. Раз в 15 с (setInterval при запуске) проверяет окно и
@@ -1458,7 +1439,6 @@ function refreshTray() {
     { label: "Настройки", click: () => showMain(true) },
     { label: `Быстрая запись (${settings.keys.quick.replace("Control", "Ctrl")})`, click: showQuick },
     { label: widget ? "Скрыть виджет" : "Показать виджет", click: () => toggleWidget() },
-    { label: `Взять/отпустить виджет (${settings.keys.grab.replace("Control", "Ctrl")})`, enabled: Boolean(widget), click: () => setGrab(!grabbed) },
     { label: "Экскурсия", enabled: Boolean(widget), click: () => widget?.webContents.send("tour") },
     // Пауза учёта времени (И-03): идёт — видно до скольки, тот же пункт снимает раньше.
     ...(settings.tracker.enabled ? [trackerPaused()
@@ -1474,15 +1454,13 @@ function refreshTray() {
 
 function registerKeys() {
   globalShortcut.unregisterAll();
-  const bind = (key, fn) => {
-    try {
-      if (!globalShortcut.register(key, fn)) console.warn("клавиша занята:", key);
-    } catch (e) {
-      console.warn("клавиша не подходит:", key, e.message);
-    }
-  };
-  bind(settings.keys.quick, showQuick);
-  bind(settings.keys.grab, () => { if (widget) setGrab(!grabbed); });
+  const key = settings.keys.quick;
+  if (!key) return;
+  try {
+    if (!globalShortcut.register(key, showQuick)) console.warn("клавиша занята:", key);
+  } catch (e) {
+    console.warn("клавиша не подходит:", key, e.message);
+  }
 }
 
 // --- трекер ---
@@ -1858,7 +1836,8 @@ ipcMain.handle("settings:set", (e, patch) => {
     patch.tracker = tr;
   } else delete patch.tracker;
   // Вид, клавиши, список игр поменялись — и в учётную запись (deskprefs.js).
-  deskPrefs.edit(() => { settings = { ...settings, ...patch, widget: { ...settings.widget, ...patch.widget }, tracker: { ...settings.tracker, ...patch.tracker }, keys: { ...settings.keys, ...patch.keys } }; });
+  const keys = typeof patch.keys?.quick === "string" ? { quick: patch.keys.quick } : settings.keys;
+  deskPrefs.edit(() => { settings = { ...settings, ...patch, widget: { ...settings.widget, ...patch.widget }, tracker: { ...settings.tracker, ...patch.tracker }, keys }; });
   const saved = saveSettings(); // не вышло — настройки всё равно действуют, окну — saveError вместо «Сохранено»
   registerKeys();
   applyAutostart();
@@ -2165,27 +2144,23 @@ ipcMain.handle("app:widget-get", (e) => (fromApp(e) ? widgetPrefs() : null));
 // Настройки виджета в учётной записи (И-02, решение 64; deskprefs.js, каталог 05): вид, клавиши, список игр — с сервера и на сервер.
 /** Почему пришедшее с другого ПК сочетание здесь не взято (занято другой программой) — сайту в «Программе»; "" — всё взято. */
 let keysNote = "";
-/** Сочетания с сервера: занятое на этом ПК (или негодное) не ломает прежнее — остаётся прежнее, причина — в keysNote. */
-function takeKeys(next) {
-  const notes = [];
-  for (const k of ["quick", "grab"]) {
-    const key = next?.[k];
-    if (typeof key !== "string" || key === settings.keys[k]) continue;
-    const was = settings.keys[k];
-    const other = k === "quick" ? (next.grab ?? settings.keys.grab) : (next.quick ?? settings.keys.quick);
-    if (key && (!KEY_OK.test(key) || key === other)) { notes.push(key); continue; }
-    settings.keys = { ...settings.keys, [k]: key };
-    registerKeys();
-    if (key && !globalShortcut.isRegistered(key)) {
-      settings.keys = { ...settings.keys, [k]: was };
-      registerKeys();
-      notes.push(key);
-    }
+/** Если Windows не отдаёт новое сочетание, оставляем прежнее. Пустая строка выключает быструю запись с клавиатуры. */
+function tryQuickKey(key) {
+  const was = settings.keys;
+  settings.keys = { quick: key };
+  registerKeys();
+  if (!key || globalShortcut.isRegistered(key)) return true;
+  settings.keys = was;
+  registerKeys();
+  return false;
+}
+function takeKeys({ quick }) {
+  if (quick === settings.keys.quick || ((!quick || KEY_OK.test(quick)) && tryQuickKey(quick))) {
+    keysNote = "";
+    return;
   }
-  keysNote = notes.length
-    ? `Сочетание ${notes.join(" и ")} пришло с другого компьютера, но здесь его занимает другая программа. Осталось прежнее.`
-    : "";
-  if (notes.length) maidLog("клавиши с сервера не взяты (заняты):", notes.join(", "));
+  keysNote = `Сочетание ${quick} пришло с другого компьютера, но здесь его занимает другая программа. Осталось прежнее.`;
+  maidLog("клавиша с сервера не взята (занята):", quick);
 }
 const deskPrefs = createDeskPrefs({
   settings: () => settings,
@@ -2277,10 +2252,11 @@ ipcMain.handle("app:titlebar", (e, look) => {
   if (v) mainWin.setTitleBarOverlay((barLast = v));
   return v;
 });
-// Общее (раньше — только в меню значка у часов): запуск с Windows и горячие клавиши.
+// Общие настройки программы — запуск с Windows и сочетание для быстрой записи.
 // Клавиша — строка Electron (Ctrl/Alt/Shift/Win + клавиша); занятая другой программой не сохраняется — возвращается ошибка.
 const KEY_OK = /^((Control|Alt|Shift|Super)\+){1,3}([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Tab|Enter)$|^F([1-9]|1[0-9]|2[0-4])$/;
-const general = () => ({ autostart: Boolean(settings.autostart), canAutostart: app.isPackaged, keys: { ...settings.keys }, ...(keysNote ? { keysNote } : {}) });
+// Старый сайт в окне вызывает keys.grab.split("+"). Оставляем ему пустую строку только в ответе.
+const general = () => ({ autostart: Boolean(settings.autostart), canAutostart: app.isPackaged, keys: { quick: settings.keys.quick, grab: "" }, ...(keysNote ? { keysNote } : {}) });
 ipcMain.handle("app:general-get", (e) => (fromApp(e) ? general() : null));
 ipcMain.handle("app:general-set", (e, patch) => {
   if (!fromApp(e) || !patch || typeof patch !== "object") return null;
@@ -2288,22 +2264,14 @@ ipcMain.handle("app:general-set", (e, patch) => {
     settings.autostart = patch.autostart;
     applyAutostart();
   }
-  for (const k of ["quick", "grab"]) {
-    const key = patch.keys?.[k];
-    if (typeof key !== "string" || key === settings.keys[k]) continue;
-    const other = k === "quick" ? settings.keys.grab : settings.keys.quick;
+  const key = patch.keys?.quick;
+  if (typeof key === "string" && key !== settings.keys.quick) {
     if (!KEY_OK.test(key) || !/(Control|Alt|Super)\+|^(Shift\+)?F\d+$/.test(key)) return { ...general(), error: "Такое сочетание не подходит: нужна клавиша с Ctrl, Alt или Win (или F1–F24)." };
-    if (key === other) return { ...general(), error: "Это сочетание уже занято другим действием горничной." };
-    const was = settings.keys[k];
-    settings.keys = { ...settings.keys, [k]: key };
-    registerKeys();
-    if (!globalShortcut.isRegistered(key)) {
-      settings.keys = { ...settings.keys, [k]: was };
-      registerKeys();
+    if (!tryQuickKey(key)) {
       return { ...general(), error: "Это сочетание уже занято другой программой — выберите другое." };
     }
     keysNote = "";
-    deskPrefs.mark([`keys.${k}`]); // сочетание прижилось — и в учётную запись (только оно: не взятое с другого ПК — не затирает)
+    deskPrefs.mark(["keys"]);
   }
   saveSettings();
   refreshTray();
@@ -2374,7 +2342,7 @@ ipcMain.handle("app:tracker-set", (e, patch) => {
 });
 // Отладка: electron . --inspect → в инспекторе main maidDebug()
 global.maidDebug = () => ({
-  grabbed, hovering, typing, regions, mouseOn, focused: widget?.isFocused(), focusable: widget?.isFocusable?.(),
+  hovering, typing, regions, mouseOn, focused: widget?.isFocused(), focusable: widget?.isFocusable?.(),
   bounds: widget?.getBounds(), cursor: screen.getCursorScreenPoint(),
 });
 ipcMain.on("changed", () => broadcast("changed", null));
@@ -2383,7 +2351,6 @@ ipcMain.on("open-main", (e) => {
   showMain();
 });
 ipcMain.on("quick-hide", hideQuick);
-ipcMain.on("grab", (_e, on) => setGrab(on));
 ipcMain.on("hover", () => {});
 // Прямоугольники сменились (облачко, письмо «Пора», панель появились или ушли) — сразу сверить наведение: в простое опрос курсор не
 // спрашивает (hoverTick), а неподвижный курсор над новым облачком иначе отдал бы первый щелчок окну под виджетом, и наоборот.
@@ -2398,12 +2365,12 @@ let typing = false;
 ipcMain.on("focus-input", (_e, on) => {
   if (!widget) return;
   typing = Boolean(on);
-  flog("focus-input", on, "grabbed", grabbed);
+  flog("focus-input", on);
   applyMouse();
   if (on) {
     widget.focus();
     widget.webContents.focus();
-  } else if (!grabbed) {
+  } else {
     overChat = false;
     // Фокус ушёл из строки чата щелчком по облачку или панели — курсор ещё над ними, мышь не отключать посреди щелчка.
     hovering = cursorOver();

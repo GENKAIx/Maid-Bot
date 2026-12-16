@@ -156,7 +156,7 @@ let uuid = 0;
 let timers = [];
 const runTimers = () => { const t = timers; timers = []; t.sort((a, b) => a.ms - b.ms).forEach((x) => x.f()); };
 const page = {
-  $: (s) => els[s], document: doc, grabbed: false, data: { day: "2026-11-20" }, pumping: false, still: false,
+  $: (s) => els[s], document: doc, data: { day: "2026-11-20" }, pumping: false, still: false,
   maid: {
     api: (method, p, body) => { calls.push({ method, p, body }); return new Promise((ok, no) => pending.push({ ok, no })); },
     focusInput: (on) => calls.push({ focus: on }), changed: () => calls.push({ changed: true }), openSection: (p) => calls.push({ open: p }),

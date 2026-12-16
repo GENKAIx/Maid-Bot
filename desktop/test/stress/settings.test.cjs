@@ -68,7 +68,18 @@ test("Б-5: значения не того типа в файле (правил�
 test("горячая клавиша выключена (поле очищено, пустая строка) — после перезапуска не включается сама", async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER, { keys: { quick: "", grab: 5 } }) });
   assert.equal(h.peek("settings.keys.quick"), "", "пустое сочетание осталось пустым");
-  assert.equal(h.peek("settings.keys.grab"), "Alt+Shift+M", "не строка — к умолчанию");
+  assert.deepEqual(h.peek("settings.keys"), { quick: "" });
+  assert.equal(h.electron.globalShortcut.isRegistered("Alt+Shift+Space"), false);
+});
+
+test("старая клавиша перемещения из файла и локального окна не назначается и не сохраняется", async (t) => {
+  const h = await start(t, { settings: loggedIn(SERVER, { keys: { quick: "Control+Alt+W", grab: "Control+Alt+M" } }) });
+  assert.equal(h.electron.globalShortcut.isRegistered("Control+Alt+M"), false);
+  assert.deepEqual(h.peek("settings.keys"), { quick: "Control+Alt+W" });
+  await h.invoke("settings:set", [{ keys: { grab: "Control+Alt+G" } }], h.mainWin());
+  assert.equal(h.electron.globalShortcut.isRegistered("Control+Alt+G"), false);
+  assert.equal(h.electron.globalShortcut.isRegistered("Control+Alt+W"), true);
+  assert.deepEqual(h.disk().keys, { quick: "Control+Alt+W" });
 });
 
 test("Б-5: место и высота виджета не числом — виджет всё равно создаётся на экране", async (t) => {
@@ -158,13 +169,13 @@ test("окно не может поменять адрес сервера и к�
 
 test("Б-9: горячая клавиша из окна настроек проверяется — мусор и занятое сочетание не сохраняются молча", { todo: "Б-9: settings:set пишет keys как есть; проверка есть только у сайта (app:general-set)" }, async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER), takenKeys: ["Control+Shift+Escape"] });
-  for (const key of ["абракадабра", "", "Control+Shift+Escape", "Alt+Shift+M" /* уже занято «взять виджет» */]) {
+  for (const key of ["абракадабра", "", "Control+Shift+Escape"]) {
     const e = await errOf(h.invoke("settings:set", [{ keys: { quick: key } }], h.mainWin()));
     assert.ok(e || h.peek("settings.keys.quick") !== key, `«${key}» сохранено без ошибки`);
   }
 });
 
-test("С-6: «сохранить настройки» принимается только от своих окон", { todo: "С-6: у settings:set, api, notify, grab нет проверки отправителя — защищает только preload" }, async (t) => {
+test("С-6: «сохранить настройки» принимается только от своих окон", { todo: "С-6: у settings:set, api, notify нет проверки отправителя — защищает только preload" }, async (t) => {
   const h = await start(t, { settings: loggedIn(SERVER) });
   const alien = new h.electron.BrowserWindow();
   alien.loadURL("https://evil.example/");

@@ -105,7 +105,7 @@ function bindAbout() {
   const form = $(".tour-form");
   // Окно «сквозное»: щелчок по форме — окну нужна клавиатура (как строке чата), ушли из формы — отдаёт.
   form.addEventListener("mousedown", () => maid.focusInput(true));
-  form.addEventListener("focusout", (e) => { if (!form.contains(e.relatedTarget) && !grabbed) maid.focusInput(false); });
+  form.addEventListener("focusout", (e) => { if (!form.contains(e.relatedTarget)) maid.focusInput(false); });
   form.onsubmit = (e) => e.preventDefault();
   // Уже заполненное в профиле — подставить.
   maid.api("GET", "/api/profile").then((p) => {

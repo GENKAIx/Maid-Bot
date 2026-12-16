@@ -79,7 +79,7 @@ function bindRelogin() {
   const form = $("#reloginForm");
   // Окно «сквозное»: щелчок по форме — окну нужна клавиатура (как строке чата), ушли из формы — отдаёт.
   form.addEventListener("mousedown", () => maid.focusInput(true));
-  form.addEventListener("focusout", (e) => { if (!form.contains(e.relatedTarget) && !grabbed) maid.focusInput(false); });
+  form.addEventListener("focusout", (e) => { if (!form.contains(e.relatedTarget)) maid.focusInput(false); });
   // Адрес уже сохранён — поля нет, только «Сервер: адрес · Сменить» (ревью Д-05: поле с подсказкой путало); нет — поле.
   const srvField = (show) => {
     $("#rlServer").classList.toggle("hidden", !show);

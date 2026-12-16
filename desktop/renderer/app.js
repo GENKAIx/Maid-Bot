@@ -87,7 +87,6 @@ async function renderSettings() {
       <p class="small muted">На сервер уходят названия программ, их значки, минуты в них по часам дня и время простоя, из браузера только сайты вроде YouTube. Заголовки окон и файлы не уходят. Названия и минуты попадают в итог дня, его пишет ИИ-сервис.${!s.tracker.enabled ? " Пока галочки нет, программа ничего не считает." : ""}</p>
       <label>Игры — имена программ, по одной в строке<textarea id="games" rows="5">${esc(s.tracker.games.join("\n"))}</textarea></label>
       <label>Быстрая запись<input id="kq" value="${esc(s.keys.quick)}" /></label>
-      <label>Взять/отпустить виджет<input id="kg" value="${esc(s.keys.grab)}" /></label>
       <p class="small muted">Трекер: ${st.error ? `<span class="high">${esc(st.error)}</span>` : st.last ? `отправлено ${new Date(st.last).toLocaleTimeString("ru-RU")}` : "ещё не отправлял"}</p>
       <div class="row"><button class="primary" id="save">Сохранить</button><button id="tnow">Отправить ПК сейчас</button></div>
     </div>`;
@@ -122,7 +121,7 @@ async function renderSettings() {
     try { r = await maid.saveSettings({
       widget: { show: $("#wshow").checked, opacity: Number($("#wop").value) },
       tracker: { enabled: $("#track").checked, games: $("#games").value.split("\n").map((x) => x.trim()).filter(Boolean) },
-      keys: { quick: $("#kq").value.trim(), grab: $("#kg").value.trim() },
+      keys: { quick: $("#kq").value.trim() },
       autostart: $("#auto").checked,
     }); } catch (e) { return toast(esc(plain(e))); }
     toast(r?.saveError ? esc(r.saveError) : "Сохранено ✓");

@@ -66,7 +66,7 @@
   }
 
   function busy(night) {
-    return !data || !online || grabbed || touring || rinaHush || ubOn() || lp
+    return !data || !online || touring || rinaHush || ubOn() || lp
       || !resting(night) || cfg.side === "none" || cfg.fx === "quiet" || document.hidden
       || Voice.on || pictures.length || chatInput.value.trim() || document.activeElement?.matches("input,textarea,[contenteditable]")
       || $("#w").classList.contains("hist-open")
@@ -213,9 +213,9 @@
     active?.finish();
   };
   widgetPranks.touch = () => {
-    if (!active) return false;
-    active.tap?.();
-    return true;
+    active?.tap?.();
+    // Если касание завершило сценку, оно же идёт в обычный poke или pet.
+    return !!active;
   };
   function rememberStart(now) {
     previous = now;

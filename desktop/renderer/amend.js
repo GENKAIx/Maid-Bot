@@ -131,7 +131,7 @@ amendBox.addEventListener("mousedown", (e) => {
   e.preventDefault();
   amendInput.focus();
 });
-amendBox.addEventListener("focusout", (e) => { if (!amendBox.contains(e.relatedTarget) && !grabbed) maid.focusInput(false); });
+amendBox.addEventListener("focusout", (e) => { if (!amendBox.contains(e.relatedTarget)) maid.focusInput(false); });
 amendBox.onsubmit = (e) => { e.preventDefault(); amendSend(); };
 // Enter — отправить, Shift+Enter — ничего; Esc — стереть, в пустой строке — уйти из неё. Клавиши дальше строки не идут
 // (Esc и Enter ловят и запись голоса, и другие обработчики окна).

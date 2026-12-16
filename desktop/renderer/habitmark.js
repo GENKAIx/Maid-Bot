@@ -143,7 +143,7 @@ async function habitSnoozeStep(acts, { id, day, notice, group = null }) {
     };
     // Клавиатура окна — полю (как amendBox и формы): щелчок по нему держит её, уход фокуса мимо ряда — отпускает.
     inp.onmousedown = () => maid.focusInput(true);
-    inp.onblur = (e) => { if (!acts.contains(e.relatedTarget) && !grabbed) release(); };
+    inp.onblur = (e) => { if (!acts.contains(e.relatedTarget)) release(); };
     maid.focusInput(true);
     held = setInterval(() => { if (inp.parentNode !== acts) release(); }, 500);
     inp.focus();

@@ -36,6 +36,14 @@ test("список: девять разделов по порядку, в каж
   }
 });
 
+test("виджет двигают мышью, клавиши на ПК открывают быструю запись", () => {
+  const keys = FEATURE_ROWS.find((r) => r.id === "keys")!;
+  const widget = FEATURE_ROWS.find((r) => r.id === "widget")!;
+  assert.match(keys.text, /Alt\+Shift\+Пробел.*быструю запись/);
+  assert.doesNotMatch(keys.text, /Alt\+Shift\+M/i);
+  assert.match(widget.text, /потяните мышью за Рину или шапку/);
+});
+
 test("раздел «Режимы» (решения 88 и 116): уборка списка, команды и проделки Рины", () => {
   const modes = SECTIONS.find((s) => s.id === "modes")!;
   assert.deepEqual(modes.rows.map((r) => r.id), ["widget-modes", "uborka", "uborka-offer", "commands", "rina-pranks"]);

@@ -807,7 +807,7 @@ if (ubBox) {
   // Окно «сквозное»: щелчок по колоде — окну нужна клавиатура (стрелки, Esc), как у строки поправки и времени сна.
   ubBox.addEventListener("mousedown", () => { if (ub) maid.focusInput(true); });
   // Фокус ушёл из колоды (в другую программу, мимо) — окно снова пропускает щелчки, как amend.js и sleepask.js.
-  ubBox.addEventListener("focusout", (e) => { if (!ubBox.contains(e.relatedTarget) && !grabbed) maid.focusInput(false); });
+  ubBox.addEventListener("focusout", (e) => { if (!ubBox.contains(e.relatedTarget)) maid.focusInput(false); });
 }
 document.addEventListener("pointermove", ubPointerMove);
 document.addEventListener("pointerup", () => ubPointerUp(false));

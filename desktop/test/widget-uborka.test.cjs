@@ -94,7 +94,7 @@ const s = {
   setInterval: (fn, ms) => { intervals.push([fn, ms]); return intervals.length; },
   matchMedia: () => ({ matches: rm }),
   cfg: { fx: "normal" }, data: null, online: true, napping: false, touring: false, collapsed: false, lp: null, rinaHush: false, lastJson: "a", daySyncSeen: "1",
-  lpKeep: false, autoOpened: false, grabbed: false, UB_ENTRY_MIN: 5, UB_LIST_MIN: 15, ubListBig: (d) => (d?.tasks ?? []).length > 15, ubOn: null, ubOpen: null, ubOnFold: null,
+  lpKeep: false, autoOpened: false, UB_ENTRY_MIN: 5, UB_LIST_MIN: 15, ubListBig: (d) => (d?.tasks ?? []).length > 15, ubOn: null, ubOpen: null, ubOnFold: null,
   lpHabitOpenId: () => null, ibAlarmOn: () => false, groupItems: () => [], lpClose() { s.lp = null; },
   foldAnimated: (on) => { s.collapsed = on; }, draggable() {}, render: () => { cnt.render++; }, load: async () => { cnt.load++; },
   say: (t, o) => { said.push([t, o ?? {}]); if (t) bubbleHidden = false; }, react() { cnt.react++; }, hideBubble: () => { cnt.hide++; bubbleHidden = true; },

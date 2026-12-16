@@ -24,8 +24,7 @@ contextBridge.exposeInMainWorld("maid", {
   hideQuick: () => ipcRenderer.send("quick-hide"),
   /** Горничная окошка быстрой записи в цветах виджета: байты перекрашенной анимации или null — брать исходник (main.js quick:maid). */
   quickMaid: (name) => ipcRenderer.invoke("quick:maid", name),
-  grab: (on) => ipcRenderer.send("grab", on),
-  /** Курсор над горничной или облачком: окну нужна мышь, даже если оно «отпущено». */
+  /** Для прежних страниц виджета. Сейчас main.js сам сверяет курсор с областями из regions. */
   hover: (on) => ipcRenderer.send("hover", on),
   alive: (drawn, hidden) => ipcRenderer.send("alive", drawn, hidden), // сторож виджета (main.js, patrolWidget)
   /** Горничная думает (запрос ушёл) / ответила — показать состояние и облачко. */
@@ -66,6 +65,6 @@ contextBridge.exposeInMainWorld("maid", {
     keep: (set) => ipcRenderer.invoke("look:keep", set),
   },
   on: (channel, fn) => {
-    if (["grab", "drag-shift", "changed", "tracker", "quick-open", "quick-leave", "thinking", "reply", "opacity", "down", "down-shown", "beside-hide", "beside-in", "prefs", "tour", "update", "updated", "data", "sound-test"].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
+    if (["drag-shift", "changed", "tracker", "quick-open", "quick-leave", "thinking", "reply", "opacity", "down", "down-shown", "beside-hide", "beside-in", "prefs", "tour", "update", "updated", "data", "sound-test"].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

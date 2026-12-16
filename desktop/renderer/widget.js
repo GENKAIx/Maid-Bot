@@ -371,11 +371,6 @@ function drawClock(now = new Date()) {
 const listy = (text) => (String(text).match(/^\s*(?:[•\-–—]|\d+[.)])\s/gm) ?? []).length >= 3;
 
 document.fonts?.ready.then(fitMiniSub);
-maid.on("grab", (on) => {
-  dragTilt.reset();
-  grabbed = on;
-  $("#stage").classList.toggle("grab", on);
-});
 maid.on("changed", () => { loadCfg(); load(); });
 // Отметили или поправили что-то на сайте в главном окне (или в быстрой записи) — перечитать день сразу, не ждать опроса (5 с).
 maid.on("data", () => load());
@@ -528,13 +523,6 @@ $("#miniMic").onclick = () => {
   foldAnimated(false);
   setTimeout(() => { if (!Voice.on) toggleMic(); }, 380);
 };
-$("#maid").addEventListener("contextmenu", (e) => {
-  e.preventDefault();
-  maid.grab(!grabbed);
-});
-
-$("#open").onclick = () => maid.openMain();
-$("#release").onclick = () => maid.grab(false);
 // Двойной щелчок по названию открытой задачи — переименовать (то же окошко, что в панели планов, clock.js openRename).
 // Щелчок по названию открытой задачи — панель планов на её день (срок впереди — тот день, без срока или просрочена — сегодня).
 // Ждём чуть дольше двойного щелчка: двойной — переименование, тогда панель не трогаем.

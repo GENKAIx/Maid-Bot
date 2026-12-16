@@ -182,7 +182,6 @@
     hideQuick: quiet("hideQuick"),
     // Окошко быстрой записи (quick.js) берёт перекрашенную Рину у программы; в витрине — null: исходник (preload.js quickMaid).
     quickMaid: async () => null,
-    grab: quiet("grab"),
     hover: () => {},
     alive: () => {},
     thinking: quiet("thinking"),

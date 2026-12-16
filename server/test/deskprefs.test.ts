@@ -64,7 +64,7 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       assert.equal(late.rev, 3);
       // С новым base правка цвета проходит (последняя по времени сервера).
       assert.equal((await call("/api/desktop/prefs", { base: 3, prefs: { accent: "blue" } })).json.prefs.accent, "blue");
-      // Клавиши складываются по одной, а не заменяются целиком.
+      // Прежний клиент прислал настройку захвата. Быстрая запись остаётся на месте.
       const k = (await call("/api/desktop/prefs", { base: 4, prefs: { keys: { grab: "Alt+Shift+G" } } })).json;
       assert.deepEqual(k.prefs.keys, { quick: "Control+Alt+Q", grab: "Alt+Shift+G" });
       // То же значение — не правка: номер не растёт.
@@ -95,6 +95,11 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       const legacy = { napAfter: 15, napNight: true, napFold: false, napRecap: true };
       assert.equal((await call("/api/desktop/prefs", { base: day.rev, prefs: legacy })).status, 200);
       assert.deepEqual((await call("/api/desktop/prefs")).json.prefs, { ...per.prefs, napDay: false, ...legacy });
+      // Новый ПК синхронизирует только быструю запись, не меняя назначения у старой версии.
+      const current = (await call("/api/desktop/prefs")).json;
+      const quick = await call("/api/desktop/prefs", { base: current.rev, prefs: { keys: { quick: "Control+Alt+J" } } });
+      assert.equal(quick.status, 200);
+      assert.deepEqual(quick.json.prefs.keys, { quick: "Control+Alt+J", grab: "Alt+Shift+G" });
       // У другого человека — свои.
       const other = await tokenOf("other");
       assert.deepEqual((await call("/api/desktop/prefs", undefined, other)).json.prefs, {});

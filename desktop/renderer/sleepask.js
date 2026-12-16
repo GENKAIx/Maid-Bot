@@ -108,7 +108,7 @@ async function sleepAskSave() {
 
 // Окно «сквозное»: щелчок по строке — окну нужна клавиатура (как строке поправки), фокус ушёл из строки — отдаёт.
 sleepAskBox.addEventListener("mousedown", () => maid.focusInput(true));
-sleepAskBox.addEventListener("focusout", (e) => { if (!sleepAskBox.contains(e.relatedTarget) && !grabbed) maid.focusInput(false); });
+sleepAskBox.addEventListener("focusout", (e) => { if (!sleepAskBox.contains(e.relatedTarget)) maid.focusInput(false); });
 sleepAskBox.addEventListener("input", () => { sleepAskSync(); $("#saErr").textContent = ""; });
 sleepAskBox.addEventListener("keydown", (e) => {
   e.stopPropagation(); // Esc и Enter ловят и запись голоса, и другие обработчики окна

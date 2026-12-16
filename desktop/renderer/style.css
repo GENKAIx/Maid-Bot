@@ -257,11 +257,6 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-open:hover { background: #3b3352; }
 .mini-tasks { min-width: 0; font-size: 13px; font-weight: 650; line-height: 1.22; color: var(--text); }
 .mini-tasks.quiet { color: var(--muted); font-weight: 470; }
-.stage.grab .mini { border-color: var(--accent); -webkit-app-region: drag; }
-.stage.grab .mini button:not([data-mini-open]) { -webkit-app-region: no-drag; }
-.stage.grab .w { border-color: var(--accent); -webkit-app-region: drag; }
-.stage.grab .w button, .stage.grab .w input, .stage.grab .w textarea, .stage.grab .check, .stage.grab .mark { -webkit-app-region: no-drag; }
-.stage.grab .maid { -webkit-app-region: drag; }
 .w .mark { width: 18px; height: 18px; border-radius: 6px; border: 1.5px solid var(--muted); flex: none; font-size: 12px; display: grid; place-items: center; cursor: pointer; }
 /* Отметка привычки рисуется svg (widget.js: HABIT_TICK, HABIT_SKIP, habitRing): поле 18×18 на 1 px шире рамки 16 px с каждой стороны,
    так что круг r 8 — ровно на месте прежнего кружка, строка той же высоты. Сделано — залитый зелёный (--accent-2, цвет галочек
@@ -678,7 +673,6 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .chat .act button { transition: opacity .1s; } .chat.recording #chatSend { animation: none; } }
 .chat button { background: var(--brand); color: #fff; border: none; border-radius: 12px; width: 38px; height: 36px; flex: none; font-weight: 700; padding: 0; }
 .chat button:hover { background: #7d52e6; }
-.stage.grab .chat { -webkit-app-region: no-drag; }
 .bubble-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .bubble-actions:empty { display: none; }
 .bubble-actions button { background: #f0eef5; color: var(--ink); border-color: #e4e1ec; padding: 4px 10px; font-size: 12px; }
@@ -839,7 +833,6 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .gear { align-self: center; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 9px; background: transparent; border-color: transparent; color: var(--muted); cursor: pointer; }
 .w .fold-btn + .gear { margin-left: -6px; }
 .w .gear:hover, .w .gear.on { background: var(--panel-2); color: var(--text); }
-.stage.grab .w .head { cursor: move; }
 /* Настройки виджета — вместо списка дел, пока открыты. */
 .w.hist-open { flex-basis: max(520px, calc(100vh - 380px)); }
 .w.hist-open .scroll { display: none; }
@@ -944,8 +937,6 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .grip:hover::before, .w .grip.on::before { opacity: 1; width: 44px; }
 .w > .chat { margin-bottom: 6px; }
 .stage.folded .grip { display: none; }
-.w .bar { display: none; gap: 6px; }
-.w.grab .bar { display: flex; }
 
 /* --- курс над горничной: дни пупырками, как у поп-ита --- */
 .courses { position: absolute; z-index: 4; right: 6px; bottom: calc(var(--maid-w, 196px) * 1.08); width: min(270px, calc(var(--maid-w, 196px) + 70px)); pointer-events: auto; }

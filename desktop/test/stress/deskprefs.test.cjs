@@ -46,13 +46,13 @@ test("на сервере пусто: нынешние настройки это
   assert.equal(sent.base, 0);
   assert.equal(sent.prefs.accent, "pink");
   assert.equal(sent.prefs.mute, true);
-  assert.equal(sent.prefs.keys.quick, "Control+Alt+W");
+  assert.deepEqual(sent.prefs.keys, { quick: "Control+Alt+W" });
   assert.ok(Array.isArray(sent.prefs.games));
   for (const k of LOCAL) assert.ok(!(k in sent.prefs), `«${k}» — только этого ПК, на сервер не уходит`);
   assert.equal(srv.prefs[1].prefs.accent, "pink");
   await sync(h);
   assert.equal(srv.prefsPosts.length, 1, "второй раз не отправляет");
-  assert.deepEqual(h.disk().prefsSync, { user: 1, rev: 1, pending: [], bases: {}, keyFields: [] });
+  assert.deepEqual(h.disk().prefsSync, { user: 1, rev: 1, pending: [], bases: {} });
 });
 
 test("изменили на другом ПК — подхватилось по опросу /api/sync, без перезапуска; место окна не переехало", async (t) => {
@@ -86,8 +86,8 @@ test("правка здесь уходит на сервер; ползунок �
   assert.ok(!("show" in srv.prefs[1].prefs) && !("weatherMorning" in srv.prefs[1].prefs));
   assert.ok(await until(() => h.disk().prefsSync.pending.length === 0), "на диске правка всё ещё ждёт"); // сохраняется чуть позже ответа сервера
   // Горячая клавиша с сайта и список игр из окна настроек программы — тоже.
-  await h.invoke("app:general-set", [{ keys: { grab: "Control+Alt+G" } }], ...site);
-  assert.ok(await until(() => srv.prefs[1].prefs.keys?.grab === "Control+Alt+G"));
+  await h.invoke("app:general-set", [{ keys: { quick: "Control+Alt+G" } }], ...site);
+  assert.ok(await until(() => srv.prefs[1].prefs.keys?.quick === "Control+Alt+G"));
   await h.invoke("settings:set", [{ tracker: { games: ["a.exe", "b.exe"] } }]);
   assert.ok(await until(() => srv.prefs[1].prefs.games?.join() === "a.exe,b.exe"));
 });
@@ -138,7 +138,7 @@ test("сочетание с другого ПК здесь занято друг
   await sync(h);
   assert.equal(h.peek("settings.keys.quick"), "Alt+Shift+Space", "прежнее осталось");
   assert.ok(h.electron.globalShortcut.isRegistered("Alt+Shift+Space"), "и работает");
-  assert.equal(h.peek("settings.keys.grab"), "Control+Alt+J", "свободное взято");
+  assert.equal(h.electron.globalShortcut.isRegistered("Control+Alt+J"), false, "старую клавишу перемещения не заняли");
   assert.equal(h.peek("settings.widget.accent"), "green", "остальное взято");
   h.send("open-main", []);
   const g = await h.invoke("app:general-get", [], h.mainWin(), `${srv.url}/settings/widget`);
@@ -146,18 +146,37 @@ test("сочетание с другого ПК здесь занято друг
   assert.equal(srv.prefs[1].prefs.keys.quick, "Control+Alt+K", "на сервере не переписано — на других ПК работает");
 });
 
-test("на втором ПК сочетание занято, там меняют другое — на сервере выбор первого ПК не меняется", async (t) => {
-  const { srv, h } = await start(t, {}, { takenKeys: ["Control+Alt+K"] });
+test("старая очередь и прежняя страница настроек не включат перемещение и не затрут быструю запись", async (t) => {
+  const { srv, h } = await start(t, {
+    keys: { quick: "Alt+Shift+Space", grab: "Control+Alt+G" },
+    prefsSync: { user: 1, rev: 0, pending: ["keys"], bases: { keys: 0 }, keyFields: ["grab"] },
+  });
   srv.prefsEdit({ keys: { quick: "Control+Alt+K", grab: "Control+Alt+J" } });
   await sync(h);
-  assert.equal(h.peek("settings.keys.quick"), "Alt+Shift+Space", "занятое не взято");
+  assert.deepEqual(h.peek("settings.keys"), { quick: "Control+Alt+K" });
+  assert.deepEqual(h.disk().prefsSync.pending, []);
+  assert.equal(h.electron.globalShortcut.isRegistered("Control+Alt+J"), false);
   h.send("open-main", []);
   const site = [h.mainWin(), `${srv.url}/settings/widget`];
-  await h.invoke("app:general-set", [{ keys: { grab: "Control+Alt+H" } }], ...site);
-  assert.ok(await until(() => srv.prefs[1].prefs.keys?.grab === "Control+Alt+H"), "поменянное здесь дошло");
-  assert.deepEqual(srv.prefsPosts.at(-1).prefs.keys, { grab: "Control+Alt+H" }, "ушло только поменянное здесь сочетание");
-  assert.equal(srv.prefs[1].prefs.keys.quick, "Control+Alt+K", "сочетание первого ПК на сервере не переписано");
-  assert.deepEqual(h.disk().prefsSync.keyFields, []);
+  const general = await h.invoke("app:general-set", [{ keys: { grab: "Control+Alt+H" } }], ...site);
+  assert.deepEqual(general.keys, { quick: "Control+Alt+K", grab: "" }, "старому сайту даём пустую подпись");
+  assert.equal(h.electron.globalShortcut.isRegistered("Control+Alt+H"), false);
+  await sync(h);
+  assert.equal(srv.prefsPosts, undefined);
+  await h.invoke("app:general-set", [{ keys: { quick: "Alt+Shift+M" } }], ...site);
+  await sync(h);
+  assert.deepEqual(srv.prefsPosts.at(-1).prefs.keys, { quick: "Alt+Shift+M" }, "освободившуюся клавишу можно выбрать для записи");
+  assert.equal(srv.prefs[1].prefs.keys.grab, "Control+Alt+J", "сохранённое для старого ПК не переписываем");
+});
+
+test("из старой очереди двух сочетаний доходит только быстрая запись", async (t) => {
+  const { srv, h } = await start(t, {
+    keys: { quick: "Control+Alt+Q", grab: "Control+Alt+G" },
+    prefsSync: { user: 1, rev: 0, pending: ["keys"], bases: { keys: 0 }, keyFields: ["quick", "grab"] },
+  });
+  await sync(h);
+  assert.deepEqual(srv.prefsPosts.at(-1).prefs.keys, { quick: "Control+Alt+Q" });
+  assert.deepEqual(h.disk().prefsSync.pending, []);
 });
 
 test("миграция с одним негодным ключом: сервер его не берёт (400), остальные настройки ПК всё равно доходят", async (t) => {

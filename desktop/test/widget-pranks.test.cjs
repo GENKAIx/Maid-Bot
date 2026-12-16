@@ -4,17 +4,23 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
-const source = fs.readFileSync(path.join(__dirname, "../renderer/pranks.js"), "utf8");
+const renderer = name => fs.readFileSync(path.join(__dirname, "../renderer", name + ".js"), "utf8");
+const source = renderer("pranks");
 const at = (hour = 12) => +new Date(2026, 11, 16, hour);
 const gap = 20 * 60_000;
 
-function fixture(roll = 0, storage = new Map()) {
+function fixture(roll = 0, storage = new Map(), preload = "") {
   const handlers = {}, api = {}, pay = {}, stamp = {}, lines = [];
   const node = () => ({
-    dataset: {}, children: [], inert: false, classList: { contains: () => false },
+    dataset: {}, children: [], inert: false, classList: { contains: () => false, add() {}, toggle() {} },
+    isConnected: true, clientWidth: 324, clientHeight: 600, offsetTop: 0, offsetHeight: 60,
+    parts: {}, querySelector(s) {
+      if (s.startsWith(".tin-") && !this.innerHTML.includes(s.slice(1))) return null;
+      return this.parts[s] ??= node();
+    },
     style: {}, animate: () => ({}), querySelectorAll: () => [],
     getBoundingClientRect: () => ({ left: 80, top: 350, width: 140, height: 150 }),
-    setAttribute() {}, append(child) { this.children.push(child); child.parentElement = this; },
+    setAttribute() {}, append(...items) { for (const child of items) { this.children.push(child); child.parentElement = this; } },
     remove() { const p = this.parentElement; p.children = p.children.filter(el => el !== this); },
     matches: s => s.includes("#body"),
   });
@@ -34,7 +40,7 @@ function fixture(roll = 0, storage = new Map()) {
     widgetPranks: api, cfg: { sections: { next: true, tasks: true } }, chatInput: { value: "" },
     data: { day: "2026-12-16", account: 1, tasks: [{ id: 1, title: "Задача" }] },
     state: "idle", Voice: {}, pictures: [], taskDrag: null, taskBinBusy: false, animUntil: 0,
-    online: true, collapsed: false, grabbed: false, touring: false, rinaHush: false, lp: null, napping: false,
+    online: true, collapsed: false, touring: false, rinaHush: false, lp: null, napping: false,
     dayNapUntil: 0, miniPlanId: null, autoOpened: false, refolds: 0,
     openForMessage() { ctx.autoOpened = true; ctx.collapsed = false; },
     refoldLater() { if (ctx.autoOpened) ctx.refolds++; },
@@ -51,7 +57,7 @@ function fixture(roll = 0, storage = new Map()) {
     say: text => { lines.push(text); bubble.hidden = false; }, hideBubble: () => { bubble.hidden = true; },
     prankBasket: show, prankFish: show, prankClaw: show, prankCat: show, play() {}, boop() {}, cleanups: 0,
   };
-  vm.runInNewContext(source, ctx);
+  vm.runInNewContext(preload + source, ctx);
   return { ctx, api, panel, body, bubble, fixed, handlers, pay, stamp, lines, storage };
 }
 
@@ -318,6 +324,42 @@ test("корзина сохраняет дела при отмене, истеч
     ctx.frame?.(reason === "timeout" ? 10000 : 100);
     assert.equal(api.active, false, reason);
     assert.equal(ctx.data.tasks[0].title, reason === "rename" ? "Изменили" : "Задача");
+  }
+});
+
+test("при возврате дел первый тычок или поглаживание сразу получает обычную реакцию", () => {
+  const basket = renderer("prankbasket");
+  const gestures = renderer("fun") + "\n" + renderer("album");
+  for (const manual of [true, false]) for (const gesture of ["poke", "pet", "wait"]) {
+    const { ctx, api, panel, body, bubble, lines } = fixture(0, new Map(), basket);
+    Object.assign(ctx, {
+      collapsed: true, plural: (_, one) => one, setInterval() {}, popTone() {}, react() {},
+      napWokeAt: 0, moodUntil: 0, line: k => k, lineItem: k => ({ t: k }), rinaOn: () => false,
+    });
+    vm.runInNewContext(gestures, ctx);
+    ctx.boop = () => {};
+    assert.equal(api.sulkBasket(at()), true);
+    ctx.frame(5000);
+    const root = panel.children.at(-1);
+    const before = lines.length;
+    ctx.poke();
+    assert.equal(lines.length, before, "пока идёт отсчёт, сценка остаётся");
+    const end = manual ? 5000 : 9800;
+    if (manual) root.children.find(el => el.className === "tinText").querySelector(".tin-return").onclick();
+    // Поглаживание во время полёта, тычок сразу после исчезновения корзины.
+    ctx.frame(end + (gesture === "pet" ? 900 : 2350));
+    assert.equal(api.active, true);
+    const finish = ctx.frame;
+    if (gesture === "wait") finish(end + 2700);
+    else ctx[gesture]();
+    assert.equal(api.active, false);
+    assert.equal(body.inert, false);
+    assert.equal(ctx.frame, null);
+    assert.equal(bubble.dataset.prank, undefined);
+    assert.equal(bubble.hidden, false);
+    finish(end + 2700);
+    assert.equal(lines.at(-1), gesture === "wait" ? "Всё на месте. Даже сроки!" : gesture);
+    assert.equal(ctx.refolds, 1, "закрываем сценку один раз");
   }
 });
 

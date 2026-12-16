@@ -48,7 +48,6 @@
     openSection: (p) => send("open-section", p),
     openQuick: () => send("quick-show"),
     hideQuick: () => send("quick-hide"),
-    grab: (on) => send("grab", on),
     hover: (on) => send("hover", on),
     alive: (drawn, hidden) => send("alive", drawn, hidden),
     thinking: (on) => send("thinking", on),

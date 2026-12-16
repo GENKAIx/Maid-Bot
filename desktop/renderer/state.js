@@ -3,7 +3,6 @@
 // Только объявления, без кода; меняют их свои файлы (widget.js, nap.js, settings.js, fun.js, tour.js…).
 
 let data = null;
-let grabbed = false;
 let collapsed = false;
 /** Открыта панель дел ⏰ (alarmside.js, решение 80): Рина молчит — ни реплик дня (fun.js tickDayEvents), ни реакций списка. */
 let rinaHush = false;

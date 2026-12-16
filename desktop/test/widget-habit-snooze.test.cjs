@@ -67,7 +67,7 @@ let stops = 0;
 const calls = [], said = [], read = [];
 let reply = {}; // путь → ответ или Error
 const ctx = {
-  Math, Number, String, JSON, Error, setTimeout, setInterval: () => 1, clearInterval: () => {}, grabbed: false,
+  Math, Number, String, JSON, Error, setTimeout, setInterval: () => 1, clearInterval: () => {},
   Date: class extends Date { static now() { return clock; } },
   $: (s) => (s === "#bubble" ? bubble : s === "#bubbleText" ? tx : null),
   data: { habits: [{ id: 5, title: "Зарядка" }] },

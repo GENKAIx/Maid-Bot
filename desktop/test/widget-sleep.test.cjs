@@ -29,7 +29,7 @@ const ctx = {
   setInterval: (f, ms) => timers.set(ms, f),
   document: { activeElement: null },
   data: {}, cfg: { napDay: true, side: "right" }, state: "idle", online: true, moodUntil: 0, sulkUntil: 0,
-  dayMood: "ok", touring: false, rinaHush: false, lp: null, grabbed: false,
+  dayMood: "ok", touring: false, rinaHush: false, lp: null,
   $: (q) => q === "#bubble" ? bubble : { value: "" },
   rinaRoll: () => false,
   setState: (v) => { ctx.state = v; poses.push(v); },
@@ -114,7 +114,7 @@ const tick = timers.get(5000), ambient = timers.get(30_000);
   ambient();
   check(ctx.state === "idle", "дневная дремота не прерывает проделку");
   ctx.widgetPranks.active = false;
-  for (const [k, busy] of Object.entries({ touring: true, rinaHush: true, grabbed: true, state: "think", online: false, lp: {}, moodUntil: now + 5000 })) {
+  for (const [k, busy] of Object.entries({ touring: true, rinaHush: true, state: "think", online: false, lp: {}, moodUntil: now + 5000 })) {
     const prev = ctx[k];
     ctx[k] = busy; ambient();
     check(ctx.rest() === "idle", "дремоте мешает " + k);

@@ -115,6 +115,7 @@ try {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 }
 check(/\$\("#maid"\)\.addEventListener\("click", maidClick\)/.test(widget), "щелчок по горничной не идёт в maidClick");
+check(!/\bmaid\.grab\s*\(/.test(widget), "правый щелчок по Рине не должен включать захват окна");
 // «Реже такое» (less, ревью И-01) вопросом не считается — кнопки облачка без неё.
 check(/const asks = buttons\.filter\(\(x\) => !x\.less\);\n\s*b\.dataset\.choices = asks\.length \? "1" : ""/.test(widget), "облачко не помнит, есть ли у него кнопки (say)");
 console.log(`${n - bad}/${n}`);
