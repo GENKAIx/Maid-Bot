@@ -140,7 +140,7 @@ check((fun.match(/, POKE_HOLD\);/g) ?? []).length === 1, "8 с у обычног
 }
 check(/how \? 3800 : 3200, POKE_HOLD\)/.test(fun), "облачко тычка изменилось");
 // Щелчок передаёт место в poke после проверки дневной дремоты.
-check(/const zone = e \? pokeZoneAt\(e\) : "";/.test(widget) && /setTimeout\(\(\) => poke\(zone\), 230\)/.test(widget), "maidClick не передаёт место тычка");
+check(/const zone = e \? pokeZoneAt\(e\) : "";/.test(widget) && /return poke\(zone, taps\)/.test(widget), "maidClick не передаёт место тычка");
 check(/if \(wakeDayNap\(true\)\) return;\s+const zone =/.test(widget), "шутку перебьёт обычный тычок");
 
 // У каждого случая — хотя бы пять реплик, позы — из списка анимаций.

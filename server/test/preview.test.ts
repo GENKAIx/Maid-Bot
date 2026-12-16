@@ -60,24 +60,32 @@ test("Витрина: проделки запускаются вручную н�
   const ctx = runStub();
   const origin = "https://maid.test", parent = { postMessage() {} };
   const handlers: Record<string, (e: unknown) => Promise<void>> = {};
-  const calls: string[] = [];
+  const calls: ("stop" | { id: string; night: boolean })[] = [];
   const data = await ctx.maid.api("GET", "/api/today") as { tasks: { title: string }[] };
   assert.ok(data.tasks.some((t) => t.title === "Позвонить маме"), "для хватайки есть билеты");
   Object.assign(ctx, {
     parent, data, location: { origin }, document: { getElementById: () => null },
     addEventListener: (key: string, handler: (e: unknown) => Promise<void>) => { handlers[key] = handler; },
-    widgetPranks: { stop: () => calls.push("stop"), preview: (id: string) => calls.push(id) },
+    widgetPranks: { stop: () => calls.push("stop"), preview: (id: string, night: boolean) => calls.push({ id, night }) },
   });
   vm.runInContext(readFileSync(new URL("../preview/control.js", import.meta.url), "utf8"), ctx);
-  const play = (id: string, from = origin) => handlers.message({
-    source: parent, origin: from, data: { maidPreview: 1, cmd: "play", play: { kind: "prank", id } },
+  const play = (id: string, night?: unknown, from = origin) => handlers.message({
+    source: parent, origin: from, data: { maidPreview: 1, cmd: "play", play: { kind: "prank", id, night } },
   });
-  await play("basket", "https://other.test");
+  await play("basket", true, "https://other.test");
   assert.deepEqual(calls, []);
   const ids = ["basket", "fish", "claw", "receipt", "cat"];
   for (const id of ids) await play(id);
+  await play("basket", true);
+  await play("basket", "true");
+  await play("cat", true);
   await handlers.message({ source: parent, origin, data: { maidPreview: 1, cmd: "stop" } });
-  assert.deepEqual(calls, [...ids.flatMap((id) => ["stop", id]), "stop"]);
+  assert.deepEqual(calls, [
+    ...ids.flatMap((id) => ["stop", { id, night: false }]),
+    "stop", { id: "basket", night: true },
+    "stop", { id: "basket", night: false },
+    "stop", { id: "cat", night: false }, "stop",
+  ]);
   assert.equal(ctx.localStorage.getItem("maid.prankAt"), null);
 });
 

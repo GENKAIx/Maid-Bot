@@ -190,7 +190,7 @@ function prankBasket(ctx) {
     }
   };
 
-  ctx.say("Я же предупреждала…", "angry", 2200);
+  ctx.say(ctx.night ? "Не надо было меня будить." : "Я же предупреждала…", "angry", 2200);
   ctx.at(510, () => ctx.sound("send"));
   ctx.at(2350, () => ctx.say("Корзину тоже почистим?", "smug", 2800));
   ctx.at(5360, () => { if (!rescued) ctx.say("Сроки исчезнут первыми.", "tea", 2700); });

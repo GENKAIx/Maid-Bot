@@ -397,7 +397,7 @@ maid.on("updated", (u) => setTimeout(() => say(line("updated", { v: u.to }), { m
 // (forward-события мыши у «сквозного» окна на Windows ненадёжны, поэтому опрос курсора).
 function reportRegions() {
   const rects = [];
-  for (const el of [$("#w"), $("#mini"), $("#bubble"), $("#maid"), $("#planClock"), $("#modePanel"), ...document.querySelectorAll(".pl-menu"), ...$("#inbox").children]) {
+  for (const el of [$("#w"), $("#mini"), $("#bubble"), $("#maid"), $("#planClock"), $("#modePanel"), ...document.querySelectorAll(".pl-menu, .prank-guard"), ...$("#inbox").children]) {
     if (el.offsetParent === null) continue;
     if (el.classList.contains("hidden")) continue;
     const r = el.getBoundingClientRect();
@@ -409,17 +409,20 @@ function reportRegions() {
 }
 setInterval(reportRegions, 300);
 let clickTimer = 0;
+let pendingTaps = 0;
 // Значки оповещений (inbox.js) — щелчок по значку открывает его раздел: одно оповещение, список или последнее письмо.
 $("#inbox").addEventListener("click", (e) => {
   const ib = e.target.closest(".ib");
   if (ib) openGroup(ib.dataset.group);
 });
 drawInbox();
-// Только на свёрнутой панели ждём второго щелчка для разворота. На открытой считаем даже очень быстрые тычки.
+// На карточке отличаем двойной щелчок от начала быстрой серии. Третий тычок засчитывает и первые два.
 // Висит облачко с ответом или сообщением — щелчок закрывает его (облачко самого тычка — dataset.quip — тычет дальше).
 // Оповещение без кнопок при этом прочитано, как по ✕; вопрос с кнопками остаётся в ящике — ответить позже.
 function maidClick(e) {
   clearTimeout(clickTimer);
+  const pending = pendingTaps;
+  pendingTaps = 0;
   if (Date.now() - pettedAt < 400) return; // отпустили после «погладить» — это не тычок
   const b = $("#bubble");
   if (!b.classList.contains("hidden") && !b.dataset.quip) {
@@ -428,8 +431,21 @@ function maidClick(e) {
   }
   if (wakeDayNap(true)) return;
   const zone = e ? pokeZoneAt(e) : ""; // куда попали: чепчик, бант, щёки, грудь (fun.js)
-  if (collapsed) clickTimer = setTimeout(() => poke(zone), 230);
-  else poke(zone);
+  if (!collapsed) return poke(zone);
+  const series = Date.now() - lastPoke < POKE_GAP ? pokes : 0;
+  const taps = pending + 1;
+  // Не запускаем сразу три реплики и три звука. После начала серии больше не ждём.
+  if (series + taps >= 3 || (series + taps === 2 && e?.detail !== 2)) return poke(zone, taps);
+  pendingTaps = taps;
+  clickTimer = setTimeout(() => {
+    pendingTaps = 0;
+    if (!collapsed) return;
+    if (series + taps === 1) return poke(zone);
+    pokes = 0;
+    maid.track?.("widget.fold");
+    autoOpened = false;
+    foldAnimated(false);
+  }, 230);
 }
 $("#maid").addEventListener("click", maidClick);
 // Обычные кнопки виджета выполняют своё действие. Фигурка обрабатывает тычок сама (выше).
@@ -444,13 +460,6 @@ $("#maid").addEventListener("pointerdown", (e) => {
   petTimer = setTimeout(() => { if (!dragMoved) pet(); }, PET_HOLD);
 });
 for (const ev of ["pointerup", "pointercancel"]) $("#maid").addEventListener(ev, () => clearTimeout(petTimer));
-$("#maid").addEventListener("dblclick", () => {
-  clearTimeout(clickTimer);
-  if (!collapsed) return;
-  maid.track?.("widget.fold");
-  autoOpened = false;
-  foldAnimated(false);
-});
 $("#miniOpen").onclick = () => { maid.track?.("widget.fold"); autoOpened = false; foldAnimated(false); };
 // Свой выбор в нижнем ящике: второй щелчок по тому же делу закрывает, соседнее дело выбирает его карточку.
 function toggleMiniPlans(id) {

@@ -500,8 +500,10 @@ function hideBubble() {
 // Свёрнутый виджет и сообщение горничной: разворачивается, показывает его и, когда облачко ушло, сворачивается обратно.
 // Если вы за это время сами взялись за панель (щелчок, чат, курсор на ней) — остаётся развёрнутым.
 let refoldTimer = 0;
-function openForMessage() {
+let openedForPrank = false;
+function openForMessage(forPrank = false) {
   clearTimeout(refoldTimer);
+  openedForPrank = forPrank;
   // Пока человек работает с планами под карточкой, ответ показываем у Рины и оставляем выбранный день открытым.
   if (!collapsed || miniPlanId !== null) return;
   autoOpened = true;
@@ -512,9 +514,10 @@ function refoldLater() {
   clearTimeout(refoldTimer);
   refoldTimer = setTimeout(function again() {
     if (!autoOpened || collapsed) return (autoOpened = false);
-    if (!$("#bubble").classList.contains("hidden")) return; // новое сообщение — ждём, когда уйдёт и оно
+    if (widgetPranks.active || !$("#bubble").classList.contains("hidden")) return; // дождёмся конца проделки или нового сообщения
     // Курсор на панели или в чате (или в строке поправки, amend.js) что-то пишут — не трогаем, пока не отпустят.
-    if ($("#w").matches(":hover") || document.activeElement === chatInput || chatInput.value.trim() || amendHeld() || sleepAskHeld()) return (refoldTimer = setTimeout(again, 1500));
+    // После тычка панель сама оказывается под курсором. Взять её можно щелчком по самому списку.
+    if ((!openedForPrank && $("#w").matches(":hover")) || document.activeElement === chatInput || chatInput.value.trim() || amendHeld() || sleepAskHeld()) return (refoldTimer = setTimeout(again, 1500));
     // Висит плашка «Не отправилось» (очередь чата) — тоже ждём: свернуть — значит спрятать ошибку.
     if (outbox.some((x) => x.state === "failed" || x.state === "login")) return (refoldTimer = setTimeout(again, 1500));
     autoOpened = false;
@@ -522,7 +525,9 @@ function refoldLater() {
   }, 900);
 }
 // Взялись за панель — она ваша: остаётся развёрнутой и после перезапуска.
-$("#w").addEventListener("pointerdown", () => { if (autoOpened) { autoOpened = false; saveFold(); } });
+$("#w").addEventListener("pointerdown", e => {
+  if (autoOpened && !e.target.closest(".prank-layer")) { autoOpened = false; saveFold(); }
+});
 // Облачко спрашивает о привычке за день («… — сегодня сделали?») или о задаче с прошедшим сроком (tails.js), а ответили не в нём:
 // галочкой в списке, в Telegram, на сайте. Тогда облачко с вопросом закрывается, оповещение прочитано, и она коротко реагирует.
 // dataset.ask: «h:id:день» — привычка, «t:id» — задача; пусто — не вопрос.

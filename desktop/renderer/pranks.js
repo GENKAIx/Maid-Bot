@@ -3,16 +3,17 @@
 (() => {
   const GAP = 20 * 60_000;
   const CHANCE = .10; // доля каждой сценки на её тычке
+  const NIGHT_BASKET_CHANCE = .15;
   const KEY = "maid.prankAt";
   const scenes = { basket: prankBasket, fish: prankFish, claw: prankClaw, receipt: prankReceipt, cat: prankCat };
   let active = null;
   let previous = 0;
   try { previous = Number(localStorage.getItem(KEY)) || 0; } catch {}
 
-  function pickPrank(count, hour, roll) {
+  function pickPrank(count, hour, night, roll) {
     if (count === 5) return roll < CHANCE ? "claw" : roll < 2 * CHANCE ? "receipt" : "";
     if (count === 7) return roll < CHANCE ? (hour >= 10 && hour < 20 ? "fish" : "") : roll < 2 * CHANCE ? "cat" : "";
-    return count === 10 && roll < CHANCE ? "basket" : "";
+    return count === 10 && roll < (night ? NIGHT_BASKET_CHANCE : CHANCE) ? "basket" : "";
   }
 
   // Учитываем и открытые задачи, переехавшие на сегодня в ленту планов. Строки, которые
@@ -46,15 +47,21 @@
     return "";
   }
 
-  function busy() {
-    return !data || !online || collapsed || grabbed || touring || rinaHush || ubOn() || lp
-      || state !== "idle" || napping || cfg.side === "none" || cfg.fx === "quiet" || document.hidden
-      || Voice.on || pictures.length || chatInput.value.trim() || document.activeElement?.matches("input,textarea,[contenteditable]")
-      || $("#w").classList.contains("hist-open") || $("#w").classList.contains("hidden");
+  // Ночью поза сна остаётся фоновой. Облачко временно меняет её, а после сцены Рина снова спит.
+  function resting(night) {
+    return (state === "idle" && !napping) || (night && state === "sleep" && !dayNapUntil);
   }
 
-  function start(id) {
-    if (!Object.hasOwn(scenes, id) || active || busy() || bubblefxCalm() || taskDrag || taskBinBusy
+  function busy(night) {
+    return !data || !online || grabbed || touring || rinaHush || ubOn() || lp
+      || !resting(night) || cfg.side === "none" || cfg.fx === "quiet" || document.hidden
+      || Voice.on || pictures.length || chatInput.value.trim() || document.activeElement?.matches("input,textarea,[contenteditable]")
+      || $("#w").classList.contains("hist-open")
+      || (collapsed ? miniPlanId !== null || $("#miniInput").value.trim() : $("#w").classList.contains("hidden"));
+  }
+
+  function start(id, night) {
+    if (!Object.hasOwn(scenes, id) || active || busy(night) || bubblefxCalm() || taskDrag || taskBinBusy
       || leavingRows.size || Date.now() < animUntil || $(".pl-menu") || $("#reloginForm")) return false;
     const bubble = $("#bubble"), panel = $("#w");
     if (!bubble.classList.contains("hidden") && !bubble.dataset.quip) return false;
@@ -62,6 +69,11 @@
     const counts = id === "basket" ? countRows() : null;
     if (id === "claw" && !tasks.length) return false;
     if (counts && !(counts.plans + counts.habits + counts.tasks)) return false;
+
+    // Только выигравшая сценка раскрывает карточку. Не меняем выбор пользователя в maid.collapsed.
+    const from = collapsed ? $("#maid").getBoundingClientRect() : null;
+    if (from) openForMessage(true);
+    if (collapsed) return false;
 
     const root = document.createElement("div");
     root.className = "prank-layer prank-" + id;
@@ -78,10 +90,12 @@
     const events = [];
     const blocked = [];
     const since = performance.now();
+    let guard = null;
+    let guardUntil = 820;
     let raf = 0;
     let nextCheck = 0;
     const ctx = {
-      root, tasks, counts, elapsed: 0, duration: 0, frame: null, cleanup: null, tap: null,
+      root, tasks, counts, night, elapsed: 0, duration: 0, frame: null, cleanup: null, tap: null,
       at(ms, fn) { events.push({ ms, fn }); },
       sound: play, hearts,
       say(text, pose, ms = 3000) {
@@ -99,12 +113,14 @@
         try {
           ctx.cleanup?.();
         } finally {
+          guard?.remove();
           root.remove();
           for (const el of blocked) el.inert = false;
           if (bubble.dataset.prank === id) {
             delete bubble.dataset.prank;
             if (!keepLine && !bubble.classList.contains("hidden")) hideBubble();
           }
+          refoldLater();
         }
       },
     };
@@ -115,7 +131,11 @@
       if (ctx !== active) return;
       try {
         const t = ctx.elapsed = Math.max(0, now - since);
-        if (!data || day !== data.day || account !== data.account || collapsed || napping || state !== "idle"
+        if (guard && t >= guardUntil) {
+          guard.remove();
+          guard = null;
+        }
+        if (!data || day !== data.day || account !== data.account || collapsed || !resting(night)
           || !online || touring || rinaHush || cfg.fx === "quiet") return ctx.finish();
         if (snapshot !== data) {
           if (stamp !== version(id)) return ctx.finish();
@@ -123,7 +143,7 @@
         }
         if (t >= nextCheck) {
           nextCheck = t + 200;
-          if (busy() || bubblefxCalm()) return ctx.finish();
+          if (busy(night) || bubblefxCalm()) return ctx.finish();
         }
         if (t >= ctx.duration) return ctx.finish(true);
         while (active === ctx && events.length && events[0].ms <= t) events.shift().fn();
@@ -138,6 +158,17 @@
     active = ctx;
     widgetPranks.active = true;
     try {
+      // Пока Рина подскакивает с карточки, на месте головы оказываются настоящие задачи.
+      // Перехватываем остаток серии только в прежних границах фигурки.
+      if (from) {
+        guard = document.createElement("div");
+        guard.className = "prank-guard";
+        Object.assign(guard.style, {
+          left: from.left + "px", top: from.top + "px", width: from.width + "px", height: from.height + "px",
+        });
+        guard.onpointerdown = () => { guardUntil = Math.max(guardUntil, ctx.elapsed + 450); };
+        document.body.append(guard);
+      }
       // Кот не мешает списку, у аквариума остаётся доступ к шапке и чату.
       if (id !== "cat") {
         for (const el of panel.children) {
@@ -167,15 +198,17 @@
   };
   widgetPranks.start = (count, now) => {
     if (count !== 5 && count !== 7 && count !== 10) return false;
-    if ("__preview" in globalThis || (previous > 0 && now >= previous && now - previous < GAP) || afterBedtime()) return false;
-    const id = pickPrank(count, new Date(now).getHours(), Math.random());
-    if (!id || !start(id)) return false;
+    if ("__preview" in globalThis || (previous > 0 && now >= previous && now - previous < GAP)) return false;
+    const time = new Date(now);
+    const night = afterBedtime(time);
+    const id = pickPrank(count, time.getHours(), night, Math.random());
+    if (!id || !start(id, night)) return false;
     previous = now;
     try { localStorage.setItem(KEY, String(now)); } catch {}
     return true;
   };
   // Витрина админки использует этот же код с тестовым днём. В приложении нет принудительного запуска.
-  widgetPranks.preview = id => "__preview" in globalThis && start(id);
+  widgetPranks.preview = (id, night = false) => "__preview" in globalThis && start(id, night);
   document.addEventListener("keydown", e => {
     if (active && e.key === "Escape") {
       e.preventDefault();
@@ -184,7 +217,7 @@
   }, true);
   document.addEventListener("visibilitychange", () => { if (document.hidden) widgetPranks.stop(); });
   document.addEventListener("pointerdown", e => {
-    if (active && !e.target.closest(".prank-layer, #maid, #bubble")) widgetPranks.stop();
+    if (active && !e.target.closest(".prank-layer, .prank-guard, #maid, #bubble")) widgetPranks.stop();
   }, true);
 
   function hearts(parent, right) {

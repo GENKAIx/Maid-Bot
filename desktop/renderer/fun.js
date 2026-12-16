@@ -10,6 +10,7 @@
 // Фразы — в lines.js (line / lineItem): много вариантов, без повторов. Позы, секунды, звук и шанс «вы закончили?» —
 // события poke_* набора Рины (rinaset.js); у обычного тычка поза — из самой фразы (поле m).
 const POKE_HOLD = 8000; // поза после тычка держится дольше облачка
+const POKE_GAP = 4000;
 const POKE_SULK = 30_000;
 const POKE_SULK_MAX = 120_000;
 let pokes = 0;
@@ -28,7 +29,7 @@ function boop(kind) {
 function quip(text, moodName, ms = 3200, hold = ms + 300) {
   const b = $("#bubble");
   if (b.classList.contains("hidden") || b.dataset.quip) {
-    say(text, { ms, mood: moodName });
+    say(text, { ms, mood: moodName, stay: true });
     b.dataset.quip = "1";
   }
   react(moodName, hold);
@@ -41,7 +42,7 @@ function quipEv(text, ev, ms = 3200) {
   const n = on ? rinaPick(ev) : false;
   if (on && rinaFile(ev)) { play(rinaFile(ev)); moodSoundAt = Date.now(); } // звук-файл — до облачка, как раньше (oops перед «Всё, я обиделась»)
   if (b.classList.contains("hidden") || b.dataset.quip) {
-    say(text, { ms, mood: n, quiet: !!on && on.sound !== "auto" });
+    say(text, { ms, mood: n, quiet: !!on && on.sound !== "auto", stay: true });
     b.dataset.quip = "1";
   }
   if (on) reactEv(ev, { pose: n, file: false });
@@ -84,8 +85,8 @@ function sulkFor(now) {
     quipEv(line("forgive"), "poke_forgive", 3500);
   }, Math.max(0, sulkUntil - now));
 }
-function poke(zone = "") {
-  globalThis.maid?.track?.("widget.poke"); // счётчик фич (main.js, usage.js)
+function poke(zone = "", taps = 1) {
+  for (let i = 0; i < taps; i++) globalThis.maid?.track?.("widget.poke");
   if (widgetPranks.touch()) return;
   const now = Date.now();
   if (now < sulkUntil) {
@@ -94,7 +95,7 @@ function poke(zone = "") {
     quipEv(line("sulk"), "poke_sulk", 2600);
     return;
   }
-  pokes = now - lastPoke < 4000 ? pokes + 1 : 1;
+  pokes = (now - lastPoke < POKE_GAP ? pokes : 0) + taps;
   lastPoke = now;
   // Если ничего не выпало, включая десятый тычок, остаётся обычная реакция.
   if (widgetPranks.start(pokes, now)) {

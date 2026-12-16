@@ -13,11 +13,12 @@ function fixture(roll = 0, storage = new Map()) {
   const node = () => ({
     dataset: {}, children: [], inert: false, classList: { contains: () => false },
     style: {}, animate: () => ({}), querySelectorAll: () => [],
-    setAttribute() {}, append(child) { this.children.push(child); },
-    remove() { panel.children = panel.children.filter(el => el !== this); },
+    getBoundingClientRect: () => ({ left: 80, top: 350, width: 140, height: 150 }),
+    setAttribute() {}, append(child) { this.children.push(child); child.parentElement = this; },
+    remove() { const p = this.parentElement; p.children = p.children.filter(el => el !== this); },
     matches: s => s.includes("#body"),
   });
-  const panel = node(), body = node(), bubble = node(), fixed = node(), maid = node();
+  const panel = node(), body = node(), bubble = node(), fixed = node(), maid = node(), miniInput = { value: "" };
   fixed.inert = true;
   panel.append(body);
   panel.append(fixed);
@@ -34,15 +35,18 @@ function fixture(roll = 0, storage = new Map()) {
     data: { day: "2026-12-16", account: 1, tasks: [{ id: 1, title: "Задача" }] },
     state: "idle", Voice: {}, pictures: [], taskDrag: null, taskBinBusy: false, animUntil: 0,
     online: true, collapsed: false, grabbed: false, touring: false, rinaHush: false, lp: null, napping: false,
+    dayNapUntil: 0, miniPlanId: null, autoOpened: false, refolds: 0,
+    openForMessage() { ctx.autoOpened = true; ctx.collapsed = false; },
+    refoldLater() { if (ctx.autoOpened) ctx.refolds++; },
     ubOn: () => false, bubblefxCalm: () => false, afterBedtime: () => false, obTy: () => true,
     taskIdsShown: [1], doneNow: new Set(), binTasks: new Map(), leavingRows: new Map(), asleep: t => t.sleep, taskSort: list => list,
     performance: { now: () => 0 }, Math: Object.assign(Object.create(Math), { random: () => roll }),
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
     document: {
       addEventListener: (name, f) => { handlers[name] = f; },
-      createElement: node, querySelectorAll: () => [],
+      body: node(), createElement: node, querySelectorAll: () => [],
     },
-    $: s => ({ "#w": panel, "#bubble": bubble, "#maid": maid, ".prank-pay": pay, ".prank-stamp": stamp })[s],
+    $: s => ({ "#w": panel, "#bubble": bubble, "#maid": maid, "#miniInput": miniInput, ".prank-pay": pay, ".prank-stamp": stamp })[s],
     requestAnimationFrame: f => { ctx.frame = f; return 1; }, cancelAnimationFrame: () => { ctx.frame = null; },
     say: text => { lines.push(text); bubble.hidden = false; }, hideBubble: () => { bubble.hidden = true; },
     prankBasket: show, prankFish: show, prankClaw: show, prankCat: show, play() {}, boop() {}, cleanups: 0,
@@ -65,9 +69,100 @@ test("ровно пять сценок, один бросок на ступен�
   }
 });
 
-test("нет проделок во время сна, ввода, работы и важных сообщений, нет штрафа за пропуск", () => {
+test("ночью на десятом тычке с делами 15 % для корзины. Остальные шансы и время аквариума прежние", () => {
+  for (const [step, roll, want] of [
+    [5, .0999, "claw"], [5, .10, "receipt"], [5, .20, ""],
+    [7, 0, ""], [7, .10, "cat"], [7, .20, ""],
+    [10, .10, "basket"], [10, .14999, "basket"], [10, .15, ""],
+  ]) {
+    const { ctx, api, bubble, storage } = fixture(roll);
+    ctx.afterBedtime = t => t.getHours() === 2;
+    ctx.state = "sleep";
+    ctx.napping = true;
+    assert.equal(api.start(step, at(2)), !!want);
+    assert.equal(bubble.dataset.prank ?? "", want);
+    assert.equal(storage.has("maid.prankAt"), !!want);
+    if (!want) continue;
+    ctx.frame(500);
+    assert.equal(api.active, true);
+    if (want === "basket") assert.equal(ctx.scene.night, true);
+    api.stop();
+    assert.equal(ctx.state, "sleep");
+    assert.equal(ctx.napping, true);
+    assert.equal(api.start(step, at(2) + gap - 1), false);
+  }
+});
+
+test("раскрываем карточку только для выбранной сцены, не прерываем ввод и просмотр планов", () => {
+  for (const block of ["", "roll", "empty", "draft", "plans", "notice", "nap", "think"]) {
+    const { ctx, api, panel, bubble, storage } = fixture(block === "roll" ? .2 : .13);
+    ctx.collapsed = true;
+    panel.classList.contains = name => name === "hidden" && ctx.collapsed;
+    ctx.napping = true;
+    ctx.state = "sleep";
+    ctx.afterBedtime = () => true;
+    if (block === "empty") ctx.taskIdsShown = [];
+    if (block === "draft") ctx.$("#miniInput").value = "Черновик";
+    if (block === "plans") ctx.miniPlanId = 3;
+    if (block === "notice") bubble.hidden = false;
+    if (block === "nap") ctx.dayNapUntil = at(3);
+    if (block === "think") ctx.state = "think";
+    assert.equal(api.start(10, at(2)), !block, block);
+    assert.equal(ctx.collapsed, !!block, block);
+    assert.equal(storage.has("maid.prankAt"), !block, block);
+    assert.equal(ctx.document.body.children.length, block ? 0 : 1);
+    api.stop();
+    assert.equal(ctx.document.body.children.length, 0);
+    assert.equal(ctx.refolds, block ? 0 : 1);
+  }
+});
+
+test("возврат к карточке дожидается финала и не зависит от курсора на месте прежней головы", () => {
+  const { ctx, api, panel, bubble } = fixture(.13);
+  const src = fs.readFileSync(path.join(__dirname, "../renderer/bubble.js"), "utf8");
+  let again;
+  Object.assign(ctx, {
+    collapsed: true, outbox: [], amendHeld: () => false, sleepAskHeld: () => false,
+    setTimeout: f => { again = f; }, clearTimeout: () => { again = null; },
+    foldAnimated: on => { ctx.collapsed = on; },
+  });
+  panel.matches = s => s === ":hover";
+  vm.runInNewContext(src.slice(src.indexOf("let refoldTimer"), src.indexOf("// Взялись за панель")), ctx);
+  assert.equal(api.start(10, at(2)), false);
+  ctx.afterBedtime = () => true;
+  assert.equal(api.start(10, at(2)), true);
+  bubble.hidden = true;
+  ctx.refoldLater();
+  again();
+  assert.equal(ctx.collapsed, false);
+  api.stop();
+  again();
+  assert.equal(ctx.collapsed, true);
+  ctx.openForMessage();
+  ctx.refoldLater();
+  again();
+  assert.equal(ctx.collapsed, false, "для обычного сообщения наведение сохраняет панель");
+});
+
+test("быстрые тычки по прежнему месту головы не попадают в задачи под котом", () => {
+  const { ctx, api } = fixture(.11);
+  ctx.collapsed = true;
+  assert.equal(api.start(7, at()), true);
+  const guard = ctx.document.body.children[0];
+  assert.equal(guard.style.top, "350px");
+  ctx.frame(700);
+  guard.onpointerdown();
+  ctx.frame(920);
+  assert.equal(ctx.document.body.children.length, 1);
+  ctx.frame(1200);
+  assert.equal(ctx.document.body.children.length, 0);
+  assert.equal(api.active, true);
+  api.stop();
+});
+
+test("нет проделок во время дневного сна, ввода, работы и важных сообщений, нет штрафа за пропуск", () => {
   for (const overrides of [
-    { afterBedtime: () => true }, { napping: true }, { collapsed: true }, { lp: {} }, { state: "think" },
+    { state: "sleep", napping: true }, { napping: true }, { lp: {} }, { state: "think" },
     { touring: true }, { online: false }, { rinaHush: true }, { ubOn: () => true }, { Voice: { on: true } },
     { chatInput: { value: "Пишу" } }, { cfg: { fx: "quiet" } }, { bubblefxCalm: () => true },
     { taskBinBusy: true }, { taskDrag: {} }, { data: null }, { pictures: [{}] },
@@ -104,6 +199,10 @@ test("20 минут с запуска даже после перезагрузк
   assert.equal(preview.body.inert, false);
   preview.api.stop();
   assert.equal(preview.api.preview("basket"), true);
+  assert.equal(preview.ctx.scene.night, false);
+  preview.api.stop();
+  assert.equal(preview.api.preview("basket", true), true);
+  assert.equal(preview.ctx.scene.night, true);
   assert.equal(preview.storage.size, 0);
 });
 

@@ -13,7 +13,7 @@ const widgetPranks = {
   start: (_count, _now) => false,
   touch: () => false,
   stop: () => {},
-  preview: (_id) => false,
+  preview: (_id, _night = false) => false,
 };
 // Уборка списка (uborka.js, решение 87): крючки — значения ставит uborka.js (грузится позже), ранние файлы зовут через них.
 /** Идёт уборка (колода или её итог). */

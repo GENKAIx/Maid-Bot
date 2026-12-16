@@ -1,5 +1,6 @@
 /* Один временный слой поверх панели. Скролл и строки под ним остаются на месте. */
 .prank-layer { position: absolute; inset: 0; z-index: 12; overflow: hidden; }
+.prank-guard { position: absolute; z-index: 13; pointer-events: auto; }
 .prank-fish, .prank-cat { pointer-events: none; }
 .w.bare:has(> .prank-receipt, > .prank-fish) { flex-basis: 380px; }
 .w.bare:has(> .prank-fish) .scroll { flex: 1 1 0; }

@@ -226,7 +226,16 @@ test("Витрина: пять проделок запускаются в нас
     assert.equal(cropOf(c.group), "panel");
     assert.equal(c.demo, undefined);
     assert.deepEqual(c.play(), { kind: "prank", id: c.id });
-    assert.match(c.sub, /тычок.*· 10 %$/);
+    if (c.id === "basket") {
+      assert.match(c.sub, /10-й тычок.*днём 10 %, ночью 15 %/);
+      assert.deepEqual(c.moods, [{ id: "day", label: "Днём" }, { id: "night", label: "После отбоя" }]);
+      assert.deepEqual(c.play("day"), c.play());
+      assert.deepEqual(c.play("night"), { kind: "prank", id: "basket", night: true });
+    } else {
+      assert.match(c.sub, /тычок.*· 10 %$/);
+      assert.equal(c.moods, undefined);
+      assert.deepEqual(c.play("night"), c.play());
+    }
   }
 });
 
@@ -262,9 +271,11 @@ test("живой показ: раздел рисуется — группы, к�
   for (const g of SHOW_GROUPS) assert.ok(html.includes(`aria-label="${g.title}"`), g.title);
   assert.equal((html.match(/▶ играть/g) ?? []).length, CARDS.length);
   assert.equal((html.match(/🐢 медленно/g) ?? []).length, CARDS.length - SCENES.length, "у примеров «Возможностей» скорости нет: их играет копия сайта");
-  const withMood = CARDS.filter((c) => c.moods && c.group !== "holiday").length;
+  const withMood = CARDS.filter((c) => c.group === "wordfx" || c.group === "gait").length;
   assert.equal((html.match(/aria-label="Настроение реплики"/g) ?? []).length, withMood, "настроение — у слов и походки");
   assert.equal((html.match(/aria-label="Рубеж серии"/g) ?? []).length, 1);
+  assert.equal((html.match(/aria-label="Время суток"/g) ?? []).length, 1);
+  assert.match(html, /aria-label="Время суток"><option value="day" selected="">Днём<\/option><option value="night">После отбоя<\/option>/);
   assert.equal((html.match(/<img class="adm-live-poster" src="\/maid\/[\w-]+\.webp"/g) ?? []).length, ALBUM_CARDS.length, "без пропуска — картинки сайта");
   assert.ok(!html.includes("<iframe"), "без пропуска виджетов нет");
   const still = CARDS.filter((c) => !c.poster).length;

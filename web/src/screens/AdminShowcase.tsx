@@ -270,12 +270,13 @@ function SceneMore({ card }: { card: ShowCard }) {
 function Controls({ card, active, slow, mood, onPlay, onSlow, onMood, onBig }: {
   card: ShowCard; active: boolean; slow: boolean; mood: string; onPlay: () => void; onSlow: () => void; onMood: (m: string) => void; onBig?: () => void;
 }) {
+  const moodLabel = card.group === "prank" ? "Время суток" : card.group === "holiday" ? "Рубеж серии" : "Настроение реплики";
   return (
     <div className="adm-row adm-live-ctl">
       <button className="adm-btn small primary" onClick={onPlay}>{active ? "↻ ещё раз" : "▶ играть"}</button>
       {!card.demo && <button className={`adm-btn small ${slow ? "on" : ""}`} aria-pressed={slow} onClick={onSlow} title="Вчетверо медленнее">🐢 медленно</button>}
       {card.moods && (
-        <select className="adm-live-mood" value={mood} onChange={(e) => onMood(e.target.value)} aria-label={card.group === "holiday" ? "Рубеж серии" : "Настроение реплики"}>
+        <select className="adm-live-mood" value={mood} onChange={(e) => onMood(e.target.value)} aria-label={moodLabel}>
           {card.moods.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
       )}

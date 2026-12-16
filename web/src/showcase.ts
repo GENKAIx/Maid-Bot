@@ -104,8 +104,8 @@ export function usedCount(ids: (string | undefined)[], usage: (id: string | unde
 
 // На карточке — условия обычного запуска. «Играть» сразу показывает сценку на тестовом дне.
 const PRANKS = [
-  { id: "basket", title: "Всё в корзину", sub: "10-й тычок · есть дела · 10 %", ms: 12_500,
-    line: "Корзину тоже почистим?", text: "Дела летят в корзину. Отмените автоудаление или дождитесь конца отсчёта. Через 7 секунд всё вернётся." },
+  { id: "basket", title: "Всё в корзину", sub: "10-й тычок · днём 10 %, ночью 15 %", ms: 12_500,
+    line: "Корзину тоже почистим?", text: "Если в списке есть дела, Рина отправит их в корзину. Отмените автоудаление или подождите 7 секунд. Всё вернётся." },
   { id: "fish", title: "Домашний аквариум", sub: "7-й тычок · с 10 до 20 · 10 %", ms: 60_000,
     line: "Делам тоже надо поплавать.", text: "Аквариум останется на минуту. Щёлкните по воде, чтобы покормить рыбок. На третье кормление приплывут ещё два малька." },
   { id: "claw", title: "Хватайка", sub: "5-й тычок · есть задачи · 10 %", ms: 9500,
@@ -122,7 +122,7 @@ export type PreviewPlay =
   | { kind: "say"; text: string; own?: boolean; emotion: string; mood?: string | false; pin?: boolean; heard?: string; mark?: string }
   | { kind: "weather"; sky: string; icon: string; temp: string; text: string; say: string; pose: string; emotion: string }
   | { kind: "holiday"; party: "flame" | "wave" | "salute"; tier?: number }
-  | { kind: "prank"; id: typeof PRANKS[number]["id"] }
+  | { kind: "prank"; id: typeof PRANKS[number]["id"]; night?: true }
   /** Пример «Возможностей»: играет копия виджета сайта (WidgetDemo) по ключу сценария; в iframe не уходит. */
   | { kind: "demo"; key: string };
 
@@ -309,7 +309,8 @@ export function showcaseCards(reg: Registry, scenes: ShowScene[]): ShowCard[] {
   });
   for (const { id, title, sub, text, line, ms } of PRANKS) {
     out.push({ key: `prank:${id}`, group: "prank", id, title, sub, text, ms,
-      still: { text: line }, play: () => ({ kind: "prank", id }) });
+      moods: id === "basket" ? [{ id: "day", label: "Днём" }, { id: "night", label: "После отбоя" }] : undefined,
+      still: { text: line }, play: (mood) => id === "basket" && mood === "night" ? { kind: "prank", id, night: true } : { kind: "prank", id } });
   }
   for (const f of scenes) {
     out.push({ key: `scene:${f.key}`, group: "scene", id: f.key, title: f.title, sub: f.say ? `«${f.say}»` : "без фразы: показ в виджете", text: f.text, ms: SCENE_MS,
