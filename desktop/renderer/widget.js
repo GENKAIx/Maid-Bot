@@ -431,7 +431,8 @@ function maidClick(e) {
   }
   if (wakeDayNap(true)) return;
   const zone = e ? pokeZoneAt(e) : ""; // куда попали: чепчик, бант, щёки, грудь (fun.js)
-  if (!collapsed) return poke(zone);
+  // Пока Рина дуется, каждый щелчок продолжает серию даже на свёрнутой карточке.
+  if (!collapsed || Date.now() < sulkUntil) return poke(zone);
   // Если Рина уже ответила на первый тычок, второй продолжает серию, даже при detail=2.
   if (pokes && Date.now() - lastPoke < POKE_GAP) return poke(zone);
   const taps = pending + 1;

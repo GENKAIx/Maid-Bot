@@ -52,7 +52,9 @@ test("раздел «Режимы» (решения 88 и 116): уборка с�
   assert.deepEqual(pranks.on, ["widget"]);
   assert.match(pranks.where!, /развёрнутом виджете.*подряд/);
   assert.match(pranks.text, /за серию из десяти щелчков — 50 % в любое время суток/);
-  assert.match(pranks.text, /20 минут/);
+  assert.match(pranks.text, /обиделась.*ещё 15 раз.*пока она дуется/);
+  assert.match(pranks.text, /«Всё в корзину».*пустым списком.*во время паузы/);
+  assert.match(pranks.text, /случайные проделки.*20 минут/);
   for (const q of ["Кот на смене", "Домашний аквариум", "Чек за тычки", "Хватайка", "Все в корзину"]) assert.ok(matchRow(pranks, q), q);
 });
 

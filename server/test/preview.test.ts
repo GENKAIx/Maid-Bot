@@ -89,11 +89,11 @@ test("Витрина: проделки запускаются вручную н�
   assert.equal(ctx.localStorage.getItem("maid.prankAt"), null);
 });
 
-test("Витрина: серия из десяти тычков не запускает розыгрыш и не меняет время последней проделки", {
+test("Витрина: тычки и обида не запускают проделки и не меняют время последнего показа", {
   skip: existsSync(new URL("renderer/pranks.js", DESK)) ? false : "нет desktop/",
 }, async () => {
   const ctx = runStub();
-  const api = {} as { start: (count: number, now: number) => boolean };
+  const api = {} as { start: (count: number, now: number) => boolean, sulkBasket: (now: number) => boolean };
   const unexpected = () => assert.fail("Витрина запустила случайную проделку");
   Object.assign(ctx, {
     data: await ctx.maid.api("GET", "/api/today"), widgetPranks: api,
@@ -103,6 +103,7 @@ test("Витрина: серия из десяти тычков не запус�
   });
   vm.runInContext(readFileSync(new URL("renderer/pranks.js", DESK), "utf8"), ctx);
   for (let i = 1; i <= 10; i++) assert.equal(api.start(i, Date.now() + i * 300), false);
+  assert.equal(api.sulkBasket(Date.now() + 7500), false);
   assert.equal(ctx.localStorage.getItem("maid.prankAt"), null);
 });
 

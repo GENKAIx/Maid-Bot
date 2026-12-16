@@ -80,13 +80,13 @@
     return bubble.classList.contains("hidden") || !!bubble.dataset.quip;
   }
 
-  function start(id, night) {
+  function start(id, night, allowEmptyBasket = false) {
     if (!Object.hasOwn(scenes, id) || !canStart(night)) return false;
     const bubble = $("#bubble"), panel = $("#w");
     const tasks = id === "claw" ? tickets() : [];
     const counts = id === "basket" ? countRows() : null;
     if (id === "claw" && !tasks.length) return false;
-    if (counts && !(counts.plans + counts.habits + counts.tasks)) return false;
+    if (counts && !allowEmptyBasket && !(counts.plans + counts.habits + counts.tasks)) return false;
 
     // Только выигравшая сценка раскрывает карточку. Не меняем выбор пользователя в maid.collapsed.
     const from = collapsed ? $("#maid").getBoundingClientRect() : null;
@@ -217,6 +217,18 @@
     active.tap?.();
     return true;
   };
+  function rememberStart(now) {
+    previous = now;
+    try { localStorage.setItem(KEY, String(now)); } catch {}
+  }
+  // Ответ на обиду пропускает розыгрыш и паузу, но не проверки занятости и настроек в start.
+  widgetPranks.sulkBasket = now => {
+    if ("__preview" in globalThis || !data) return false;
+    pending = null;
+    if (!start("basket", afterBedtime(new Date(now)), true)) return false;
+    rememberStart(now);
+    return true;
+  };
   widgetPranks.start = (count, now) => {
     if (count <= 5) pending = null;
     if (count !== 5 && count !== 7 && count !== 10) return false;
@@ -235,11 +247,10 @@
     // Между пятым и седьмым тычком часы могли перейти на 20:00.
     const id = choice.id === "fish" && !fishHours(time.getHours()) ? "cat" : choice.id;
     if (!start(id, night)) return false;
-    previous = now;
-    try { localStorage.setItem(KEY, String(now)); } catch {}
+    rememberStart(now);
     return true;
   };
-  // Витрина админки использует этот же код с тестовым днём. В приложении нет принудительного запуска.
+  // Выбор произвольной сценки доступен только на витрине админки с тестовым днём.
   widgetPranks.preview = (id, night = false) => "__preview" in globalThis && start(id, night);
   document.addEventListener("keydown", e => {
     if (active && e.key === "Escape") {

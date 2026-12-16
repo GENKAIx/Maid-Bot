@@ -60,11 +60,12 @@ function prankBasket(ctx) {
     </button>`;
   const countText = msg.querySelector("em"), bar = msg.querySelector(".tinTime i"), cancel = msg.querySelector("button");
   const { plans, habits, tasks } = counts;
+  const empty = !(plans || habits || tasks);
   msg.querySelector("small").textContent = [
     plans && plans + " " + plural(plans, "план", "плана", "планов"),
     habits && habits + " " + plural(habits, "привычка", "привычки", "привычек"),
     tasks && tasks + " " + plural(tasks, "задача", "задачи", "задач"),
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(" · ") || "В корзине только тычки";
   root.append(msg);
 
   let rescued = false;
@@ -117,11 +118,10 @@ function prankBasket(ctx) {
   }
   root.append(...notes.map((n) => n.note));
 
-  // На короткой панели уменьшаем корзину, оставляя кнопку и таймер целиком.
-  const top = panel.querySelector("#head").getBoundingClientRect().bottom;
-  const bottom = panel.querySelector("#chat").getBoundingClientRect().top;
-  const head = (top - rect.top) / rect.height * root.clientHeight;
-  const foot = (rect.bottom - bottom) / rect.height * root.clientHeight;
+  // При раскрытии карточки шапка и чат ещё сдвинуты анимацией. Берём их места в раскладке.
+  const header = panel.querySelector("#head");
+  const head = header.offsetTop + header.offsetHeight;
+  const foot = root.clientHeight - panel.querySelector("#chat").offsetTop;
   const messageH = msg.offsetHeight;
   let previousCount, returning = false, restored = false;
   ctx.frame = (t) => {
@@ -185,7 +185,7 @@ function prankBasket(ctx) {
     }
     if (back >= 2020 && !restored) {
       restored = true;
-      ctx.say("Всё на месте. Даже сроки!", "proud", 2700);
+      ctx.say(empty ? "Ладно, прощаю!" : "Всё на месте. Даже сроки!", "proud", 2700);
       ctx.sound("ding");
     }
   };
@@ -193,6 +193,6 @@ function prankBasket(ctx) {
   ctx.say(ctx.night ? "Не надо было меня будить." : "Я же предупреждала…", "angry", 2200);
   ctx.at(510, () => ctx.sound("send"));
   ctx.at(2350, () => ctx.say("Корзину тоже почистим?", "smug", 2800));
-  ctx.at(5360, () => { if (!rescued) ctx.say("Сроки исчезнут первыми.", "tea", 2700); });
+  ctx.at(5360, () => { if (!rescued) ctx.say(empty ? "Дел нет. Собрала тычки." : "Сроки исчезнут первыми.", "tea", 2700); });
   ctx.at(8150, () => { if (!rescued) ctx.say("Ну что, прощаемся?", "deadpan", 1650); });
 }

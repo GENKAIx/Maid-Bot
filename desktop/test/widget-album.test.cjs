@@ -65,7 +65,13 @@ vm.runInContext(album + "\n;globalThis.t = { albumSee, albumFlush };", ctx);
   // Погладить: зажатие на горничной, перетаскивание и щелчок после него — не считаются.
   check(/petTimer = setTimeout\(\(\) => \{ if \(!dragMoved\) pet\(\); \}, PET_HOLD\)/.test(widget), "зажатие на горничной не гладит (или гладит при перетаскивании)");
   check(/if \(Date\.now\(\) - pettedAt < 400\) return;/.test(widget), "щелчок после «погладить» считается тычком");
-  check(/sulkUntil = 0;\s*quipEv\(line\("forgive"\)/.test(album), "погладить обиженную — не прощает");
+  let forgiven = 0;
+  Object.assign(ctx, {
+    sulkUntil: Date.now() + 30_000, widgetPranks: { touch: () => false },
+    boop() {}, popTone() {}, forgiveSulk() { forgiven++; },
+  });
+  vm.runInContext("pet()", ctx);
+  check(forgiven === 1, "погладить обиженную — не прощает");
   check((rina.phrases.pet ?? []).length >= 6, "мало реплик на «погладить»");
 
   console.log(`${n - bad}/${n}`);

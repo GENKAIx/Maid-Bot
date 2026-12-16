@@ -121,13 +121,36 @@ try {
   check(said[0]?.[0] === "forgive" && until() === 0, `по таймеру не простила: ${said}`);
   rnd = 0;
   check(poke("cap", fresh)[0] === "pokeCap", `после прощения тычок снова обычный: ${said}`);
+
+  // Десятый тычок только начинает обиду. Считаем дополнительные тычки до прощения,
+  // даже если после обиды прошло больше четырёх секунд между двумя щелчками.
+  let baskets = 0;
+  ctx.widgetPranks.sulkBasket = () => { baskets++; return true; };
+  vm.runInContext(fs.readFileSync(path.join(dir, "album.js"), "utf8"), ctx);
+  for (const reset of ["погладили", "простила", "корзина"]) {
+    poke("", fresh);
+    for (let i = 1; i < 9; i++) poke("");
+    check(poke("")[0] === "sulkStart", "Рина не обиделась на десятый тычок");
+    for (let i = 0; i < 14; i++) check(poke("bow", i === 6 ? 5000 : 150)[0] === "sulk", "Рина перестала дуться раньше времени");
+    check(!baskets, "корзина появилась раньше 15-го дополнительного тычка");
+    if (reset === "погладили") {
+      vm.runInContext("pet()", ctx);
+      check(said.at(-1)?.[0] === "forgive", "нет прощения после поглаживания");
+    } else if (reset === "простила") {
+      ctx.clock = until();
+      timers.filter(Boolean).at(-1)[0]();
+    } else {
+      check(!poke("cap").length && baskets === 1, "на 15-м тычке должна появиться только корзина");
+    }
+    check(!until() && !timers.some(Boolean), reset + " — остался таймер обиды");
+  }
+  check(poke("cap")[0] === "pokeCap" && baskets === 1, "после корзины обычная серия должна начаться заново");
 } catch (e) {
   check(false, `оборвалось: ${e?.stack ?? e}`);
 }
 
-// Пока дуется, основа позы — «дуется», а не обычная стойка; «погладить» снимает и таймер прощения.
+// Пока дуется, основа позы — «дуется», а не обычная стойка.
 check(/Date\.now\(\) < sulkUntil\) return basePick\("base_pout", "pout"\);/.test(widget.match(/function baseMood\(\) \{[^]*?\n\}/)?.[0] ?? ""), "пока дуется, возвращается в обычную позу");
-check(/clearTimeout\(sulkTimer\);\s*sulkUntil = 0;/.test(fs.readFileSync(path.join(dir, "album.js"), "utf8")), "«погладить» не снимает таймер прощения");
 // Поза после тычка держится не меньше 3 с.
 // 18.11.2026: поза после тычка — 8 с (POKE_HOLD), облачко — как было (3,2–3,8 с).
 check(/function quip\(text, moodName, ms = 3200, hold = ms \+ 300\)/.test(fun) && /react\(moodName, hold\);/.test(fun), "у quip нет отдельного времени позы");

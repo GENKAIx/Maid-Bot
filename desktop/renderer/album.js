@@ -39,9 +39,7 @@ function pet() {
   boop("boop");
   popTone(5, { vol: 0.18, soft: true });
   if (Date.now() < sulkUntil) {
-    clearTimeout(sulkTimer);
-    sulkUntil = 0;
-    quipEv(line("forgive"), "poke_forgive", 3500);
+    forgiveSulk();
     return;
   }
   quipEv(line("pet"), "poke_pet", 4000); // поза и секунды — poke_pet в наборе Рины

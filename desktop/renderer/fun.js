@@ -13,7 +13,9 @@ const POKE_HOLD = 8000; // поза после тычка держится до�
 const POKE_GAP = 4000;
 const POKE_SULK = 30_000;
 const POKE_SULK_MAX = 120_000;
+const SULK_BASKET_TAPS = 15;
 let pokes = 0;
+let sulkPokes = 0;
 let lastPoke = 0;
 let sulkUntil = 0;
 let sulkFrom = 0;
@@ -76,20 +78,32 @@ function pokeBusy(now = Date.now()) {
   return afterBedtime() ? "night" : "";
 }
 const POKE_KEY = { woke: "pokeWoke", think: "pokeThink", tea: "pokeTea", clean: "pokeClean", night: "pokeNight", cap: "pokeCap", bow: "pokeBow", cheek: "pokeCheek", chest: "pokeChest" };
+function clearSulk() {
+  clearTimeout(sulkTimer);
+  sulkUntil = 0;
+  sulkPokes = 0;
+}
+function forgiveSulk() {
+  clearSulk();
+  quipEv(line("forgive"), "poke_forgive", 3500);
+}
 // Обида или её продление: простит через POKE_SULK после этого тычка, но не позже POKE_SULK_MAX с начала обиды.
 function sulkFor(now) {
   sulkUntil = Math.min(now + POKE_SULK, sulkFrom + POKE_SULK_MAX);
   clearTimeout(sulkTimer);
-  sulkTimer = setTimeout(() => {
-    sulkUntil = 0;
-    quipEv(line("forgive"), "poke_forgive", 3500);
-  }, Math.max(0, sulkUntil - now));
+  sulkTimer = setTimeout(forgiveSulk, Math.max(0, sulkUntil - now));
 }
 function poke(zone = "", taps = 1) {
   for (let i = 0; i < taps; i++) globalThis.maid?.track?.("widget.poke");
   if (widgetPranks.touch()) return;
   const now = Date.now();
   if (now < sulkUntil) {
+    // Считаем только тычки после «Я обиделась», пока Рина не простила.
+    sulkPokes += taps;
+    if (sulkPokes >= SULK_BASKET_TAPS && widgetPranks.sulkBasket(now)) {
+      clearSulk(); // реплика прощения не должна прервать корзину
+      return;
+    }
     sulkFor(now);
     boop("huff");
     quipEv(line("sulk"), "poke_sulk", 2600);
@@ -106,6 +120,7 @@ function poke(zone = "", taps = 1) {
     globalThis.maid?.track?.("maid.sulk"); // обиделась — в счётчик «Рины» (usage.js)
     pokes = 0;
     sulkFrom = now;
+    sulkPokes = 0;
     sulkFor(now);
     boop("huff");
     quipEv(line("sulkStart"), "poke_sulk_start", 4000); // по умолчанию — со звуком oops

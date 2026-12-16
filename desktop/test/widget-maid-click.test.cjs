@@ -27,7 +27,7 @@ const ctx = {
   Date: { now: () => 10_000 },
   pettedAt: 0,
   collapsed: false,
-  pendingTaps: 0, lastPoke: 0, POKE_GAP: 4000, pokes: 0,
+  pendingTaps: 0, lastPoke: 0, POKE_GAP: 4000, pokes: 0, sulkUntil: 0,
   clickTimer: 0,
 };
 vm.createContext(ctx);
@@ -103,6 +103,14 @@ try {
   hit(1); flush();
   hit(2); flush();
   check(ctx.pokes === 2 && folds === 1, "после ответа на первый тычок второй продолжает серию даже с detail=2");
+  ctx.sulkUntil = 30_000;
+  const before = zones.length;
+  for (let i = 1; i <= 15; i++) {
+    ctx.pokes = 0; // пока Рина дуется, обычная серия больше не идёт
+    hit(i % 2 + 1);
+    check(zones.length === before + i && timer.size === 0, "тычок при обиде откладывается до следующего щелчка");
+  }
+  check(folds === 1, "во время обиды двойной щелчок раскрыл карточку");
 } catch (e) {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 }

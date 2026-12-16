@@ -11,6 +11,7 @@ let rinaHush = false;
 const widgetPranks = {
   active: false,
   start: (_count, _now) => false,
+  sulkBasket: (_now) => false,
   touch: () => false,
   stop: () => {},
   preview: (_id, _night = false) => false,

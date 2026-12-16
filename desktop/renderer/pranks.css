@@ -2,8 +2,8 @@
 .prank-layer { position: absolute; inset: 0; z-index: 12; overflow: hidden; }
 .prank-guard { position: absolute; z-index: 13; pointer-events: auto; }
 .prank-fish, .prank-cat { pointer-events: none; }
-.w.bare:has(> .prank-receipt, > .prank-fish) { flex-basis: 380px; }
-.w.bare:has(> .prank-fish) .scroll { flex: 1 1 0; }
+.w.bare:has(> .prank-receipt, > .prank-fish, > .prank-basket) { flex-basis: 380px; }
+.w.bare:has(> .prank-fish, > .prank-basket) .scroll { flex: 1 1 0; }
 .w:has(> .prank-layer) #gear { visibility: hidden; }
 .prank-close {
   position: absolute; z-index: 40; right: 10px; top: 11px; width: 28px; height: 28px;

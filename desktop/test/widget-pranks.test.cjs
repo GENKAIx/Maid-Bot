@@ -211,16 +211,46 @@ test("нет проделок во время дневного сна, ввод�
     const { ctx, api, storage } = fixture();
     Object.assign(ctx, overrides);
     assert.equal(series(api, at()), 0, Object.keys(overrides).join());
+    assert.equal(api.sulkBasket(at()), false, Object.keys(overrides).join());
     assert.equal(storage.size, 0);
   }
   const { ctx, api, bubble } = fixture();
   bubble.hidden = false;
   assert.equal(series(api, at()), 0);
+  assert.equal(api.sulkBasket(at()), false, "обида не перекрывает напоминание");
   bubble.dataset.quip = "1";
   ctx.data.tasks = [];
   ctx.taskIdsShown = [];
   assert.equal(series(api, at()), 5);
   assert.equal(bubble.dataset.prank, "receipt");
+});
+
+test("корзина за обиду работает без розыгрыша даже в паузу и с пустым списком", () => {
+  for (const night of [false, true]) {
+    const now = at(night ? 2 : 12);
+    const { ctx, api, storage, bubble } = fixture(0, new Map([["maid.prankAt", String(now - 1000)]]));
+    ctx.afterBedtime = () => night;
+    if (night) {
+      ctx.napping = true;
+      ctx.state = "sleep";
+      ctx.collapsed = true;
+      ctx.data.tasks = [];
+      ctx.taskIdsShown = [];
+    }
+    const before = JSON.stringify(ctx.data);
+    ctx.Math.random = () => assert.fail("для обиды шанс не разыгрывается");
+    assert.equal(series(api, now), 0);
+    assert.equal(api.sulkBasket(now), true);
+    assert.equal(bubble.dataset.prank, "basket");
+    assert.equal(ctx.scene.night, night);
+    assert.equal(ctx.collapsed, false);
+    assert.equal(ctx.scene.counts.tasks, night ? 0 : 1);
+    assert.equal(api.sulkBasket(now + 1), false, "пока идёт сценка, вторая не начинается");
+    api.stop();
+    assert.equal(JSON.stringify(ctx.data), before);
+    assert.equal(storage.get("maid.prankAt"), String(now));
+    assert.equal(series(api, now + gap - 1), 0, "новая пауза для случайных сценок");
+  }
 });
 
 test("20 минут с запуска даже после перезагрузки. Витрина не запускается сама и не тратит шанс", () => {
