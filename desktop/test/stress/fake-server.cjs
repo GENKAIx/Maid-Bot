@@ -4,6 +4,7 @@
 // запросов сломать, дальше сбой снимается). Режимы: hang, reset, reset-after, 401, 500, 502 (страница прокси), 502json (ошибка
 // самого сервера с JSON), 503, 504, html200, empty200, truncate, redirect.
 const http = require("node:http");
+const { isDeepStrictEqual } = require("node:util");
 
 const pad = (n) => String(n).padStart(2, "0");
 const dayKey = (t = new Date()) => `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
@@ -17,7 +18,10 @@ const MONEY_OF = { такси: "транспорт", метро: "транспо
 const MONEY_CATS = ["еда", "продукты", "кафе", "транспорт", "дом", "связь", "подписки", "здоровье", "одежда", "развлечения", "игры", "подарки", "другое"];
 function cardOf(x) {
   if (x.card) return x.card; // карточка, заданная целиком (srv.nextReply)
-  if (x.tbl === "events") return { kind: "event", title: x.title, detail: `${humanDay(x.date)}${x.time ? " " + x.time : ""}`, ref: { tbl: "events", id: x.id } };
+  if (x.tbl === "events") return { kind: "event", title: x.title, detail: `${humanDay(x.date)}${x.time ? " " + x.time : ""}`, ref: { tbl: "events", id: x.id },
+    edit: { title: x.title, date_iso: x.date, time: x.time ?? null, end_time: x.end_time ?? null } };
+  if (x.tbl === "tasks") return { kind: "task", title: x.title, detail: x.due_date ? `до ${humanDay(x.due_date)}` : undefined, ref: { tbl: "tasks", id: x.id },
+    edit: { title: x.title, due_date: x.due_date ?? null } };
   const what = [x.category, x.note].filter(Boolean).join(", ");
   return { kind: "money", title: x.note || x.category || "Расход", detail: `−${x.amount.toLocaleString("ru-RU")} ${x.currency}${what ? " — " + what : ""}`, ref: { tbl: "money", id: x.id } };
 }
@@ -262,12 +266,13 @@ function create() {
   };
   const answer = (messageId, recs) => srv.answers.set(messageId, { keys: recs.map((x) => `${x.tbl}:${x.id}`), asked: null, undone: false });
   // /api/input: «завтра в 15 стоматолог» — план, «такси 450» (или «450 на такси») — трата; и то и другое — две карточки.
-  // srv.nextReply — ответ целиком (его карточки с ref тоже можно поправлять, но только правилами без полей: «это задача», вопрос).
+  // srv.nextReply — ответ целиком. Карточку с edit можно править, с одним ref — только показать.
   function inputReply(text, messageId) {
     if (srv.nextReply) {
       const r = { emotion: "neutral", undoable: true, changes: [], ...srv.nextReply, messageId };
       srv.nextReply = null;
-      const recs = (r.changes ?? []).filter((c) => c?.ref).map((c) => record({ tbl: c.ref.tbl, id: c.ref.id, card: c }));
+      const recs = (r.changes ?? []).filter((c) => c?.ref).map((c) => record(c.edit
+        ? { ...c.edit, date: c.edit.date_iso, ...c.ref } : { ...c.ref, card: c }));
       if (recs.length) answer(messageId, recs);
       return r;
     }
@@ -293,15 +298,16 @@ function create() {
   // /api/correct: «не в 15, а в 17» / «в 17» — время плана, «в 7» — вопрос «утра или вечера?» (следующая поправка — ответ),
   // «сумма 540» / «не 450, а 540» — сумма, «это еда» — категория, «это задача» — не умеет (честный текст), «в 19» — ещё и наложение
   // на «Ужин с друзьями» (кнопки «Сдвинуть» / «Оставить»). Ответ отменён (/api/undo) — записей нет, поправлять нечего.
-  function correctReply(a, messageId, text) {
+  function correctReply(a, messageId, text, manual, target) {
     const recs = () => a.keys.map((k) => srv.records.get(k)).filter(Boolean);
     const view = (reply, changed = [], extra = {}) => ({
       text: reply, emotion: changed.length ? "happy" : "neutral", messageId, undoable: !a.undone, changes: recs().map(cardOf), changed, ...extra,
     });
-    if (a.undone) return view("Этот ответ уже отменён — поправлять нечего.");
+    if (a.undone) return view("Этот ответ уже отменён — поправлять нечего.", [], manual ? { stale: true } : {});
     const t = text.toLowerCase();
-    const ev = recs().find((x) => x.tbl === "events" && !x.card);
-    const mo = recs().find((x) => x.tbl === "money" && !x.card);
+    const selected = recs().filter((x) => !x.card && (!target || target === `${x.tbl}:${x.id}`));
+    const ev = selected.find((x) => x.tbl === "events");
+    const mo = selected.find((x) => x.tbl === "money");
     const edit = (x, patch, head) => {
       const was = cardOf(x);
       Object.assign(x, patch);
@@ -312,6 +318,19 @@ function create() {
       const warn = clash ? `\n⚠ В ${clash.span} у тебя уже «${clash.withTitle}». Сдвинуть «${clash.title}» на ${clash.shiftTo}?` : "";
       return view(`${head}\n${changeLine(was, now)}${warn}`, [`${x.tbl}:${x.id}`], clash ? { clash } : {});
     };
+    if (manual) {
+      const { ref, seen, set } = manual;
+      const x = recs().find((r) => r.tbl === ref.tbl && r.id === ref.id);
+      if (!x || !isDeepStrictEqual(cardOf(x).edit, seen)) {
+        return view("Запись уже изменилась. Ничего не поменяла.", [], { stale: true });
+      }
+      a.asked = null;
+      return edit(x, set, "Поправила.");
+    }
+    const rename = text.match(/^назови\s+(.+)$/i);
+    if (rename && selected.length === 1 && ["tasks", "events"].includes(selected[0].tbl)) {
+      return edit(selected[0], { title: rename[1] }, "Исправила название.");
+    }
     if (/это\s+(задача|заметка|дневник|привычка)|сделай\s+задач/.test(t)) return view(KIND_CHANGE);
     let m;
     if (a.asked && ev && /утр|веч|дня|днём|ноч/.test(t)) {
@@ -577,15 +596,16 @@ ${req.method} ${p}${url.search} ${rk}`;
       (srv.inputs ??= []).push(body);
       return finish(200, r);
     }
-    if (req.method === "POST" && p === "/api/correct") {
-      (srv.corrects ??= []).push(body);
+    if (req.method === "POST" && (p === "/api/correct" || p === "/api/correct/manual")) {
+      const manual = p === "/api/correct/manual";
+      if (!manual) (srv.corrects ??= []).push(body);
       const text = typeof body?.text === "string" ? body.text.trim() : "";
       const badId = body?.id !== undefined && (typeof body.id !== "string" || !body.id || body.id.length > 80);
-      if (!Number.isInteger(body?.messageId) || !text || text.length > 500 || badId) return finish(400, { error: "неверный запрос" });
+      if (!Number.isInteger(body?.messageId) || badId || (manual ? !body.ref || !body.seen || !body.set || !body.id : !text || text.length > 500)) return finish(400, { error: "неверный запрос" });
       const a = srv.answers.get(body.messageId);
       if (!a) return finish(404, { error: "нет такого ответа" });
       if (body.id && srv.corrections.has(body.id)) return finish(200, { ...srv.corrections.get(body.id), duplicate: true });
-      const r = correctReply(a, body.messageId, text);
+      const r = correctReply(a, body.messageId, text, manual ? body : null, body.target);
       if (body.id) srv.corrections.set(body.id, r);
       return finish(200, r);
     }

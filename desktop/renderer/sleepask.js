@@ -98,6 +98,7 @@ async function sleepAskSave() {
   play("ding");
   // Запись о сне заменена новой: «Отменить» и поправка прежнего ответа её уже не касаются — убрать их из облачка.
   $("#bubbleActions [data-i='undo']")?.remove();
+  $("#bubbleActions [data-i='more']")?.remove();
   amendMount({});
   sleepAskBox.classList.add("hidden");
   const done = document.createElement("div");

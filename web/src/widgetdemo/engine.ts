@@ -24,8 +24,8 @@ export interface Bubble {
   /** Печатать по буквам (иначе текст сразу). */
   type: boolean;
   cards?: Card[];
-  /** Строка поправки: "" — пустая с подсказкой, текст — что в ней набрано. */
-  amend?: string;
+  /** Меню сохранённого ответа. Выбор в нём ведёт в форму в том же облачке. */
+  edit?: { kind: "menu" } | { kind: "time" | "rina"; value: string };
   acts?: string[];
   /** Номер тихой кнопки «Реже такое» среди acts. */
   less?: number;
@@ -192,34 +192,55 @@ export function script(key: string | null): Script {
   const menusOff = (d: DemoState) => { d.menu = null; d.hover = null; d.hit = null; };
   const said = (o: Demo) => {
     send();
-    reply({ pose: o.pose, text: o.rep ?? "", cards: o.cards, undo: !!o.cards, close: !o.cards, amend: o.cards ? "" : undefined });
+    reply({ pose: o.pose, text: o.rep ?? "", cards: o.cards, undo: !!o.cards, close: !o.cards });
     if (o.lp) { const k = o.lp; at(350, (d) => lpOpen(d, k, k === "hmark" ? { done: true } : {})); }
     if (o.fx) fxs(o.fx);
   };
 
+  const openActions = () => {
+    go("bub:more", 900);
+    hit((d) => { if (d.bubble) d.bubble.edit = { kind: "menu" }; });
+  };
   const sc = r.sc;
   if (sc === "mic") {
     at(500, (d) => { d.rec = true; });
     at(1900, (d) => { d.rec = false; d.pose = "think"; say(d, { text: "…", type: false }); });
-    reply({ text: r.rep ?? "", heard: r.voice, cards: r.cards, undo: true, amend: "" });
+    reply({ text: r.rep ?? "", heard: r.voice, cards: r.cards, undo: true });
     fxs(r.fx ?? []);
-  } else if (sc === "amend") {
-    const fix = r.say ?? "";
-    at(300, (d) => { d.pose = "salute"; say(d, { text: "Записала.", cards: [{ kind: "event", title: "Врач", detail: "завтра в 15:00" }], amend: "", undo: true, type: false }); });
-    go("bub:amend", 900, 0.3);
-    hit();
-    [...fix].forEach((_, i) => at(i ? 32 : 500, (d) => { if (d.bubble) d.bubble.amend = fix.slice(0, i + 1); }));
+  } else if (sc === "amend" || sc === "manual") {
+    const manual = sc === "manual", end = manual ? "15:15" : "17:00";
+    at(300, (d) => { d.pose = "salute"; say(d, { text: "Записала.", cards: [{ kind: "event", title: "Врач", detail: "завтра в 15:00" }], undo: true, type: false }); });
+    openActions();
+    if (manual) {
+      go("bub:time", 800);
+      hit((d) => { if (d.bubble) d.bubble.edit = { kind: "time", value: "15:00" }; });
+      go("bub:later");
+      hit((d) => { if (d.bubble) d.bubble.edit = { kind: "time", value: end }; });
+      press("bub:save");
+    } else {
+      const fix = r.say ?? "";
+      go("bub:rina", 800);
+      hit((d) => { if (d.bubble) d.bubble.edit = { kind: "rina", value: "" }; });
+      [...fix].forEach((_, i) => at(i ? 32 : 500, (d) => { if (d.bubble) d.bubble.edit = { kind: "rina", value: fix.slice(0, i + 1) }; }));
+      press("bub:save");
+    }
     at(650, (d) => {
       // Текст облачка заменяется ответом сервера без печати (amend.js amendShow; pipeline.ts — «Поправила.»).
-      if (d.bubble) { d.bubble.amend = ""; d.bubble.text = "Поправила."; d.bubble.type = false; d.bubble.cards = [{ kind: "event", title: "Врач", detail: "завтра в 17:00", flash: true }]; }
+      if (d.bubble) {
+        delete d.bubble.edit;
+        d.bubble.text = "Поправила.";
+        d.bubble.cards = [{ kind: "event", title: "Врач", detail: `завтра в ${end}`, flash: true }];
+      }
+      d.hit = null;
       d.pose = "salute";
     });
   } else if (sc === "undo") {
     typeIn("купить хлеб");
     send();
-    reply({ text: "Записала.", cards: [{ kind: "task", title: "Купить хлеб" }], undo: true, amend: "" });
+    reply({ text: "Записала.", cards: [{ kind: "task", title: "Купить хлеб" }], undo: true });
     fxs([["task", "Купить хлеб"]]);
-    press("bub:undo", 1000);
+    openActions();
+    press("bub:undo", 800);
     at(350, (d) => { applyFx(d, [["untask", "Купить хлеб"]]); d.pose = "gasp"; say(d, { text: "Убрала, как будто и не было.", close: true }); }); // PERSONAS.strict.undone (server/src/personas.ts)
   } else if (sc === "tmenu") {
     const name = "Записаться к стоматологу", T = `task:${name}`;

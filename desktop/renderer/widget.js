@@ -398,6 +398,9 @@ maid.on("updated", (u) => setTimeout(() => {
 // (forward-события мыши у «сквозного» окна на Windows ненадёжны, поэтому опрос курсора).
 function reportRegions() {
   const rects = [];
+  // Меню вынесено из обрезанного ряда Рины. У position:fixed offsetParent всегда null.
+  const menu = amendMenuRect();
+  if (menu) rects.push({ x: menu.left, y: menu.top, w: menu.width, h: menu.height });
   for (const el of [$("#w"), $("#mini"), $("#bubble"), $("#maid"), $("#planClock"), $("#modePanel"), ...document.querySelectorAll(".pl-menu, .prank-guard"), ...$("#inbox").children]) {
     if (el.offsetParent === null) continue;
     if (el.classList.contains("hidden")) continue;

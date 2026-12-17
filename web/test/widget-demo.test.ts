@@ -10,10 +10,10 @@ import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
 import { GroupRow, HabitTime, MiniWidget } from "../src/widgetdemo/parts.tsx";
 import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 38 сценариев играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 39 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
-const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6",
+const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6",
   "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
   "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
@@ -21,9 +21,9 @@ const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 38, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 39, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 38);
+  assert.equal(Object.keys(DEMOS).length, 39);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -692,6 +692,32 @@ test("полоска опыта и «ур. N» — в шапке панели п
   assert.match(html(gain), /<span class="wv-xp-tag gain">\+10 ✦<\/span><i class="wv-xp-bar"><b style="width:68%">/);
 });
 
+test("меню сохранённого ответа ведёт к ручной правке, просьбе к Рине или отмене", () => {
+  for (const key of ["words4", "words5", "words8"]) {
+    const sc = script(key), clicks: string[] = [];
+    let s = sc.start;
+    for (const step of sc.steps) {
+      s = applyStep(s, step);
+      if (s.cur?.k && s.cur.k !== clicks.at(-1)) {
+        clicks.push(s.cur.k);
+        for (const solo of [false, true]) assert.ok(html(s, solo).includes(`data-k="${s.cur.k}"`), `${key}: нет цели ${s.cur.k}`);
+      }
+      if (s.bubble?.edit?.kind === "menu") {
+        const view = html(s);
+        assert.ok(view.includes(key === "words5" ? "Изменить срок" : "Поправить время"));
+        for (const text of ["Изменить название", "Попросить Рину", "Отменить запись"]) assert.ok(view.includes(text));
+      }
+      if (s.bubble?.edit?.kind === "time") assert.match(html(s), /−15.*15:(00|15).*\+15.*Без ИИ.*Сохранить/);
+      if (s.bubble?.edit?.kind === "rina") assert.match(html(s), /Попросить Рину.*С помощью ИИ.*Попросить/);
+    }
+    assert.deepEqual(clicks, key === "words5" ? ["bub:more", "bub:undo"] : key === "words4"
+      ? ["bub:more", "bub:rina", "bub:save"] : ["bub:more", "bub:time", "bub:later", "bub:save"]);
+    assert.equal(s.bubble?.edit, undefined);
+  }
+  assert.equal(finalState("words8").bubble?.cards?.[0].detail, "завтра в 15:15");
+  assert.doesNotMatch(html(finalState("words3")), /bub:more/);
+});
+
 test("копия — как программа: подсказка строки ввода, знаки меню, карточки записи, ближайший план, узкий вид", () => {
   const out = html(baseState());
   assert.match(out, /Скажи горничной…/);
@@ -701,8 +727,8 @@ test("копия — как программа: подсказка строки 
   // Карточка записи: значок вида, название вида, название записи и подробность второй строкой (bubble.js, bubbleCard).
   const card = html(finalState("words0"));
   assert.match(card, /<span class="wd-card-icon">📅<\/span><div class="wd-card-body"><b>План<\/b> Врач<em>завтра в 15:00<\/em><\/div>/);
-  assert.match(card, /↩ Отменить/);
-  assert.match(card, /поправить этот ответ…/);
+  assert.match(card, /data-k="bub:more".*life-ring.*Закрыть/);
+  assert.doesNotMatch(card, /↩ Отменить|поправить этот ответ…/);
   assert.match(html(finalState("tasks2")), /<b>Отметка<\/b> Купить хлеб/);
   // Знаки меню — текстом, как в desktop/renderer/clock.js.
   const clock = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8"), engine = read("engine.ts");
@@ -714,11 +740,16 @@ test("копия — как программа: подсказка строки 
   const widget = readFileSync(new URL("../../desktop/renderer/widget.js", import.meta.url), "utf8");
   const kind = Function(`return (${widget.match(/const KIND = (\{[\s\S]*?\n\});/)?.[1]})`)() as Record<string, [string, string]>;
   assert.deepEqual(CARD_KIND, kind);
-  // Подсказки строк ввода и «↩ Отменить» — те же, что в программе (widget.html, bubble.js).
+  // Ввод поправки доступен только из меню.
   const wHtml = readFileSync(new URL("../../desktop/renderer/widget.html", import.meta.url), "utf8");
   assert.match(wHtml, /id="chatInput"[^>]*placeholder="Скажи горничной…"/);
-  assert.match(wHtml, /id="amendInput"[^>]*placeholder="поправить этот ответ…"/);
-  assert.ok(readFileSync(new URL("../../desktop/renderer/bubble.js", import.meta.url), "utf8").includes('<button data-i="undo">↩ Отменить</button>'));
+  assert.match(wHtml, /id="answerMenu"[^>]*hidden[\s\S]*id="amendInput"[\s\S]*С помощью ИИ[\s\S]*Попросить/);
+  const form = readFileSync(new URL("../../desktop/renderer/amend.js", import.meta.url), "utf8");
+  const menu = readFileSync(new URL("../../desktop/renderer/answer-menu.js", import.meta.url), "utf8");
+  assert.match(form, /data-i="more"[\s\S]*Закрыть/);
+  for (const label of ["Поправить время", "Изменить срок", "Изменить название", "Попросить Рину", "Отменить запись"]) {
+    assert.ok(menu.includes(label), label);
+  }
   // Числа demo.css — из desktop/renderer/style.css: карточка записи, цвета видов, левая панель, полоска опыта.
   const prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8"), demo = read("demo.css");
   const cardBox = "{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 9px; border-radius: 10px; background: #f3f1f8;";

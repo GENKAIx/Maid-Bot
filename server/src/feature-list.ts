@@ -169,6 +169,7 @@ export const FEATURES: FeatureDef[] = [
   common("draw", "«Нарисуй»"),
   common("voice", "Голосовая запись", "POST /api/voice"),
   common("correct", "Поправка к ответу", "POST /api/correct"),
+  common("correct.manual", "Ручная правка в облачке", "POST /api/correct/manual"),
   common("undo", "Отмена ↩", "POST /api/undo"),
   common("retry", "Повторить разбор", "POST /api/messages/:id/retry"),
   common("as_note", "Оставить заметкой", "POST /api/messages/:id/note"),

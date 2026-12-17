@@ -13,6 +13,15 @@
   <link rel="stylesheet" href="prankcat.css" />
 </head>
 <body class="widget">
+  <!-- Отдельно от #perch, чтобы меню не обрезалось границей панели. Область мыши — reportRegions. -->
+  <div id="answerMenu" class="answer-menu hidden" role="group" aria-label="Правки и отмена">
+    <div id="answerBody"></div>
+    <form class="amend hidden" id="bubbleAmend" autocomplete="off">
+      <label class="amend-line"><input id="amendInput" type="text" maxlength="500" placeholder="поправить этот ответ…" aria-label="Что поправить Рине" title="Enter — отправить поправку, Esc — вернуться"><span class="amend-spin" aria-hidden="true"></span></label>
+      <div class="answer-bottom"><small>С помощью ИИ</small><button type="submit">Попросить</button></div>
+    </form>
+    <div class="amend-err" id="amendErr" role="alert"></div>
+  </div>
   <div class="stage" id="stage">
     <!-- Горничная стоит за правым краем панели (низ фигурки закрыт её верхом), облачко с ответами — слева от неё. -->
     <div class="perch" id="perch">
@@ -21,11 +30,6 @@
         <div class="b-label hidden" id="bubbleLabel"></div>
         <div class="bubble-text" id="bubbleText"></div>
         <div class="bubble-cards" id="bubbleCards"></div>
-        <!-- Поправка к ответу (amend.js): тихая строка под карточками ответа, который что-то записал. -->
-        <form class="amend hidden" id="bubbleAmend" autocomplete="off">
-          <label class="amend-line"><span class="amend-pen" aria-hidden="true">✎</span><input id="amendInput" type="text" maxlength="500" placeholder="поправить этот ответ…" aria-label="Поправить этот ответ" title="Enter — отправить поправку, Esc — стереть"><span class="amend-spin" aria-hidden="true"></span></label>
-          <div class="amend-err" id="amendErr" role="alert"></div>
-        </form>
         <!-- Время сна (sleepask.js): записали сон одними часами — во сколько лёг и встал; «Пропустить» — оставить пустым. -->
         <form class="sleep-ask hidden" id="sleepAsk" autocomplete="off">
           <div class="sa-q">Во сколько лёг и встал? <span class="sa-len" id="saLen" title="Сколько спал"></span></div>
@@ -184,6 +188,7 @@
   <script src="bubble.js"></script>
   <script src="panel.js"></script>
   <script src="widget.js"></script>
+  <script src="answer-menu.js"></script>
   <script src="habitside.js"></script>
   <script src="groupask.js"></script>
   <script src="trackask.js"></script>

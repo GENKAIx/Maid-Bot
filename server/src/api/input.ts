@@ -1,13 +1,33 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { proposalView } from "../pipeline.ts";
+import { refKey } from "../correct.ts";
+import { isTime } from "../time.ts";
 import { isOpusMime, transcribe, VOICE_MAX_BYTES, voiceSeconds } from "../voice.ts";
 import { errLine, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_TYPES, IMAGES_MAX_BYTES, llmErrorCode } from "../llm.ts";
 import { RATE_AGAIN } from "../access.ts";
-import { HttpError, readJson, parseBody } from "./http.ts";
+import { Day, HttpError, readJson, parseBody } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 
 // Ввод и голос: запись, голосовое, вопросы «добавить?», повтор сообщения, «Сдвинуть?», отмена, поправка.
+
+// Меняем ровно одно поле одной карточки. Вместе с началом можно вернуть и конец после отмены «на весь день».
+const positiveId = z.number().int().positive();
+const editTime = z.string().refine(isTime, "время ЧЧ:ММ").nullable();
+const rename = z.strictObject({ title: z.string().trim().min(1).max(200) });
+const manualBase = { messageId: positiveId, id: z.string().min(1).max(80) };
+const manualBody = z.union([
+  z.strictObject({
+    ...manualBase, ref: z.strictObject({ tbl: z.literal("events"), id: positiveId }),
+    seen: z.strictObject({ title: z.string(), date_iso: Day, time: editTime, end_time: editTime }),
+    set: z.union([rename, z.strictObject({ time: editTime, end_time: editTime.optional() }).refine((s) => !s.end_time || !!s.time, "нужно начало")]),
+  }),
+  z.strictObject({
+    ...manualBase, ref: z.strictObject({ tbl: z.literal("tasks"), id: positiveId }),
+    seen: z.strictObject({ title: z.string(), due_date: Day.nullable() }),
+    set: z.union([rename, z.strictObject({ due_date: Day.nullable() })]),
+  }),
+]);
 
 /** Запись и голос, вопросы «добавить?», повтор и «просто заметка», «Сдвинуть?», отмена, поправка. */
 export async function inputRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
@@ -109,14 +129,24 @@ export async function inputRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const b = parseBody(z.object({ messageId: z.number().int().optional() }), await readJson(req));
     return { text: await pipeline.undo(u, b.messageId) };
   }
-  // Поправка к ответу (строка «поправить этот ответ…» под облачком виджета): text меняет только записи ответа messageId
-  // (correct.ts). id — от клиента: повтор с тем же id вернёт прежний итог без второй записи.
+  // Ручная поправка из меню облачка. Текст только для истории, без запроса к модели.
+  if (m === "POST" && p === "/api/correct/manual") {
+    const { messageId, id, ref, set, seen } = parseBody(manualBody, await readJson(req));
+    const text = "title" in set ? `название «${set.title}»` : "time" in set ? set.time ?? "на весь день" : set.due_date ?? "без срока";
+    const r = await pipeline.correct(u, messageId, text, { sourceId: id, target: refKey(ref), manual: { set, seen } });
+    if (!r) throw new HttpError(404, "нет такого ответа");
+    return r;
+  }
+  // Поправка словами меняет только записи ответа messageId. Если выбрана карточка (target), модель получает только её.
   if (m === "POST" && p === "/api/correct") {
     const b = parseBody(
-      z.object({ messageId: z.number().int(), text: z.string().trim().min(1).max(500), id: z.string().min(1).max(80).optional() }),
+      z.object({
+        messageId: z.number().int(), text: z.string().trim().min(1).max(500), id: z.string().min(1).max(80).optional(),
+        target: z.string().regex(/^(events|tasks|money|metrics|diary|notes|dates):[1-9]\d*$/).optional(),
+      }),
       await readJson(req),
     );
-    const r = await pipeline.correct(u, b.messageId, b.text, { sourceId: b.id ?? crypto.randomUUID(), client });
+    const r = await pipeline.correct(u, b.messageId, b.text, { sourceId: b.id ?? crypto.randomUUID(), client, target: b.target });
     if (!r) throw new HttpError(404, "нет такого ответа");
     if (r.blocked) return refuse(u, r.blocked, r.text, { messageId: r.messageId });
     return r;

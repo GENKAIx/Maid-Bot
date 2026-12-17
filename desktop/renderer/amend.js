@@ -1,5 +1,5 @@
-// Поправка к ответу (вариант В ревью): под карточками ответа, который что-то записал, — тихая строка «поправить этот ответ…».
-// Enter отправляет поправку именно этому ответу (POST /api/correct: messageId исходного сообщения, текст, свой id), сервер меняет
+// Поправка к ответу (вариант Г, меню — answer-menu.js). Ручная правка уходит в /api/correct/manual без модели.
+// Просьба к Рине — в /api/correct (messageId исходного сообщения, текст, свой id и при выборе карточки target). Сервер меняет
 // только его записи и присылает все карточки ответа заново (у каждой ref — таблица и id). Облачко не пересобирается: текст
 // меняется на ответ горничной, а в карточках прокручивается только то, что поменялось (как счётчик), — видно, что именно она поправила.
 // Здесь же правила без DOM (выше черты «облачко»): их проверяет desktop/test/widget-amend.test.cjs.
@@ -22,7 +22,7 @@ function amendKey(ref) {
 function amendMerge(oldCards, reply) {
   const old = oldCards ?? [];
   if (!Array.isArray(reply?.changes)) return old.slice();
-  const copy = (c, flags) => ({ kind: c.kind, title: c.title, detail: c.detail, ref: c.ref, ...flags });
+  const copy = (c, flags) => ({ kind: c.kind, title: c.title, detail: c.detail, ref: c.ref, ...(c.edit && { edit: c.edit }), ...flags });
   const fresh = new Map();
   for (const c of reply.changes) {
     const k = amendKey(c?.ref);
@@ -71,8 +71,33 @@ function amendText(text) {
   return [first, ...rest.filter((l) => !/^[✎✕＋] /.test(l))].join("\n");
 }
 
+// Поля приходят вместе с карточкой. Из подписи «до 20 декабря» нельзя восстановить год, статус или конец встречи.
+function amendChoices(cards, field) {
+  return cards.filter((c) => !c.gone && amendKey(c.ref) && (field === "rina"
+    ? ["events", "tasks", "diary", "money", "metrics", "notes", "dates"].includes(c.ref.tbl)
+    : c.edit && (c.ref.tbl === "events" || c.ref.tbl === "tasks")));
+}
+
+function amendTime(raw, step = 0) {
+  const m = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(raw.trim());
+  if (!m) return "";
+  const n = Number(m[1]) * 60 + Number(m[2]) + step;
+  return n < 0 || n >= 1440 ? "" : String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+}
+
+// Одношаговая отмена — обратная правка той же карточки. Сервер сверит её именно с сохранённой версией.
+function amendReverse(request, cards) {
+  const { ref, seen, set } = request;
+  const current = cards.find((c) => !c.gone && amendKey(c.ref) === amendKey(ref))?.edit;
+  if (!current) return null;
+  const field = Object.keys(set)[0];
+  if (current[field] !== set[field]) return null;
+  const restore = field === "time" ? { time: seen.time, end_time: seen.end_time } : { [field]: seen[field] };
+  return { ref, seen: current, set: restore };
+}
+
 // --- облачко ---
-// Строка поправки одна (#bubbleAmend в widget.html), к облачку её привязывает amendRun: новое облачко (say) — новый amendRun.
+// Меню и строка поправки одни на окно. К облачку их привязывает amendRun: новое облачко (say) — новый amendRun.
 // Ответ сервера пишет в облачко, только если amendRun — всё ещё тот же (облачко не сменилось и не закрыто); переписка — всегда.
 let amendRun = null;
 let amendRolls = 0; // номер прокрутки: старая не возвращает текст поверх новой
@@ -81,6 +106,73 @@ let amendRolls = 0; // номер прокрутки: старая не возв
 let amendFlying = 0;
 const amendBox = $("#bubbleAmend");
 const amendInput = $("#amendInput");
+const amendMenu = $("#answerMenu");
+const amendBody = $("#answerBody");
+const AMEND_ICONS = {
+  more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+  when: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM12 6.5V12l3.5 2",
+  name: "M14 5l5 5M4 15 16 3a1.5 1.5 0 0 1 2 0l3 3a1.5 1.5 0 0 1 0 2L9 20l-6 1Z",
+  rina: "M4 16.5v-10A3.5 3.5 0 0 1 7.5 3H13m7 9v2.5a3.5 3.5 0 0 1-3.5 3.5H10l-6 3.2v-4.7 M15 6c2.6-.4 3.5-1.6 4-4 .4 2.4 1.4 3.6 4 4-2.6.4-3.6 1.6-4 4-.5-2.4-1.4-3.6-4-4ZM8 13l3-3 2 2 2-2",
+  undo: "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3",
+  revert: "M4 4v6h6M4 10a8.6 8.6 0 1 1 .8 6.7",
+  back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7",
+};
+function amendIcon(key) {
+  return `<svg class="answer-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${AMEND_ICONS[key]}"/></svg>`;
+}
+function amendFooter() {
+  return `<div class="answer-footer"><button type="button" data-i="more" aria-controls="answerMenu" aria-expanded="false" aria-label="Правки и отмена" title="Правки и отмена">${amendIcon("more")}</button>
+    <button class="main life" data-i="close" title="Закрыть ответ и оставить записи"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M7.8 12l2.8 2.8 5.6-5.6"/></svg>Закрыть</button></div>`;
+}
+function amendDescription({ set, seen }, revert) {
+  if (revert) return "Отменить правку";
+  if ("title" in set) return `«${seen.title}» → «${set.title}»`;
+  return `«${seen.title}» · ${set.time ?? (set.due_date ? humanDay(set.due_date) : "без срока")}`;
+}
+function amendMenuRect() {
+  if (!amendRun?.view) return null;
+  const r = $("#bubble").getBoundingClientRect();
+  // Часть прозрачного окна может лежать за рабочей областью монитора.
+  const top = Math.max(4, (screen.availTop ?? 0) - screenY + 4);
+  const bottom = Math.min(innerHeight, (screen.availTop ?? 0) + screen.availHeight - screenY) - 4;
+  const left = Math.max(4, (screen.availLeft ?? 0) - screenX + 4);
+  const right = Math.min(innerWidth, (screen.availLeft ?? 0) + screen.availWidth - screenX) - 4;
+  const height = amendMenu.offsetHeight;
+  const y = r.bottom + 6 + height > bottom && r.top - 6 - height >= top ? r.top - 6 - height : r.bottom + 6;
+  amendMenu.style.top = Math.max(top, Math.min(y, bottom - height)) + "px";
+  amendMenu.style.left = Math.max(left, Math.min(r.left, right - amendMenu.offsetWidth)) + "px";
+  return amendMenu.getBoundingClientRect();
+}
+function amendMenuBusy(on) {
+  if (!amendRun?.view) return;
+  amendMenu.classList.toggle("busy", on);
+  amendMenu.setAttribute("aria-busy", String(on));
+  // Сохранение не забирает фокус из поля, при ошибке введённое остаётся.
+  for (const b of amendMenu.querySelectorAll("button")) {
+    if (on && !b.disabled) { b.dataset.waiting = "1"; b.disabled = true; }
+    else if (!on && b.dataset.waiting) { delete b.dataset.waiting; b.disabled = false; }
+  }
+  const input = amendBody.querySelector("[name=value]");
+  if (input) input.readOnly = on;
+  if (!on) amendBox.querySelector("button").disabled = !amendInput.value.trim();
+}
+function amendMenuClose(focus = false) {
+  if (!amendRun?.view) return;
+  const trigger = $("#bubbleActions [data-i=more]");
+  trigger?.setAttribute("aria-expanded", "false");
+  if (amendMenu.contains(document.activeElement)) document.activeElement.blur();
+  amendMenu.classList.add("hidden");
+  amendMenu.classList.remove("busy");
+  amendMenu.removeAttribute("aria-busy");
+  amendBody.replaceChildren();
+  amendBox.classList.add("hidden");
+  amendInput.value = "";
+  amendInput.placeholder = AMEND_HINT;
+  amendErr("");
+  amendRun.view = null;
+  amendRun.target = undefined;
+  if (focus) trigger?.focus({ preventScroll: true });
+}
 
 function amendErr(text) {
   $("#amendErr").textContent = text;
@@ -88,10 +180,12 @@ function amendErr(text) {
 function amendBusy(on) {
   amendBox.classList.toggle("busy", on);
   amendInput.readOnly = on;
+  amendMenuBusy(on);
 }
-/** Новое облачко (say): строка — только под ответом, который что-то записал (есть «Отменить» и карточка с ref), не у вопроса
+/** Новое облачко (say): меню — только у ответа, который что-то записал (есть «Отменить» и карточка с ref), не у вопроса
  *  «добавить?» и не у «…». Недописанная поправка к прошлому облачку пропадает. */
 function amendMount({ undo = null, changes = [], proposal = null, text = "" } = {}) {
+  amendMenuClose();
   amendRun = null;
   if (amendBox.contains(document.activeElement)) amendInput.blur();
   amendBox.classList.add("hidden");
@@ -103,7 +197,6 @@ function amendMount({ undo = null, changes = [], proposal = null, text = "" } = 
   // warn — строка «⚠ …» о наложении планов (с ней кнопки «Сдвинуть» / «Оставить»): поправка другой записи её не убирает.
   const last = String(text).split("\n").at(-1);
   amendRun = { messageId: undo, cards: changes.map((c) => ({ ...c })), busy: false, id: "", idText: "", warn: last.startsWith("⚠ ") ? last : "" };
-  amendBox.classList.remove("hidden");
 }
 /** Облачко держится (время жизни стоит, «Оставить» не нажимается само, панель не сворачивается), пока в строке пишут:
  *  она в фокусе (и окно тоже), в ней текст или поправка ещё идёт. */
@@ -112,10 +205,11 @@ function amendHeld() {
   if (!run) return false;
   if (run.busy) return true;
   if ($("#bubble").classList.contains("hidden")) return false;
-  return (document.activeElement === amendInput && document.hasFocus()) || Boolean(amendInput.value.trim());
+  return !!run.view || (document.activeElement === amendInput && document.hasFocus()) || Boolean(amendInput.value.trim());
 }
 /** Облачко закрыли (hideBubble): строку отпустить и черновик стереть; идущая поправка дойдёт только в переписку. */
 function amendHide() {
+  amendMenuClose();
   if (amendBox.contains(document.activeElement)) amendInput.blur();
   if (amendRun?.busy) return;
   amendInput.value = "";
@@ -126,6 +220,7 @@ function amendHide() {
 // (значок ✎, красная строка ошибки) тоже ставит фокус в поле: иначе фокус никуда не переходит, focusout не приходит, и окно
 // оставалось несквозным, пока его не отпустит что-то ещё.
 amendBox.addEventListener("mousedown", (e) => {
+  if (e.target.closest?.("button")) return;
   maid.focusInput(true);
   if (e.target === amendInput) return;
   e.preventDefault();
@@ -136,10 +231,16 @@ amendBox.onsubmit = (e) => { e.preventDefault(); amendSend(); };
 // Enter — отправить, Shift+Enter — ничего; Esc — стереть, в пустой строке — уйти из неё. Клавиши дальше строки не идут
 // (Esc и Enter ловят и запись голоса, и другие обработчики окна).
 amendInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && amendRun?.view && !amendInput.value && !amendRun.busy) return; // меню обработает «Назад»
   e.stopPropagation();
   if (e.key === "Escape") {
     e.preventDefault();
-    if (amendInput.value && !amendRun?.busy) { amendInput.value = ""; amendErr(""); } else amendInput.blur();
+    if (amendInput.value && !amendRun?.busy) {
+      amendInput.value = "";
+      if (amendRun?.view) amendBox.querySelector("button").disabled = true;
+      amendErr("");
+    }
+    else amendInput.blur();
   } else if (e.key === "Enter") {
     e.preventDefault();
     if (!e.shiftKey && !e.isComposing) amendSend();
@@ -149,13 +250,15 @@ amendInput.addEventListener("input", () => amendErr(""));
 
 // Отправка — своя, не через очередь чата: поправка относится к этому облачку. id один на попытку текста: повтор того же текста
 // после сбоя связи — с тем же id (сервер второй раз не запишет), другой текст или следующая поправка — новый id.
-async function amendSend() {
+async function amendSend(manual = null, revert = false) {
   const run = amendRun;
-  const text = amendInput.value.trim().slice(0, AMEND_MAX);
+  const text = manual ? amendDescription(manual, revert) : amendInput.value.trim().slice(0, AMEND_MAX);
   if (!run || run.busy || !text) return;
-  if (run.idText !== text) {
+  const target = run.target;
+  const attempt = JSON.stringify(manual ?? { text, target });
+  if (run.idText !== attempt) {
     run.id = crypto.randomUUID();
-    run.idText = text;
+    run.idText = attempt;
   }
   run.busy = true;
   amendBusy(true);
@@ -164,7 +267,10 @@ async function amendSend() {
   setState("think");
   let r = null, fail = null;
   try {
-    r = await maid.api("POST", "/api/correct", { messageId: run.messageId, text, id: run.id });
+    const base = { messageId: run.messageId, id: run.id };
+    r = manual
+      ? await maid.api("POST", "/api/correct/manual", { ...base, ...manual })
+      : await maid.api("POST", "/api/correct", { messageId: run.messageId, text, id: run.id, ...(target && { target }) });
   } catch (e) {
     fail = e;
   }
@@ -184,16 +290,19 @@ async function amendSend() {
   }
   run.idText = "";
   const merged = amendMerge(run.cards, r);
+  if (r.stale || r.changed?.length) {
+    run.reverse = manual && !revert && !r.stale && r.changed?.includes(amendKey(manual.ref)) ? amendReverse(manual, merged) : null;
+  }
   amendRemember(run.messageId, merged, text, r);
-  if (r.changed?.length) maid.changed();
+  if (r.changed?.length || r.stale) maid.changed();
   if (!here) return;
   const was = run.cards;
   run.cards = merged;
-  amendShow(run, was, merged, r);
+  amendShow(run, was, merged, r, manual);
 }
 
 // Ответ на поправку — в то же облачко: текст, цвет по эмоции, карточки на месте, кнопки наложения планов.
-function amendShow(run, was, merged, r) {
+function amendShow(run, was, merged, r, manual = null) {
   const b = $("#bubble");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   stopType();
@@ -202,7 +311,8 @@ function amendShow(run, was, merged, r) {
   // Вопрос о наложении планов решается заново, только если пришло новое наложение или поправка тронула план. Поправка другой
   // записи (сумма, категория) или переспрос прежний вопрос — строку ⚠ и кнопки «Сдвинуть» / «Оставить» — оставляет: план всё так
   // же на занятом времени (сервер шлёт clash только по планам, у которых поменялись дата или время).
-  const plans = Boolean(r.clash) || (r.changed ?? []).some((k) => String(k).startsWith("events:"));
+  const plans = Boolean(r.clash) || (manual ? "time" in manual.set && (r.stale || r.changed?.length)
+    : (r.changed ?? []).some((k) => String(k).startsWith("events:")));
   let shown = amendText(r.text);
   if (plans) run.warn = r.clash ? shown.split("\n").find((l) => l.startsWith("⚠ ")) ?? "" : "";
   else if (run.warn && !shown.split("\n").includes(run.warn)) shown += `\n${run.warn}`;
@@ -277,7 +387,7 @@ function amendShow(run, was, merged, r) {
 
   // Кнопки наложения планов: поправка сдвинула план на занятое время — новые «Сдвинуть» / «Оставить» (POST /api/clash с
   // messageId исходного ответа); тронула план, а наложения нет — прежние кнопки ушли. Поправка другой записи их не трогает
-  // (и «Оставить» дальше заполняется само). «Отменить» и ✕ — на месте.
+  // (и «Оставить» дальше заполняется само). «…» и «Закрыть» — на месте.
   const acts = $("#bubbleActions");
   /** @type {any} */
   let autoBtn = null;
@@ -304,19 +414,24 @@ function amendShow(run, was, merged, r) {
     }));
   }
 
-  // Строка: переспросила — открыта, ответ на вопрос; поправила — пустая, фокус отпущен; записей не осталось — уходит.
+  // На переспрос оставляем поле. После успеха закрываем меню, сохраняя исходную отмену.
   const live = r.undoable !== false && merged.some((c) => amendKey(c.ref) && !c.gone);
   amendBusy(false);
   amendInput.value = "";
   if (!live) {
+    amendMenuClose();
     amendRun = null;
+    acts.querySelector("[data-i=more]")?.remove();
     if (amendBox.contains(document.activeElement)) amendInput.blur();
     amendBox.classList.add("hidden");
-  } else if (r.clarify) {
+  } else if (r.clarify && !manual) {
     // Фокус не забирается: остаётся в строке, только если человек из неё не уходил (и окно в фокусе). Ответ приходит без его
     // жеста — maid.focusInput(true) отсюда увёл бы клавиатуру у игры и сделал бы всё окно несквозным; ушёл — щёлкнет сам.
     amendInput.placeholder = AMEND_ASK;
+    amendBox.classList.remove("hidden");
   } else {
+    amendMenuClose();
+    amendBox.classList.add("hidden");
     amendInput.placeholder = AMEND_HINT;
     if (document.activeElement === amendInput) amendInput.blur();
   }

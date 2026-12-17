@@ -22,7 +22,7 @@ test("список: девять разделов по порядку, в каж
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= 10, `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 81);
+  assert.equal(FEATURE_ROWS.length, 82);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -76,9 +76,9 @@ test("«С чего начать»: семь строк с номерами 1..7
   assert.equal(FEATURE_ROWS.filter((r) => r.top !== undefined).length, 7);
 });
 
-test("примеры: у 38 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
-  assert.equal(DEMO_ROWS.length, 38);
-  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 38, "сценарий — у одной строки");
+test("примеры: у 39 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
+  assert.equal(DEMO_ROWS.length, 39);
+  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 39, "сценарий — у одной строки");
   // Каждая строка с фразой показывается на виджете.
   for (const r of FEATURE_ROWS) if (r.say) assert.ok(r.demo, `${r.id}: фраза без примера`);
   // Ключ сценария — раздел и место строки в нём (как в макете ревью): tasks2 — третья строка «Задач».

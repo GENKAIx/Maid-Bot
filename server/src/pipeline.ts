@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
 import type { HabitRow, MarkRow, Message, ProposalRow, Store, Table, TrashTable, User } from "./db.ts";
 import type { ChatMessage, LlmCall, Picture } from "./llm.ts";
 import type { DrawCall } from "./draw.ts";
@@ -25,7 +26,7 @@ import { RATE_AGAIN, type AiGate, type Refusal, type Taken, type Verdict } from 
 import { SHELVES, notesData, sameNote } from "./notes.ts";
 import { noteQueue } from "./server-metrics.ts";
 import { bumpSync } from "./sync.ts";
-import { dateCard, diaryCard, eventCard, habitCard, memoryCard, metricCard, moneyCard, noteCard, taskCard, traitCard } from "./cards.ts";
+import { dateCard, diaryCard, eventCard, habitCard, memoryCard, metricCard, moneyCard, noteCard, taskCard, traitCard, type EditSnapshot } from "./cards.ts";
 import {
   ALREADY_UNDONE, CorrectSchema, KIND_CHANGE, NOT_UNDERSTOOD, addLine, addOf, alive, answerCards, answerRows, applyPlanned, cardOf, changeLine, correctPrompt, editable,
   removeLine, removeRow,
@@ -65,6 +66,8 @@ export interface Change {
   detail?: string;
   /** Запись за карточкой (ровно одна строка таблицы): по ней виджет узнаёт карточку после поправки к ответу (cards.ts). */
   ref?: { tbl: Table; id: number };
+  /** Для ручной правки открытой задачи или активного плана. При сохранении сверяется с текущей записью. */
+  edit?: EditSnapshot;
 }
 
 /** Задача, которая уже есть и о которой ответ («Эта задача уже в списке, под номером #102: «…»», правка задачи словами):
@@ -171,6 +174,8 @@ export interface CorrectReply {
   changed: string[];
   /** Горничная переспрашивает (неясно или значения нет, «51 — такого часа нет») — ничего не записано. */
   clarify?: boolean;
+  /** Карточку изменили в другом месте. Возвращаем свежие changes, правку не применяем. */
+  stale?: boolean;
   /** Поправленный план лёг на занятое время — те же кнопки, что у ответа (POST /api/clash с messageId исходного сообщения). */
   clash?: Clash;
   duplicate?: boolean;
@@ -179,7 +184,14 @@ export interface CorrectReply {
 }
 /** Что поправка помнит о себе (parse_json её служебного сообщения) — для повтора доставки. asked — что ушло модели
  *  (поправка вместе с прошлыми «(уточнение: …)»), если она переспросила: следующая поправка — ответ на вопрос. */
-interface CorrectSaved { changed: string[]; clarify: boolean; emotion: Emotion; clash?: Clash; clashDone?: ClashPair; asked?: string }
+interface CorrectSaved { changed: string[]; clarify: boolean; emotion: Emotion; clash?: Clash; clashDone?: ClashPair; asked?: string; target?: string; stale?: boolean }
+type ManualSet = { title: string } | { time: string | null; end_time?: string | null } | { due_date: string | null };
+type CorrectOptions = { sourceId: string; at?: Date; client?: string } & (
+  | { target?: string; manual?: never }
+  | { target: string; manual: { seen: EditSnapshot; set: ManualSet } }
+);
+type CorrectionIssue = { stale: boolean } | { clarify: true; asked: string };
+const STALE_CARD = "Запись уже изменилась. Ничего не поменяла.";
 const CORRECT_SOURCE = "correct:";
 const CORRECT_TEXT = "✎ Поправка: ";
 /** Пара вопроса «Сдвинуть?»: план eventId лёг на withId. По ней decideClash узнаёт, чей вопрос и какую строку ⚠ менять:
@@ -968,8 +980,9 @@ export class Pipeline {
       });
       await log("add", "events", id);
       touched.push(id);
-      await planEventReminders(s, u, (await s.event(id))!, at);
-      changes.push(eventCard({ id, title: e.title, date_iso: e.date, time: e.time }));
+      const event = (await s.event(id))!;
+      await planEventReminders(s, u, event, at);
+      changes.push(eventCard(event));
     }
     for (const t of r.tasks) {
       const id = await s.addTask({
@@ -1641,16 +1654,16 @@ export class Pipeline {
     return message.id;
   }
 
-  /** Поправка к ответу (строка «поправить этот ответ…» под облачком): меняет только записи ответа messageId (correct.ts).
+  /** Поправка к ответу из меню облачка: меняет только записи ответа messageId (correct.ts).
    *  Не через handle: открытые вопросы и ждущее уточнение не трогаются. Сама поправка — служебное сообщение (текст и ответ —
    *  в истории разговора), журнал — под исходным сообщением: отдельно поправка не отменяется. null — нет такого ответа.
    *  Повтор с тем же sourceId возвращает прежний итог без второй записи. */
-  async correct(u: User, messageId: number, text: string, opts: { sourceId: string; at?: Date; client?: string }): Promise<CorrectReply | null> {
+  async correct(u: User, messageId: number, text: string, opts: CorrectOptions): Promise<CorrectReply | null> {
     const { value, again } = await this.inFlight(`correct:${u.id}:${messageId}:${opts.sourceId}`, () => this.counted((c) => this.correctOne(u, messageId, text, opts, c)));
     return again && value ? { ...value, duplicate: true } : value;
   }
   /** Вызовы модели поправки считаются на её служебное сообщение (ветка «correct»). */
-  private async correctOne(u: User, messageId: number, text: string, opts: { sourceId: string; at?: Date; client?: string }, c: MsgCalls): Promise<CorrectReply | null> {
+  private async correctOne(u: User, messageId: number, text: string, opts: CorrectOptions, c: MsgCalls): Promise<CorrectReply | null> {
     const s = this.store;
     const at = opts.at ?? new Date();
     const p = persona(u.persona, u);
@@ -1670,7 +1683,8 @@ export class Pipeline {
     const view = async (reply: string, o: CorrectSaved, duplicate = false): Promise<CorrectReply> => ({
       text: reply, emotion: o.emotion, messageId: orig.id, undoable: (await s.actionsOf(orig.id)).length > 0,
       changes: answerCards(await answerRows(s, u.id, orig.id)), changed: o.changed,
-      ...(o.clarify ? { clarify: true } : {}), ...(o.clash ? { clash: o.clash } : {}), ...(duplicate ? { duplicate: true } : {}),
+      ...(o.clarify ? { clarify: true } : {}), ...(o.stale ? { stale: true } : {}),
+      ...(o.clash ? { clash: o.clash } : {}), ...(duplicate ? { duplicate: true } : {}),
     });
     /** Итог, который уже записал запрос с тем же id (повтор доставки, в том числе пришедший, пока первый ждал модель). */
     const stored = async () => {
@@ -1678,25 +1692,32 @@ export class Pipeline {
       return view(m.reply ?? "", savedOf(m), true);
     };
     if (!created && message.state === "done") return stored();
-    c.id = message.id;
-    c.route = "correct";
+    if (!opts.manual) {
+      c.id = message.id;
+      c.route = "correct";
+    }
     /** Итог без записи — в служебное сообщение, которое уже забрал claimMessage (повтор с тем же id вернёт его же). */
-    const keep = async (reply: string, clarify = false, asked?: string) => {
-      const o: CorrectSaved = { changed: [], clarify, emotion: "neutral", ...(clarify && asked ? { asked } : {}) };
+    const keep = async (reply: string, issue?: CorrectionIssue) => {
+      const o: CorrectSaved = {
+        changed: [], clarify: false, emotion: "neutral", ...issue, target: opts.target,
+      };
       await s.setMessage(message.id, { reply, parse_json: JSON.stringify(o) });
       return { reply, o, wrote: false };
     };
     // Без записи: ответ сохраняется в служебном сообщении (state done — повтор вернёт его же, а не спросит модель снова).
     // Сообщение забирает claimMessage: из двух одновременных запросов с одним id итог пишет один.
-    const say = async (reply: string, clarify = false, asked?: string): Promise<CorrectReply> => {
-      const done = await s.transaction(async () => ((await s.claimMessage(message.id)) ? keep(reply, clarify, asked) : null));
+    const say = async (reply: string, issue?: CorrectionIssue): Promise<CorrectReply> => {
+      const done = await s.transaction(async () => ((await s.claimMessage(message.id)) ? keep(reply, issue) : null));
       return done ? view(done.reply, done.o) : stored();
     };
     const items = await answerRows(s, u.id, orig.id);
-    const cands = items.filter((i) => i.alive).map((i) => i.x).filter(editable);
+    // У выбранной карточки обязана быть ссылка в этом ответе. Номер из другой записи не расширяет поиск.
+    const cands = items.filter((i) => i.alive && (!opts.target || ((i.added || i.corrected) && refKey(i.x) === opts.target)))
+      .map((i) => i.x).filter(editable);
     if (!cands.length) {
       // Ответ отменили «↩ Отменить» — в журнале остались только отменённые действия.
-      if (!items.length && (await s.wasUndone(orig.id))) return say(ALREADY_UNDONE);
+      if (!items.length && (await s.wasUndone(orig.id))) return say(ALREADY_UNDONE, { stale: !!opts.target });
+      if (opts.target) return say(STALE_CARD, { stale: true });
       // План стал задачей или задача — планом (виджет): сказать, где запись теперь, а не «записей нет».
       const moved = items.find((i) => turned(i.x));
       if (moved) return say(goneReply(moved.x));
@@ -1706,50 +1727,58 @@ export class Pipeline {
         : items.length ? "Записей этого ответа уже нет — поправлять нечего." : "В этом ответе нет записей — поправлять нечего.");
     }
 
-    // Платный доступ (access.ts): поправка — тоже модель. Нельзя — ничего не меняем, отказ остаётся итогом этой поправки.
-    // Проверка — здесь, перед моделью: честные ответы выше («поправлять нечего», «уже отменено») модель не зовут и запроса не берут.
-    let taken: Taken | undefined;
-    if (this.gate) {
-      const v = await this.gate.check(u, { client: opts.client, take: { calls: 1 } });
-      if (!v.ok) {
-        c.route = "blocked";
-        return { ...(await say(v.why === "rate" ? "Много сообщений подряд — повторите поправку через минуту, пожалуйста." : v.text)), blocked: v.why };
-      }
-      taken = v.taken;
-    }
-
-    // Прошлая поправка этого ответа кончилась вопросом («В 7 утра или вечера?») — эта, скорее всего, ответ на него: модель
-    // видит ту поправку, вопрос и ответ вместе, как разбор с уточнением. Это всё тот же ответ — чужих данных в запросе нет.
-    const prev = (await s.repliesTo(u.id, orig.id)).filter((m) => m.id < message.id && m.source_id.startsWith(service) && m.state === "done").at(-1);
-    const last = prev ? savedOf(prev) : null;
-    const question = prev && last?.clarify ? prev.reply ?? "" : "";
-    const asked = prev && question ? `${last?.asked ?? prev.text.replace(CORRECT_TEXT, "")}\n(уточнение: ${text})` : text;
-
+    const picked = opts.target ? cands[0] : null;
+    if (picked && (picked.tbl === "events" || picked.tbl === "tasks") && !cardOf(picked).edit) return say(STALE_CARD, { stale: true });
     const today = dayKey(at, u.tz);
-    const ask = [
-      {
-        role: "system" as const,
-        content: correctPrompt({ voice: p.voice, today, now: timeOf(at, u.tz), tz: u.tz, original: orig.text, rows: cands, question: question || undefined }),
-      },
-      { role: "user" as const, content: asked },
-    ];
     let out: CorrectOut;
-    try {
-      const json = await this.askJson(ask, "correct", message.id);
-      out = CorrectSchema.parse(json ?? {});
-      if ([out.reply, out.clarify].some((t) => typeof t === "string" && metaText(t, text))) throw Object.assign(new Error("Служебный текст модели в ответе"), { code: "meta" });
-    } catch (e) {
-      // Не done: повтор с тем же id спросит модель снова. Не failed: фоновый повтор разбора её не подхватит.
-      // Одним условным запросом, а не «прочитать и записать»: тот же id мог уже записать другой запрос — тогда его итог.
-      console.error(`[correct] сообщение #${message.id}:`, errLine(e, { stack: true }));
-      await this.gate?.refund(u, taken); // модель не ответила — человек ничего не получил
-      const failed = "Не получилось разобрать поправку — ничего не поменяла. Попробуйте ещё раз.";
-      if (!(await s.replyUnlessDone(message.id, failed))) return stored();
-      return view(failed, { changed: [], clarify: false, emotion: "worried" });
+    let asked = text;
+    if (opts.manual) {
+      // Точные поля уже выбраны человеком. Применяем тем же путём с журналом, напоминаниями и проверкой пересечений.
+      out = CorrectSchema.parse({ edits: [{ ref: "r1", set: opts.manual.set }] });
+    } else {
+      // Платный доступ (access.ts) — только при просьбе к Рине. Нельзя — ничего не меняем, отказ остаётся итогом этой поправки.
+      // Проверка — здесь, перед моделью: честные ответы выше («поправлять нечего», «уже отменено») модель не зовут и запроса не берут.
+      let taken: Taken | undefined;
+      if (this.gate) {
+        const v = await this.gate.check(u, { client: opts.client, take: { calls: 1 } });
+        if (!v.ok) {
+          c.route = "blocked";
+          return { ...(await say(v.why === "rate" ? "Много сообщений подряд — повторите поправку через минуту, пожалуйста." : v.text)), blocked: v.why };
+        }
+        taken = v.taken;
+      }
+
+      // Прошлая поправка этого ответа кончилась вопросом («В 7 утра или вечера?») — эта, скорее всего, ответ на него: модель
+      // видит ту поправку, вопрос и ответ вместе, как разбор с уточнением. Это всё тот же ответ — чужих данных в запросе нет.
+      const prev = (await s.repliesTo(u.id, orig.id)).filter((m) => m.id < message.id && m.source_id.startsWith(service) && m.state === "done").at(-1);
+      const last = prev ? savedOf(prev) : null;
+      const question = prev && last?.clarify && last.target === opts.target ? prev.reply ?? "" : "";
+      if (prev && question) asked = `${last?.asked ?? prev.text.replace(CORRECT_TEXT, "")}\n(уточнение: ${text})`;
+
+      const ask = [
+        {
+          role: "system" as const,
+          content: correctPrompt({ voice: p.voice, today, now: timeOf(at, u.tz), tz: u.tz, original: orig.text, rows: cands, question: question || undefined }),
+        },
+        { role: "user" as const, content: asked },
+      ];
+      try {
+        const json = await this.askJson(ask, "correct", message.id);
+        out = CorrectSchema.parse(json ?? {});
+        if ([out.reply, out.clarify].some((t) => typeof t === "string" && metaText(t, text))) throw Object.assign(new Error("Служебный текст модели в ответе"), { code: "meta" });
+      } catch (e) {
+        // Не done: повтор с тем же id спросит модель снова. Не failed: фоновый повтор разбора её не подхватит.
+        // Одним условным запросом, а не «прочитать и записать»: тот же id мог уже записать другой запрос — тогда его итог.
+        console.error(`[correct] сообщение #${message.id}:`, errLine(e, { stack: true }));
+        await this.gate?.refund(u, taken); // модель не ответила — человек ничего не получил
+        const failed = "Не получилось разобрать поправку — ничего не поменяла. Попробуйте ещё раз.";
+        if (!(await s.replyUnlessDone(message.id, failed))) return stored();
+        return view(failed, { changed: [], clarify: false, emotion: "worried" });
+      }
     }
 
     if (out.unsupported) return say(KIND_CHANGE);
-    if (out.clarify) return say(`${p.clarify} ${esc(out.clarify)}`, true, asked);
+    if (out.clarify) return say(`${p.clarify} ${esc(out.clarify)}`, { clarify: true, asked });
     // Одна запись — один набор полей; номер не из списка ответа — мимо.
     const byRef = new Map(cands.map((x, i) => [`r${i + 1}`, x]));
     const sets = new Map<string, Record<string, unknown>>();
@@ -1774,7 +1803,7 @@ export class Pipeline {
     // Новые записи (смена вида) — тем же разбором, что сообщение; не прошли проверку — вопрос, ничего не пишем.
     const adds = addOf(out.add, { today, now: timeOf(at, u.tz), day: orig.day_key });
     if (adds && "unsupported" in adds) return say(KIND_CHANGE);
-    if (adds && "problem" in adds) return say(esc(adds.problem), true, asked);
+    if (adds && "problem" in adds) return say(esc(adds.problem), { clarify: true, asked });
 
     // Дальше всё — в транзакции и по записям из базы сейчас: пока модель думала, ответ могли отменить, а запись — подвинуть
     // мышью или сделать задачей. Проверка, длительность плана и «как было» в журнале — от записи сейчас, а не до запроса.
@@ -1784,12 +1813,22 @@ export class Pipeline {
       // идущее в это время, не затрётся значениями, прочитанными до него.
       await s.lockRow("messages", orig.id);
       if (!(await s.claimMessage(message.id))) return null;
-      if (!(await s.actionsOf(orig.id)).length) return keep(ALREADY_UNDONE);
+      if (!(await s.actionsOf(orig.id)).length) return keep(ALREADY_UNDONE, { stale: !!opts.target });
+      const lockedRow = async (was: Editable) => {
+        await s.lockRow(was.tbl, was.id);
+        return reload(s, was);
+      };
+      const current = picked ? await lockedRow(picked) : null;
+      if (picked) {
+        // Перечитать под блокировкой даже для смены вида записи. Просроченная кнопка не меняет закрытую задачу
+        // и не затирает перенос с другого устройства. Точно так же проверяется «Отменить правку».
+        const seen = opts.manual?.seen ?? cardOf(picked).edit;
+        if (!current || !alive(current) || !isDeepStrictEqual(cardOf(current).edit, seen)) return keep(STALE_CARD, { stale: true });
+      }
       const checks: ReturnType<typeof planEdit>[] = [];
       for (const [ref, set] of sets) {
         const was = byRef.get(ref)!;
-        await s.lockRow(was.tbl, was.id);
-        const x = await reload(s, was);
+        const x = current ?? await lockedRow(was);
         // Записи уже нет или она стала другим видом — не пишем ничего, и про остальные записи тоже.
         if (!x || !alive(x) || !editable(x)) return keep(goneReply(x ?? was));
         checks.push(planEdit(x, set, today));
@@ -1797,18 +1836,17 @@ export class Pipeline {
       const gone: Editable[] = [];
       for (const ref of removes) {
         const was = byRef.get(ref)!;
-        await s.lockRow(was.tbl, was.id);
-        const x = await reload(s, was);
+        const x = current ?? await lockedRow(was);
         if (!x || !alive(x) || !editable(x)) return keep(goneReply(x ?? was));
         gone.push(x);
       }
       if (checks.some((c) => "unsupported" in c)) return keep(KIND_CHANGE);
       // Неверное значение или поле, которого у записи нет, — ничего не пишем, спрашиваем.
       const problem = checks.find((c): c is { problem: string } => "problem" in c);
-      if (problem) return keep(esc(problem.problem), true, asked);
+      if (problem) return keep(esc(problem.problem), { clarify: true, asked });
       const plans = checks.filter((c): c is Planned => "patch" in c && Object.keys(c.patch).length > 0);
       // «Так и записано» — только когда все названные поля и так такие; номер мимо — не поняла.
-      if (!plans.length && !gone.length && !adds) return sets.size && !dropped ? keep("Так и записано — ничего не меняла.") : keep(NOT_UNDERSTOOD, true, asked);
+      if (!plans.length && !gone.length && !adds) return sets.size && !dropped ? keep("Так и записано — ничего не меняла.") : keep(NOT_UNDERSTOOD, { clarify: true, asked });
       // Реплика модели — только если сделано всё, что она назвала: номер мимо или поле без перемен — и её «перенесла и поменяла
       // категорию» была бы неправдой. Тогда — нейтральное «Поправила.» («Убрала.», если только убрала) и строки о том, что правда поменялось.
       const whole = !dropped && plans.length === sets.size;

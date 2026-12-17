@@ -443,24 +443,58 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .card.day:hover { background: #ece6fb; }
 .card.k-memory { border-color: #a29db2; } .card.k-edit { border-color: #b4430b; }
 @keyframes cardIn { from { opacity: 0; transform: translateX(-14px) scale(.96); } to { opacity: 1; transform: none; } }
-/* Поправка к ответу (amend.js): тихая строка под карточками — мелко, бледно, тонкая черта; под курсором и в фокусе ярче.
-   Поле прозрачное — сквозь него виден цвет облачка (по эмоции); длинный текст листается внутри поля. Пока печатается текст — не видна. */
-.bubble > .amend { flex: none; }
-.amend { margin-top: 6px; transition: opacity .2s; }
-.amend.hidden { display: none; }
-.bubble.typing .amend { opacity: 0; pointer-events: none; }
-.amend-line { display: flex; align-items: center; gap: 5px; min-width: 0; color: #a29db2; border-bottom: 1px solid rgba(107, 63, 212, .14); cursor: text; transition: color .15s, border-color .15s; }
-.amend-line:hover, .amend-line:focus-within { color: #6b3fd4; border-bottom-color: rgba(107, 63, 212, .55); }
-.amend-pen { flex: none; font-size: 12px; line-height: 1; }
-.amend input { flex: 1; min-width: 0; width: auto; height: 22px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 12px; }
-.amend input:focus, .amend input:focus-visible { border: 0; outline: none; }
-.amend input::placeholder { color: #a29db2; opacity: 1; transition: color .15s; }
-.amend-line:hover input::placeholder, .amend-line:focus-within input::placeholder { color: #8a84a0; }
-.amend input[readonly] { color: #8a84a0; }
-.bubble.angry .amend-line { border-bottom-color: rgba(192, 54, 79, .2); }
-.bubble:is(.happy, .proud) .amend-line { border-bottom-color: rgba(31, 110, 71, .2); }
-.bubble.angry .amend-line:is(:hover, :focus-within) { color: #b0334a; border-bottom-color: rgba(192, 54, 79, .55); }
-.bubble:is(.happy, .proud) .amend-line:is(:hover, :focus-within) { color: #1f6e47; border-bottom-color: rgba(31, 110, 71, .5); }
+/* Записанный ответ. Стрелка отмены спрятана в меню, справа — закрытие с тем же кольцом времени. */
+.bubble:has(.answer-footer) { width: 270px; }
+.answer-footer { flex-basis: 100%; min-width: 0; display: flex; justify-content: space-between; gap: 4px; container-type: inline-size; }
+.answer-icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.answer-footer button[data-i=more] { color: #64587b; padding: 0; width: 32px; height: 32px; background: transparent; border: 0; display: grid; place-items: center; }
+.answer-footer button[data-i=more]:is(:hover,[aria-expanded=true]) { color: #503b85; background: #ede9f7; }
+.answer-footer .answer-icon { width: 20px; height: 20px; stroke-width: 3; }
+.bubble-actions .answer-footer button.life { width: auto; height: 32px; display: flex; gap: 7px; align-items: center; padding: 0 12px 0 9px; }
+.bubble-actions .answer-footer button.life svg { width: 18px; height: 18px; }
+@container (max-width: 132px) {
+  .answer-footer button[data-i=more] { width: 24px; }
+  .bubble-actions .answer-footer button.life { padding: 0 4px; gap: 3px; font-size: 11px; }
+  .bubble-actions .answer-footer button.life svg { width: 15px; }
+}
+.answer-footer .life-ring, .bubble.held .answer-footer .life-ring { display: inline; stroke: #e4dbff; stroke-width: 1.8; }
+
+/* Светлое меню — продолжение облачка даже при тёмной теме виджета. */
+.answer-menu { position: fixed; z-index: 1001; width: 220px; max-width: calc(100vw - 8px); max-height: min(320px, 100vh - 8px);
+  overflow: auto; overscroll-behavior: contain; color-scheme: light; color: var(--ink); background: white; font-size: 12px; line-height: 1.3;
+  border: 1px solid #e8e4f0; border-radius: 13px; box-shadow: 0 12px 30px #130a3350, 0 2px 6px #160d3324; padding: 5px; }
+.answer-menu.hidden, .amend.hidden { display: none; }
+.answer-menu:is([data-view=manual],[data-view=rina],[data-view=pick]) { width: 270px; padding: 7px 10px 10px; }
+.answer-menu button { display: flex; gap: 9px; align-items: center; border: 0; background: none; min-height: 32px;
+  padding: 5px 8px; text-align: left; font-weight: 525; }
+.answer-menu button:enabled:is(:hover,:focus-visible) { background: #f1eef9; }
+.answer-menu button:focus-visible, .answer-footer button:focus-visible { outline: 2px solid #7450bd; outline-offset: -1px; }
+.answer-menu button:disabled { opacity: .48; cursor: default; }
+.answer-menu .answer-icon { color: #71618e; }
+.answer-menu small { color: #6d6480; font-size: 11.5px; font-weight: 500; }
+.answer-menu #answerBody > button { width: 100%; min-height: 33px; }
+.answer-menu button > small, .answer-menu [data-pick] .answer-icon { margin-left: auto; }
+.answer-menu button > small { max-width: 84px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.answer-menu .answer-ai { border-radius: 5px; color: #664997; background: #eee9fb; padding: 2px 5px; font-size: 10px; font-weight: 675; }
+.answer-menu hr { border: 0; border-top: 1px solid #ece8f2; margin: 4px 6px; }
+.answer-menu [data-i=undo], .answer-menu [data-i=undo] svg { color: #a03955; }
+.answer-menu [data-i=undo]:enabled:is(:hover,:focus-visible) { background: #fbedf0; }
+.answer-menu [data-pick] { overflow-wrap: anywhere; }
+.answer-menu [data-pick] small { display: block; margin-bottom: 2px; }
+.answer-menu .answer-target { margin: 0 0 7px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: #6d6480; }
+.answer-head, .answer-bottom, .answer-time, .amend-line { display: flex; align-items: center; gap: 6px; }
+.answer-head { font-weight: 670; margin-bottom: 5px; gap: 2px; }
+.answer-head button { min-height: 26px; width: 28px; justify-content: center; padding: 0; margin-left: -3px; }
+.answer-menu input, .answer-menu textarea { background: #f8f7fc; font-size: 13px; line-height: 1.35; font-weight: 500; border: 1px solid #dcd7e8;
+  border-radius: 8px; min-width: 0; width: 100%; padding: 7px 9px; resize: none; color: var(--ink); display: block; user-select: text; }
+.answer-menu :is(input,textarea):focus { outline: 2px solid #9174d3; outline-offset: -1px; }
+.answer-time input { text-align: center; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.answer-time button { min-height: 37px; min-width: 51px; justify-content: center; background: #f1eef9; color: #563f80; font-variant-numeric: tabular-nums; }
+.answer-time button:enabled:hover { background: #e5def9; }
+.answer-bottom { justify-content: space-between; margin-top: 8px; }
+.answer-bottom button { min-height: 30px; padding: 0 14px; background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: white; font-weight: 620; }
+.answer-bottom button:enabled:is(:hover,:focus-visible) { background: color-mix(in oklab, var(--accent) 44%, #1d1830); }
+.answer-menu .amend-err { overflow-wrap: anywhere; margin: 6px; }
 .amend-spin { display: none; flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid rgba(107, 63, 212, .18); border-top-color: #6b3fd4; animation: obSpin .8s linear infinite; }
 .amend.busy .amend-spin { display: inline-block; }
 .amend-err { margin-top: 3px; font-size: 11.5px; line-height: 1.3; color: #c0364f; }

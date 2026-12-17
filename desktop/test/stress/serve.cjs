@@ -6,17 +6,17 @@
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { boot, loggedIn } = require("./harness.cjs");
+const { boot, loggedIn, rmTemp } = require("./harness.cjs");
 const fake = require("./fake-server.cjs");
 
 const ROOT = path.join(__dirname, "..", "..");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".webp": "image/webp", ".png": "image/png", ".wav": "audio/wav", ".svg": "image/svg+xml", ".json": "application/json" };
-const PORT = Number(process.env.STRESS_PORT) || 8799;
-
-(async () => {
-  const srv = await fake.create().listen(PORT - 1);
+// Тесты выбирают два свободных порта и закрывают оба сервера. Для ручного запуска сохраняем обычные адреса.
+async function serve(port = 0) {
+  const srv = await fake.create().listen(port ? port - 1 : 0);
   // keep: папка настроек переживает перезапуск «программы» ({"reboot":true}); лежит во временной папке системы (maid-stress-*).
   let h = boot({ settings: loggedIn(srv.url), keep: true, timeScale: Number(process.env.STRESS_TIMESCALE) || 1 });
+  const tmp = h.app.paths.appData; // временная папка harness, сохраняется между перезапусками
   await h.ready();
   const streams = new Set();
   const push = (channel, data) => { for (const r of streams) r.write(`data: ${JSON.stringify({ channel, data })}\n\n`); };
@@ -24,7 +24,7 @@ const PORT = Number(process.env.STRESS_PORT) || 8799;
   wire();
   const readBody = async (req) => { let s = ""; for await (const c of req) s += c; return s ? JSON.parse(s) : {}; };
 
-  http.createServer(async (req, res) => {
+  const httpd = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj ?? null)); };
     try {
@@ -84,5 +84,21 @@ const PORT = Number(process.env.STRESS_PORT) || 8799;
     } catch (e) {
       send(e.code === "ENOENT" || e.code === "EISDIR" ? 404 : 500, { error: String(e.message) });
     }
-  }).listen(PORT, "127.0.0.1", () => console.log(`виджет: http://localhost:${PORT}/renderer/widget.html  ·  поддельный сервер: ${srv.url}`));
-})();
+  });
+  await new Promise((ok) => httpd.listen(port, "127.0.0.1", ok));
+  return {
+    url: `http://127.0.0.1:${httpd.address().port}/renderer/widget.html`,
+    srv,
+    async close() {
+      h.stop();
+      httpd.closeAllConnections();
+      await new Promise((ok) => httpd.close(ok));
+      await srv.close();
+      rmTemp(tmp);
+    },
+  };
+}
+module.exports = { serve };
+if (require.main === module) serve(Number(process.env.STRESS_PORT) || 8799).then(({ url, srv }) => {
+  console.log(`виджет: ${url}  ·  поддельный сервер: ${srv.url}`);
+});

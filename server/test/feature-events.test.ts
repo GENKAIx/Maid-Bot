@@ -40,6 +40,7 @@ test("белый список: имена уникальны, у серверн�
     if (f.group === "site" || f.group === "widget") assert.equal(f.by, "client", f.id);
   }
   assert.equal(featureOfApi("POST", "/api/habits/12/mark"), "habit.mark");
+  assert.equal(featureOfApi("POST", "/api/correct/manual"), "correct.manual");
   assert.equal(featureOfApi("POST", "/api/habits/12"), "habit.edit");
   assert.equal(featureOfApi("GET", "/api/habits/12/stats"), "habit.stats");
   assert.equal(featureOfApi("GET", "/api/habits/12/panel"), "habit.panel");

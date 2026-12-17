@@ -25,7 +25,22 @@ try {
 } catch (e) {
   check(false, `правила amend.js не разобрались: ${e?.message ?? e}`);
 }
-const { amendKey, amendMerge, amendRoll, amendText } = ctx;
+const { amendKey, amendMerge, amendRoll, amendText, amendChoices, amendTime, amendReverse } = ctx;
+const freshEvent = { kind: "event", title: "Встреча", ref: { tbl: "events", id: 11 },
+  edit: { title: "Встреча", date_iso: "2026-12-20", time: "15:00", end_time: "16:00" } };
+const oldEvent = { ...freshEvent, edit: { ...freshEvent.edit, time: "14:00", end_time: "15:00" } };
+const taskCard = { kind: "task", ref: { tbl: "tasks", id: 11 }, edit: { title: "Купить подарок", due_date: null } };
+const example = [oldEvent, { ...oldEvent, gone: true }, taskCard, { ref: { tbl: "money", id: 5 } }, { ref: { tbl: "memory", id: 4 } }];
+eq(amendChoices(example, "when"), [oldEvent, taskCard], "для ручной правки — только активные планы и задачи с полями");
+eq(amendChoices(example, "rina").map((c) => c.ref.tbl), ["events", "tasks", "money"], "Рина видит поправимые записи");
+eq(amendChoices([{ ref: oldEvent.ref }], "name"), [], "нет полей со старого сервера — нет ручных правок");
+eq(["23:45", "8:00", "24:00", "15:77", "9.45"].map((t) => amendTime(t, 15)), ["", "08:15", "", "", "10:00"], "шаги по 15 минут и проверка времени");
+eq(amendTime("00:05", -15), "", "не переносит на прошлый день");
+const request = { ref: oldEvent.ref, seen: oldEvent.edit, set: { time: "15:00" } };
+const latest = amendMerge([oldEvent, taskCard], { changes: [taskCard, freshEvent], changed: ["events:11"] });
+eq(amendReverse(request, latest), { ref: oldEvent.ref, seen: freshEvent.edit, set: { time: "14:00", end_time: "15:00" } }, "откат переносит оба конца, сверяя новое состояние");
+eq(amendReverse(request, [oldEvent]), null, "нет предложения откатить чужую правку");
+eq(amendReverse(request, [{ ...freshEvent, gone: true }]), null, "нет отката удалённой записи");
 
 eq(amendKey({ tbl: "events", id: 12 }), "events:12", "ключ карточки");
 eq(amendKey(undefined), "", "карточка без ref — без ключа");
@@ -156,6 +171,8 @@ let uuid = 0;
 let timers = [];
 const runTimers = () => { const t = timers; timers = []; t.sort((a, b) => a.ms - b.ms).forEach((x) => x.f()); };
 const page = {
+  // Раскрытие меню проверяется в браузере (stress/answer-menu.test.cjs).
+  amendMenuClose: () => {}, amendMenuBusy: () => {},
   $: (s) => els[s], document: doc, data: { day: "2026-11-20" }, pumping: false, still: false,
   maid: {
     api: (method, p, body) => { calls.push({ method, p, body }); return new Promise((ok, no) => pending.push({ ok, no })); },
@@ -210,7 +227,10 @@ const flush = () => new Promise((r) => setImmediate(r));
       check(box.classes.has("hidden") && !page.__run(), `строка поправки видна ${m}`);
     }
     page.amendMount({ undo: 7, changes: [ev], text: "Записала" });
-    check(!box.classes.has("hidden") && page.__run()?.messageId === 7, "строки нет под записанным ответом");
+    check(box.classes.has("hidden") && page.__run()?.messageId === 7, "строка не спрятана за меню у записанного ответа");
+    page.__run().view = "actions";
+    check(page.amendHeld(), "открытое меню не держит облачко");
+    page.__run().view = null;
     check(input.placeholder === "поправить этот ответ…", `подсказка строки: ${input.placeholder}`);
 
     // Что держит облачко: пусто и без фокуса — нет; фокус, текст, поправка в пути — да; закрытое облачко — только поправка в пути.
@@ -354,7 +374,7 @@ const flush = () => new Promise((r) => setImmediate(r));
     check(calls.at(-1)?.open === "/health", `щелчок по карточке после поправки открыл раздел старой версии: ${calls.at(-1)?.open}`);
     const lifeCall = calls.slice(fixAt).filter((c) => "life" in c).at(-1);
     check(lifeCall?.life >= 12000 && lifeCall.shown === true, `после ответа облачко живёт не заново или меньше 12 с: ${lifeCall?.life}`);
-    check(!box.classes.has("hidden") && input.placeholder === "поправить этот ответ…" && input.value === "" && doc.activeElement !== input, "после принятой поправки строка не пустая, не на месте или держит фокус");
+    check(box.classes.has("hidden") && input.placeholder === "поправить этот ответ…" && input.value === "" && doc.activeElement !== input, "после принятой поправки строка не очищена, открыта или держит фокус");
     check(calls.slice(fixAt).some((c) => c.state === "idle"), "после ответа горничная осталась «думает»");
     eq(page.chatLog[0].changes.map((c) => c.title), ["Зарядка ✓", "Стоматолог", "Здоровье · Сон", "Купить подарок"], "переписка: карточки исходного ответа после поправки");
 
@@ -427,8 +447,8 @@ const flush = () => new Promise((r) => setImmediate(r));
   // --- подключение ---
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
   check(scripts.includes("amend.js") && scripts.indexOf("amend.js") < scripts.indexOf("widget.js"), `amend.js не подключён до widget.js: ${scripts.join(", ")}`);
-  const order = ["bubbleCards", "bubbleAmend", "bubbleActions"].map((id) => html.indexOf(`id="${id}"`));
-  check(order.every((x, i) => x > 0 && (!i || x > order[i - 1])), "строка поправки не между карточками и кнопками облачка");
+  check(scripts.includes("answer-menu.js") && /id="answerMenu"[^>]+hidden[^>]*>[^]*id="bubbleAmend"[^]*id="amendInput"[^]*id="stage"/.test(html),
+    "поправки должны быть в скрытом меню вне обрезанного ряда");
   check(/id="amendInput"[^>]*maxlength="500"/.test(html) && /placeholder="поправить этот ответ…"/.test(html), "у строки поправки нет maxlength 500 или подсказки");
 
   const fn = (name) => widget.match(new RegExp(`\\n(async )?function ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0] ?? "";
@@ -444,7 +464,7 @@ const flush = () => new Promise((r) => setImmediate(r));
   check(/if \(!amendFlying\) setState\(restState\(\)\);/.test(fn("pump")), "сообщение чата снимает «думает», пока идёт поправка");
 
   const browser = amend.slice(amend.indexOf(MARK));
-  check(/maid\.api\("POST", "\/api\/correct", \{ messageId: run\.messageId, text, id: run\.id \}\)/.test(browser), "поправка уходит не в /api/correct");
+  check(browser.includes('maid.api("POST", "/api/correct",') && browser.includes('maid.api("POST", "/api/correct/manual",'), "для ручной правки и просьбы к Рине нужны разные пути");
   check(!/enqueue\(|outbox|pump\(/.test(browser), "поправка идёт через очередь чата");
   check(/clashButtons\(\{ clash: r\.clash, messageId: r\.messageId \}\)/.test(browser), "кнопки наложения после поправки — не с messageId исходного ответа");
   check(/prefers-reduced-motion: reduce/.test(browser), "прокрутка не смотрит на «меньше движения»");
@@ -458,7 +478,7 @@ const flush = () => new Promise((r) => setImmediate(r));
   const rm = css.match(/@media \(prefers-reduced-motion: reduce\) \{\n  \.amend-was[^}]*\}[^}]*\}[^}]*\}/)?.[0] ?? "";
   check(/animation: none/.test(rm) && /\.amend-roll \{ transition: none; \}/.test(rm), "при «меньше движения» прокрутка карточек не выключена");
   check(/\.amend-roll \{[^}]*overflow: hidden/.test(css) && /\.amend-roll \{[^}]*inline-grid/.test(css), "кусок прокрутки не inline-grid с overflow: hidden");
-  check(/\.bubble\.typing \.amend \{[^}]*opacity: 0/.test(css), "строка поправки видна, пока печатается текст");
+  check(/\.bubble\.typing \.bubble-actions \{[^}]*opacity: 0/.test(css), "действия видны, пока печатается текст");
 
   console.log(`${n - bad}/${n}`);
   process.exit(bad ? 1 : 0);

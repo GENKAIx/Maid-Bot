@@ -21,11 +21,20 @@ export function diaryCard(d: Pick<DiaryRow, "id" | "section" | "topic" | "text">
   };
 }
 
-export const eventCard = (e: Pick<EventRow, "id" | "title" | "date_iso" | "time">): Change =>
-  ({ kind: "event", title: e.title, detail: `${humanDay(e.date_iso)}${e.time ? " " + e.time : ""}`, ref: { tbl: "events", id: e.id } });
+/** Что видел человек, открывая ручную правку. Не восстанавливаем дату или длительность из подписи карточки. */
+export type EditSnapshot = Pick<EventRow, "title" | "date_iso" | "time" | "end_time"> | Pick<TaskRow, "title" | "due_date">;
 
-export const taskCard = (t: Pick<TaskRow, "id" | "title" | "due_date">): Change =>
-  ({ kind: "task", title: t.title, detail: t.due_date ? `до ${humanDay(t.due_date)}` : undefined, ref: { tbl: "tasks", id: t.id } });
+export function eventCard(e: Pick<EventRow, "id" | "title" | "date_iso" | "time"> & Partial<Pick<EventRow, "end_time" | "status">>): Change {
+  const card: Change = { kind: "event", title: e.title, detail: `${humanDay(e.date_iso)}${e.time ? " " + e.time : ""}`, ref: { tbl: "events", id: e.id } };
+  if (e.status === undefined || e.status === "active") card.edit = { title: e.title, date_iso: e.date_iso, time: e.time, end_time: e.end_time ?? null };
+  return card;
+}
+
+export function taskCard(t: Pick<TaskRow, "id" | "title" | "due_date"> & Partial<Pick<TaskRow, "status">>): Change {
+  const card: Change = { kind: "task", title: t.title, detail: t.due_date ? `до ${humanDay(t.due_date)}` : undefined, ref: { tbl: "tasks", id: t.id } };
+  if (t.status === undefined || t.status === "open") card.edit = { title: t.title, due_date: t.due_date };
+  return card;
+}
 
 export const noteCard = (n: Pick<NoteRow, "id" | "shelf" | "title" | "note">): Change => ({
   kind: "note", title: n.title, detail: `Заметки · ${SHELVES[n.shelf as keyof typeof SHELVES] ?? n.shelf}${n.note ? " · " + clip(n.note, 60) : ""}`,

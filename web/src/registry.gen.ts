@@ -331,6 +331,7 @@ export const REGISTRY: Registry = {
       {"id":"draw","title":"«Нарисуй»","group":"common","by":"server"},
       {"id":"voice","title":"Голосовая запись","group":"common","by":"server"},
       {"id":"correct","title":"Поправка к ответу","group":"common","by":"server"},
+      {"id":"correct.manual","title":"Ручная правка в облачке","group":"common","by":"server"},
       {"id":"undo","title":"Отмена ↩","group":"common","by":"server"},
       {"id":"retry","title":"Повторить разбор","group":"common","by":"server"},
       {"id":"as_note","title":"Оставить заметкой","group":"common","by":"server"},

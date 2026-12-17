@@ -36,6 +36,35 @@ function bubbleCard(c) {
   el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${c.detail ? `<span class="card-detail">${esc(c.detail)}</span>` : ""}</span>`;
   return el;
 }
+// Отмена из меню и из старых ответов без карточек идёт по исходному сообщению.
+async function bubbleUndo(undo, btn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const run = amendRun;
+  if (run) { run.busy = true; amendBusy(true); }
+  try {
+    const r = await maid.api("POST", "/api/undo", { messageId: undo });
+    const h = chatLog.findLast((x) => x.undo === undo);
+    if (h) {
+      h.undone = true;
+      try { localStorage.setItem(HIST_KEY, JSON.stringify(chatLog)); } catch {}
+      if (!$("#chatHist").classList.contains("hidden")) drawHistory();
+    }
+    maid.changed();
+    if (!btn.isConnected || $("#bubble").classList.contains("hidden")) return;
+    lpClose({ quiet: true }); // отменили запись — её график уходит
+    play("send");
+    say(r.text, { ms: 6000, mood: rinaMood("reply_undo") });
+  } catch (e) {
+    if (!btn.isConnected || $("#bubble").classList.contains("hidden")) return;
+    play("oops");
+    if (run) amendErr(errText(e));
+    else say(errText(e), { kind: "error", ms: 6000 });
+  } finally {
+    if (run && run === amendRun) { run.busy = false; amendBusy(false); }
+    btn.disabled = false;
+  }
+}
 function say(text, { kind = "", label = "", hero = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
   // В экскурсии говорит только она. Ночью ответы и напоминания по-прежнему видны.
   if (touring && !tour) return;
@@ -166,7 +195,7 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
     img.onclick = () => img.classList.toggle("big");
     cards.appendChild(img);
   }
-  // Строка «поправить этот ответ…» под карточками (amend.js) — только у ответа, который что-то записал; новое облачко её сбрасывает.
+  // У записанного ответа — компактные «…» и «Закрыть». У вопросов и напоминаний остаются свои действия.
   amendMount({ undo, changes, proposal, text });
   sleepAskMount(null); // вопрос о времени сна (sleepask.js) — у прошлого облачка; этому его ставит afterTyping
   const weighty = !!(drawing || changes.length || taskRefsOf(refs).length || days.length || undo || notice || buttons.some((x) => !x.auto) || plain.length > 140 || (ms === 0 && text !== "…"));
@@ -180,8 +209,9 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
       // Оценка дня (rate:день:N) — не кнопки с числами, а ряд из десяти звёзд: наведение зажигает звёзды до курсора.
       : /^rate:/.test(x.data ?? "") ? `<button class="rate-star" data-i="${i}" title="${esc(x.text)} из 10" aria-label="Оценить день на ${esc(x.text)} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`
       : `<button data-i="${i}"${x.less ? ' class="ghost less"' : ""}>${esc(x.text)}</button>`)).join("")
-      + (undo ? `<button data-i="undo">↩ Отменить</button>` : "")
-      + (!weighty ? "" : `<button class="ghost life" data-i="close" title="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>`);
+      + (amendRun ? amendFooter() :
+        (undo ? `<button data-i="undo">↩ Отменить</button>` : "")
+        + (!weighty ? "" : `<button class="ghost life" data-i="close" title="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>`));
   // Напоминание из ящика (inbox.js): любая кнопка или ✕ — прочитано; без кнопок — если курсор задержался на облачке.
   b.dataset.notice = notice ?? "";
   // «Реже такое» (less) вопросом не считается: письмо с ней ведёт себя, как письмо без кнопок.
@@ -196,6 +226,7 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
   stopAuto();
   acts.querySelectorAll("button").forEach((btn) => {
     if (btn.dataset.p) return; // кнопки вопроса «добавить?» — startProposal
+    if (btn.dataset.i === "more") return; // обработчик меню — answer-menu.js
     btn.onclick = async () => {
       // Кнопка, после которой облачко остаётся (keep: «Итог дня ←» у вечернего итога, — оценка дня ещё ждёт).
       const kept = /^\d+$/.test(btn.dataset.i ?? "") ? buttons[Number(btn.dataset.i)] : null;
@@ -206,19 +237,7 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
       b.dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
       if (notice) inboxRead(notice);
       if (btn.dataset.i === "close") return hideBubble();
-      if (btn.dataset.i === "undo") {
-        try {
-          const r = await maid.api("POST", "/api/undo", { messageId: undo });
-          lpClose({ quiet: true }); // отменили запись — её график уходит
-          play("send");
-          say(r.text, { ms: 6000, mood: rinaMood("reply_undo") });
-          maid.changed();
-        } catch (e) {
-          play("oops");
-          say(errText(e), { kind: "error", ms: 6000 });
-        }
-        return;
-      }
+      if (btn.dataset.i === "undo") return bubbleUndo(undo, btn);
       const x = buttons[Number(btn.dataset.i)];
       // Кнопка из самого виджета (не из уведомления сервера) — своё действие.
       if (x.run) {
@@ -267,7 +286,7 @@ function say(text, { kind = "", label = "", hero = null, block = "", retry = nul
   if (k) b.dataset.kind = k; else delete b.dataset.kind;
   b.dataset.failq = queued ? "1" : "";
   // Главная кнопка — залитая цветом акцента (ревью облачков: «главная — залитая, остальные серые»): первая обычная кнопка ответа.
-  acts.querySelector("button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])")?.classList.add("main");
+  acts.querySelector("button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo]):not([data-i=more])")?.classList.add("main");
   // Превращение облачка (bubblefx.js) — если слова с характером в этой реплике не играют; линии уныния — у каждой грустной.
   const bx = fxAllow && $("#bubbleText").dataset.fx !== "1" ? bubblefxPick({ emotion, heard, plain, weighty }) : null;
   if (bx || $("#bubbleText").dataset.fx === "1") bubblefxUsed();

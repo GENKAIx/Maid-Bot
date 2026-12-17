@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApi } from "../src/api.ts";
-import { hashPassword } from "../src/auth.ts";
+import { hashPassword, tokenHash } from "../src/auth.ts";
+import { AiGate } from "../src/access.ts";
 import { Store } from "../src/db.ts";
 import type { ChatMessage, LlmCall, UsageKind } from "../src/llm.ts";
 import { persona } from "../src/personas.ts";
@@ -669,6 +670,114 @@ test("POST /api/correct: вход, проверка тела, чужой и не
   } finally {
     server.close();
   }
+});
+
+test("POST /api/correct/manual: правка из облачка без модели, одна отмена всего ответа, защита от устаревшей карточки", async (t) => {
+  const { store, u, pipe, say, calls } = await setup([
+    { ...meeting("15:00", "16:00"), tasks: [{ title: "Забрать заказ" }] },
+    { tasks: [{ title: "Другая задача" }] },
+    { edits: [{ ref: "r1", set: { title: "Забрать посылку" } }] },
+  ]);
+  const r = await say("План и задача", "main");
+  const other = await say("Другое сообщение", "other");
+  const [event, task] = r.changes!;
+  assert.deepEqual(event.edit, { title: "Встреча с Петей", date_iso: "2026-11-09", time: "15:00", end_time: "16:00" });
+  assert.deepEqual(task.edit, { title: "Забрать заказ", due_date: null });
+  const gate = new AiGate(store);
+  gate.check = async () => assert.fail("ручная правка не расходует запрос к модели");
+  pipe.gate = gate;
+  const server = createApi({ store, pipeline: pipe }).listen(0);
+  t.after(() => { server.close(); });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const token = "manual-widget-test";
+  await store.addSession(tokenHash(token), u.id, "Виджет");
+  const post = async (body: object, status = 200, path = "/api/correct/manual") => {
+    const res = await fetch(base + path, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+    });
+    const result = await res.json() as CorrectReply;
+    assert.equal(res.status, status, JSON.stringify(result));
+    return result;
+  };
+  const messageId = r.messageId;
+  const a = { messageId, id: "a", ref: event.ref, seen: event.edit, set: { time: "17:00" } };
+  for (const bad of [{ seen: null }, { ref: task.ref }, { set: { time: "25:01" } }, { set: { time: "16:15", title: "Нет" } },
+    { set: { status: "done" } }, { set: { title: " " } }, { set: { time: null, end_time: "11:00" } }]) {
+    await post({ ...a, ...bad }, 400);
+  }
+  const foreign = await store.ensureUser("101", "Другой", TZ);
+  const m = await store.saveMessage({ userId: foreign.id, source: "telegram", sourceId: "x", text: "другое", dayKey: "2026-11-08" });
+  await post({ ...a, messageId: m.message.id }, 404);
+  const changed = await post(a);
+  assert.equal(changed.messageId, messageId);
+  assert.deepEqual(changed.changed, [`events:${event.ref!.id}`]);
+  assert.deepEqual(changed.changes[0].edit, { ...event.edit, time: "17:00", end_time: "18:00" });
+  assert.equal((await post(a)).duplicate, true);
+  assert.equal((await store.actionsOf(messageId)).filter((x) => x.kind === "edit").length, 1);
+  const stale = await post({ ...a, id: "b", set: { title: "Старая карточка" } });
+  assert.equal(stale.stale, true);
+  assert.deepEqual(stale.changed, []);
+  assert.deepEqual(stale.changes, changed.changes);
+  const allDay = await post({ ...a, id: "c", seen: changed.changes[0].edit, set: { time: null } });
+  assert.deepEqual(allDay.changes[0].edit, { ...event.edit, time: null, end_time: null });
+  const back = await post({ ...a, id: "d", seen: allDay.changes[0].edit, set: { time: "17:00", end_time: "18:00" } });
+  assert.deepEqual(back.changes, changed.changes);
+  const b = { messageId, id: "e", ref: task.ref, seen: task.edit, set: { due_date: "2026-12-20" } };
+  await post({ ...b, set: { due_date: "2026-02-31" } }, 400);
+  const due = await post(b);
+  assert.deepEqual(due.changes[1].edit, { title: task.title, due_date: "2026-12-20" });
+  const title = await post({ ...b, id: "f", seen: due.changes[1].edit, set: { title: "Посылка" } });
+  assert.equal(title.changes[1].title, "Посылка");
+  const alien = other.changes![0];
+  const wrong = await post({ ...b, id: "other", ref: alien.ref, seen: alien.edit });
+  assert.equal(wrong.stale, true);
+  assert.equal((await store.task(alien.ref!.id))!.due_date, null);
+  await store.updateEvent(event.ref!.id, { status: "done" });
+  const closed = await post({ ...a, id: "g", seen: back.changes[0].edit, set: { time: "18:15" } });
+  assert.equal(closed.stale, true);
+  assert.equal(closed.changes[0].edit, undefined);
+  assert.equal((await store.event(event.ref!.id))!.time, "17:00");
+  assert.equal(calls.length, 2, "только исходные сообщения");
+  pipe.gate = null;
+  const target = `tasks:${task.ref!.id}`;
+  const ai = await post({ messageId, text: "назови по-другому", id: "ai", target }, 200, "/api/correct");
+  assert.deepEqual(ai.changed, [target]);
+  assert.equal(ai.changes[1].title, "Забрать посылку");
+  assert.match(calls[2][0].content, /r1 задача: .*Посылка/);
+  assert.doesNotMatch(calls[2][0].content, /Встреча с Петей/);
+  await post({ messageId, text: "правка", target: "habits:1" }, 400, "/api/correct");
+  await pipe.undo(u, messageId);
+  assert.equal((await store.event(event.ref!.id))!.status, "deleted");
+  assert.equal((await store.task(task.ref!.id))!.status, "deleted");
+  const undone = await post({ ...b, id: "late", seen: ai.changes[1].edit });
+  assert.equal(undone.stale, true);
+  assert.equal(undone.undoable, false);
+  assert.deepEqual(undone.changes, []);
+});
+
+test("ручной перенос из облачка пересчитывает напоминания, замечает пересечение и не трогает закрытую задачу", async () => {
+  const { u, pipe, say, store, calls } = await setup([
+    { ...meeting("15:00", "16:00"), tasks: [{ title: "Забрать заказ" }] },
+    { events: [{ title: "Йога", date_iso: "2026-11-09", time: "17:15", end_time: "18:15" }] },
+  ]);
+  const { messageId, changes } = await say("Встреча и заказ", "x");
+  const [event, task] = changes!;
+  const yoga = await say("Йога", "y");
+  const r = await pipe.correct(u, messageId, "17:00", {
+    sourceId: "manual", at: AT, target: `events:${event.ref!.id}`, manual: { seen: event.edit!, set: { time: "17:00" } },
+  });
+  assert.equal(r!.clash?.withId, yoga.changes![0].ref!.id);
+  assert.deepEqual((await store.pendingReminders("event", event.ref!.id)).map((x) => x.due_at).sort(), [
+    zonedToUtc("2026-11-09", "16:00", TZ).toISOString(), zonedToUtc("2026-11-09", "17:00", TZ).toISOString(),
+  ]);
+  await store.updateTask(task.ref!.id, { status: "done" });
+  const late = await pipe.correct(u, messageId, "завтра", {
+    sourceId: "stale", at: AT, target: `tasks:${task.ref!.id}`, manual: { seen: task.edit!, set: { due_date: "2026-11-09" } },
+  });
+  assert.equal(late?.stale, true);
+  assert.equal(late?.changes[1].edit, undefined);
+  assert.equal((await store.task(task.ref!.id))!.due_date, null);
+  assert.equal(calls.length, 2);
 });
 
 /** Модель поправки ждёт, пока тест не отпустит: за это время ответ отменяют, а план двигают мышью. */
