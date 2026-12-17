@@ -74,7 +74,7 @@ test("напоминание группы обновляется во время
     { data: "habit:1:" + day + ":done" }, { data: "habit:2:" + day + ":done" },
     { data: "hgroup:7:" + day + ":all" }, { data: "hgroup:7:" + day + ":later" },
   ] };
-  vm.runInContext(source("groupask.js").split("// --- Строка группы")[0]
+  vm.runInContext(source("bubble.js").match(/function refreshSoftList\([^]*?\n\}/)[0] + "\n" + source("groupask.js").split("// --- Строка группы")[0]
     + "\ninbox.push(n); openNotice(n);", ctx);
   assert.equal(calls.length, 1);
   assert.match(calls[0].text, /\nЧтение\nЗарядка$/);
@@ -130,6 +130,17 @@ test("расписание, обращение, подсветка и текст
   assert.equal(ctx.reminderText({ ...n, buttons: [{ data: "habit:1:2026-12-16:done" }] }).key, "softYesterday");
 });
 
+test("для привычки с часом берём время профиля, даже если на ПК другой пояс", () => {
+  const { ctx } = stand();
+  ctx.data.habits[0].times = ["09:00", "12:00", "20:00"];
+  ctx.Date = class extends Date { constructor() { super("2026-12-17T17:00:00Z"); } };
+  const n = { kind: "habit", buttons: [{ data: "habit:1:" + day + ":done" }] };
+  ctx.data.tz = "Europe/Moscow";
+  assert.equal(ctx.reminderText(n).time, "20:00");
+  ctx.data.tz = "Asia/Dubai";
+  assert.equal(ctx.reminderText(n).time, null);
+});
+
 test("ответы на кнопки редкие и короткие, на серьёзные темы их нет", () => {
   const { ctx, calls } = stand();
   ctx.rinaApply({ phrases: { softThanks: [{ t: "Рада стараться!", m: "bow" }], softReply: [{ t: "Я рядом." }] } });
@@ -140,7 +151,7 @@ test("ответы на кнопки редкие и короткие, на се
   const thanks = ctx.softReaction({ text: "Спасибо" });
   assert.equal(thanks.t, "Рада стараться!");
   assert.equal(thanks.m, "bow");
-  assert.match(source("bubble.js"), /if \(reply\) say\(reply.t, \{ mood: reply.m, ms: 2400, quiet: true, brief: true \}\);/);
+  assert.match(source("bubble.js"), /if \(reply\) say\(reply.t, \{ mood: reply.m, ms: 2400, quiet: true, brief: true, stay: collapsed \}\);/);
   vm.runInContext("Math.random = () => 0.15", ctx);
   assert.equal(ctx.softReaction({ text: "Хорошо" }).t, "Я рядом.");
   ctx.data.habits[0].title = "Лекарство";

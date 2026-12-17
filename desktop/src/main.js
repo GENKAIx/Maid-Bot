@@ -2116,6 +2116,7 @@ const WIDGET_PREFS = {
   dateLead: oneOf("0", "1", "3", "7"),
   doneTasks: oneOf("keep", "hide"),
   laterTasks: oneOf("hide", "show"),
+  taskReminder: (v) => typeof v === "boolean",
   proposalWait: secsOk,
   clashWait: secsOk,
   mute: (v) => typeof v === "boolean",
@@ -2141,8 +2142,8 @@ const WIDGET_PREFS = {
 };
 // «Погода в шапке» уходит сайту всегда, и невыбранная («Нет»): у прежних версий значением по умолчанию было «До полудня», и сайт
 // по пустому месту отличает их от этой (web/src/widgetprefs.ts shownChip).
-// Так же сайт по наличию napDay узнаёт, что эта версия умеет дремать днём.
-const widgetPrefs = () => ({ weatherChip: "off", napDay: true, ...Object.fromEntries(Object.keys(WIDGET_PREFS).filter((k) => k in settings.widget).map((k) => [k, settings.widget[k]])) });
+// Так же сайт по наличию napDay и taskReminder узнаёт, какие выключатели поддерживает программа.
+const widgetPrefs = () => ({ weatherChip: "off", napDay: true, taskReminder: true, ...Object.fromEntries(Object.keys(WIDGET_PREFS).filter((k) => k in settings.widget).map((k) => [k, settings.widget[k]])) });
 ipcMain.handle("app:widget-get", (e) => (fromApp(e) ? widgetPrefs() : null));
 // Настройки виджета в учётной записи (И-02, решение 64; deskprefs.js, каталог 05): вид, клавиши, список игр — с сервера и на сервер.
 /** Почему пришедшее с другого ПК сочетание здесь не взято (занято другой программой) — сайту в «Программе»; "" — всё взято. */

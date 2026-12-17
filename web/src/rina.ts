@@ -101,7 +101,7 @@ const PHRASE_EXAMPLES: Record<string, Record<string, string>> = {
 };
 const SOFT_LABELS: Record<string, string> = {
   softHabitTime: "Привычка", softHabitTimeTy: "Привычка", softHabit: "Привычка", softYesterday: "Привычка",
-  softTask: "Задача", softTaskPast: "Задача", softGroup: "Утро", softGroupYesterday: "Утро", softAck: "Привычка",
+  softTask: "Задача", softTasks: "Задачи", softTaskPast: "Задача", softGroup: "Утро", softGroupYesterday: "Утро", softAck: "Привычка",
 };
 // Когда своей позы у фразы нет, показываем один пример первого шага события из черновика.
 const PHRASE_EVENTS: Record<string, string> = {
@@ -120,7 +120,8 @@ export function phrasePreview(draft: RinaBody, def: RinaDefaults, key: string, p
   const vars = PHRASE_EXAMPLES[sample] ?? {};
   const example = template.replace(/\{(\w+)\}/g, (_, k) => Object.hasOwn(vars, k) ? vars[k] : "");
   const group = key === "softGroup" || key === "softGroupYesterday";
-  const text = !ph.t.trim() ? "" : group ? example + "\nУмыться\nКрем для рук" : example;
+  const list = group ? "\nУмыться\nКрем для рук" : key === "softTasks" ? "\nЗабрать заказ\nКупить чай" : "";
+  const text = ph.t.trim() ? example + list : "";
   const event = eventOf(draft, def, label ? "notice_buttons" : PHRASE_EVENTS[key]);
   const mood = def.meta.phrases[key]?.pose !== false ? ph.m ?? "neutral"
     : event ? event.on && event.steps[0]?.pics.find((p) => p.chance > 0)?.name

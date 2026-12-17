@@ -228,6 +228,8 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   const asks = buttons.filter((x) => !x.less);
   b.dataset.choices = asks.length ? "1" : ""; // вопрос с кнопками: щелчок по горничной закрывает, но не читает (maidClick)
   b.dataset.ask = bubbleAsk(buttons); // о чём вопрос: ответили галочкой в списке — облачко закроется (answeredInList)
+  delete b.dataset.askDue;
+  taskNote = null;
   $("#inbox").classList.add("away"); // пока говорит — значок не мешает облачку
   b.onmouseenter = notice && !asks.length && !plan
     ? () => setTimeout(() => { if (b.dataset.notice === String(notice) && !b.classList.contains("hidden")) inboxRead(notice); }, 1200)
@@ -246,7 +248,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
       if (btn.dataset.i === "close") {
         hideBubble();
         const reply = buttons[0]?.ack && softReaction(buttons[0]);
-        if (reply) say(reply.t, { mood: reply.m, ms: 2400, quiet: true, brief: true });
+        if (reply) say(reply.t, { mood: reply.m, ms: 2400, quiet: true, brief: true, stay: collapsed });
         return;
       }
       if (btn.dataset.i === "undo") return bubbleUndo(undo, btn);
@@ -505,6 +507,7 @@ function typeBlip(base) {
   } catch {}
 }
 function hideBubble() {
+  taskNote = null;
   if (moodOfBubble) {
     moodOfBubble = false;
     clearTimeout(moodTimer);
@@ -555,6 +558,39 @@ function refoldLater() {
 $("#w").addEventListener("pointerdown", e => {
   if (autoOpened && !e.target.closest(".prank-layer")) { autoOpened = false; saveFold(); }
 });
+// Только на время показа. Сверяем отдельный снимок, не создавая новую запись под будильником.
+let taskNote = null;
+function dueForNote(t) {
+  return t.due_date === data.day && t.title && (!t.status || t.status === "open")
+    && !doneNow.has(t.id) && !taskDone.has(t.id) && !binTasks.has(t.id) && !leavingRows.has("t" + t.id);
+}
+function taskNoteBody(tasks) {
+  const rows = tasks.slice(0, 3).map((t) => t.title);
+  if (tasks.length > rows.length) rows.push("Ещё " + tasksCount(tasks.length - rows.length));
+  return rows.join("\n");
+}
+// Если состав поменялся во время печати, сохраняем отсчёт и кнопку у прежнего облачка.
+function refreshSoftList(intro, body) {
+  const then = typing?.then;
+  stopType();
+  $("#bubbleText").textContent = intro + "\n" + body;
+  then?.();
+  fitBubble();
+}
+function syncTaskNote() {
+  if (!taskNote) return;
+  const { day, account, ids, body, intro } = taskNote;
+  if (day !== data.day || account !== data.account || !cfg.taskReminder) return hideBubble();
+  const open = new Map(data.tasks.filter(dueForNote).map((t) => [t.id, t]));
+  const tasks = ids.map((id) => open.get(id)).filter(Boolean);
+  if (!tasks.length) return hideBubble();
+  const next = taskNoteBody(tasks);
+  if (next === body) return;
+  if (ids.length === 1) return hideBubble(); // изменилось название внутри фразы
+  taskNote.body = next;
+  refreshSoftList(intro, next);
+}
+
 // Если дело отметили в списке, в Telegram или на сайте, закрываем напоминание и коротко реагируем.
 // dataset.ask: «h:id:день» — привычка, «t:id» — задача (askDue — срок на момент вопроса); пусто — не вопрос.
 function bubbleAsk(buttons) {
@@ -577,9 +613,9 @@ function answeredInList(key) {
 // Данные дня обновились: на вопрос уже ответили в другом месте.
 function askSettled() {
   const { ask = "", askDue } = $("#bubble").dataset;
+  if (ask === "today") return syncTaskNote();
   let m = /^h:(\d+):(.+)$/.exec(ask);
   if (m && habitAnswered(Number(m[1]), m[2])) return answeredInList(ask); // и вчерашний вопрос, отмеченный за вчера
   m = /^t:(\d+)$/.exec(ask);
   if (m && !tailsOf().some((t) => t.id === Number(m[1]) && (!askDue || t.due_date === askDue))) return answeredInList(ask);
-
 }

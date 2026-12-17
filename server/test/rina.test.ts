@@ -171,7 +171,7 @@ test("редактор Рины: у напоминания остаются на
     assert.equal(problems(key, "Без названия")[0]?.path, `phrases.${key}.0.t`);
     assert.equal(problems(key, "{title} {time}")[0]?.path, `phrases.${key}.0.t`);
   }
-  for (const key of ["softGroup", "softGroupYesterday", "softReply", "softThanks"]) {
+  for (const key of ["softTasks", "softGroup", "softGroupYesterday", "softReply", "softThanks"]) {
     assert.deepEqual(problems(key, "[золото]Пример[/]"), []);
     assert.equal(problems(key, "{title}")[0]?.path, `phrases.${key}.0.t`);
   }

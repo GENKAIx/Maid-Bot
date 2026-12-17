@@ -326,6 +326,14 @@ function ibShown(n) {
   const info = reminderText(n);
   return info ? info.text.split("\n").join(", ") || info.label : text;
 }
+// Расписание относится к часовому поясу профиля. У старого сервера его может не быть.
+function reminderClock(now = new Date()) {
+  if (data?.tz) {
+    try { return now.toLocaleTimeString("en-GB", { timeZone: data.tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }); }
+    catch { /* неизвестный часовой пояс */ }
+  }
+  return now.toTimeString().slice(0, 5);
+}
 // Только данные. Перерисовка ящика и сверка оставшихся дел не расходуют реплики и не меняют кнопку.
 function reminderText(n) {
   const keys = n.buttons ?? [];
@@ -349,7 +357,7 @@ function reminderText(n) {
     const raw = String(n.text ?? "").replace(/^🔁\s*/, "").replace(/\s*— (сегодня|вчера) сделали\?.*$/, "");
     const current = h && row(h);
     const at = day === ibToday() && current?.times?.length ? habitTime(current) : null;
-    const time = at && /^([01]\d|2[0-3]):[0-5]\d$/.test(at) && at >= new Date().toTimeString().slice(0, 5) ? at : null;
+    const time = at && /^([01]\d|2[0-3]):[0-5]\d$/.test(at) && at >= reminderClock() ? at : null;
     const key = yesterday ? "softYesterday" : !time ? "softHabit" : obTy() ? "softHabitTimeTy" : "softHabitTime";
     return { text: current?.title || ibUnesc(raw), key, time,
       label: "Привычка", ask: h ? `h:${h.id}:${day}` : "" };
@@ -363,17 +371,19 @@ let ibGroupBody = "", ibGroupIntro = "";
 function showSoftReminder(info, options) {
   const group = info.color != null;
   const intro = softLine(info.key, info.text, info.time);
-  const text = group ? intro + "\n" + info.text : intro;
+  const text = group || info.key === "softTasks" ? intro + "\n" + info.text : intro;
   const button = { text: chooseLine("softAck").t.trim(), ack: true, ask: info.ask, serious: BUBBLEFX_SERIOUS.test(text) };
   say(text, { ...options, label: info.label, buttons: [button], quiet: true });
+  const plainIntro = wordfxStrip(intro.replace(WORDFX_OWN, ""));
   if (group) {
     const b = $("#bubble");
     if (b?.dataset?.notice === String(options.notice)) {
       b.dataset.hg = String(info.color);
       ibGroupBody = info.text;
-      ibGroupIntro = wordfxStrip(intro.replace(WORDFX_OWN, ""));
+      ibGroupIntro = plainIntro;
     }
   }
+  return plainIntro;
 }
 function softReminder(n, opened = false) {
   const info = reminderText(n);

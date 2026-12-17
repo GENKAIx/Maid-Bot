@@ -11,11 +11,7 @@ hgBubbleSync = () => {
   b.dataset.hg = String(info.color);
   if (ibGroupBody === info.text) return;
   ibGroupBody = info.text;
-  const then = typing?.then;
-  stopType();
-  $("#bubbleText").textContent = ibGroupIntro + "\n" + info.text;
-  then?.(); // отсчёт начинается и когда список поменялся во время печати
-  fitBubble();
+  refreshSoftList(ibGroupIntro, info.text);
 };
 
 // --- Строка группы в списке «Привычки»: щелчок и Enter / пробел — свернуть или раскрыть; правый щелчок — меню ---

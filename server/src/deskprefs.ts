@@ -27,6 +27,7 @@ export const DeskPrefs = z.object({
   dateLead: oneOf("0", "1", "3", "7"),
   doneTasks: oneOf("keep", "hide"),
   laterTasks: oneOf("hide", "show"),
+  taskReminder: z.boolean(),
   proposalWait: secs,
   clashWait: secs,
   mute: z.boolean(),

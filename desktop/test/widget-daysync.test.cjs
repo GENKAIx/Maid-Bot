@@ -20,6 +20,8 @@ check(/lastOkAt = dayFullAt = Date\.now\(\);/.test(widget), "load не запо�
   const ctx = { data: null, online: true, loadFail: "", lastOkAt: 0, Math, String, Boolean, t: 0, ver: "boot.1", syncFail: null, loadAnswer: true };
   ctx.Date = { now: () => ctx.t };
   ctx.marks = 0;
+  ctx.taskChecks = 0;
+  ctx.taskReminderTick = () => { ctx.taskChecks++; };
   ctx.syncMarks = () => { ctx.marks++; };
   ctx.maid = { api: async (m, p) => { calls.push(`${m} ${p}`); if (ctx.syncFail) throw new Error(ctx.syncFail); return { v: ctx.ver }; } };
   ctx.load = async (failed = null) => {
@@ -48,6 +50,7 @@ check(/lastOkAt = dayFullAt = Date\.now\(\);/.test(widget), "load не запо�
   check(s.calls === "GET /api/sync" && s.r === true, `та же версия — без /api/today: ${s.calls}`);
   check(ctx.lastOkAt === ctx.t && ctx.lastOkAt > ok0, "сервер ответил — время данных свежее («данные на ЧЧ:ММ»)");
   check(ctx.marks === 1, "метки над строкой пересчитаны и без полного дня");
+  check(ctx.taskChecks === 2, "задачи сверяются и после загрузки дня, и при той же версии");
   let full = 0;
   for (let i = 0; i < 12; i++) if ((await step()).calls.includes("load")) full++;
   check(full === 1, `за минуту обычной работы полный день — один раз (раз в минуту), а не 12: ${full}`);
@@ -75,7 +78,9 @@ check(/lastOkAt = dayFullAt = Date\.now\(\);/.test(widget), "load не запо�
   check(s.calls === "GET /api/sync,load" && s.r === true, `нет ручки версии — как раньше, полный: ${s.calls}`);
   // Сверка не дошла (нет связи) — тот же сбой сразу, без второго запроса /api/today (иначе «Нет связи» на ~10 с позже).
   ctx.syncFail = "нет связи с сервером";
+  const checkedBefore = ctx.taskChecks;
   s = await step();
+  check(ctx.taskChecks === checkedBefore, "задачи при недоступном сервере не показываем");
   check(s.calls === "GET /api/sync,load(нет связи с сервером)" && s.r === false, `сверка не дошла — без второго запроса: ${s.calls}`);
   ctx.syncFail = null;
   s = await step();

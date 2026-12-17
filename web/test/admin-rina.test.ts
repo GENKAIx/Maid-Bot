@@ -168,7 +168,7 @@ test("Фразы → Напоминания: редактор старого н�
   const old = { ...data().draft, body: { v: 1, events: {}, phrases: { back: [{ t: "Привет!" }] } } };
   const html = page("phrases", { draft: old, defaults: def });
   assert.ok(html.includes(">Напоминания</button>"));
-  const reminders = ["softHabitTime", "softHabitTimeTy", "softHabit", "softTask", "softTaskPast", "softYesterday", "softGroup", "softGroupYesterday"];
+  const reminders = ["softHabitTime", "softHabitTimeTy", "softHabit", "softTask", "softTasks", "softTaskPast", "softYesterday", "softGroup", "softGroupYesterday"];
   for (const key of [...reminders, "softAck", "softReply", "softThanks"]) {
     assert.ok(html.includes(def.meta.phrases[key].title), key);
     const updated = applyEdit(old.body, { op: "phrase-add", key }, def);
@@ -186,8 +186,15 @@ test("Фразы → Напоминания: редактор старого н�
     if (key.startsWith("softGroup")) {
       assert.equal(speech.label, "Утро");
       assert.match(speech.text, /\nУмыться\nКрем для рук$/);
+    } else if (key === "softTasks") {
+      assert.equal(speech.label, "Задачи");
+      assert.match(speech.text, /\nЗабрать заказ\nКупить чай$/);
     } else assert.equal(speech.label, key.startsWith("softTask") ? "Задача" : "Привычка");
   }
+  const tasks = phrasePreview(draft, def, "softTasks", { t: "Дела на [маркер]сегодня[/]." });
+  assert.equal(tasks.own, true);
+  assert.equal(tasks.text, "Дела на [маркер]сегодня[/].\nЗабрать заказ\nКупить чай");
+  assert.equal(phrasePreview(draft, def, "softTasks", { t: "" }).text, "");
   const marked = phrasePreview(draft, def, "softHabitTime", { t: "В {time} [маркер]{title}[/]." });
   assert.equal(marked.own, true);
   assert.equal(marked.text, "В 20:00 [маркер]Плавание[/].");

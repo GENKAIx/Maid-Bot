@@ -29,6 +29,15 @@ test("сон по расписанию и дневная дремота заме
   assert.match(css, /\.wv-maid \.wv-wake \{[^}]*pointer-events: auto;/, "можно разбудить Рину щелчком по ней");
 });
 
+test("облачко о задаче можно отключить в новых версиях и посмотреть при включении", () => {
+  const tasks = src.slice(src.indexOf("<h3>Задачи</h3>")).split("</section>")[0];
+  assert.match(src, /taskReminder: true/);
+  assert.match(src, /setCanRemindTask\(typeof w\?\.taskReminder === "boolean"\)/);
+  assert.match(tasks, /canRemindTask && <Setting title="Задачи на сегодня"/);
+  assert.match(tasks, /on=\{p.taskReminder\}.*play\(taskReminder \? "taskReminder" : "none"\)/);
+  assert.match(src, /case "taskReminder": say\(reminderExample\("Задача", EX_TASKS\[0\], "Спасибо"\), false\)/);
+});
+
 test("каждая настройка виджета из DEFAULTS сохраняется со страницы", () => {
   const body = src.match(/const DEFAULTS: Required<WidgetPrefs> = \{([\s\S]*?)\n\};/)?.[1] ?? "";
   const keys = [...body.matchAll(/(\w+): /g)].map((m) => m[1]).filter((k) => !["next", "habits", "tasks"].includes(k));

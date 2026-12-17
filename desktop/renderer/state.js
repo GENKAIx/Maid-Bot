@@ -45,7 +45,7 @@ let hgBubbleSync = () => {};
 let touring = false;
 let state = "idle"; // idle | think | sleep
 let tasksMore = 0;
-let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, doneHabits: "dim", napDay: true, popSound: "bubble", fx: "normal", volume: 50 };
+let cfg = { opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true }, clock: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", taskReminder: true, proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal", accent: "violet", textSize: "m", taskCount: 100, doneHabits: "dim", napDay: true, popSound: "bubble", fx: "normal", volume: 50 };
 let mood = "";
 let moodUntil = 0;
 let moodOfBubble = false; // реакция держится, пока висит облачко, с которым пришла (say → hideBubble)

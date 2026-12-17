@@ -23,7 +23,7 @@ export interface WidgetPrefs {
   plans?: "list" | "off"; dateLead?: "0" | "1" | "3" | "7"; doneTasks?: "keep" | "hide"; laterTasks?: "hide" | "show";
   proposalWait?: number; clashWait?: number; mute?: boolean; typing?: "sound" | "quiet" | "off"; typeSpeed?: "slow" | "normal" | "fast";
   accent?: Accent; textSize?: "s" | "m" | "l"; taskCount?: number; doneHabits?: "dim" | "hide";
-  napDay?: boolean; popSound?: Pop;
+  taskReminder?: boolean; napDay?: boolean; popSound?: Pop;
   xpBar?: "always" | "event" | "off"; fx?: "quiet" | "normal" | "festive";
   weatherChip?: "noon" | "day" | "off";
   /** Громкость звуков виджета, % (0…150, по умолчанию 50; 100 — как было до настройки; desktop/renderer/course.js sfxLevel). */
@@ -177,7 +177,7 @@ const DEFAULTS: Required<WidgetPrefs> = {
   show: true, opacity: 0.92, side: "right", size: "m", sections: { next: true, habits: true, tasks: true },
   plans: "list", dateLead: "1", doneTasks: "keep", laterTasks: "hide", proposalWait: 12, clashWait: 10, mute: false, typing: "sound", typeSpeed: "normal",
   accent: "violet", textSize: "m", taskCount: 100, doneHabits: "dim",
-  napDay: true, popSound: "bubble", xpBar: "always", fx: "normal",
+  taskReminder: true, napDay: true, popSound: "bubble", xpBar: "always", fx: "normal",
   weatherChip: "off", volume: 50,
 };
 const ACCENTS: [Accent, string][] = [["violet", "Сиреневый"], ["blue", "Голубой"], ["green", "Мятный"], ["pink", "Розовый"], ["amber", "Янтарный"]];
@@ -371,7 +371,7 @@ function blip(base: number) {
 // с облачком, панель «Планы дня» слева), с примером дел, уменьшенный под колонку. Любая настройка меняет его сразу; сцены
 // (отметить задачу, вопрос «добавить?», сон…) играют при выборе, при наведении на вариант и по кнопкам над виджетом.
 
-export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "pins" | "xp" | "plans" | "add" | "clash" | "nap" | "mini";
+export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "taskReminder" | "pins" | "xp" | "plans" | "add" | "clash" | "nap" | "mini";
 interface Scene { name: SceneName; id: number; loud: boolean }
 /** Кнопки сцен над виджетом. */
 const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["nap", "Вздремнуть"], ["mini", "Мини-вид"], ["plans", "Планы дня"]];
@@ -526,6 +526,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
     const tasksOn = p.sections.tasks !== false, habitsOn = p.sections.habits !== false;
     switch (scene.name) {
       case "say": say(SAYS[line.current++ % SAYS.length], loud); break;
+      case "taskReminder": say(reminderExample("Задача", EX_TASKS[0], "Спасибо"), false); break;
       case "fx": say(SAYS[1], loud); break;
       case "tick":
         if (!tasksOn) { say("Задачи на панели выключены — отмечать нечего.", loud); break; }
@@ -734,6 +735,7 @@ export function Widget() {
   const bridge = desktop();
   const [p, setP] = useState<Required<WidgetPrefs> | null>(null);
   const [canNap, setCanNap] = useState(false);
+  const [canRemindTask, setCanRemindTask] = useState(false);
   const [opacity, setOpacity] = useState(DEFAULTS.opacity);
   // Итог и сбой сохранения — плашка: сбой красный (role="alert"), итог обычный (role="status").
   const [msg, say] = useNote();
@@ -763,8 +765,9 @@ export function Widget() {
     // Программа не ответила — причина и «Повторить» вместо вечной крутилки.
     bridge.widget().then((w) => {
       const all = fromProgram(w);
-      // Программа с новым режимом сна отдаёт этот флаг даже до первого изменения настроек.
+      // Программа отдаёт поддерживаемые флаги даже до первого изменения настроек.
       setCanNap(typeof w?.napDay === "boolean");
+      setCanRemindTask(typeof w?.taskReminder === "boolean");
       setP(all);
       setOpacity(all.opacity);
       setVolume(all.volume);
@@ -897,6 +900,8 @@ export function Widget() {
           <Setting title="Дальние задачи" hint="Срок дальше недели"
             side={<Segment label="Дальние задачи" value={p.laterTasks} onPick={(laterTasks) => { void save({ laterTasks }); play("later"); }} {...peekOf("laterTasks", "Дальние задачи", "later")}
               options={[["hide", "Скрывать", "Скрывать до срока"], ["show", "Все", "Показывать все"]]} />} />
+          {canRemindTask && <Setting title="Задачи на сегодня" hint="В середине дня между подъёмом и отбоем Рина соберёт задачи со сроком сегодня в одно облачко."
+            side={<Toggle label="Задачи на сегодня" on={p.taskReminder} set={(taskReminder) => { void save({ taskReminder }); play(taskReminder ? "taskReminder" : "none"); }} />} />}
           <Setting title="Отмеченные сегодня привычки"
             hint={p.doneHabits === "hide" ? "Снять ошибочную отметку можно на сайте: «Сегодня» → «Каждый день»." : undefined}
             side={<Segment label="Отмеченные привычки" value={p.doneHabits} onPick={(doneHabits) => { void save({ doneHabits }); play("habit"); }} {...peekOf("doneHabits", "Отмеченные привычки", "habit")}

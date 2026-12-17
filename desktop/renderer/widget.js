@@ -700,6 +700,41 @@ render(); // часы, дата и «Загружаю планы…» сразу
 setState("idle");
 if (!afterBedtime()) reactEv("sleep_start");
 setInterval(render, 15_000);
+
+// Одна записка в середине дня на этом ПК. Если Рина занята, ближайшая успешная
+// сверка попробует снова. Через час повод истекает, вечером его не догоняем.
+const taskReminderDays = new Map();
+function taskReminderTick(now = new Date()) {
+  if (!data?.day || data.account == null || !cfg.taskReminder || !online || "__preview" in globalThis
+    || document.hidden || (!cfg.sections.tasks && !cfg.sections.next)) return;
+  const { account, day } = data;
+  const key = "maid.taskReminder." + account;
+  if (!taskReminderDays.has(account)) {
+    let last = null;
+    try { last = localStorage.getItem(key); } catch {}
+    taskReminderDays.set(account, last);
+  }
+  if (taskReminderDays.get(account) === day || !data.tasks?.some(dueForNote)) return;
+  const [h, m] = reminderClock(now).split(":").map(Number);
+  const elapsed = h * 60 + m - Math.ceil((daySleep.wakeMin + bedtime()) / 2);
+  if (elapsed < 0 || elapsed >= 60) return;
+  if (napping || touring || rinaHush || lp || ubOn() || widgetPranks.active || state !== "idle"
+    || now.getTime() < Math.max(moodUntil, sulkUntil) || !$("#bubble").classList.contains("hidden")
+    || !$("#planClock").classList.contains("hidden") || Voice.on || chatInput.value || $("#miniInput").value
+    || document.activeElement?.matches("input,textarea,[contenteditable]")) return;
+  // Несколько сроков не создают очередь облачков. Важные первыми, дальше в порядке списка.
+  const due = taskSort(data.tasks.filter(dueForNote)).sort((a, b) => +(b.priority === "high") - +(a.priority === "high"));
+  const body = taskNoteBody(due);
+  const group = due.length > 1;
+  const intro = showSoftReminder({ key: group ? "softTasks" : "softTask", text: body, label: group ? "Задачи" : "Задача", ask: "today" },
+    { ms: 14000, mood: rinaMood("notice_buttons"), stay: collapsed });
+  const b = $("#bubble");
+  if (b.dataset.ask !== "today" || b.classList.contains("hidden")) return;
+  taskNote = { account, day, ids: due.map((t) => t.id), body, intro };
+  taskReminderDays.set(account, day);
+  try { localStorage.setItem(key, day); } catch {}
+}
+
 // Что записано из Telegram или с телефона — появляется здесь через несколько секунд.
 // День — сначала короткий номер версии (ревью С-05, 04.12.2026): раньше каждые 5 с шёл полный /api/today (на сервере ~19 запросов
 // к базе, до 47 КБ ответа). Теперь каждые 5 с — GET /api/sync (версия данных человека, server/src/sync.ts: меняется при любой
@@ -727,10 +762,14 @@ async function dayCheck() {
   if (v && v === daySyncSeen && !dayDue()) {
     lastOkAt = Date.now(); // сервер ответил, данные на экране — те же: «данные на ЧЧ:ММ» при обрыве — это время
     syncMarks(); // метки над строкой («через 2 часа») идут по часам — как с каждым опросом раньше
+    taskReminderTick();
     return true;
   }
   const r = await load();
-  if (r === true) daySyncSeen = v; // версия взята до запроса дня: правка между ними — новая версия, перечитаем на следующем ходу
+  if (r === true) {
+    daySyncSeen = v; // версия взята до запроса дня: правка между ними — новая версия, перечитаем на следующем ходу
+    taskReminderTick();
+  }
   return r;
 }
 // Опрос сервера (ревью Н-20): день (dayCheck) и письма (pollNotices) — каждый своим ходом, и следующий запрос — только когда
