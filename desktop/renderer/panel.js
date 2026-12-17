@@ -18,6 +18,11 @@ function minutesUntil(e) {
   return Math.round((+planStart(e) - +now) / 60000);
 }
 
+$("#next").addEventListener("click", (ev) => {
+  const more = ev.target.closest(".pg-more");
+  if (more) togglePlanGroup(more, "full");
+});
+
 // «Горение» ближайшего плана: начался, горничная сказала «⏰ Пора», а ответа нет — плашка тлеет (0–5 мин), потом горит (5–15),
 // дальше — ровная оранжевая обводка, без мигания. За 10 мин до начала — один мягкий всплеск. Ответ («Ок» в облачке, ✓ или
 // ⏰ «Через 10 мин» на плашке, отметка в панели планов) гасит огонь. Ответы — в localStorage «maid.planAck»: {"дата:id": "ok" | до-когда-отложено}.
@@ -95,10 +100,10 @@ function planHeat(e) {
   const late = (Date.now() - Math.max(planStart(e).getTime(), typeof ack === "number" ? ack : 0)) / 60000;
   return { level: late < HEAT_SMOLDER ? "smolder" : late < HEAT_BURN ? "burn" : "settled" };
 }
-/** Сегодняшний план, который прошёл (начался больше 30 мин назад и из ленты ушёл), но не отмечен: не сделан и без ответа
+/** Сегодняшний план, который прошёл (из ленты ушёл), но не отмечен: не сделан и без ответа
  *  (✓, «Ок»). Самый поздний — одной бледной строкой с ✓ над лентой, до отметки или конца дня; иначе null. */
 function missedPlan(events, acks) {
-  const gone = events.filter((e) => e.time && minutesUntil(e) <= -30 && (!e.status || e.status === "active") && acks[ackKey(e)] !== "ok");
+  const gone = events.filter((e) => e.time && (!e.status || e.status === "active") && !planInWindow(e) && acks[ackKey(e)] !== "ok");
   return gone.sort((a, b) => +planStart(a) - +planStart(b)).at(-1) ?? null;
 }
 const heatSeen = new Map(); // id → последний показанный уровень: тревога горничной — по разу
@@ -491,7 +496,9 @@ function render() {
   // Вариант В. В ленте планы на сутки вперёд, планы недели вне суток — в «Задачах» (soonPlans).
   // Время справа у всех. У ближайшего плана цветная точка, за три часа до начала и во время плана время крупнее.
   // У остальных — колечко. Щелчок открывает выбранную запись на её дне.
-  const today = data.events.filter((e) => e.time && minutesUntil(e) > -30);
+  const today = data.events.filter(planInWindow);
+  const group = jointPlans(today, data.day);
+  if (!group || group.length <= 3) openPlanGroup.full = "";
   const loose = dayLoose(data.events, sec.next ? data.tasks : [], data.day, doneNow);
   const week = data.upcoming.filter((e) => daysFrom(data.day, e.date_iso) <= 6);
   const nextDays = week.filter((e) => e.time && minutesUntil(e) <= NEXT_WINDOW * 60);
@@ -510,9 +517,10 @@ function render() {
   };
   const rows = [];
   if (shown.length) {
-    const m = minutesUntil(shown[0]);
-    const hero = m !== null && m <= HERO_FAR ? shown[0] : null;
-    const rest = hero ? shown.slice(1) : shown;
+    const lead = group?.[0] ?? shown[0];
+    const m = minutesUntil(lead);
+    const hero = m !== null && m <= HERO_FAR ? lead : null;
+    const rest = group ? shown.filter((e) => !group.includes(e)) : hero ? shown.slice(1) : shown;
     if (hero) {
       const h = hero;
       const when = [feedDay(h.date_iso, data.day), m <= 0 ? "сейчас" : `через ${inMin(m)}`].filter(Boolean).join(" · ");
@@ -527,7 +535,8 @@ function render() {
       const live = m <= 0 && (!h.status || h.status === "active"); // идёт сейчас — точка с дыханием и «сейчас»
       const far = m > 60; // до начала больше часа — «через 2 ч» тихим цветом
       // Общая сетка планов. У ближайшего полное название, под ним отсчёт, крупное время справа.
-      rows.push(`<div class="nx nx-row nx-hero${live ? " live" : ""}${far ? " far" : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
+      if (group) rows.push(planGroupHtml(group, m, "full", data.account));
+      else rows.push(`<div class="nx nx-row nx-hero${live ? " live" : ""}${far ? " far" : ""}${flashing}" data-day="${esc(h.date_iso)}" data-id="${h.id}">`
         + `<i class="nx-dot hero-dot" data-c="${colorOf(h)}"></i>`
         + `<span class="hero-tx"><span class="hero-txt">${esc(h.title)}</span><span class="hero-when">${esc(when)}</span></span>`
         + `<b class="hero-tm">${esc(h.time)}</b></div>`);
@@ -541,7 +550,7 @@ function render() {
     ...loose.tasks.map((t) => `<div class="nx nx-row nx-loose nx-task" data-day="${esc(data.day)}" data-id="t${t.id}" data-task="${t.id}">`
       + `<i class="nx-dot nx-ring"></i><span class="nx-title${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></div>`),
   ];
-  rows.splice(today.length, 0, ...looseRows);
+  rows.splice(rows.length - nextDays.length, 0, ...looseRows);
   // Прошедший неотмеченный план — первой бледной строкой на той же линии, без кнопок (решение 54): отметить — в панели
   // планов по щелчку или правым щелчком (меню плана). Надписи «прошёл» нет — её принимали за кнопку.
   const missed = missedPlan(data.events, planAcks);
@@ -555,8 +564,13 @@ function render() {
   const hol = holChip(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
   drawHolChip(hol);
   const nextKey = (el) => el.dataset.id;
+  const nextFocus = document.activeElement?.closest("#next .pg-more, #next .pg-item");
   const nextWas = snapRows($("#next"), ".nx[data-id]", nextKey, "next");
   $("#next").innerHTML = nextHtml;
+  if (nextFocus) {
+    const id = nextFocus.dataset.id;
+    $("#next").querySelector(id ? `.pg-item[data-id="${id}"]` : ".pg-more")?.focus({ preventScroll: true });
+  }
   for (const d of $("#next").querySelectorAll(".nx-dot[data-c]")) d.style.setProperty("--plan-color", d.dataset.c);
   settleRows($("#next"), ".nx[data-id]", nextKey, nextWas, { name: "next" });
   // Блик бежит по краю без рывков при перерисовке: фаза анимации — от часов, а не от момента сборки плашки.

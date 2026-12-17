@@ -50,7 +50,7 @@ test("каждая настройка виджета из DEFAULTS сохран�
 test("«Так это выглядит»: живая копия виджета со сценами, без больших превью у настроек", () => {
   const aside = src.slice(src.indexOf('<aside className={`wp-aside'), src.indexOf("</aside>"));
   assert.match(aside, /<WidgetPreview p=\{shown\} opacity=\{peek \? shown\.opacity : opacity\} scene=\{scene\} big=\{pvBig\} \/>/);
-  assert.match(src, /const SCENES: \[SceneName, string\]\[\] = \[\["say", "Ещё реплику"\], \["tick", "Отметить задачу"\], \["add", "Вопрос «добавить\?»"\], \["nap", "Вздремнуть"\], \["mini", "Мини-вид"\], \["plans", "Планы дня"\]\];/);
+  assert.match(src, /const SCENES: \[SceneName, string\]\[\] = \[\["say", "Ещё реплику"\], \["tick", "Отметить задачу"\], \["add", "Вопрос «добавить\?»"\], \["nap", "Вздремнуть"\], \["mini", "Мини-вид"\], \["plans", "Планы дня"\], \["sameTime", "Одно время"\]\];/);
   for (const gone of ["function Cards", "function Perch", "function Choices", "<Cards ", "<Choices ", "dm-mini", "wm-stage"]) assert.ok(!src.includes(gone), `осталось «${gone}»`);
   assert.ok(!src.includes("Всё сохраняется само"), "подпись над настройками убрана (просьба владельца 01.12.2026)");
   // Подписей под переключателями нет, у цвета — только название (владелец, 01.12.2026); полные названия — в подсказке и над копией.
@@ -101,7 +101,9 @@ test("копия виджета на сайте — те же цвета, раз
   assert.match(src, /<button type="button" onClick=\{acknowledge\}>\{bub\.reminder\.acts\[0\]\}/);
   const colors = JSON.parse(clock.match(/const ARC_COLORS = (\[.*?\]);/)![1]) as string[];
   assert.deepEqual(EX_PLANS.map((p) => p.color), colors.slice(0, EX_PLANS.length));
-  assert.match(src, /<PlanRows plans=\{EX_PLANS\} sub="через 50 мин" \/>/);
+  assert.match(src, /const plans = sameTime \? EX_SAME_TIME : EX_PLANS;/);
+  assert.match(src, /<PlanRows plans=\{plans\} clock=\{clock\} sub=\{sameTime \? "сейчас" : "через 50 мин"\}/);
+  assert.match(src, /<MiniWidget plans=\{plans\} clock=\{clock\}/);
   // Панель 324 px с полями 12/14 и скруглением 16, облачко не шире 270 px, горничная выглядывает на 26 px — как в style.css.
   assert.match(css, /\.w \{\n[^}]*width: 324px;[^}]*border-radius: 16px; padding: 12px 14px;/);
   assert.match(site, /\.wv-w \{[^}]*width: 324px;[^}]*border-radius: 16px; padding: 12px 14px;/);

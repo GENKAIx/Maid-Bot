@@ -28,7 +28,7 @@ export type Fx =
 export type LpKind = "spend" | "sleep7" | "sleep8" | "weight" | "games" | "hmark" | "hside" | "tod" | "sat" | "sun" | "alarm";
 /** Сценарий со своим ходом (без «фраза → ответ»): голос, поправка, отмена, меню задачи, хвосты в панели дел ⏰, повтор, пересечение, «Пора»,
  *  напоминание о привычке, привычка слева, утро, дневная дремота, отметка щелчком. */
-export type Scene = "mic" | "amend" | "manual" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "reschedule" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick";
+export type Scene = "mic" | "amend" | "manual" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "reschedule" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick" | "sameTime";
 
 export interface Demo {
   /** Фраза, которую «печатают» в строке ввода (или в строке поправки — у words4). */
@@ -101,6 +101,7 @@ export const DEMOS: Record<string, Demo> = {
   rina8: { sc: "nap" },
   // Виджет и Telegram
   channels0: { sc: "tick" },
+  channels1: { sc: "sameTime" },
 };
 
 export const DEMO_KEYS: string[] = Object.keys(DEMOS);

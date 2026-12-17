@@ -453,7 +453,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
             <i className={cx("wv-xp-bar", s.xp.glow > 0 && "glow")}><b style={{ width: `${s.xp.pct}%` }} /></i>
           </div>
           <div className="wv-zoom">
-            <PlanRows plans={s.plans} sub={s.sub} now={s.now} hover={s.hover} />
+            <PlanRows plans={s.plans} clock={s.clock} sub={s.sub} now={s.now} hover={s.hover} />
             <WidgetSection kind="habits" done={hDone} total={hAll} still={still} afterGroup={s.group?.celebrating}
               bump={s.bump?.which === "habits" ? s.bump.n : undefined}>
             <ul className="wv-list">

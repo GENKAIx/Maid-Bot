@@ -29,9 +29,6 @@ const BACK = {
   "widget.html bubblefx.js → rinaset.js": [
     "reactEv",
   ],
-  "widget.html bubbleview.js → panel.js": [
-    "minutesUntil",
-  ],
   "widget.html chat.js → bubble.js": [
     "afterTyping", "hideBubble", "openForMessage", "say",
   ],

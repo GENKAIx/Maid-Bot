@@ -41,8 +41,8 @@ check(elsewhere.tasks.length === 0, "перенесённая или отмеч�
 check(/const loose = dayLoose\(data\.events, sec\.next \? data\.tasks : \[\], data\.day, doneNow\)/.test(js), "лента берёт задачи из свежего снимка data.tasks");
 
 // Лента: планы без времени больше не попадают в лимит, задачи дня — строками с галочкой, «Задачи» их не показывают.
-check(/const today = data\.events\.filter\(\(e\) => e\.time && minutesUntil\(e\) > -30\)/.test(js), "в ленту со временем идут только планы со временем");
-check(/rows\.splice\(today\.length, 0, \.\.\.looseRows\)/.test(js), "дела дня — сразу за сегодняшними планами, перед завтрашними");
+check(/const today = data\.events\.filter\(planInWindow\)/.test(js) && /function planInWindow\(e\) \{\s*if \(!e\.time/.test(js), "в ленту со временем идут только планы со временем");
+check(/rows\.splice\(rows\.length - nextDays\.length, 0, \.\.\.looseRows\)/.test(js), "дела дня — сразу за сегодняшними планами, перед завтрашними");
 // Решение 52: без галочки и подложки — пустая точка-колечко, ✓ справа только при наведении.
 check(/nx-loose nx-task[^`]*`\s*\+ `<i class="nx-dot nx-ring"><\/i>/.test(js) && !/nx-check/.test(js), "задача дня — не колечком или осталась галочка-квадратик");
 // Решение 53: кнопок у дел без времени нет — отметить через ПКМ (меню задачи / плана) или в панели планов.

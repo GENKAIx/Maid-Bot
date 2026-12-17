@@ -2057,6 +2057,28 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-hero > span { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .wv-hero > span > span { font-weight: 650; font-size: 15px; line-height: 22px; white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; }
 .wv-hero em { font-style: normal; font-size: 12px; line-height: 1.3; font-weight: 600; color: var(--accent); }
+/* Совпавшее время общее, точки и названия у всех дел равнозначны. */
+.wv-together { --pg-tone: #ffb36b; min-width: 0; padding: 6px 10px 7px; border-radius: 10px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--pg-tone) 9%, transparent), rgba(255,255,255,.035));
+  border: 1px solid color-mix(in srgb, var(--pg-tone) 22%, transparent); }
+.wv-together.soon { --pg-tone: var(--accent); }
+.wv-rows .wv-together { margin: 3px 0 6px; }
+.wv-together-head { display: flex; align-items: center; gap: 9px; color: var(--pg-tone); font-size: 12px; font-weight: 650; line-height: 20px;
+  margin-bottom: 3px; padding-bottom: 5px; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.wv-together-head svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.wv-together-head b { margin-left: auto; font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--text); }
+.wv-together-row { position: relative; display: grid; grid-template-columns: 15px minmax(0, 1fr) max-content; column-gap: 9px; align-items: start;
+  padding: 4px 0; border-radius: 5px; font-size: 14.5px; font-weight: 650; line-height: 19px; overflow-wrap: anywhere; }
+.wv-together-row i { width: 9px; height: 9px; border-radius: 50%; margin: 5px 0 0 3px; }
+.wv-together-row small { font-size: 11px; font-weight: 550; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wv-together-row:hover > .wv-mini-check { display: block; }
+.wv-together button { width: 100%; padding: 4px 0 2px 3px; border-radius: 5px; color: var(--muted); text-align: left; font-size: 12px; font-weight: 650; line-height: 19px; }
+.wv-together-row:hover, .wv-together button:hover { color: #fff; background: rgba(255, 255, 255, .07); }
+.wv-mini .wv-together { grid-column: 1 / -1; margin-top: 8px; max-height: 250px; overflow-y: auto; scrollbar-width: thin; }
+.wv-mini .wv-together-head b { font-size: 14px; color: inherit; }
+.wv-mini .wv-together-row { padding: 3px 28px 3px 0; font-size: 13.5px; }
+.wv-win.folded .wv-mini .wv-together { pointer-events: auto; }
+.wv-win.folded .wv-w .wv-together, .wv-win:not(.folded) .wv-mini .wv-together, .wv-win.off .wv-together { visibility: hidden; }
 .wv-w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .wv-w h4.wv-section-head { gap: 0; margin: 0; padding-right: 6px; min-height: 28px; white-space: nowrap; font-size: 13px; font-weight: 670;
   color: color-mix(in srgb, var(--text) 75%, var(--muted)); }

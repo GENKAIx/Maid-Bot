@@ -1,21 +1,81 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
 // строки планов, отметка привычки, прогресс курса и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
-import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 import type { DemoGroup, GroupAction } from "./group";
+import { plural } from "../format";
 import { toMin } from "../timechart";
 import type { Plan } from "./engine";
 
+/** В обоих примерах подаётся расписание одного дня. Берём общий старт только у текущих
+ *  или, если ничего не идёт, у ближайших в пределах часа. Конец у каждого плана свой. */
+function schedule(plans: readonly Plan[], clock: string) {
+  const now = toMin(clock);
+  const open = plans.filter((p) => {
+    if (p.done) return false;
+    if (!p.time || p.time > clock) return true;
+    const end = p.endTime ? toMin(p.endTime) : toMin(p.time) + 30;
+    return end < toMin(p.time) || now < end;
+  });
+  const timed = open.filter((p) => p.time).sort((a, b) => a.time.localeCompare(b.time));
+  const first = timed[0];
+  const minutes = first ? toMin(first.time) - now : Infinity;
+  const current = minutes <= 0 ? first : null;
+  const countdown = current || minutes > 60 ? "" : minutes === 60 ? "через 1 ч" : `через ${minutes} мин`;
+  // Как в mini.js jointPlans, более раннее длинное дело не заслоняет начавшуюся вместе пару.
+  let group: Plan[] | null = null;
+  for (let i = 0; i < timed.length; ) {
+    const time = timed[i].time;
+    if (time > clock && (i > 0 || !countdown)) break;
+    let end = i + 1;
+    while (timed[end]?.time === time) end++;
+    if (end - i > 1) group = timed.slice(i, end);
+    i = end;
+  }
+  const ahead = timed.filter((p) => p.time > clock && !group?.includes(p)).slice(0, 2);
+  return { open, current, countdown, group, ahead };
+}
+
+const dealCount = (n: number) => `${n} ${plural(n, "дело", "дела", "дел")}`;
+
+function Together({ plans, countdown, mini }: { plans: Plan[]; countdown: string; mini?: boolean }) {
+  const [all, setAll] = useState(false);
+  const more = plans.length - 3;
+  return <div className={`wv-together${countdown ? " soon" : ""}`}>
+    <div className="wv-together-head">
+      <svg viewBox="0 0 16 16" aria-hidden="true">{countdown
+        ? <><circle cx="8" cy="8" r="6" /><path d="M8 4v4l3 2" /></>
+        : <path d="M1 8h4l2-5 3 10 2-5h3" />}</svg>
+      <span>{countdown || "Сейчас"} · {dealCount(plans.length)}</span>
+      <b>{plans[0].time}</b>
+    </div>
+    {(all ? plans : plans.slice(0, 3)).map((p, i) =>
+      <div className="wv-together-row" key={i}>
+        <i style={{ backgroundColor: p.color }} />
+        <span>{p.title}</span>
+        {p.endTime && <small>до {p.endTime}</small>}
+        {mini && MINI_CHECK}
+      </div>
+    )}
+    {more > 0 && <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? "− Свернуть" : `+ Ещё ${dealCount(more)}`}
+    </button>}
+  </div>;
+}
+
 /** У всех планов время справа. У ближайшего полное название, отсчёт под ним и залитая точка цвета плана. */
-export function PlanRows({ plans, sub, now, hover }: { plans: Plan[]; sub: string; now?: boolean; hover?: string | null }) {
-  if (!plans.length) return null;
+export function PlanRows({ plans, clock, sub, now, hover }: { plans: Plan[]; clock: string; sub: string; now?: boolean; hover?: string | null }) {
+  const { open, group, countdown } = schedule(plans, clock);
+  if (!open.length) return null;
   return <div className="wv-next"><div className="wv-rows">
-    {plans.map((p, index) => {
-      const current = index === 0;
+    {group && <Together key={group[0].time} plans={group} countdown={countdown} />}
+    {open.map((p, index) => {
+      if (group?.includes(p)) return null;
+      const current = !group && index === 0;
       const k = `plan:${p.title}`;
       const cls = ["wv-row", current && "wv-hero", p.fresh && "arrive", hover === k && "hov"].filter(Boolean).join(" ");
       const title = <span data-k={`${k}:t`}>{p.title}</span>;
       return (
-        <div key={`${p.title}|${p.time}`} className={cls} data-k={k} style={current ? { "--c": p.color } as CSSProperties : undefined}>
+        <div key={`${p.title}|${p.time}|${index}`} className={cls} data-k={k} style={current ? { "--c": p.color } as CSSProperties : undefined}>
           <i />
           {current ? <span>{title}<em className={now ? "now" : /\sч/.test(sub) ? "far" : undefined}>{sub}</em></span> : title}
           {p.time && <b>{p.time}</b>}
@@ -61,8 +121,7 @@ export function CourseMeter({ days, total }: { days: number; total: number }) {
   </span>;
 }
 
-type MiniPlan = { time: string; endTime?: string; title: string; color: string; done?: boolean };
-type MiniWidgetProps = { plans: readonly MiniPlan[]; clock: string; day: string; habitDone: number; habitTotal: number };
+type MiniWidgetProps = { plans: readonly Plan[]; clock: string; day: string; habitDone: number; habitTotal: number };
 const MINI_EMPTY = ["Сегодня отдыхаем", "День без спешки", "Свободный день", "Сегодня спокойно",
   "Сегодня без дел", "Можно выдохнуть", "На сегодня пусто", "День в своём ритме"];
 const MINI_DONE = ["Всё выполнено", "На сегодня всё", "Всё на сегодня", "День закрыт"];
@@ -85,12 +144,7 @@ export function MiniWidget({ plans, clock, day, habitDone, habitTotal }: MiniWid
   const total = habitTotal + plans.length;
   const full = total > 0 && done === total;
   const quiet = !total || full;
-  const now = toMin(clock);
-  const timed = plans.filter((plan) => !plan.done && plan.time).sort((a, b) => a.time.localeCompare(b.time));
-  const current = timed.find((plan) => plan.time <= clock && now < (plan.endTime ? toMin(plan.endTime) : toMin(plan.time) + 30));
-  const ahead = timed.filter((plan) => plan.time > clock).slice(0, 2);
-  const minutes = ahead.length ? toMin(ahead[0].time) - now : 0;
-  const countdown = current || minutes > 60 || !minutes ? "" : minutes === 60 ? "через 1 ч" : `через ${minutes} мин`;
+  const { current, ahead, countdown, group } = schedule(plans, clock);
   const label = !total ? miniDayPhrase(day, MINI_EMPTY)
     : full ? miniDayPhrase(day, MINI_DONE)
     : !current && !countdown && clock < "11:00" ? "Доброе утро ☀" : "Дела на сегодня";
@@ -112,14 +166,14 @@ export function MiniWidget({ plans, clock, day, habitDone, habitTotal }: MiniWid
           </>}
         </svg>
       </span>
-      {current && <span className="wv-mini-current" title={current.title}>
+      {group ? <Together key={group[0].time} plans={group} countdown={countdown} mini /> : current && <span className="wv-mini-current" title={current.title}>
         <b>{current.endTime ? `${current.time}–${current.endTime}` : current.time}</b>
         <span>{current.title}</span>
         {MINI_CHECK}
       </span>}
       {ahead.length > 0 && <span className="wv-mini-plans">
         {ahead.map(({ time, title, color }, i) => {
-          const nearest = i === 0 && countdown;
+          const nearest = !group && i === 0 && countdown;
           return (
             <span key={`${time}:${title}:${i}`} title={`${time} ${title}`} className={nearest ? "nearest" : undefined} style={{ "--c": color } as CSSProperties}>
               <span className="wv-mini-when"><b>{time}</b>{nearest && <span>{countdown}</span>}</span>

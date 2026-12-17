@@ -44,7 +44,8 @@
     const hidden = new Set([...document.querySelectorAll("#section-habits .grow:not(.open)")].map(el => Number(el.dataset.group)));
     const grouped = (data.habits ?? []).filter(h => hidden.has(h.group_id)).length;
     return {
-      plans: count("#next:not(.hidden) .nx-row:not(.nx-task), #section-tasks .soon-plan"),
+      plans: count("#next:not(.hidden) .nx-row:not(.nx-task), #section-tasks .soon-plan")
+        + Number($("#next:not(.hidden) .plan-group")?.dataset.count ?? 0),
       habits: count("#section-habits li.habit") + grouped,
       // taskIdsShown включает и строки за кнопкой «Ещё». Дела со сроком сегодня вынесены в планы.
       tasks: (cfg.sections.tasks ? taskIdsShown.length : 0) + count("#next:not(.hidden) .nx-task, #section-tasks li.did"),

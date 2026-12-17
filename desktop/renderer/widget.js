@@ -491,6 +491,8 @@ function toggleMiniPlans(id) {
 }
 // Открываем по click после фильтра перетаскивания в drag.js. У галочки отдельная кнопка.
 $("#mini").addEventListener("click", (e) => {
+  const more = e.target.closest(".pg-more");
+  if (more && e.detail <= 1) return togglePlanGroup(more, "mini");
   const btn = e.target.closest("[data-mini-open]");
   if (btn && e.detail <= 1) toggleMiniPlans(Number(btn.dataset.miniOpen));
 });

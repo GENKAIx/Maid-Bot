@@ -29,7 +29,9 @@ const code = [
   line(widget, /\nconst MINI_EMPTY = \[[^\]]+\];/, "пул свободного дня"),
   line(widget, /\nconst MINI_DONE = .*/, "пул закрытого дня"),
   fn(widget, "miniPhrase", "mini.js"),
-  fn(widget, "miniPlan", "bubbleview.js"),
+  fn(widget, "planInWindow", "mini.js"),
+  fn(widget, "jointPlans", "mini.js"),
+  fn(widget, "miniPlan", "mini.js"),
   fn(widget, "miniSlot", "mini.js"),
   fn(widget, "miniCheck", "mini.js"),
   fn(widget, "miniPlanCard", "mini.js"),
@@ -99,6 +101,14 @@ if (ctx.view) {
   check(JSON.stringify(v.lines) === JSON.stringify(["0 из 4"]), `утро с привычками без планов: ${v.lines.join(" | ")}`);
   ctx.data.events = [ev(1, "10:00", 'Тег <b>"x"</b>', 60)];
   check(!/<b>"x"/.test(V("morning", {}).extra), "название плана в плашке не экранировано");
+
+  ctx.data = base();
+  ctx.data.events = [ev(1, "14:00", "Первое", 5), ev(2, "14:00", "Второе", 5),
+    ev(3, "14:45", "Третье", 50), ev(4, "18:00", "Четвёртое", 245)];
+  for (const e of ctx.data.events) e.date_iso = ctx.data.day;
+  check(ctx.plan()?.group?.length === 2, "за 5 минут нет общей группы");
+  check([...V("day", {}).extra.matchAll(/data-mini-open="(\d+)"/g)].map((m) => m[1]).join() === "3,4",
+    "планы в общей плашке повторились в следующих двух");
 
   // День: отсчёт в плашке, отдельная карточка текущего плана.
   ctx.data = base();

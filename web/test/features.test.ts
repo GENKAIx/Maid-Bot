@@ -94,9 +94,16 @@ test("напоминание закрывается без отметки, пр�
   }
 });
 
-test("примеры: у 40 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
-  assert.equal(DEMO_ROWS.length, 40);
-  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 40, "сценарий — у одной строки");
+test("дела на одно время можно найти в «Возможностях» и посмотреть на свёрнутой карточке", () => {
+  const mini = FEATURE_ROWS.find((r) => r.id === "widget-mini")!;
+  assert.equal(mini.demo, "channels1");
+  assert.ok(matchRow(mini, "дела на одно время"));
+  assert.match(mini.text, /общий отсчёт.*галочку справа.*«Планы»/);
+});
+
+test("примеры: у 41 строки свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
+  assert.equal(DEMO_ROWS.length, 41);
+  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 41, "сценарий — у одной строки");
   // Каждая строка с фразой показывается на виджете.
   for (const r of FEATURE_ROWS) if (r.say) assert.ok(r.demo, `${r.id}: фраза без примера`);
   // Ключ сценария — раздел и место строки в нём (как в макете ревью): tasks2 — третья строка «Задач».

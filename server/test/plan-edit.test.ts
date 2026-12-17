@@ -110,6 +110,34 @@ test("план руками на сайте: правка, удаление с �
   }
 });
 
+test("общее время в виджете: одна галочка меняет только выбранное дело в снимке дня", async () => {
+  const { store, add, call, login, close } = await setup();
+  try {
+    await login();
+    const date_iso = (await call("GET", "/api/today")).json.day as string;
+    const slot = { date_iso, time: "20:00", end_time: null };
+    const first = await add("Созвон");
+    const second = await add("Отправить макеты");
+    await store.updateEvent(first, slot);
+    await store.updateEvent(second, slot);
+    const ids = async () => {
+      const { events } = (await call("GET", "/api/today")).json;
+      return (events as { id: number }[]).map((e) => e.id);
+    };
+    assert.deepEqual(await ids(), [first, second]);
+    const mark = () => call("POST", `/api/events/${second}`, { status: "done", if_active: true, if_slot: slot });
+    const result = await mark();
+    assert.equal(result.status, 200);
+    assert.deepEqual(await ids(), [first]);
+    assert.equal((await mark()).status, 409);
+    assert.equal((await call("POST", "/api/undo", { messageId: result.json.undo })).status, 200);
+    assert.deepEqual(await ids(), [first, second]);
+    assert.equal((await store.event(first))!.status, "active");
+  } finally {
+    await close();
+  }
+});
+
 test("галочка свёрнутого виджета: отметка и отмена, защита от повтора, удаления и переноса", async () => {
   const { store, add, call, login, close } = await setup();
   try {

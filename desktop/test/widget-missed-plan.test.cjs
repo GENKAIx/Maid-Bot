@@ -17,6 +17,7 @@ const pick = (re, what) => { const s = widget.match(re)?.[0]; check(s, `в widge
 const src = [
   pick(/\nfunction planStart\([^]*?\n\}/, "planStart"),
   pick(/\nfunction minutesUntil\([^]*?\n\}/, "minutesUntil"),
+  pick(/\nfunction planInWindow\([^]*?\n\}/, "planInWindow"),
   pick(/\nconst ackKey = .*/, "ackKey"),
   pick(/\nfunction missedPlan\([^]*?\n\}/, "missedPlan"),
 ].join("\n");

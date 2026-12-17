@@ -27,7 +27,9 @@ function feed() {
   const end = panel.indexOf("  const hol = holChip(", start);
   assert.ok(start > 0 && end > start);
   vm.runInContext([
-    line(read("common.js"), "esc"),
+    line(read("common.js"), "esc"), line(read("common.js"), "plural"),
+    line(read("mini.js"), "MINI_NEAR"), line(read("mini.js"), "openPlanGroup"),
+    ...["planInWindow", "jointPlans", "planGroupHtml"].map((n) => fn(read("mini.js"), n)),
     ...["ARC_COLORS", "clockColors", "feedColors", "WD_SHORT", "wdOf"].map((n) => line(clock, n)),
     ...["daysFrom", "syncFeedColors", "colorOf"].map((n) => fn(clock, n)),
     ...["HERO_FAR", "NEXT_WINDOW", "heatSeen", "heroFlash", "HERO_FLASH", "HEAT_SMOLDER", "ackKey"].map((n) => line(panel, n)),
@@ -48,6 +50,45 @@ const dot = (html) => {
   assert.equal(colors.length, 1, "цветная точка только у ближайшего плана");
   return colors[0][1];
 };
+
+test("общее время: час до начала, одинаковые строки, потом свой конец у каждого", () => {
+  const ctx = feed();
+  const events = [
+    { ...plan(1, "20:00"), end_time: "20:10" },
+    plan(2, "20:00"),
+    { ...plan(3, "20:00"), end_time: "20:45", title: "<Заказ>" },
+    plan(4, "21:00"),
+  ];
+  assert.doesNotMatch(ctx.at("18:59", events), /plan-group/);
+  assert.match(ctx.at("19:00", events), /через 1 ч · 3 дела/);
+  assert.match(ctx.at("19:55", events), /через 5 мин · 3 дела/);
+  const html = ctx.at("20:00", events);
+  assert.match(html, /Сейчас · 3 дела/);
+  assert.equal(html.match(/20:00/g).length, 1);
+  assert.equal(html.match(/pg-item nx/g).length, 3);
+  assert.equal(new Set([...html.matchAll(/data-c="(.*?)"/g)].map((m) => m[1])).size, 3);
+  assert.match(html, /&lt;Заказ&gt;.*до 20:45/);
+  assert.match(ctx.at("20:10", events), /Сейчас · 2 дела/);
+  const one = ctx.at("20:30", events);
+  assert.doesNotMatch(one, /plan-group/);
+  assert.match(one, /nx-hero live[^>]+data-id="3"/);
+  assert.equal(one.match(/data-id="3"/g).length, 1);
+  assert.doesNotMatch(ctx.at("20:45", events), /nx-hero live/);
+});
+
+test("пять планов в одном блоке, дела без часа по-прежнему перед завтрашними", () => {
+  const ctx = feed();
+  const events = [1, 2, 3, 4, 5].map((id) => plan(id, "20:00"));
+  const html = ctx.at("20:00", [...events, plan(6, null)], [plan(7, "08:00", tomorrow)],
+    [{ id: 8, due_date: day, title: "Задача" }]);
+  assert.match(html, /Сейчас · 5 дел/);
+  assert.match(html, /\+ Ещё 2 дела/);
+  assert.deepEqual([...html.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]), ["1", "2", "3", "6", "t8", "7"]);
+  const long = { ...plan(0, "19:00"), end_time: "21:00" };
+  assert.match(ctx.at("20:00", [long, ...events]), /Сейчас · 5 дел/);
+  assert.doesNotMatch(ctx.at("20:00", [long, events[0], { ...events[1], status: "done" }]), /plan-group/);
+  assert.doesNotMatch(ctx.at("23:55", [], [plan(8, "00:00", tomorrow), plan(9, "00:00", tomorrow)]), /plan-group/);
+});
 
 test("порядок строк, другие дни одной плашкой, у пропущенного и следующих планов только контур", () => {
   const ctx = feed();
@@ -137,7 +178,8 @@ test("ближайший план в виджете и превью сохран
   assert.match(css, /\.nx-row \+ \.nx-row::before \{ top: 0; bottom: calc\(100% - var\(--dot-y\) \+ var\(--dot-r\)\)/);
   const site = read("../../web/src/screens/Widget.tsx");
   const siteCss = read("../../web/src/styles.css");
-  assert.match(site, /<PlanRows plans=\{EX_PLANS\} sub="через 50 мин"/);
+  assert.match(site, /const plans = sameTime \? EX_SAME_TIME : EX_PLANS/);
+  assert.match(site, /<PlanRows plans=\{plans\} clock=\{clock\} sub=\{sameTime \? "сейчас" : "через 50 мин"\}/);
   assert.match(siteCss, /\.wv-row \{[^}]*grid-template-columns: 20px minmax\(0, 1fr\) max-content;/);
   assert.doesNotMatch(siteCss, /\.wv-row\.wv-hero \{[^}]*grid-template-columns/);
 });

@@ -1,11 +1,11 @@
 // Движок сценариев копии виджета на «Возможностях»: чистая логика без DOM. Сценарий — список шагов «когда → что поменять
 // в состоянии»; WidgetDemo.tsx играет их таймерами, а при prefers-reduced-motion сразу берёт итог (finalState).
 // Курсор, меню и нажатия здесь — имена целей (data-k в разметке), место на экране считает отрисовка (DemoView.tsx).
-import { EX_NAP, EX_PLANS, reminderExample, typeTimes } from "./look";
+import { EX_NAP, EX_PLANS, EX_SAME_TIME, reminderExample, typeTimes } from "./look";
 import { changeGroup, type DemoGroup, exampleGroup, GROUP_HOLD_MS } from "./group";
 import { DEMOS, type Card, type Demo, type Fx, type HabitMore, type LpKind } from "./demos";
 
-export interface Plan { time: string; title: string; color: string; fresh?: boolean }
+export interface Plan { time: string; endTime?: string; title: string; color: string; fresh?: boolean; done?: boolean }
 export interface Habit extends HabitMore { t: string; done?: boolean; fresh?: boolean; n?: number; streak?: number }
 export interface Task { t: string; due?: string; done?: boolean; fresh?: boolean; sunk?: boolean; flash?: boolean }
 
@@ -332,6 +332,13 @@ export function script(key: string | null): Script {
         say(d, { text: "Поправила.", cards: [{ kind: "event", title: plan.title, detail: "7 декабря, Пн 12:00" }], undo: true });
       });
     }
+  } else if (sc === "sameTime") {
+    start.clock = "19:55";
+    start.sub = "через 5 мин";
+    start.plans = EX_SAME_TIME.map((p) => ({ ...p }));
+    at(1600, (d) => { d.clock = "19:59"; d.sub = "через 1 мин"; });
+    at(1600, (d) => { d.clock = "20:00"; d.sub = "сейчас"; d.now = true; });
+    at(2200, (d) => { d.folded = true; });
   } else if (sc === "ask") {
     const swim = { t: "плавание", time: "20:00" };
     start.habits[0] = swim;

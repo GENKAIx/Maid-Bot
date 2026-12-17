@@ -69,6 +69,17 @@ function series(api, now) {
   return 0;
 }
 
+test("корзина учитывает все одновременные планы, включая скрытые под «Ещё»", () => {
+  const { ctx, api } = fixture(.45);
+  ctx.data.tasks = [];
+  ctx.taskIdsShown = [];
+  const find = ctx.$;
+  ctx.$ = s => s === "#next:not(.hidden) .plan-group" ? { dataset: { count: "5" } } : find(s);
+  assert.equal(series(api, at()), 10);
+  assert.equal(ctx.scene.counts.plans, 5);
+  api.stop();
+});
+
 test("один розыгрыш на 5-м тычке, активируется только выбранная ступень", () => {
   for (const [hour, roll, step, want] of [
     [12, 0, 5, "claw"], [12, .09999, 5, "claw"], [12, .10, 5, "receipt"],

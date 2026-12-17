@@ -5,9 +5,11 @@ let miniSeen = {};
 try { miniSeen = JSON.parse(localStorage.getItem("maid.miniSeen") ?? "{}") ?? {}; } catch {}
 function seeMini() {
   const plan = data && miniPlan();
-  if (!plan?.active || miniSeen[ackKey(plan.e)]) return;
+  if (!plan?.active) return;
+  const current = plan.group ?? [plan.e];
+  if (current.every((e) => miniSeen[ackKey(e)])) return;
   for (const k of Object.keys(miniSeen)) if (!k.startsWith(`${plan.e.date_iso}:`)) delete miniSeen[k];
-  miniSeen[ackKey(plan.e)] = 1;
+  for (const e of current) miniSeen[ackKey(e)] = 1;
   try { localStorage.setItem("maid.miniSeen", JSON.stringify(miniSeen)); } catch {}
   $("#mini").classList.remove("live");
 }
@@ -49,6 +51,86 @@ function fitMiniSub() {
 const MINI_MORNING_END = 11;
 const MINI_EVENING = 18;
 const MINI_NEAR = 60;
+
+// В обоих видах каждый план остаётся до своего конца. Без явно заданного конца — полчаса.
+function planInWindow(e) {
+  if (!e.time || (e.status && e.status !== "active")) return false;
+  const left = minutesUntil(e);
+  if (left > 0) return true;
+  if (!e.end_time) return left > -30;
+  const [h, m] = e.time.split(":").map(Number);
+  const [eh, em] = e.end_time.split(":").map(Number);
+  const duration = (eh - h) * 60 + em - m;
+  return left + (duration < 0 ? duration + 1440 : duration) > 0;
+}
+
+// Планы дня идут по времени. Начавшуюся вместе пару не должен заслонить более ранний длинный план.
+// До старта собираем только ближайший час. Простое пересечение интервалов не образует группу.
+function jointPlans(today, day) {
+  let group = null;
+  for (let i = 0; i < today.length;) {
+    const first = today[i];
+    const left = minutesUntil(first);
+    if (left > MINI_NEAR || (left > 0 && i > 0)) break;
+    let end = i + 1;
+    while (end < today.length && today[end].time === first.time && today[end].date_iso === first.date_iso) end++;
+    if (first.date_iso === day && end - i > 1) group = today.slice(i, end);
+    i = end;
+  }
+  return group;
+}
+
+const openPlanGroup = { mini: "", full: "" };
+function planGroupHtml(group, left, view, account) {
+  const mini = view === "mini";
+  const slot = `${account}:${group[0].date_iso}:${group[0].time}`;
+  const expanded = openPlanGroup[view] === slot;
+  const count = (n) => `${n} ${plural(n, "дело", "дела", "дел")}`;
+  const when = left <= 0 ? "Сейчас" : left === 60 ? "через 1 ч" : `через ${left} мин`;
+  const icon = left <= 0 ? '<path d="M1 8h4l2-5 3 10 2-5h3"/>' : '<circle cx="8" cy="8" r="6"/><path d="M8 4v4l3 2"/>';
+  const rows = (expanded ? group : group.slice(0, 3)).map((e) => {
+    const attrs = mini ? `data-mini-open="${e.id}" aria-controls="planClock" aria-expanded="false"`
+      : `data-day="${esc(e.date_iso)}" data-id="${e.id}"`;
+    return `<div class="pg-row"><button type="button" class="pg-item${mini ? "" : " nx"}" ${attrs}>`
+      + `<i class="nx-dot" data-c="${esc(colorOf(e))}"></i><span class="nx-title">${esc(e.title)}</span>`
+      + (e.end_time ? `<small>до ${esc(e.end_time)}</small>` : "")
+      + `</button>${mini ? miniCheck(e) : ""}</div>`;
+  });
+  const more = group.length > 3 ? `<button type="button" class="pg-more" data-slot="${esc(slot)}" aria-expanded="${expanded}">`
+    + `${expanded ? "− Свернуть" : "+ Ещё " + count(group.length - 3)}</button>` : "";
+  return `<div class="plan-group${left > 0 ? " upcoming" : ""}" data-count="${group.length}"><div class="pg-head">`
+    + `<svg viewBox="0 0 16 16" aria-hidden="true">${icon}</svg>${when} · ${count(group.length)}<b>${esc(group[0].time)}</b></div>`
+    + rows.join("") + more + "</div>";
+}
+
+function togglePlanGroup(button, view) {
+  openPlanGroup[view] = button.getAttribute("aria-expanded") === "true" ? "" : button.dataset.slot;
+  if (view === "mini") renderMini(new Date());
+  else render();
+  // В коротком окне за краем ленты могут оказаться все добавленные строки.
+  // Показываем раскрытую часть, у длинного списка начинаем с четвёртого плана.
+  const box = $(view === "mini" ? "#miniCurrent" : "#next");
+  const group = box.querySelector(".plan-group");
+  if (!group || box.scrollHeight <= box.clientHeight) return;
+  const bounds = box.getBoundingClientRect();
+  const rect = group.getBoundingClientRect();
+  const fourth = group.querySelectorAll(".pg-row")[3];
+  if (fourth) {
+    const pad = view === "mini" ? 0 : 20;
+    box.scrollTop += Math.max(0, Math.min(rect.bottom - bounds.bottom + pad, fourth.getBoundingClientRect().top - bounds.top - pad));
+  } else box.scrollTop += Math.min(0, rect.top - bounds.top - 8);
+}
+
+// Тот же набор текущих планов, что и в развёрнутой ленте.
+function miniPlan() {
+  const today = (data.events ?? []).filter(planInWindow);
+  if (!today.length) return null;
+  const group = jointPlans(today, data.day);
+  const e = group?.[0] ?? today[0];
+  const d = minutesUntil(e);
+  return { e, d, active: d <= 0, group };
+}
+
 function miniPeriod(t, near) {
   if (near) return "day";
   const h = t.getHours();
@@ -101,7 +183,8 @@ function miniPlanCard(e) {
 }
 
 function miniPlanRow(plan) {
-  const ahead = (data.events ?? []).filter((e) => e.time && (!e.status || e.status === "active") && minutesUntil(e) > 0).slice(0, 2);
+  const ahead = (data.events ?? []).filter((e) => e.time && (!e.status || e.status === "active")
+    && minutesUntil(e) > 0 && !plan?.group?.includes(e)).slice(0, 2);
   // Планы уже отсортированы по времени; переменную цвета ставим после разбора HTML, по правилам CSP окна.
   const chips = ahead.map((e, i) => {
     const d = plan && !plan.active && i === 0 && plan.e === e ? plan.d : 0;
@@ -143,18 +226,26 @@ function renderMini(now) {
   fitMiniSub();
   const mini = $("#mini");
   mini.classList.toggle("night", part === "night");
-  const current = plan?.active ? miniPlanCard(plan.e) : "";
+  if (!plan?.group || plan.group.length <= 3) openPlanGroup.mini = "";
+  const current = plan?.group ? planGroupHtml(plan.group, plan.d, "mini", data.account) : plan?.active ? miniPlanCard(plan.e) : "";
+  const moreFocused = document.activeElement?.closest("#miniCurrent .pg-more");
   const focused = document.activeElement?.closest(".mini-check")?.dataset.miniDone;
   const opened = document.activeElement?.closest("[data-mini-open]")?.dataset.miniOpen;
-  if (current !== miniCurrentHtml) $("#miniCurrent").innerHTML = miniCurrentHtml = current;
+  if (current !== miniCurrentHtml) {
+    const box = $("#miniCurrent");
+    const scroll = box.scrollTop;
+    box.innerHTML = miniCurrentHtml = current;
+    for (const d of box.querySelectorAll(".nx-dot[data-c]")) d.style.setProperty("--plan-color", d.dataset.c);
+    box.scrollTop = scroll;
+    if (moreFocused) box.querySelector(".pg-more")?.focus({ preventScroll: true });
+  }
   if (view.extra !== miniExtraHtml && !miniRateBusy) {
     $("#miniExtra").innerHTML = miniExtraHtml = view.extra;
     for (const s of $("#miniExtra").querySelectorAll("[data-c]")) s.style.setProperty("--c", s.dataset.c);
   }
   syncMiniPlanLinks();
   if (opened && !mini.contains(document.activeElement)) mini.querySelector(`[data-mini-open="${opened}"]`)?.focus({ preventScroll: true });
-  const check = mini.querySelector(".mini-check");
-  if (check) {
+  for (const check of mini.querySelectorAll(".mini-check")) {
     check.disabled = miniSaving;
     if (focused === check.dataset.miniDone && document.activeElement !== check) check.focus({ preventScroll: true });
   }
@@ -168,7 +259,8 @@ function renderMini(now) {
   }
   miniPart = part;
   // План идёт — обводка со свечением, пока человек не ткнул в карточку и не развернул панель (или ответил на «⏰ Пора»).
-  mini.classList.toggle("live", Boolean(plan?.active && !miniSeen[ackKey(plan.e)] && planAcks[ackKey(plan.e)] !== "ok"));
+  mini.classList.toggle("live", Boolean(plan?.active && (plan.group ?? [plan.e])
+    .some((e) => !miniSeen[ackKey(e)] && planAcks[ackKey(e)] !== "ok")));
   const ring = miniRing(done, total);
   $("#miniArc").style.strokeDasharray = `${ring.part * RING} ${RING}`;
   $("#miniOpen").classList.toggle("progress", ring.part > 0 && !ring.full);
@@ -190,7 +282,7 @@ let miniUndoTimer = 0;
 async function miniMark(btn) {
   if (miniSaving || !data) return;
   const plan = miniPlan();
-  const e = plan?.e;
+  const e = plan?.group ? plan.group.find((p) => p.id === Number(btn.dataset.miniDone)) : plan?.e;
   if (!e || plan.d > MINI_NEAR || e.date_iso !== data.day || planDone.has(e.id)
       || e.id !== Number(btn.dataset.miniDone) || miniSlot(e) !== btn.dataset.slot) return;
   miniSaving = btn.disabled = true;
@@ -203,8 +295,7 @@ async function miniMark(btn) {
     say(errText(err), { kind: "error", stay: true, ms: 6000 });
   } finally {
     miniSaving = false;
-    const next = $("#mini .mini-check");
-    if (next) next.disabled = false;
+    for (const next of $("#mini").querySelectorAll(".mini-check")) next.disabled = false;
   }
 }
 // Если ответ пришёл между двумя щелчками, под мышью уже может быть соседний план или фон карточки.

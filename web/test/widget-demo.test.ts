@@ -7,23 +7,23 @@ import { DemoView, STAGE } from "../src/widgetdemo/DemoView.tsx";
 import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
 import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
-import { GroupRow, HabitTime, MiniWidget } from "../src/widgetdemo/parts.tsx";
+import { GroupRow, HabitTime, MiniWidget, PlanRows } from "../src/widgetdemo/parts.tsx";
 import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 40 сценариев играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 41 сценарий играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
 const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6",
   "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
-  "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0"];
+  "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0", "channels1"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
 const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 40, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 41, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 40);
+  assert.equal(Object.keys(DEMOS).length, 41);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -212,6 +212,54 @@ test("цвет ближайшего плана меняется вместе с 
   }
   assert.doesNotMatch(html(state), /wv-next/);
   assert.match(html(finalState("habits2")), /wv-course[^>]*title="Пройдено дней курса · 0 из 30".*?0\/30/);
+});
+
+test("одно время в обоих размерах: общий отсчёт, свои точки и конец, за группой только следующие дела", () => {
+  const { start } = script("channels1");
+  assert.match(html(start), /wv-together soon.*через 5 мин · 2 дела/);
+  const end = finalState("channels1");
+  assert.equal(end.folded, true);
+  assert.match(html(end), /wv-mini".*Сейчас · 2 дела/);
+  const plans = end.plans.map((p, i) => i ? p : { ...p, endTime: "20:10" });
+  const both = (clock: string, rows = plans) => [
+    renderToStaticMarkup(createElement(PlanRows, { clock, plans: rows, sub: "сейчас", now: true })),
+    renderToStaticMarkup(createElement(MiniWidget, { clock, plans: rows, day: "2026-12-07", habitDone: 1, habitTotal: 2 })),
+  ];
+  for (const [i, view] of both("20:01").entries()) {
+    assert.match(view, /Сейчас · 2 дела<\/span><b>20:00<\/b>/);
+    assert.equal(view.match(/20:00/g)?.length, 1);
+    assert.match(view, /Созвон с Тимуром<\/span><small>до 20:10<\/small>/);
+    assert.equal(view.match(/wv-mini-check/g)?.length ?? 0, i ? 2 : 0);
+    assert.match(view, /Отправить макеты/);
+    for (const p of plans.slice(0, 2)) assert.ok(view.includes(`background-color:${p.color}`));
+    assert.match(view, /Прогулка с собакой.*Читать книгу/);
+    assert.doesNotMatch(view, /wv-hero|wv-mini-current|class="nearest"/);
+    if (i) {
+      assert.match(view, /1 из 6/);
+      assert.doesNotMatch(view.split("wv-mini-plans")[1], /Тимуром|макеты/);
+    }
+  }
+  for (const view of both("19:00")) assert.match(view, /через 1 ч · 2 дела/);
+  for (const view of both("18:59")) assert.doesNotMatch(view, /wv-together/);
+  for (const view of both("20:10")) {
+    assert.doesNotMatch(view, /wv-together|Тимуром/);
+    assert.match(view, /(?:wv-hero|wv-mini-current).*Отправить макеты/);
+  }
+  for (const view of both("20:00", [{ ...plans[0], done: true }, ...plans.slice(1)])) assert.doesNotMatch(view, /wv-together|Тимуром/);
+  for (const view of both("20:00", [{ ...plans[0], time: "19:50" }, ...plans.slice(1)])) assert.doesNotMatch(view, /wv-together/);
+  const overlap = [{ ...plans[0], time: "19:00", endTime: "21:00", title: "Тренировка" }, ...plans];
+  const [full, mini] = both("20:01", overlap);
+  assert.match(full, /Сейчас · 2 дела.*Отправить макеты.*Тренировка/);
+  assert.match(mini, /Сейчас · 2 дела.*Отправить макеты.*Прогулка с собакой.*Читать книгу/);
+  assert.doesNotMatch(mini, /Тренировка/);
+  for (const view of both("19:55", overlap)) assert.doesNotMatch(view, /wv-together/);
+  const five = Array.from({ length: 5 }, (_, i) => ({ ...plans[1], title: `План ${i + 1}` }));
+  for (const view of both("19:55", five)) {
+    assert.match(view, /через 5 мин · 5 дел/);
+    assert.equal(view.match(/wv-together-row/g)?.length, 3);
+    assert.match(view, /aria-expanded="false">\+ Ещё 2 дела/);
+    assert.doesNotMatch(view, /План 4|План 5|wv-mini-plans/);
+  }
 });
 
 test("полное название ближайшего плана переносится, отсчёт остаётся под ним", () => {

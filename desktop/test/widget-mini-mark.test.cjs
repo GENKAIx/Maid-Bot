@@ -6,7 +6,6 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 const read = (file) => fs.readFileSync(path.join(__dirname, "../renderer", file), "utf8");
 const logic = [
-  read("bubbleview.js").match(/function miniPlan\(\)[^]*?\n\}/)[0],
   read("clock.js").match(/async function setPlanStatus\([^]*?\n\}/)[0],
   read("mini.js"),
 ].join("\n");
@@ -18,7 +17,7 @@ function setup() {
   const undo = { hidden: true };
   const btn = { dataset: { miniDone: "8", slot: day + " 01:00 " } };
   const el = { addEventListener() {} };
-  const mini = { addEventListener(name, fn) { handlers[name] = fn; } };
+  const mini = { addEventListener(name, fn) { handlers[name] = fn; }, querySelectorAll: () => [btn] };
   const ctx = {
     $: (sel) => ({ "#mini": mini, "#mini .mini-check": btn, "#miniUndo": undo }[sel] ?? el),
     data: { day, events: [event] }, minutesUntil: () => 14,
@@ -50,6 +49,26 @@ test("мини: одно нажатие, перечитывание прогре
   assert.equal(ctx.loads, 2);
   assert.equal(ctx.planDone.has(8), false);
   assert.equal(undo.hidden, true);
+});
+
+test("мини: быстрая отметка второго одновременного плана, защита от устаревшей галочки", async () => {
+  const { ctx, calls, event, btn, undo } = setup();
+  const peer = { ...event, id: 11, title: "Забрать заказ", end_time: "01:40" };
+  const check = { dataset: { miniDone: "11", slot: event.date_iso + " 01:00 01:40" } };
+  ctx.data.events.push(peer);
+  ctx.$("#mini").querySelectorAll = () => [btn, check];
+  peer.time = "01:15";
+  await ctx.miniMark(check);
+  assert.equal(calls.length, 0);
+  peer.time = "01:00";
+  await ctx.miniMark(check);
+  assert.deepEqual(calls, [["POST", "/api/events/11", {
+    status: "done", if_active: true, if_slot: { date_iso: event.date_iso, time: "01:00", end_time: "01:40" },
+  }]]);
+  assert.match(undo.title, /Забрать заказ/);
+  assert.equal(ctx.planDone.has(8), false);
+  assert.equal(btn.disabled, false);
+  assert.equal(check.disabled, false);
 });
 
 test("мини: на месте дела уже другое, перенос, чужая галочка или отказ сервера", async () => {

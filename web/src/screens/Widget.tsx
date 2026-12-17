@@ -4,7 +4,7 @@ import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components
 import { todayKey } from "../format";
 import { navigate } from "../router";
 import { refusedPrefs, shownChip } from "../widgetprefs";
-import { EX_NAP, EX_PLANS, MAID_W, reminderExample, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
+import { EX_NAP, EX_PLANS, EX_SAME_TIME, MAID_W, reminderExample, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
 import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
 import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
 import { WidgetSection } from "../widgetdemo/WidgetSection";
@@ -371,10 +371,10 @@ function blip(base: number) {
 // с облачком, панель «Планы дня» слева), с примером дел, уменьшенный под колонку. Любая настройка меняет его сразу; сцены
 // (отметить задачу, вопрос «добавить?», сон…) играют при выборе, при наведении на вариант и по кнопкам над виджетом.
 
-export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "taskReminder" | "pins" | "xp" | "plans" | "add" | "clash" | "nap" | "mini";
+export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "taskReminder" | "pins" | "xp" | "plans" | "add" | "clash" | "nap" | "mini" | "sameTime";
 interface Scene { name: SceneName; id: number; loud: boolean }
 /** Кнопки сцен над виджетом. */
-const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["nap", "Вздремнуть"], ["mini", "Мини-вид"], ["plans", "Планы дня"]];
+const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["nap", "Вздремнуть"], ["mini", "Мини-вид"], ["plans", "Планы дня"], ["sameTime", "Одно время"]];
 
 const EX_CLOCK = "10:40";
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
@@ -466,11 +466,14 @@ function AskBubble({ kind, wait, onEnd }: { kind: "add" | "clash"; wait: number;
 
 type Bub = { key: number; kind: "say"; text: string; loud: boolean; reminder?: ReturnType<typeof reminderExample>; pose?: string } | { key: number; kind: "add" | "clash"; wait: number };
 const ST0 = { tick: "" as "" | "check" | "leave" | "fill" | "fly", ticked: false, habit: "" as "" | "check" | "leave", habitTicked: false,
-  arrive: "" as "" | "done" | "count" | "habit" | "later" | "pins", xpShow: false, fly: 0, nap: "" as "" | "sleep" | "wake", folded: false, plans: false, happy: false };
+  arrive: "" as "" | "done" | "count" | "habit" | "later" | "pins", xpShow: false, fly: 0, nap: "" as "" | "sleep" | "wake", folded: false, plans: false, sameTime: false, happy: false };
 
 /** Живой виджет: p — что показать (выбранное или примеряемое), scene — какую сцену проиграть. */
 function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; opacity: number; scene: Scene; big: boolean }) {
   const [st, setSt] = useState(ST0);
+  const { sameTime } = st;
+  const plans = sameTime ? EX_SAME_TIME : EX_PLANS;
+  const clock = sameTime ? plans[0].time : EX_CLOCK;
   const [example, setExample] = useState(exampleGroup);
   // Отметки в копии виджета остаются в текущей сцене. Настройки и данные пользователя не меняются.
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -571,6 +574,12 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
         set({ folded: true });
         later(4200, () => setSt(ST0));
         break;
+      case "sameTime":
+        setBub(null);
+        set({ sameTime: true, folded: p.sections.next === false });
+        if (p.sections.next !== false) later(2800, () => set({ folded: true }));
+        later(7000, () => setSt(ST0));
+        break;
     }
     return () => { timers.current.forEach(clearTimeout); timers.current = []; };
   }, [scene.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -664,14 +673,14 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
           </div>
           <div ref={panel} className={`wv-w${p.xpBar === "event" ? " xp-event" : p.xpBar === "off" ? " xp-off" : ""}${st.xpShow ? " xp-show" : ""}`}>
             <div className="wv-head">
-              <span className="wv-clock">{EX_CLOCK}</span>
+              <span className="wv-clock">{clock}</span>
               <span className="wv-date"><span className="wv-day">{day}</span><span className="wv-chips">{chip && <span className="wv-wx">🌧 +2°</span>}<span className={`wv-hol${holHot ? " hot" : ""}${st.arrive === "pins" ? " arrive" : ""}`}>🎂 {hol}</span></span></span>
               {HEAD_GEARS}
               <span className="wv-xp-tag">ур. 7</span><i className="wv-xp-bar"><b style={{ width: st.fly ? "68%" : "62%" }} /></i>
               {st.fly > 0 && <span className="wv-xp-fly" key={st.fly}>+10 ✦</span>}
             </div>
             <div className="wv-zoom" style={{ zoom: TEXT_ZOOM[p.textSize] }}>
-              {s.next !== false && <PlanRows plans={EX_PLANS} sub="через 50 мин" />}
+              {s.next !== false && <PlanRows plans={plans} clock={clock} sub={sameTime ? "сейчас" : "через 50 мин"} now={sameTime} />}
               {s.habits !== false && <WidgetSection key={`habits-${scene.id}`} kind="habits" interactive={interactive}
                 done={hDone.length + group.done} total={habits.length + group.total} afterGroup={group.celebrating}>
                 {(peek) => <ul className="wv-list">{hList(peek).map((h) => {
@@ -682,13 +691,13 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                       <span className={`wv-mark${checked ? " done" : h.need ? " multi" : ""}`}>{checked ? HABIT_TICK : h.need ? <HabitRing n={h.n} need={h.need} /> : null}</span>
                       <span className="t">{h.t}{h.need && <span className="wv-n">{h.n}/{h.need}</span>}{h.streak && <WidgetFlame streak={h.streak + Number(h.done)} />}</span>
                       {h.course && <CourseMeter days={h.days + Number(h.done)} total={h.course} />}
-                      <HabitTime time={h.time} clock={EX_CLOCK} />
+                      <HabitTime time={h.time} clock={clock} />
                       {interactive && <button type="button" className="wv-group-action" aria-label={h.need ? `${h.t}, ${h.n} из ${h.need}` : h.t}
                         aria-pressed={h.done || (h.n ? "mixed" : false)} disabled={h.id === "h1" && !!st.habit}
                         onClick={() => setCounts((prev) => ({ ...prev, [h.id]: h.n + (h.done ? -1 : 1) }))} />}
                     </li>
                   );
-                })}<GroupRow g={group} toggleRef={groupToggle} clock={EX_CLOCK}
+                })}<GroupRow g={group} toggleRef={groupToggle} clock={clock}
                   onAction={interactive ? (action) => setExample((g) => changeGroup(g, action)) : undefined} /></ul>}
               </WidgetSection>}
               {s.tasks !== false && <WidgetSection key={`tasks-${scene.id}`} kind="tasks" interactive={p.show && !st.folded}
@@ -724,7 +733,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
             {/* Ручка высоты панели, как #grip виджета (ревью Д-02): полоска 36×4 внизу по центру; в копии не тянется. */}
             <span className="wv-grip" aria-hidden="true" />
           </div>
-          <MiniWidget plans={EX_PLANS} clock={EX_CLOCK} day={todayKey(now)} habitDone={hDone.length + group.done} habitTotal={habits.length + group.total} />
+          <MiniWidget plans={plans} clock={clock} day={todayKey(now)} habitDone={hDone.length + group.done} habitTotal={habits.length + group.total} />
         </div>
       </div>
     </div>

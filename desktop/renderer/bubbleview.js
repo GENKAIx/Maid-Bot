@@ -41,19 +41,6 @@ function miniDay(day) {
   const [, m, d] = day.split("-").map(Number);
   return `${d} ${MONTHS[m - 1].slice(0, 3)}, ${humanDay(day).split(", ")[1]}`;
 }
-// Первый текущий или предстоящий план на сегодня. Без заданного конца выделяем план на 30 минут.
-function miniPlan() {
-  for (const e of data.events ?? []) {
-    if (!e.time || (e.status && e.status !== "active")) continue;
-    const d = minutesUntil(e);
-    const [h, m] = e.time.split(":").map(Number);
-    const [eh, em] = (e.end_time ?? "").split(":").map(Number);
-    const long = e.end_time ? eh * 60 + em - (h * 60 + m) : 30; // сколько идёт (без конца — 30 мин)
-    if (d + long <= 0) continue;
-    return { e, d, active: d <= 0 };
-  }
-  return null;
-}
 const RING = 2 * Math.PI * 16.5;
 // Новая задача (её не было при прошлой перерисовке — записали в чате, в Telegram, с телефона) въезжает в список с бликом цвета
 // виджета, ARRIVE_SHOW мс. Первая загрузка — без анимации: всё «новое». --arrive-delay — сколько уже прошло, чтобы перерисовка не начинала заново.
