@@ -18,7 +18,8 @@ const widget = widgetSrc().replace(/\r\n/g, "\n");
 // как было в одном файле.
 const obBoot = widget.match(/^obHydrate\(\)\.catch\(.*$/m)?.[0] ?? "";
 check(obBoot, "нет подъёма очереди obHydrate().then…");
-const chat = widget.slice(widget.indexOf("// --- чат с горничной ---"), widget.indexOf("// Последние ответы горничной")) + obBoot + "\n";
+const chat = widget.match(/\nconst obTy = .*/)[0] + "\n" +
+  widget.slice(widget.indexOf("// --- чат с горничной ---"), widget.indexOf("// Последние ответы горничной")) + obBoot + "\n";
 check(chat.length > 1000, "в widget.js нет блока «чат с горничной»");
 // Ждём не по часам, а пока всё уляжется (под нагрузкой полного прогона 60 мс не хватало на цепочку «открыть IndexedDB →
 // прочитать → записать», и проверка смотрела раньше времени): подделка IndexedDB считает свои отложенные шаги (idbPending),

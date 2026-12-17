@@ -294,13 +294,6 @@ function Swatches({ value, onPick, peek, onPeek }: { value: Accent; onPick: (v: 
 // числа сверяет web/test/widget-settings.test.ts. Цвет: [акцент, цвет галочек]; горничная: ширина в px; текст: zoom списков.
 // Сами числа — в widgetdemo/look.ts: они общие с копией виджета на экране «Возможности» (widgetdemo/WidgetDemo.tsx).
 export { MAID_W, TEXT_ZOOM, WIDGET_ACCENT };
-// Реплики облачка в «Так это выглядит»; «Ещё реплику» — следующая по кругу. {слово} — слово с характером («Эффекты»).
-const SAYS = [
-  "Доброе утро! В 11:30 врач, в 14:30 созвон.",
-  "Зарядка шестой день подряд — так {держать!}",
-  "В 14:30 созвон. Напомню за 15 минут.",
-  reminderExample("Задача", "Оплатить свет"),
-];
 
 let actx: AudioContext | null = null;
 let level = 1; // громкость примера — как у виджета (volume, квадратная шкала, course.js sfxLevel); ставит Widget
@@ -390,6 +383,14 @@ const EX_HABITS = [{ id: "h1", t: "Зарядка", time: "11:00", streak: 8 }, 
 const EX_TASKS: { t: string; due?: string; near?: boolean; later?: boolean }[] = [{ t: "Купить хлеб" }, { t: "Оплатить свет", due: "завтра", near: true },
   { t: "Записаться к стоматологу", due: "пт 20:00" }, { t: "Вернуть книгу в библиотеку" }, { t: "Помыть окна", due: "пт" }];
 const EX_DONE = "Пить Аевит";
+// «Ещё реплику» показывает разные ответы по кругу. {слово} — слово с характером («Эффекты»).
+const SAYS = [
+  "Доброе утро! В 11:30 врач, в 14:30 созвон.",
+  "Зарядка шестой день подряд — так {держать!}",
+  reminderExample("Привычка", EX_HABITS[0], "Спасибо"),
+  reminderExample("Задача", EX_TASKS[0], "Хорошо"),
+  reminderExample("Привычка", EX_HABITS[1], "Окей"),
+];
 
 // Отметка привычки (HABIT_TICK, HabitRing), значки шапки и строки ввода — общие с копией на «Возможностях»: widgetdemo/parts.tsx.
 
@@ -463,7 +464,7 @@ function AskBubble({ kind, wait, onEnd }: { kind: "add" | "clash"; wait: number;
   );
 }
 
-type Bub = { key: number; kind: "say"; text: string; loud: boolean; reminder?: ReturnType<typeof reminderExample> } | { key: number; kind: "add" | "clash"; wait: number };
+type Bub = { key: number; kind: "say"; text: string; loud: boolean; reminder?: ReturnType<typeof reminderExample>; pose?: string } | { key: number; kind: "add" | "clash"; wait: number };
 const ST0 = { tick: "" as "" | "check" | "leave" | "fill" | "fly", ticked: false, habit: "" as "" | "check" | "leave", habitTicked: false,
   arrive: "" as "" | "done" | "count" | "habit" | "later" | "pins", xpShow: false, fly: 0, nap: "" as "" | "sleep" | "wake", folded: false, plans: false, happy: false };
 
@@ -495,10 +496,16 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const line = useRef(0);
   const later = (ms: number, f: () => void) => { timers.current.push(window.setTimeout(f, ms)); };
   const set = (patch: Partial<typeof ST0>) => setSt((s) => ({ ...s, ...patch }));
-  const say = (value: string | ReturnType<typeof reminderExample>, loud: boolean) => {
-    const body = typeof value === "string" ? { text: value } : { text: value.text, reminder: value };
+  const say = (value: string | ReturnType<typeof reminderExample>, loud: boolean, pose?: string) => {
+    const body = typeof value === "string" ? { text: value, pose } : { text: value.text, reminder: value, pose: "remind" };
     setBub({ key: Date.now() + Math.random(), kind: "say", ...body, loud });
     if (loud && !p.mute) pop(p.popSound);
+  };
+  const acknowledge = () => {
+    const reply = bub?.kind === "say" && bub.reminder?.reply;
+    if (!reply) return setBub(null);
+    say(reply.text, false, reply.pose);
+    later(2400, () => setBub(null));
   };
   const xp = () => {
     if (p.xpBar === "off") return;
@@ -510,6 +517,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   useEffect(() => {
     timers.current.forEach(clearTimeout);
     timers.current = [];
+    setBub((prev) => prev?.kind === "say" && prev.pose ? null : prev);
     setSt(ST0);
     setExample(exampleGroup());
     setCounts({});
@@ -619,7 +627,8 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   );
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(now.getDate() - ((now.getDay() + 6) % 7) + i); return d; });
   const sleeping = st.nap === "sleep" && p.napDay && p.show && p.side !== "none";
-  const face = sleeping ? EX_NAP.pose : st.nap === "wake" ? EX_NAP.wake : st.happy ? "happy" : "idle";
+  const talking = bub?.kind === "say" ? bub.pose : undefined;
+  const face = sleeping ? EX_NAP.pose : st.nap === "wake" ? EX_NAP.wake : st.happy ? "happy" : talking ?? "idle";
   const wake = () => {
     set({ nap: "wake" });
     say(EX_NAP.joke, scene.loud);
@@ -642,7 +651,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                 ? <>
                   {bub.reminder && <div className="wv-label">{bub.reminder.label}</div>}
                   <SayBubble text={bub.text} mode={p.typing} speed={p.typeSpeed} loud={bub.loud && !p.mute} onBeep={() => setBeep((b) => b + 1)} />
-                  {bub.reminder && <div className="wv-acts"><button type="button" onClick={() => setBub(null)}>{bub.reminder.acts[0]}</button></div>}
+                  {bub.reminder && <div className="wv-acts"><button type="button" onClick={acknowledge}>{bub.reminder.acts[0]}</button></div>}
                 </>
                 : <AskBubble kind={bub.kind} wait={bub.wait} onEnd={() => bub.kind === "add" ? later(900, () => setBub(null)) : later(400, () => say("Хорошо, оставила оба.", false))} />}
               {beep > 0 && bub.kind === "say" && p.typing === "sound" && <span className="wv-beep" key={beep}>♪</span>}

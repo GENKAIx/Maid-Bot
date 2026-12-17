@@ -30,8 +30,8 @@ function lineCallIn(text) {
   if (lineCall === "хозяин") return text;
   return text.replace(/(^|[^А-Яа-яЁё])([Хх])озяин(?![А-Яа-яЁё])/g, (_, pre, h) => pre + (h === "Х" ? lineCall[0].toUpperCase() + lineCall.slice(1) : lineCall));
 }
-// Вариант целиком ({ t, m }) — для тычков, где нужна и эмоция.
-function lineItem(key, vars = {}) {
+// В памяти храним шаблоны, а не названия личных дел.
+function chooseLine(key) {
   const all = LINES[key] ?? [];
   const hour = new Date().getHours();
   const fit = all.filter((v) => lineFits(v, hour));
@@ -44,6 +44,12 @@ function lineItem(key, vars = {}) {
   const v = from[Math.floor(Math.random() * from.length)];
   linesRecent[key] = [...recent.filter((t) => t !== v.t), v.t].slice(-Math.max(1, all.length - 1));
   try { localStorage.setItem(LINES_KEY, JSON.stringify(linesRecent)); } catch {}
+  return v;
+}
+// Вариант целиком ({ t, m }) — для тычков, где нужна и эмоция.
+function lineItem(key, vars = {}) {
+  const v = chooseLine(key);
+  if (!v.t) return v;
   // Реплика со словами с характером («[крик]…[/]», wordfx.js) получает невидимый знак в начале: по нему say() понимает, что
   // пометки в тексте — свои, и разбирает их. Квадратные скобки в подставленных значениях пометкой стать не должны.
   const own = /\[\/\]/.test(v.t) ? WORDFX_OWN : "";
@@ -51,4 +57,22 @@ function lineItem(key, vars = {}) {
 }
 function line(key, vars) {
   return lineItem(key, vars).t;
+}
+
+// Подстановки в напоминаниях — буквальный текст. Если в названии свои скобки, сохраняем их
+// и снимаем эффект с шаблона ДО подстановки. Название не становится разметкой Рины.
+function softLine(key, title, time) {
+  const template = lineCallIn(chooseLine(key).t);
+  const marked = template.includes("[/]") && !/[\[\]<>]/.test(title) && !(template.includes("{title}") && /[\r\n]/.test(title));
+  const body = (marked ? template : wordfxStrip(template)).replace(/\{(title|time)\}/g,
+    (_, k) => k === "time" ? time : title).replaceAll(WORDFX_OWN, "");
+  return marked ? WORDFX_OWN + body : body;
+}
+
+// Короткий ответ только на явный щелчок. Вторая реплика без кнопок, звука и новой записи.
+function softReaction(answer) {
+  if (answer.serious) return;
+  const thanks = /спасиб|благодар/i.test(answer.text);
+  if (Math.random() >= (thanks ? 2 / 3 : 1 / 3)) return;
+  return lineItem(thanks ? "softThanks" : "softReply");
 }

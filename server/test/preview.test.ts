@@ -27,6 +27,7 @@ test("Фразы: предпросмотр передаёт разметку в 
   const parent = { postMessage() {} };
   const origin = "https://maid.test";
   const said: { text: string; mood: string | false }[] = [];
+  const reminders: { label: string; buttons: unknown[] }[] = [];
   const after: (() => void)[] = [];
   const errors: string[] = [];
   let stops = 0;
@@ -35,7 +36,10 @@ test("Фразы: предпросмотр передаёт разметку в 
     window: { __preview: { data: {}, sample: () => ({}), errors } }, data: {}, parent, location: { origin, hash: "#phrase" },
     document: { getElementById: (id: string) => id === "face" ? null : { style: { setProperty() {} } } },
     addEventListener: (type: string, handler: (e: unknown) => Promise<void>) => { handlers[type] = handler; },
-    WORDFX_OWN: "\u2063", say: (text: string, opts: { mood: string | false }) => said.push({ text, mood: opts.mood }),
+    WORDFX_OWN: "\u2063", say: (text: string, opts: { mood: string | false; label: string; buttons?: unknown[] }) => {
+      said.push({ text, mood: opts.mood });
+      if (opts.buttons) reminders.push({ label: opts.label, buttons: structuredClone(opts.buttons) });
+    },
     afterTyping: (fn: () => void) => after.push(fn), stopLife: () => stops++,
   };
   vm.runInNewContext(control, ctx);
@@ -53,6 +57,15 @@ test("Фразы: предпросмотр передаёт разметку в 
   await handlers.message({ ...msg, data: { ...msg.data, play: { kind: "say", text: "Текст", mood: false } } });
   assert.deepEqual(said[1], { text: "Текст", mood: false });
   assert.equal(after.length, 0, "обычная карточка Витрины закрывается как прежде");
+  const soft = { ...msg, data: { ...msg.data, play: {
+    ...play, text: "В 20:00 [маркер]Плавание[/].", mood: "remind", label: "Привычка", ack: "Спасибо",
+  } } };
+  await handlers.message(soft);
+  assert.deepEqual(said[2], { text: "\u2063В 20:00 [маркер]Плавание[/].", mood: "remind" });
+  assert.deepEqual(reminders, [{ label: "Привычка", buttons: [{ text: "Спасибо", ack: true, serious: true }] }]);
+  ctx.location.hash = "";
+  await handlers.message(soft);
+  assert.equal(reminders.length, 1, "кнопка из редактора не появляется в Витрине");
   assert.deepEqual(errors, []);
 });
 

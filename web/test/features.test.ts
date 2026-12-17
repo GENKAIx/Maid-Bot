@@ -85,7 +85,7 @@ test("напоминание о плане различает повтор, пе
 
 test("напоминание закрывается без отметки, правки подсказывают действия", () => {
   const row = FEATURE_ROWS.find((r) => r.id === "habit-ask")!;
-  assert.match(row.text, /«Хорошо» просто закрывает облачко.*в списке/);
+  assert.match(row.text, /«Хорошо», «Окей» или «Спасибо».*без отметки.*в списке/);
   for (const item of FEATURE_ROWS.filter((r) => ["amend", "manual-edit", "plan-reminder-edit"].includes(r.id))) {
     assert.doesNotMatch(item.title + item.text, /ИИ/);
   }

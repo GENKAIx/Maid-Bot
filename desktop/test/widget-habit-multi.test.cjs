@@ -15,7 +15,8 @@ const widget = widgetSrc().replace(/\r\n/g, "\n");
 const css = fs.readFileSync(path.join(root, "renderer", "style.css"), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[^]*?\*\//g, "");
 
 // --- помощники отметки: кусок от HABIT_TICK до конца habitDoneBody исполняется как есть (К-03: теперь habitmark.js) ---
-const helpers = widget.match(/\nconst HABIT_TICK = [^]*?\nfunction habitDoneBody\(id\) \{\n[^]*?\n\}\n/)?.[0] ?? "";
+const helpers = widget.match(/\nconst habitNeed = .*\nconst habitCount = .*/)[0] +
+  widget.match(/\nconst HABIT_TICK = [^]*?\nfunction habitDoneBody\(id\) \{\n[^]*?\n\}\n/)[0];
 check(helpers, "в widget.js нет помощников отметки (HABIT_TICK … habitDoneBody)");
 const ctx = { data: { day: "2026-11-28", habits: [] }, Math, Number, Infinity };
 vm.createContext(ctx);

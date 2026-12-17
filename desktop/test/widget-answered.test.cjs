@@ -130,7 +130,7 @@ ${fn("bubbleAsk")}\n${fn("answeredInList")}\n${fn("askSettled")}\nthis.ask = bub
 const sayFn = widget.match(/\nfunction say\([^]*?\n\}\r?\n/)?.[0] ?? "";
 check(/b\.dataset\.ask = bubbleAsk\(/.test(sayFn), "say не запоминает, о чём вопрос");
 // Кнопка напоминания снимает привязку к делу до закрытия, чтобы случайно не вызвать «вижу-вижу».
-check(/btn\.onclick = async \(\) => \{[^]*?b\.dataset\.ask = "";[^]*?if \(notice\) inboxRead\(notice\);[^]*?if \(btn\.dataset\.i === "close"\) return hideBubble\(\)/.test(sayFn), "нажатие в облачке вызвало «вижу-вижу»");
+check(/btn\.onclick = async \(\) => \{[^]*?b\.dataset\.ask = "";[^]*?if \(notice\) inboxRead\(notice\);[^]*?if \(btn\.dataset\.i === "close"\) \{\s*hideBubble\(\);/.test(sayFn), "нажатие в облачке вызвало «вижу-вижу»");
 check(/answeredInList\(`t:\$\{id\}`\)/.test(widget) && /answeredInList\(`h:\$\{habit\}`\)/.test(widget), "галочки списка не закрывают вопрос");
 check(/askSettled\(\)/.test(fn("render")), "обновление данных не закрывает вопрос");
 check(/ask: `t:\$\{t\.id\}`/.test(tails), "вопрос о задаче с прошедшим сроком не помечен");

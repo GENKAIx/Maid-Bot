@@ -61,7 +61,10 @@
     // Реплика в облачке: own — своя реплика с пометками [эффект]слово[/] (как из lines.js), mark — значок облачка поверх.
     say: (x) => {
       try { bubblefxSince = 99; } catch {}
-      say((x.own ? WORDFX_OWN : "") + x.text, { emotion: x.emotion || "neutral", heard: x.heard || "", ms: 12000, mood: x.mood ?? null });
+      // В редакторе показываем ровно выбранную фразу. Нажатие не должно запускать случайный ответ Рины.
+      const reminder = location.hash === "#phrase" && x.ack
+        ? { label: x.label, buttons: [{ text: x.ack, ack: true, serious: true }], quiet: true } : {};
+      say((x.own ? WORDFX_OWN : "") + x.text, { emotion: x.emotion || "neutral", heard: x.heard || "", ms: 12000, mood: x.mood ?? null, ...reminder });
       // В редакторе реплика остаётся до следующей правки. Снимаем таймер после печати,
       // чтобы короткая фраза выглядела как обычно (ms: 0 добавил бы кнопку закрытия).
       if (x.pin) afterTyping(stopLife);

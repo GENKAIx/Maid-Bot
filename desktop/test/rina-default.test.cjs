@@ -44,12 +44,12 @@ test("meta.poses = MOODS виджета (52), звуки — 5 файлов", ()
 // С 30.11.2026 записи LINES в lines.js нет: LINES — это RINA.phrases (rinaset.js), без набора с сервера — ровно phrases отсюда.
 // Копию сверили с прежним lines.js при переносе (32 набора, 207 фраз); с 07.12.2026 (решение 80) ещё alarmAllDone и alarmLeft — 209;
 // с 08.12.2026 (решение 87) ещё uborkaOffer, uborkaDone, uborkaMoved, uborkaKept и uborkaEmpty (5 + 5 + 3 + 2 + 2) — 226;
-// с 15.12.2026 ещё 7 реплик дневной дремоты (napJoke) — 233.
+// с 15.12.2026 ещё 7 реплик дневной дремоты (napJoke) — 233. С 17.12.2026 ещё 91 строка для напоминаний.
 test("phrases — это LINES виджета (порядок, m, h, day)", () => {
   const ctx = vm.createContext({ localStorage: { getItem: () => null, setItem() {} } });
   vm.runInContext(require("./rina-env.cjs").rinaSrc + read("lines.js") + "\n;globalThis.__L = LINES;", ctx);
   assert.match(read("lines.js"), /\nconst LINES = RINA\.phrases;/);
-  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 233);
+  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 324);
   const lines = JSON.parse(JSON.stringify(ctx.__L));
   assert.deepEqual(Object.keys(D.phrases), Object.keys(lines));
   assert.deepEqual(D.phrases, lines);
@@ -66,7 +66,7 @@ test("phrases — это LINES виджета (порядок, m, h, day)", () =
   // Позу фразы (m) программа читает только через lineItem: тычки по зонам и делам (кроме «думает» — там thinkPick),
   // sayOnce и «Ответили в списке». У остальных наборов pose: false — админка не показывает выбор позы.
   const reads = ["poke", "pokeCap", "pokeBow", "pokeCheek", "pokeChest", "pokeTea", "pokeClean", "napJoke", "pokeWoke", "pokeNight",
-    "firstDone", "allDone", "stale", "eveningLeft", "answered"];
+    "firstDone", "allDone", "stale", "eveningLeft", "answered", "softReply", "softThanks"];
   for (const k of Object.keys(D.meta.phrases)) assert.equal(D.meta.phrases[k].pose, reads.includes(k) ? undefined : false, `meta.phrases.${k}.pose`);
 });
 

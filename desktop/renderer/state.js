@@ -3,6 +3,8 @@
 // Только объявления, без кода; меняют их свои файлы (widget.js, nap.js, settings.js, fun.js, tour.js…).
 
 let data = null;
+// Обращение по характеру для чата и облачков (решение 4).
+const obTy = () => ["kind", "sassy", "chill"].includes(data?.persona);
 let collapsed = false;
 /** Открыта панель дел ⏰ (alarmside.js, решение 80): Рина молчит — ни реплик дня (fun.js tickDayEvents), ни реакций списка. */
 let rinaHush = false;

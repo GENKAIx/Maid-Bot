@@ -130,8 +130,6 @@ const payNeed = (e) => { const t = String(e?.message ?? e).replace(/^Error invok
 // сообщение остаётся в очереди «не отправлено» с «Повторить»; иначе (текст записан заметкой) его можно убрать.
 const unsaved = (e) => /^\u2063?\u2064/.test(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
 // Сервер не принял ключ (main.js LOGIN_STALE, 401): ничего не выполнено — сообщение ждёт нового входа (state «login»).
-// Рина на «ты» или «вы» — по характеру (ДИЗАЙН.md, решение 4): strict на «вы», kind, sassy, chill на «ты».
-const obTy = () => ["kind", "sassy", "chill"].includes(data?.persona);
 const loginGone = (e) => /^вход устарел/.test(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
 // Отказ, но текст сервер записал заметкой (402 и 429 с saved, pipeline.ts blocked: «…записала заметкой.») — сообщение дошло.
 const savedNote = (e) => !unsaved(e) && /записала заметкой/.test(String(e?.message ?? e));

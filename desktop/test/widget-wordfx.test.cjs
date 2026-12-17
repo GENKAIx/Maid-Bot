@@ -1023,7 +1023,7 @@ if (x) {
         vm.runInContext(`this.sayText = (function () {
           const planRows = (s) => s, tgHtml = (s) => s, esc = (s) => s;
           const bubblefxAllow = () => true; // правила вкуса (bubblefx.js) — своя проверка, widget-bubblefx.test.cjs
-          return function (text, { changes = [], proposal = null, heard = "" } = {}) {
+          return function (text, { changes = [], proposal = null, heard = "", buttons = [] } = {}) {
             ${widget.slice(from, to)}
             return { own, text, marked, plain, fxOn, html: ${put} };
           };

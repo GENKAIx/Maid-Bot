@@ -202,12 +202,34 @@ test("напоминания в Chrome: три точки, Ок, повтор, �
     ],
   }), seen.date_iso);
   await actions.waitFor();
-  assert.deepEqual(await actions.locator("button").allTextContents(), ["Хорошо"]);
-  await page.locator("#bubbleText").filter({ hasText: "Напомню на всякий случай" }).waitFor();
+  assert.equal(await actions.locator("button").count(), 1);
+  assert.match(await actions.locator(".reminder-ok").textContent(), /^(Хорошо|Окей|Спасибо)$/);
+  await page.locator("#bubbleText").filter({ hasText: "Зарядка" }).waitFor();
+  assert.doesNotMatch(await page.locator("#bubbleText").textContent(), /напом|сделали|серия/i);
   assert.equal(await page.locator("#bubbleCards").innerText(), "");
   await screenshot("habit");
-  await actions.getByText("Хорошо", { exact: true }).click();
+  await actions.locator(".reminder-ok").click();
   await actions.waitFor({ state: "hidden" });
+  assert.deepEqual(srv.state.habits, before);
+
+  // Вживую проверяем пакет из редактора и короткий ответ даже под неподвижной мышью.
+  await page.evaluate((day) => {
+    LINES.softHabit = [{ t: "Сегодня [маркер]{title}[/]." }];
+    LINES.softAck = [{ t: "Спасибо" }];
+    LINES.softThanks = [{ t: "Рада стараться!", m: "bow" }];
+    bubblefxSince = 99;
+    cfg.fx = "normal";
+    sayNotice({ id: 213, kind: "habit", at: Date.now(), buttons: [{ data: "habit:1:" + day + ":done" }] });
+  }, seen.date_iso);
+  assert.equal(await page.locator("#bubbleText .fx").textContent(), "Зарядка");
+  await actions.getByText("Спасибо", { exact: true }).evaluate((btn) => {
+    const saved = Math.random;
+    try { Math.random = () => 0.1; btn.click(); } finally { Math.random = saved; }
+  });
+  assert.equal(await page.locator("#bubbleText").textContent(), "Рада стараться!");
+  assert.equal(await actions.locator("button").count(), 0);
+  await page.locator("#bubble").hover();
+  await hidden(); // .hidden оставляет место в окне, пока доигрывает исчезновение
   assert.deepEqual(srv.state.habits, before);
 
   // При совпадении времени у второстепенного действия свой таймер. Меню не даёт ему сработать во время ввода.

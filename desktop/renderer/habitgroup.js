@@ -1,3 +1,14 @@
+// Общие данные привычек для списка и писем. Для повторов показываем час следующей
+// неотмеченной доли. Если часов меньше, чем повторов, не придумываем следующий (решение 58).
+const habitNeed = (h) => (Number.isInteger(h?.need) && h.need > 1 ? h.need : 1);
+const habitCount = (h) => (h?.status === "done" ? habitNeed(h) : h?.status === "skipped" ? 0 : Math.max(0, Math.min(habitNeed(h), Math.floor(Number(h?.count) || 0))));
+function habitTime(h) {
+  const ts = Array.isArray(h?.times) ? h.times : [];
+  if (!ts.length) return null;
+  if (h.status === "done" || h.status === "skipped" || habitNeed(h) === 1) return ts[0];
+  return ts[habitCount(h)] ?? null;
+}
+
 // Группы привычек в виджете (шаг 60 сервера; ревью docs/review/ревью-группы-привычек-2026-12-06.html, модель «В · Набор»).
 // Здесь — данные и правила, без разметки списка и без облачка: что за группа у привычки, счёт группы за день, отвечено ли её
 // письмо, раскрыта ли строка группы и в каком порядке стоят строки блока «Привычки». Строки рисует panel.js (render),

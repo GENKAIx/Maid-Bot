@@ -135,7 +135,7 @@ const BASKET_MOODS: (ShowMood & { play: BasketPlay })[] = [
 /** Что проиграть в виджете (server/preview/control.js, виды — PREVIEW_KINDS там же). */
 export type PreviewPlay =
   | { kind: "anim"; id: string; ms: number }
-  | { kind: "say"; text: string; own?: boolean; emotion: string; mood?: string | false; pin?: boolean; heard?: string; mark?: string }
+  | { kind: "say"; text: string; own?: boolean; emotion: string; mood?: string | false; pin?: boolean; heard?: string; mark?: string; label?: string; ack?: string }
   | { kind: "weather"; sky: string; icon: string; temp: string; text: string; say: string; pose: string; emotion: string }
   | { kind: "holiday"; party: "flame" | "wave" | "salute"; tier?: number }
   | ({ kind: "prank"; id: typeof PRANKS[number]["id"] } & BasketPlay)

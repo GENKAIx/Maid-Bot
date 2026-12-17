@@ -5,7 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { rinaSrc } = require("./rina-env.cjs"); // набор Рины (rina-default.js, rinaset.js) — до кода виджета
+const { reminderSrc: rinaSrc } = require("./rina-env.cjs");
 const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
@@ -113,7 +113,8 @@ t.openGroup("alarm");
 cards.tabs[0].onclick();
 check(cards.innerHTML.includes("Гулять") && !/сделали|серия/.test(cards.innerHTML), "в списке остался вопрос вместо названия");
 clickRow(cards.rows.findIndex((b) => /Гулять/.test(b.html)));
-check(said.at(-1).o.notice === 82 && said.at(-1).t === "Из вчерашнего списка\nГулять", `вчерашний вопрос в облачке: ${said.at(-1).t}`);
+const yesterdayLine = (s) => /вчера/i.test(s) && s.includes("Гулять");
+check(said.at(-1).o.notice === 82 && yesterdayLine(said.at(-1).t), `вчерашний вопрос в облачке: ${said.at(-1).t}`);
 check(t.inbox.find((x) => x.id === 82).text === "🔁 Гулять — сегодня сделали? (серия 3 🔥)", "сохранённый текст письма изменился");
 ctx.data.habits[0].yesterday = "done";
 t.inboxTidy();
@@ -284,11 +285,11 @@ const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня
   feed = [walkNote(304, "2026-11-23")];
   await ctx.t2.pollNotices();
   check(t.inbox.some((x) => x.id === 304), "неотвеченный вчерашний вопрос не лёг в ящик");
-  check(said.length === before + 1 && said.at(-1).t === "Из вчерашнего списка\nГулять" && said.at(-1).o.notice === 304, `вчерашний вопрос всплыл как: ${said.at(-1)?.t}`);
+  check(said.length === before + 1 && yesterdayLine(said.at(-1).t) && said.at(-1).o.notice === 304, `вчерашний вопрос всплыл как: ${said.at(-1)?.t}`);
   ctx.t2.napping = false;
   feed = [walkNote(305, "2026-11-24")];
   await ctx.t2.pollNotices();
-  check(said.at(-1).t === "Напомню на всякий случай 😊\nГулять" && t.inbox.some((x) => x.id === 305), `сегодняшний вопрос всплыл как: ${said.at(-1)?.t}`);
+  check(said.at(-1).t.includes("Гулять") && !yesterdayLine(said.at(-1).t) && t.inbox.some((x) => x.id === 305), `сегодняшний вопрос всплыл как: ${said.at(-1)?.t}`);
 
   // Полное расписание вчерашнего дня независимо от сегодняшнего. Проверяем и доставку, и повторную сверку.
   const y = "2026-11-23", day = ctx.data.day;

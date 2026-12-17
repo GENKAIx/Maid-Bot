@@ -6,7 +6,7 @@ import { Icon } from "../icons";
 import { navigate } from "../router";
 import { RinaSaver } from "../rinaSaver";
 import {
-  applyEdit, bodyOf, draftChanges, editable, eventOf, eventRows, MAX_PICS, MAX_STEPS, PHRASE_YELLOW, phraseLevel, phrasesOf, picPercent, poseUses,
+  ACK_MAX, applyEdit, bodyOf, draftChanges, editable, eventOf, eventRows, MAX_PICS, MAX_STEPS, PHRASE_YELLOW, phraseLevel, phrasesOf, picPercent, poseUses,
   phrasePreview, problemPlace, RINA_TABS, rinaTabOf, rinaTabPath, soundText, visibleLen,
   type RinaBody, type RinaDefaults, type RinaEdit, type RinaEvent, type RinaPhrase, type RinaPlace, type RinaProblem, type RinaTab,
 } from "../rina";
@@ -502,7 +502,13 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
   focus: number | null; edit: (e: RinaEdit) => void; locked: boolean;
 }) {
   const [q, setQ] = useState("");
-  const keys = Object.keys(def.meta.phrases).filter((k) => !q.trim() || def.meta.phrases[k].title.toLowerCase().includes(q.trim().toLowerCase()) || k.includes(q.trim()));
+  const [softOnly, setSoftOnly] = useState(false);
+  const sets = Object.keys(def.meta.phrases);
+  const firstSoft = sets.find((k) => k.startsWith("soft"));
+  const soft = set.startsWith("soft");
+  const query = q.trim().toLowerCase();
+  const keys = sets.filter((k) => (!softOnly || k.startsWith("soft")) &&
+    (!query || def.meta.phrases[k].title.toLowerCase().includes(query) || k.toLowerCase().includes(query)));
   const m = def.meta.phrases[set];
   const list = phrasesOf(draft, def, set);
   const [picked, pick] = useState(focus ?? 0);
@@ -511,11 +517,18 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
   const probs = problems.filter((p) => { const pl = problemPlace(p.path); return pl?.tab === "phrases" && pl.key === set; });
   useEffect(() => {
     pick(focus ?? 0);
+    if (!soft) setSoftOnly(false);
     if (focus !== null) document.getElementById(`adm-re-ph-${focus}`)?.scrollIntoView({ block: "center" });
-  }, [focus, set]);
+  }, [focus, set, soft]);
   return (
     <div className="adm-re-phr">
       <aside className="adm-re-sets">
+        {firstSoft && <div className="adm-seg-ctl" role="group" aria-label="Наборы фраз">
+          <button type="button" className={!softOnly ? "on" : ""} aria-pressed={!softOnly} onClick={() => { setSoftOnly(false); setQ(""); }}>Все</button>
+          <button type="button" className={softOnly ? "on" : ""} aria-pressed={softOnly} onClick={() => {
+            setSoftOnly(true); setQ(""); if (!soft) setSet(firstSoft);
+          }}>Напоминания</button>
+        </div>}
         <input className="adm-tf-reason" type="search" placeholder="Поиск набора" aria-label="Поиск набора" value={q} onChange={(e) => setQ(e.target.value)} />
         <nav>{keys.map((k) => (
           <button key={k} className={k === set ? "on" : ""} aria-current={k === set ? "true" : undefined} onClick={() => setSet(k)}>
@@ -529,10 +542,15 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
         <section className="adm-panel adm-re-set">
           <h2 className="adm-h2">{m.title} <span className="adm-muted adm-small adm-num">{set}</span> {changed.has(set) && <ChangedMark />}</h2>
           <p className="adm-muted adm-small">{m.where}</p>
-          <p className="adm-muted adm-small">
-            {m.vars.length ? <>Подстановки — программа ставит вместо них значения: {m.vars.map((v) => <span key={v} className="adm-chip adm-num">{`{${v}}`}</span>)}. </> : "Подстановок нет. "}
-            Слово «хозяин» программа меняет на обращение человека. Разметка слов: [крик]слово[/].
-          </p>
+          {set !== "softAck" && (
+            <p className="adm-muted adm-small">
+              {m.vars.length ? <>{soft ? "В каждую фразу добавьте " : "Программа подставит значения вместо "}
+                {m.vars.map((v) => <span key={v} className="adm-chip adm-num">{`{${v}}`}</span>)}. </> : "Подстановок нет. "}
+              Слово «хозяин» программа меняет на обращение человека. {soft
+                ? <>Жёлтым маркером можно выделить <span className="adm-num">{m.vars.includes("title") ? "[маркер]{title}[/]" : "[маркер]слово[/]"}</span>.</>
+                : "Разметка слов: [крик]слово[/]."}
+            </p>
+          )}
           {changed.has(set) && pub && <div><button className="adm-btn small" disabled={locked} onClick={() => edit({ op: "phrases-set", key: set, to: phrasesOf(pub, def, set) })}>Вернуть набор как опубликовано</button></div>}
           {probs.filter((p) => problemPlace(p.path)?.tab === "phrases" && (problemPlace(p.path) as { i: number | null }).i === null).map((p, k) => (
             <p key={k} className={p.level === "red" ? "adm-err" : "adm-re-warn"}>{p.text}</p>
@@ -541,7 +559,7 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
             {list[current] && <PhrasePreview speech={phrasePreview(draft, def, set, list[current])} index={current} group={set} run={run} replay={() => replay(run + 1)} />}
             <ol className="adm-re-lines">
               {list.map((ph, i) => (
-                <PhraseRow key={i} i={i} ph={ph} poses={m.pose === false ? null : def.meta.poses} focus={current === i} locked={locked} only={list.length <= 1}
+                <PhraseRow key={i} i={i} ph={ph} ack={set === "softAck"} poses={m.pose === false ? null : def.meta.poses} focus={current === i} locked={locked} only={list.length <= 1}
                   problems={probs.filter((p) => { const pl = problemPlace(p.path); return pl?.tab === "phrases" && pl.i === i; })}
                   onFocus={() => pick(i)} onPreview={() => { pick(i); replay(run + 1); }}
                   onPatch={(patch) => { pick(i); edit({ op: "phrase", key: set, i, patch }); }}
@@ -549,27 +567,32 @@ function Phrases({ def, draft, problems, changed, pub, set, setSet, focus, edit,
               ))}
             </ol>
           </div>
-          <div><button className="adm-btn small" disabled={locked} onClick={() => edit({ op: "phrase-add", key: set })}>Добавить фразу</button></div>
+          <div><button className="adm-btn small" disabled={locked} onClick={() => {
+            pick(list.length);
+            edit({ op: "phrase-add", key: set });
+            requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`#adm-re-ph-${list.length} textarea`)?.focus());
+          }}>Добавить фразу</button></div>
         </section>
       ) : <p className="adm-muted">Выберите набор.</p>}
     </div>
   );
 }
 
-export function PhraseRow({ i, ph, poses, focus, locked, only, problems, onPatch, onDel, onFocus, onPreview }: {
+export function PhraseRow({ i, ph, poses, focus, locked, only, problems, onPatch, onDel, onFocus, onPreview, ack }: {
   i: number; ph: RinaPhrase; poses: string[] | null; focus: boolean; locked: boolean; only: boolean; problems: RinaProblem[];
+  ack?: boolean;
   onPatch: (p: Partial<RinaPhrase>) => void; onDel: () => void;
   onFocus?: () => void; onPreview?: () => void;
 }) {
-  const level = phraseLevel(ph.t);
-  const n = visibleLen(ph.t);
+  const n = ack ? Array.from(ph.t).length : visibleLen(ph.t);
+  const level = ack && (n > ACK_MAX || /[\[\]{}<>\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(ph.t)) ? "red" : phraseLevel(ph.t);
   return (
     <li id={`adm-re-ph-${i}`} className={`adm-re-line${focus ? " hl" : ""}`}>
       <div className="adm-re-line-t">
         <textarea className={`adm-tf-reason${level === "red" ? " err" : ""}`} rows={2} aria-label={`Фраза ${i + 1}`} value={ph.t} disabled={locked}
           onFocus={onFocus} onChange={(e) => onPatch({ t: e.target.value })} />
-        <span className={`adm-num adm-small adm-re-cnt ${level}`} title="Видимых знаков (без разметки); больше 90 — длинно для облачка, больше 200 — нельзя">
-          {n} / {PHRASE_YELLOW}
+        <span className={`adm-num adm-small adm-re-cnt ${level}`} title={ack ? "Длина подписи на кнопке" : "Видимых знаков без разметки. Больше 90 длинно для облачка, максимум 200"}>
+          {n} / {ack ? ACK_MAX : PHRASE_YELLOW}
         </span>
       </div>
       <div className="adm-re-line-m">

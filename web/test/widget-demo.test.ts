@@ -293,7 +293,7 @@ test("итог ключевых сценариев: списки меняютс�
   assert.equal(finalState("habits3").habits.find((h) => h.t === "Зарядка")?.done, true);
   const after = finalState("habits4");
   assert.equal(after.bubble, null);
-  assert.deepEqual(after.habits, base.habits, "«Хорошо» не ставит отметку");
+  assert.deepEqual(after.habits, script("habits4").start.habits, "«Спасибо» не ставит отметку");
   assert.deepEqual(after.xp, base.xp, "закрытие напоминания не даёт опыта");
   const h8 = finalState("habits8");
   assert.equal(h8.habits.find((h) => h.t === "Чтение")?.done, true);
@@ -417,10 +417,23 @@ test("реплики и кнопки облачка — дословно как 
   const first = (k: string, f: (s: DemoState) => boolean) => { const sc = script(k); let s = sc.start; for (const st of sc.steps) { s = applyStep(s, st); if (f(s)) return s; } throw new Error(`${k}: кадр не найден`); };
   // В виджете достаточно закрыть мягкое напоминание. Кнопки других каналов сюда не переносятся.
   const ask = first("habits4", (s) => Boolean(s.bubble?.acts));
-  assert.deepEqual({ label: ask.bubble?.label, text: ask.bubble?.text, acts: ask.bubble?.acts }, { label: "Привычка", text: "Напомню на всякий случай 😊\nЧтение", acts: ["Хорошо"] });
+  const swim = ask.habits[0];
+  assert.equal(ask.clock, swim.time);
+  assert.equal(ask.bubble?.label, "Привычка");
+  assert.equal(ask.bubble?.marker, swim.t.toLowerCase());
+  assert.deepEqual(ask.bubble?.acts, ["Спасибо"]);
+  const defaults = desk("rina-default.js");
+  const template = ask.bubble!.text.replace(ask.bubble!.marker!, "[маркер]{title}[/]").replace(swim.time!, "{time}");
+  assert.ok(defaults.includes(JSON.stringify(template)), "текст с маркером есть в наборе приложения");
+  const reply = first("habits4", (s) => s.pose === "bow");
+  assert.equal(reply.bubble?.text, "Рада стараться!");
+  assert.ok(defaults.includes(JSON.stringify(reply.bubble?.text)));
+  assert.ok(!reply.bubble?.acts && !reply.bubble?.close, "у ответа Рины нет второго вопроса");
   for (const solo of [false, true]) {
     const view = html(ask, solo);
-    assert.match(view, /data-k="bub:act0" class="main">Хорошо<\/span>/);
+    const marked = view.match(/<span class="wd-marker go">(.*?)<\/span>/)?.[1];
+    assert.equal(marked?.replace(/<[^>]+>/g, ""), swim.t.toLowerCase());
+    assert.match(view, /data-k="bub:act0" class="main">Спасибо<\/span>/);
     assert.doesNotMatch(view, /bub:x|bub:act1|bub:more|Позже|>Нет<|>Да</);
   }
   // Пересечение планов: вопрос — clash.ts clashLine, кнопки — chat.js clashButtons, итог — pipeline.ts. «Созвон» в копии без конца,

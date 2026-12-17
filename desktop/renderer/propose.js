@@ -111,7 +111,7 @@ function stopLife() {
   life = null;
   $("#bubble").classList.remove("timed", "held");
 }
-function startLife(total, shown) {
+function startLife(total, shown, brief = false) {
   const b = $("#bubble");
   const ring = shown ? b.querySelector(".life-ring") : null;
   const run = (life = { left: total, last: performance.now(), raf: 0 });
@@ -121,7 +121,8 @@ function startLife(total, shown) {
     const dt = t - run.last;
     run.last = t;
     // Держит и строка поправки (amend.js): в фокусе, с текстом или поправка ещё идёт.
-    const held = b.matches(":hover") || amendHeld() || sleepAskHeld();
+    // У короткой реплики после ответа курсор ещё на месте кнопки. Её таймер идёт сразу.
+    const held = (!brief && b.matches(":hover")) || amendHeld() || sleepAskHeld();
     if (held) run.left = Math.max(run.left, LIFE_GRACE);
     else if (!b.classList.contains("hidden")) run.left -= dt;
     b.classList.toggle("held", held);

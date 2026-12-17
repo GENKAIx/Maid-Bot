@@ -7,9 +7,15 @@ export const TEXT_ZOOM = { s: 0.9, m: 1, l: 1.12 };
 /** Дневная дремота и первая шутка napJoke из набора программы на ПК. */
 export const EX_NAP = { pose: "snooze", wake: "shy", joke: "Я просто прикрыла глаза на пару минут…" };
 
-/** Уведомление в облачке. «Хорошо» закрывает его без отметки в списке. */
-export function reminderExample(label: "Привычка" | "Задача", title: string) {
-  return { label, text: `Напомню на всякий случай 😊\n${title}`, acts: ["Хорошо"], close: false };
+/** Примеры из набора Рины. В копиях показываем заранее выбранный ответ, чтобы повтор сцены был предсказуемым. */
+export function reminderExample(label: "Привычка" | "Задача", item: { t: string; time?: string }, answer: "Хорошо" | "Окей" | "Спасибо", highlight = false) {
+  const marker = highlight && label === "Привычка" && item.time ? item.t : undefined;
+  const text = label === "Задача" ? `В списке дел есть «${item.t}». Пусть будет под рукой.`
+    : marker ? `У вас сегодня ${marker} в ${item.time}. Надеюсь, вы не забыли.`
+    : item.time ? `Я на секундочку. В ${item.time} у вас «${item.t}».`
+    : `Сегодня в списке есть и «${item.t}».`;
+  const reply = answer === "Спасибо" ? { text: "Рада стараться!", pose: "bow" } : null;
+  return { label, text, acts: [answer], close: false, reply, marker };
 }
 
 // Примеры идут в порядке времени. Цвет каждого плана остаётся с ним при смене ближайшего (clock.js, ARC_COLORS).

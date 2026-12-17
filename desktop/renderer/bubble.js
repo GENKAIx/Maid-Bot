@@ -86,7 +86,7 @@ function bubbleButtons(buttons, { plan, notice, undo, weighty, changes }) {
   return rows.join("") + back + close;
 }
 
-function say(text, { kind = "", label = "", hero = null, plan = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
+function say(text, { kind = "", label = "", hero = null, plan = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, brief = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
   // В экскурсии говорит только она. Ночью ответы и напоминания по-прежнему видны.
   if (touring && !tour) return;
   if (napping) wakeDayNap();
@@ -142,7 +142,9 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   const fxAllow = text !== "…" && bubblefxAllow(plain);
   const fxOn = fxAllow && marked !== text && !proposal && plain.length <= WORDFX_LONG;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  $("#bubbleText").innerHTML = (heard ? `<div class="heard">🎙 ${esc(heard)}</div>` : "") + (fxOn ? wordfxHtml(planRows(tgHtml(shownOf(marked)))) : planRows(tgHtml(plain)));
+  // В личном названии даже <b> — часть текста. HTML Telegram сюда не попадает.
+  const format = buttons[0]?.ack ? esc : (s) => planRows(tgHtml(s));
+  $("#bubbleText").innerHTML = (heard ? `<div class="heard">🎙 ${esc(heard)}</div>` : "") + (fxOn ? wordfxHtml(format(shownOf(marked))) : format(plain));
   // fxb (текст не обрезается: слову с эффектом нужно место вокруг) ставит fitBubble — только пока облачку хватает высоты.
   $("#bubbleText").dataset.fx = fxOn && $("#bubbleText .fx") ? "1" : "";
   $("#bubbleText").classList.remove("fxb");
@@ -241,7 +243,12 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
       if (kept?.keep && kept.run) return kept.run();
       b.dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
       if (notice) inboxRead(notice);
-      if (btn.dataset.i === "close") return hideBubble();
+      if (btn.dataset.i === "close") {
+        hideBubble();
+        const reply = buttons[0]?.ack && softReaction(buttons[0]);
+        if (reply) say(reply.t, { mood: reply.m, ms: 2400, quiet: true, brief: true });
+        return;
+      }
       if (btn.dataset.i === "undo") return bubbleUndo(undo, btn);
       const x = buttons[Number(btn.dataset.i)];
       // Кнопка из самого виджета (не из уведомления сервера) — своё действие.
@@ -300,7 +307,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   $("#stage").classList.remove("bubble-side"); // новая реплика — место облачку выбирается заново (placeBubble)
   placeBubble();
   fitBubble();
-  if (tw) runType(tw, emotion);
+  if (tw) runType(tw, emotion, brief);
   // Кнопка с самонажатием (auto: секунды) — облачко держит она, своего таймера нет.
   const autoBtn = acts.querySelector("button.auto");
   if (autoBtn) {
@@ -330,7 +337,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   if (mood === "polish" && !moodOfBubble) settle(); // сообщение без своей позы тоже прерывает утренний чай
   // Своего звука-файла нет — облачко появляется со своим звуком (настройка «Звук облачка»); у «…» (думает) — тихо.
   if (sound) play(sound);
-  else if (text !== "…") bubbleSound();
+  else if (text !== "…" && !brief) bubbleSound();
   if (changes.some((c) => c.kind === "event")) farPlanSoon(changes);
   stopLife();
   // Вопрос «добавить?» облачко закрывает сам (полоса на «Не надо»).
@@ -339,8 +346,8 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   if (ms) {
     const total = ms + changes.length * 900 + Math.min(60000, Math.max(0, plain.length - 120) * 55);
     // Время жизни пошло — когда текст допечатан.
-    if (typing) typing.then = () => startLife(total, weighty);
-    else startLife(total, weighty);
+    if (typing) typing.then = () => startLife(total, weighty, brief);
+    else startLife(total, weighty, brief);
   }
   // Превращение — когда текст допечатан.
   if (bx) {
@@ -401,7 +408,7 @@ function planType(box, speed, gait = false) {
   });
   return { chars, at, total: Math.round(t), tail: Math.round(tail) };
 }
-function runType(tw, emotion) {
+function runType(tw, emotion, silent = false) {
   const b = $("#bubble");
   const pitch = (TYPE_PITCH[emotion] ?? 1) * 640;
   /** @type {any} */
@@ -455,7 +462,7 @@ function runType(tw, emotion) {
       if (last.bottom > r.bottom || last.top < r.top) { box.scrollTop += last.bottom - r.bottom; want = box.scrollTop; }
     }
     // «Бип»: у буквы помеченного слова — свой (высота, громкость, частота), у обычной — на каждый третий такт.
-    if (shown && !wordfxBlip(shown, run.n, pitch) && run.n % 3 === 0) typeBlip(pitch);
+    if (!silent && shown && !wordfxBlip(shown, run.n, pitch) && run.n % 3 === 0) typeBlip(pitch);
     if (shown) run.n++;
     if (run.i >= tw.chars.length && t >= (tw.tail ?? 0)) finish();
   };

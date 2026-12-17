@@ -78,10 +78,18 @@ test("копия виджета на сайте — те же цвета, раз
   }
   const clock = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8");
   const { EX_PLANS, reminderExample } = await import("../src/widgetdemo/look.ts");
-  assert.deepEqual(reminderExample("Задача", "Оплатить свет"), {
-    label: "Задача", text: "Напомню на всякий случай 😊\nОплатить свет", acts: ["Хорошо"], close: false,
-  });
-  assert.match(src, /<button type="button" onClick=\{\(\) => setBub\(null\)\}>\{bub\.reminder\.acts\[0\]\}/);
+  const task = reminderExample("Задача", { t: "Оплатить свет" }, "Хорошо");
+  const habit = reminderExample("Привычка", { t: "Пить воду" }, "Окей");
+  const timed = reminderExample("Привычка", { t: "Зарядка", time: "11:00" }, "Спасибо");
+  assert.match(task.text, /Оплатить свет/);
+  assert.match(habit.text, /Пить воду/);
+  assert.doesNotMatch(task.text + habit.text, /\d\d:\d\d/);
+  assert.match(timed.text, /11:00 у вас «Зарядка»/);
+  assert.equal(timed.marker, undefined);
+  assert.doesNotMatch(task.text + habit.text + timed.text, /напом[ин]|сделали\?/i);
+  assert.deepEqual([task, habit, timed].map((r) => r.acts), [["Хорошо"], ["Окей"], ["Спасибо"]]);
+  assert.deepEqual([task.reply, habit.reply, timed.reply?.pose], [null, null, "bow"]);
+  assert.match(src, /<button type="button" onClick=\{acknowledge\}>\{bub\.reminder\.acts\[0\]\}/);
   const colors = JSON.parse(clock.match(/const ARC_COLORS = (\[.*?\]);/)![1]) as string[];
   assert.deepEqual(EX_PLANS.map((p) => p.color), colors.slice(0, EX_PLANS.length));
   assert.match(src, /<PlanRows plans=\{EX_PLANS\} sub="через 50 мин" \/>/);

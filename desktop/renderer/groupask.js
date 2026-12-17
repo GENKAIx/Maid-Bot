@@ -13,7 +13,7 @@ hgBubbleSync = () => {
   ibGroupBody = info.text;
   const then = typing?.then;
   stopType();
-  $("#bubbleText").innerHTML = tgHtml(info.text);
+  $("#bubbleText").textContent = ibGroupIntro + "\n" + info.text;
   then?.(); // отсчёт начинается и когда список поменялся во время печати
   fitBubble();
 };

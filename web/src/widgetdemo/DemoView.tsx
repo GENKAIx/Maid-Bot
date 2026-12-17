@@ -106,6 +106,10 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
     return () => ids.forEach(clearTimeout);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const on = (i: number) => done || !b.type || i < n;
+  const letters = chars.map((ch, i) => <i key={i} className={on(i) ? "tw on" : "tw"}>{ch}</i>);
+  const mark = b.marker ? b.text.indexOf(b.marker) : -1;
+  const from = mark < 0 ? 0 : [...b.text.slice(0, mark)].length;
+  const to = from + (b.marker ? [...b.marker].length : 0);
   const ex = b.extra;
   // Сохранить исходные номера для курсора примера. В самом облачке главная кнопка справа.
   const main = b.auto === 0 ? 1 : 0;
@@ -121,7 +125,7 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
       {b.hero && <div className="wd-sub">{b.hero.sub}</div>}
       {(b.text || b.heard) && <div className="wd-text">
         {b.heard && <div className="wd-heard">🎙 {b.heard}</div>}
-        {chars.map((ch, i) => <i key={i} className={on(i) ? "tw on" : "tw"}>{ch}</i>)}
+        {mark < 0 ? letters : <>{letters.slice(0, from)}<span className={cx("wd-marker", on(to - 1) && "go")}>{letters.slice(from, to)}</span>{letters.slice(to)}</>}
       </div>}
       {ex?.kind === "morning" && <div className="wd-block">
         <div className="wd-plans">{ex.plans.map(([t, w]) => <div key={t}><b>{t}</b><span>{w}</span></div>)}</div>

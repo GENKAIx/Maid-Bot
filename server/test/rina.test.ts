@@ -158,6 +158,29 @@ test("checkRina: красное — позы, шансы, секунды, зву
   assert.deepEqual(checkRina(5).map((p) => p.level), ["red"]);
 });
 
+test("редактор Рины: у напоминания остаются название и время, у кнопки — короткая подпись", () => {
+  const problems = (key: string, t: string) => reds({ v: 1, events: {}, phrases: { [key]: [{ t }] } });
+  for (const key of ["softHabitTime", "softHabitTimeTy"]) {
+    assert.deepEqual(problems(key, "В {time} — [маркер]{title}[/]."), [], key);
+    for (const t of ["В {time}", "{title}", "[правка={title}]план[/] в {time}", "{title} {time} {когда}", "{title} {time} {"]) {
+      assert.equal(problems(key, t)[0]?.path, `phrases.${key}.0.t`, t);
+    }
+  }
+  for (const key of ["softHabit", "softTask", "softTaskPast", "softYesterday"]) {
+    assert.deepEqual(problems(key, "В списке [маркер]{title}[/]"), []);
+    assert.equal(problems(key, "Без названия")[0]?.path, `phrases.${key}.0.t`);
+    assert.equal(problems(key, "{title} {time}")[0]?.path, `phrases.${key}.0.t`);
+  }
+  for (const key of ["softGroup", "softGroupYesterday", "softReply", "softThanks"]) {
+    assert.deepEqual(problems(key, "[золото]Пример[/]"), []);
+    assert.equal(problems(key, "{title}")[0]?.path, `phrases.${key}.0.t`);
+  }
+  for (const t of ["Хорошо", "Окей", "Спасибо", "а".repeat(16)]) assert.deepEqual(problems("softAck", t), []);
+  for (const t of ["", "а".repeat(17), "Хо\nрошо", "Ок\tей", "[ой]Ой[/]", "{title}", "<b>Да</b>", "Ок\u2028ей"]) {
+    assert.equal(problems("softAck", t)[0]?.path, "phrases.softAck.0.t", t);
+  }
+});
+
 test("checkRina: ключи из прототипа (constructor, toString, __proto__) — неизвестные событие и набор, без падения", () => {
   const step = [{ pics: [{ name: "idle", chance: 1 }], sec: 1 }];
   // Так тело приходит в ручку: из JSON, где «__proto__» — обычный свой ключ.

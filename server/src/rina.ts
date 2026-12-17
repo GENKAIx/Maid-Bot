@@ -22,6 +22,7 @@ export const RINA_BODY_MAX = 300_000;
 export const RINA_SEC_MIN = 0.5, RINA_SEC_MAX = 1800;
 /** Длина фразы: дольше 90 видимых знаков — жёлтое (не влезает в облачко), дольше 200 — красное. */
 export const RINA_PHRASE_SOFT = 90, RINA_PHRASE_MAX = 200;
+const RINA_ACK_MAX = 16;
 export const RINA_STEPS_MAX = 3, RINA_PICS_MAX = 8;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -192,12 +193,23 @@ export function checkRina(body: unknown, def: RinaDefault = rinaDefaults()): Rin
       if (!isObj(p)) return void red(pp, `${pn}: не объект`);
       const t = p.t;
       if (typeof t !== "string" || !t.trim()) red(`${pp}.t`, `${pn}: пустая`);
-      else {
+      else if (key === "softAck") {
+        // Подпись попадает на единственную кнопку. Эффекты и подстановки доступны только в самой реплике.
+        if (Array.from(t).length > RINA_ACK_MAX || /[\[\]{}<>\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(t)) {
+          red(`${pp}.t`, `${pn}: напишите до ${RINA_ACK_MAX} знаков в одну строку без разметки`);
+        }
+      } else {
         if (t.length > RINA_PHRASE_MAX) red(`${pp}.t`, `${pn}: длиннее ${RINA_PHRASE_MAX} знаков`);
         else if (visibleText(t).length > RINA_PHRASE_SOFT) yellow(`${pp}.t`, `${pn}: длиннее ${RINA_PHRASE_SOFT} знаков — облачко будет большим`);
         if (!markupOk(t)) red(`${pp}.t`, `${pn}: разметка [эффект]…[/] не закрыта или вложена`);
         for (const v of t.matchAll(/\{([^{}]*)\}/g)) {
           if (!pm.vars.includes(v[1])) red(`${pp}.t`, `${pn}: незнакомая подстановка {${v[1]}}` + (pm.vars.length ? ` (можно: ${pm.vars.map((x) => `{${x}}`).join(", ")})` : " (здесь подстановок нет)"));
+        }
+        if (key.startsWith("soft")) {
+          // Подстановка в названии эффекта, например [правка={title}], не заменяет видимое название.
+          const visible = visibleText(t);
+          for (const v of pm.vars) if (!visible.includes(`{${v}}`)) red(`${pp}.t`, `${pn}: добавьте в текст {${v}}`);
+          if (/[{}]/.test(t.replace(/\{[^{}]*\}/g, ""))) red(`${pp}.t`, `${pn}: проверьте фигурные скобки в подстановках`);
         }
       }
       if (p.m !== undefined && (typeof p.m !== "string" || !POSES.has(p.m))) red(`${pp}.m`, `${pn}: нет такой позы «${String(p.m)}»`);

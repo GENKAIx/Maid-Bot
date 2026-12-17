@@ -7,15 +7,6 @@
 // Старый сервер без count/need — обычная привычка, как раньше.
 const HABIT_TICK = `<svg class="mk" viewBox="0 0 18 18" aria-hidden="true"><circle class="mk-bg" cx="9" cy="9" r="8"/><path class="mk-fg" d="M5.5 9.2l2.3 2.3 4.6-4.8"/></svg>`;
 const HABIT_SKIP = `<svg class="mk" viewBox="0 0 18 18" aria-hidden="true"><circle class="mk-bg" cx="9" cy="9" r="8"/><path class="mk-fg" d="M5.5 9h7"/></svg>`;
-// Час привычки (решение 58, 03.12.2026; ревью docs/review/ревью-привычек-время-и-дни-2026-12-03.html, В1 + П2 + Н1): это её
-// напоминание (times). У «несколько раз в день» — час следующей неотмеченной доли (Н1: отметили 2 из 4 — «17:00»); напоминаний
-// меньше нормы и все прошли — часа нет. У отмеченной — первый час (тише).
-function habitTime(h) {
-  const ts = Array.isArray(h?.times) ? h.times : [];
-  if (!ts.length) return null;
-  if (h.status === "done" || h.status === "skipped" || habitNeed(h) === 1) return ts[0];
-  return ts[habitCount(h)] ?? null;
-}
 // Неотмеченные: со временем — по часу сверху, без времени — ниже, среди равных — как пришли.
 function habitTimeOrder(a, b) {
   const ta = habitTime(a), tb = habitTime(b);
@@ -42,8 +33,6 @@ function habitLaterHtml(h, g = null) {
   return `<li class="${g ? "mem " : ""}habit later${hgColorClass(g)}" data-later="${h.id}" role="button" tabindex="0">${mark}<span class="t">${esc(h.title)}</span>`
     + `<span class="due" title="Следующий раз: ${esc(humanDay(h.next))}">${esc(when)}${time ? " " + esc(time) : ""}</span></li>`;
 }
-const habitNeed = (h) => (Number.isInteger(h?.need) && h.need > 1 ? h.need : 1);
-const habitCount = (h) => (h?.status === "done" ? habitNeed(h) : h?.status === "skipped" ? 0 : Math.max(0, Math.min(habitNeed(h), Math.floor(Number(h?.count) || 0))));
 // Кольцо ×N: r = 7 в поле 18×18, доли с зазором ~0,35 рад и круглыми концами, первая — от верха по часовой; need > 10 — сектор.
 // Зазор — видимый: круглый конец выступает за конец дуги на полтолщины, поэтому каждая доля укорочена с обоих концов на
 // (толщина / 2) / r — у отмеченной (2,6) на 0,186 рад, у пустой (1,3) на 0,093. Мелкие доли (8–10 в день) — зазор не больше

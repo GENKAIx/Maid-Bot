@@ -6,4 +6,5 @@ const path = require("path");
 const dir = path.join(__dirname, "..", "renderer");
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
 const rinaSrc = read("rina-default.js").replace(/^window.RINA_DEFAULT =/m, "globalThis.RINA_DEFAULT =") + "\n;\n" + read("rinaset.js") + "\n;\n";
-module.exports = { rinaSrc };
+const reminderSrc = [read("wordfx.js"), read("bubblefx.js"), rinaSrc, read("lines.js")].join("\n;\n");
+module.exports = { rinaSrc, reminderSrc };

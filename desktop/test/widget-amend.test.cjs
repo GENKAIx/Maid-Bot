@@ -457,7 +457,7 @@ const flush = () => new Promise((r) => setImmediate(r));
   check(/class="card-title"/.test(card) && /class="card-detail"/.test(card), "название и подробность карточки — не отдельные span");
   check(/bubbleCard\(c\)/.test(say), "say не строит карточки через bubbleCard");
   check(/amendMount\(\{ undo, changes, proposal, text, plan \}\)/.test(say), "say не подключает правки ответа и плана");
-  check(/const held = b\.matches\(":hover"\) \|\| amendHeld\(\)( \|\| sleepAskHeld\(\))?;/.test(fn("startLife")), "время жизни облачка не стоит, пока пишут поправку");
+  check(/const held = \(!brief && b\.matches\(":hover"\)\) \|\| amendHeld\(\) \|\| sleepAskHeld\(\);/.test(fn("startLife")), "время жизни облачка не стоит, пока пишут поправку");
   check(/!amendHeld\(\)( && !sleepAskHeld\(\))?\) run\.left -= dt/.test(fn("startAuto")), "«Оставить» нажимается само посреди поправки");
   check(/chatInput\.value\.trim\(\) \|\| amendHeld\(\)( \|\| sleepAskHeld\(\))?\)/.test(fn("refoldLater")), "панель сворачивается, пока пишут поправку");
   check(/amendHide\(\)/.test(fn("hideBubble")), "закрытое облачко не отпускает строку поправки");

@@ -21,6 +21,8 @@ export interface Bubble {
   hero?: { time: string; what: string; sub: string; todayCount: number };
   heard?: string;
   text: string;
+  /** Слово, которое Рина выделит жёлтым маркером после печати. */
+  marker?: string;
   /** Печатать по буквам (иначе текст сразу). */
   type: boolean;
   cards?: Card[];
@@ -331,11 +333,19 @@ export function script(key: string | null): Script {
       });
     }
   } else if (sc === "ask") {
-    const q = reminderExample("Привычка", "Чтение");
+    const swim = { t: "плавание", time: "20:00" };
+    start.habits[0] = swim;
+    start.clock = swim.time;
+    start.plans = EX_PLANS.filter((p) => p.time > start.clock);
+    start.sub = "через 1 ч";
+    const { reply: thanks, ...q } = reminderExample("Привычка", swim, "Спасибо", true);
     at(400, (d) => { d.pose = "remind"; say(d, q); });
     hold(typeMs(q));
     press("bub:act0", 1000);
-    at(320, (d) => { d.bubble = null; d.hit = null; d.pose = "idle"; });
+    if (thanks) {
+      at(320, (d) => { d.cur = null; d.pose = thanks.pose; say(d, { text: thanks.text }); });
+    }
+    at(thanks ? 2400 : 320, (d) => { d.bubble = null; d.hit = null; d.pose = "idle"; });
   } else if (sc === "hgroup") {
     // Последняя отметка дня продлевает серию группы. У счётчика появляется галочка, Рина подводит итог.
     const gtick = (d: DemoState, name: string) => {

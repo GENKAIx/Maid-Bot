@@ -127,7 +127,7 @@ ${src ?? ""}; this.t = { poraHero, durText, PORA_SNOOZE_MIN, morningParse };`, c
 // Хвосты списком (макет 5).
 {
   const tails = fs.readFileSync(path.join(dir, "tails.js"), "utf8").replace(/\r\n/g, "\n");
-  check(/label: "Задача"/.test(tails) && /text: "Хорошо", ack: true/.test(tails) && !/maid.api/.test(tails), "напоминание о задаче меняет задачу");
+  check(/label: "Задача"/.test(tails) && /showSoftReminder\(\{ key: "softTaskPast"/.test(tails) && !/maid.api/.test(tails), "напоминание о задаче меняет задачу");
 }
 
 setTimeout(() => {

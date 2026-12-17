@@ -21,12 +21,12 @@ async function checkTails() {
     maid: { api: async (...args) => posts.push(args) },
     say: (text, opt) => said.push({ text, opt }),
   });
-  vm.runInContext(inboxSrc + "\n" + tails + "\nthis.open = askTail;", ctx);
+  vm.runInContext(require("./rina-env.cjs").reminderSrc + inboxSrc + "\n" + tails + "\nthis.open = askTail;", ctx);
   ctx.open(old);
   const [msg] = said;
-  check(msg.text === "Напомню на всякий случай 😊\nОтчёт" && msg.opt.label === "Задача", "неверный текст");
+  check(msg.text.includes("Отчёт") && msg.opt.label === "Задача" && !msg.text.includes("сегодня"), "неверный текст");
   const [btn] = msg.opt.buttons;
-  check(msg.opt.buttons.length === 1 && btn.ack && btn.text === "Хорошо" && !btn.run && !btn.data, "у задачи осталось действие");
+  check(msg.opt.buttons.length === 1 && btn.ack && /^(Хорошо|Окей|Спасибо)$/.test(btn.text) && !btn.run && !btn.data, "у задачи осталось действие");
   check(btn.ask === "t:1" && bubble.dataset.askDue === yesterday, "не сохранён срок для сверки");
   data.tasks = [{ ...old, due_date: day }];
   ctx.open(old);

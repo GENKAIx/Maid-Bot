@@ -11,7 +11,7 @@ const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const widget = widgetSrc();
 const fn = (name) => widget.match(new RegExp(`\\nfunction ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0] ?? "";
 check(fn("planRows"), "в widget.js нет planRows");
-check(/tgHtml\(plain\)\)/.test(widget) && /planRows\(tgHtml\(plain\)\)/.test(widget), "say: текст облачка не проходит через planRows");
+check(/format\(plain\)/.test(widget) && /ack \? esc : \(s\) => planRows\(tgHtml\(s\)\)/.test(widget), "say: план не проходит через planRows или пропало экранирование личных названий");
 
 const ctx = {};
 vm.createContext(ctx);

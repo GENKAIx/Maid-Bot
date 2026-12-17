@@ -47,6 +47,7 @@ export const rinaTabPath = (t: RinaTab) => `/admin/rina/${t}`;
 // ——— Подписи.
 export const PHRASE_YELLOW = 90;
 export const PHRASE_MAX = 200;
+export const ACK_MAX = 16;
 export const MAX_STEPS = 3;
 export const MAX_PICS = 8;
 
@@ -94,6 +95,13 @@ export const phrasesOf = (body: RinaBody, def: RinaBody, key: string): RinaPhras
 const PHRASE_EXAMPLES: Record<string, Record<string, string>> = {
   alarmLeft: { n: "2", m: "5" }, uborkaOffer: { n: "11 давних задач" }, updated: { v: "1.2.3" },
   eveningLeft: { n: "2 задачи" }, habitsAll: { n: "5" }, habitsSalute: { n: "7", what: "неделя подряд" },
+  softHabitTime: { title: "Плавание", time: "20:00" }, softHabitTimeTy: { title: "Плавание", time: "20:00" },
+  softHabit: { title: "Зарядка" }, softYesterday: { title: "Растяжка" },
+  softTask: { title: "Забрать заказ" }, softTaskPast: { title: "Забрать заказ" },
+};
+const SOFT_LABELS: Record<string, string> = {
+  softHabitTime: "Привычка", softHabitTimeTy: "Привычка", softHabit: "Привычка", softYesterday: "Привычка",
+  softTask: "Задача", softTaskPast: "Задача", softGroup: "Утро", softGroupYesterday: "Утро", softAck: "Привычка",
 };
 // Когда своей позы у фразы нет, показываем один пример первого шага события из черновика.
 const PHRASE_EVENTS: Record<string, string> = {
@@ -104,14 +112,22 @@ const PHRASE_EVENTS: Record<string, string> = {
   flame7: "party_flame7", flame30: "party_flame30", flame100: "party_flame100",
 };
 export function phrasePreview(draft: RinaBody, def: RinaDefaults, key: string, ph: RinaPhrase) {
-  const vars = PHRASE_EXAMPLES[key] ?? {};
-  const text = ph.t.replace(/\{(\w+)\}/g, (_, k) => Object.hasOwn(vars, k) ? vars[k] : "");
-  const event = eventOf(draft, def, PHRASE_EVENTS[key]);
+  // Для подписи меняется сама кнопка, а рядом остаётся первая реплика из черновика.
+  const label = SOFT_LABELS[key];
+  const ack = key === "softAck" ? ph.t : phrasesOf(draft, def, "softAck")[0]?.t;
+  const sample = key === "softAck" ? "softHabitTime" : key;
+  const template = key === "softAck" ? phrasesOf(draft, def, sample)[0]?.t || "{title} в {time}" : ph.t;
+  const vars = PHRASE_EXAMPLES[sample] ?? {};
+  const example = template.replace(/\{(\w+)\}/g, (_, k) => Object.hasOwn(vars, k) ? vars[k] : "");
+  const group = key === "softGroup" || key === "softGroupYesterday";
+  const text = !ph.t.trim() ? "" : group ? example + "\nУмыться\nКрем для рук" : example;
+  const event = eventOf(draft, def, label ? "notice_buttons" : PHRASE_EVENTS[key]);
   const mood = def.meta.phrases[key]?.pose !== false ? ph.m ?? "neutral"
     : event ? event.on && event.steps[0]?.pics.find((p) => p.chance > 0)?.name
     : key === "pokeThink" ? "think" : undefined;
   const emotion = key === "courseDone" ? "proud" : key === "updated" || key === "back" ? "happy" : "neutral";
-  return { kind: "say" as const, text, own: ph.t.includes("[/]"), emotion, mood, pin: true };
+  return { kind: "say" as const, text, own: template.includes("[/]"), emotion, mood, pin: true,
+    ...(label ? { label, ack: ack?.trim() || "Хорошо" } : {}) };
 }
 
 /** Сравнение без учёта порядка ключей (сервер и сайт могут собрать объект по-разному). */

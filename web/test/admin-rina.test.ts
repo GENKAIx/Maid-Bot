@@ -163,6 +163,52 @@ test("редактор Рины: в старом черновике доступ
   assert.ok(!("napJoke" in old.body.phrases));
 });
 
+test("Фразы → Напоминания: редактор старого набора показывает все сценарии, правки и кнопку в облачке", () => {
+  const def = rinaDefaults();
+  const old = { ...data().draft, body: { v: 1, events: {}, phrases: { back: [{ t: "Привет!" }] } } };
+  const html = page("phrases", { draft: old, defaults: def });
+  assert.ok(html.includes(">Напоминания</button>"));
+  const reminders = ["softHabitTime", "softHabitTimeTy", "softHabit", "softTask", "softTaskPast", "softYesterday", "softGroup", "softGroupYesterday"];
+  for (const key of [...reminders, "softAck", "softReply", "softThanks"]) {
+    assert.ok(html.includes(def.meta.phrases[key].title), key);
+    const updated = applyEdit(old.body, { op: "phrase-add", key }, def);
+    assert.equal(updated.phrases[key].length, def.phrases[key].length + 1);
+    assert.deepEqual(updated.phrases.back, old.body.phrases.back);
+  }
+  const draft = applyEdit(old.body, { op: "phrase", key: "softAck", i: 0, patch: { t: "Благодарю" } }, def);
+  assert.deepEqual(Object.keys(old.body.phrases), ["back"]);
+  const preview = (key: string) => phrasePreview(draft, def, key, phrasesOf(draft, def, key)[0]);
+  for (const key of reminders) {
+    const speech = preview(key);
+    assert.equal(speech.ack, "Благодарю");
+    assert.equal(speech.mood, "remind");
+    assert.ok(!/[{}]/.test(speech.text));
+    if (key.startsWith("softGroup")) {
+      assert.equal(speech.label, "Утро");
+      assert.match(speech.text, /\nУмыться\nКрем для рук$/);
+    } else assert.equal(speech.label, key.startsWith("softTask") ? "Задача" : "Привычка");
+  }
+  const marked = phrasePreview(draft, def, "softHabitTime", { t: "В {time} [маркер]{title}[/]." });
+  assert.equal(marked.own, true);
+  assert.equal(marked.text, "В 20:00 [маркер]Плавание[/].");
+  assert.equal(preview("softAck").ack, "Благодарю");
+  assert.equal(preview("softAck").text, preview("softHabitTime").text);
+  assert.equal(phrasePreview(draft, def, "softAck", { t: "" }).text, "");
+  for (const key of ["softReply", "softThanks"]) {
+    const reply = phrasePreview(draft, def, key, { t: "[дыхание]Ура[/]!", m: "happy" });
+    assert.equal(reply.ack, undefined);
+    assert.equal(reply.label, undefined);
+    assert.equal(reply.mood, "happy");
+    assert.equal(reply.own, true);
+  }
+  const selected = (key: string) => page("phrases", { draft: old, defaults: { ...def, meta: { ...def.meta, phrases: { [key]: def.meta.phrases[key] } } } });
+  const timed = selected("softHabitTime");
+  assert.ok(timed.includes("В каждую фразу добавьте") && timed.includes("[маркер]{title}[/]"));
+  const ack = selected("softAck");
+  assert.match(ack, /adm-re-cnt ok"[^>]*>\d+ \/ 16</);
+  assert.ok(!ack.includes("Разметка слов") && !ack.includes("Жёлтым маркером"));
+});
+
 test("редактор Рины: «Альбом» — 52 позы, где используется каждая (события и фразы черновика)", () => {
   const d = sample();
   const draft = applyEdit(bodyOf(d), { op: "pic", id: "bg_tea", step: 0, pic: 0, name: "bow" }, d);

@@ -11,10 +11,10 @@ export function PhrasePreview({ speech, index, group, run, replay }: {
   speech: Speech; index: number; group: string; run: number; replay: () => void;
 }) {
   const [attempt, retry] = useState(0);
-  const { text, own, mood, emotion } = speech;
+  const { text, own, mood, emotion, label, ack } = speech;
   const order = useMemo(() => ({
-    n: run, group, index, play: { kind: "say" as const, text, own, mood, emotion, pin: true },
-  }), [run, group, index, text, own, mood, emotion]);
+    n: run, group, index, play: { kind: "say" as const, text, own, mood, emotion, label, ack, pin: true },
+  }), [run, group, index, text, own, mood, emotion, label, ack]);
   const [shown, show] = useState(order);
   useEffect(() => {
     if (shown === order) return;
@@ -46,7 +46,7 @@ function PhraseStage({ order, onRetry }: { order: { n: number; play: Speech }; o
     const timer = setTimeout(() => setTimeoutReached(true), 15000);
     return () => clearTimeout(timer);
   }, [active, started]);
-  const tall = order.play.text.length > 120 || order.play.text.includes("\n");
+  const tall = !!order.play.ack || order.play.text.length > 120 || order.play.text.includes("\n");
   return (
     <div className={`adm-re-stage${tall ? " tall" : ""}`}>
       {failed ? <button type="button" className="adm-btn small" onClick={onRetry}>Не удалось загрузить. Попробовать снова</button> : (

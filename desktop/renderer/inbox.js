@@ -324,9 +324,9 @@ function ibShown(n) {
   // Вечерний итог: цифры дня («<b>Итог дня, …</b>» и строки до пустой) — в левой панели, в облачке только слова Рины и оценка.
   const text = n.kind === "evening" && /^<b>Итог дня/.test(n.text ?? "") ? String(n.text).replace(/^[^]*?(\n\n|$)/, "").trim() || String(n.text) : String(n.text ?? "");
   const info = reminderText(n);
-  return info ? ibUnesc(info.text.split("\n").slice(1).join(", ")) || info.label : text;
+  return info ? info.text.split("\n").join(", ") || info.label : text;
 }
-// В облачко передаём только текст. Кнопки сервера остаются у исходного письма для сверки и панели ⏰.
+// Только данные. Перерисовка ящика и сверка оставшихся дел не расходуют реплики и не меняют кнопку.
 function reminderText(n) {
   const keys = n.buttons ?? [];
   const group = keys.some((b) => /^hgroup:/.test(b.data ?? "")) ? hgLetterOf(n) : null;
@@ -337,38 +337,48 @@ function reminderText(n) {
   const day = group?.day ?? habits[0]?.day;
   const yesterday = day && day < ibToday();
   const rows = typeof data !== "undefined" && data ? (yesterday ? data.habits_yesterday : data.habits) : [];
-  const title = (h) => rows?.find((r) => r.id === h.id)?.title;
+  const row = (h) => rows?.find((r) => r.id === h.id);
   if (group) {
     const names = habits.filter((h) => !ibHabitSettled(h.id, day, group.gid))
-      .map((h) => title(h) || h.title).filter(Boolean);
-    return { text: [yesterday ? "Из вчерашнего списка" : "Напомню, что в списке на сегодня.", ...names.map(esc)].join("\n"),
+      .map((h) => row(h)?.title || h.title).filter(Boolean);
+    return { text: names.join("\n"), key: yesterday ? "softGroupYesterday" : "softGroup",
       label: noticeLabel(n), color: hgOf(group.gid)?.color ?? 0 };
   }
   if (habits.length || n.kind === "habit") {
     const h = habits[0];
     const raw = String(n.text ?? "").replace(/^🔁\s*/, "").replace(/\s*— (сегодня|вчера) сделали\?.*$/, "");
-    const name = h && title(h);
-    return { text: (yesterday ? "Из вчерашнего списка" : "Напомню на всякий случай 😊") + "\n" + (name ? esc(name) : raw),
+    const current = h && row(h);
+    const at = day === ibToday() && current?.times?.length ? habitTime(current) : null;
+    const time = at && /^([01]\d|2[0-3]):[0-5]\d$/.test(at) && at >= new Date().toTimeString().slice(0, 5) ? at : null;
+    const key = yesterday ? "softYesterday" : !time ? "softHabit" : obTy() ? "softHabitTimeTy" : "softHabitTime";
+    return { text: current?.title || ibUnesc(raw), key, time,
       label: "Привычка", ask: h ? `h:${h.id}:${day}` : "" };
   }
   const task = keys.map((b) => /^(?:task|tail):(\d+)/.exec(b.data ?? "")).find(Boolean);
   if (!task && n.kind !== "task") return null;
   const t = task && data?.tasks?.find((t) => t.id === Number(task[1]));
-  return { text: "Напомню на всякий случай 😊\n" + (t ? esc(t.title) : n.text), label: "Задача" };
+  return { text: t?.title || ibUnesc(n.text ?? ""), key: t?.due_date && t.due_date < ibToday() ? "softTaskPast" : "softTask", label: "Задача" };
 }
-let ibGroupBody = ""; // текст до печати, для сверки с изменившимся списком
+let ibGroupBody = "", ibGroupIntro = "";
+function showSoftReminder(info, options) {
+  const group = info.color != null;
+  const intro = softLine(info.key, info.text, info.time);
+  const text = group ? intro + "\n" + info.text : intro;
+  const button = { text: chooseLine("softAck").t.trim(), ack: true, ask: info.ask, serious: BUBBLEFX_SERIOUS.test(text) };
+  say(text, { ...options, label: info.label, buttons: [button], quiet: true });
+  if (group) {
+    const b = $("#bubble");
+    if (b?.dataset?.notice === String(options.notice)) {
+      b.dataset.hg = String(info.color);
+      ibGroupBody = info.text;
+      ibGroupIntro = wordfxStrip(intro.replace(WORDFX_OWN, ""));
+    }
+  }
+}
 function softReminder(n, opened = false) {
   const info = reminderText(n);
   if (!info) return false;
-  say(info.text, { label: info.label, buttons: [{ text: "Хорошо", ack: true, ask: info.ask }], notice: n.id,
-    ms: opened ? 0 : 14000, mood: rinaMood(opened ? "notice_open_buttons" : "notice_buttons"), quiet: true });
-  if (info.color != null) {
-    const b = $("#bubble");
-    if (b?.dataset?.notice === String(n.id)) {
-      b.dataset.hg = String(info.color);
-      ibGroupBody = info.text;
-    }
-  }
+  showSoftReminder(info, { notice: n.id, ms: opened ? 0 : 14000, mood: rinaMood(opened ? "notice_open_buttons" : "notice_buttons") });
   return true;
 }
 function openNotice(n, extra = []) {

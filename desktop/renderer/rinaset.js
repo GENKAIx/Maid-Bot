@@ -74,7 +74,12 @@ function rinaMerge(body) {
   if (rinaObj(ev.bg_chores_morning) && !Object.hasOwn(ev, "bg_polish")) events.bg_polish.on = false;
   const phrases = {};
   for (const key of Object.keys(RINA_DEFAULT.phrases)) {
-    const set = Object.hasOwn(ph, key) && Array.isArray(ph[key]) ? ph[key].map(rinaPhrase).filter(Boolean) : [];
+    const set = Object.hasOwn(ph, key) && Array.isArray(ph[key]) ? ph[key].map(rinaPhrase).filter((p) => {
+      if (!p || !key.startsWith("soft")) return !!p;
+      if (key === "softAck") return Array.from(p.t).length <= 16 && !/[\[\]{}<>\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(p.t);
+      const vars = RINA_DEFAULT.meta.phrases[key].vars;
+      return vars.every((k) => p.t.includes(`{${k}}`)) && !/[{}]/.test(p.t.replace(/\{(\w+)\}/g, (tag, k) => vars.includes(k) ? "" : tag));
+    }) : [];
     phrases[key] = set.length ? set : rinaCopy(RINA_DEFAULT.phrases[key]);
   }
   return { events, phrases };
