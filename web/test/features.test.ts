@@ -83,6 +83,14 @@ test("напоминание о плане различает повтор, пе
   assert.match(row.text, /«\+10 мин».*Время плана останется прежним.*изменить дату, время или название.*«…».*попросить Рину.*«Пропустить план».*остаётся в календаре/);
 });
 
+test("напоминание закрывается без отметки, правки подсказывают действия", () => {
+  const row = FEATURE_ROWS.find((r) => r.id === "habit-ask")!;
+  assert.match(row.text, /«Хорошо» просто закрывает облачко.*в списке/);
+  for (const item of FEATURE_ROWS.filter((r) => ["amend", "manual-edit", "plan-reminder-edit"].includes(r.id))) {
+    assert.doesNotMatch(item.title + item.text, /ИИ/);
+  }
+});
+
 test("примеры: у 40 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
   assert.equal(DEMO_ROWS.length, 40);
   assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 40, "сценарий — у одной строки");

@@ -23,9 +23,6 @@ const BACK = {
   "widget.html amend.js → widget.js": [
     "EMOTION_MOOD", "react", "sectionOf", "setState",
   ],
-  "widget.html bubble.js → tails.js": [
-    "tailsSettled",
-  ],
   "widget.html bubble.js → widget.js": [
     "EMOTION_MOOD", "FORGET", "KIND", "listy", "moodTimer", "react", "sectionOf", "settle",
   ],
@@ -104,17 +101,11 @@ const BACK = {
   "widget.html fun.js → widget.js": [
     "react", "settle",
   ],
-  "widget.html habitgroup.js → chat.js": [
-    "errText",
-  ],
   "widget.html habitmark.js → bubble.js": [
-    "answeredInList", "say", "stopType", "typing",
+    "answeredInList", "say",
   ],
   "widget.html habitmark.js → chat.js": [
     "errText",
-  ],
-  "widget.html habitmark.js → fold.js": [
-    "fitBubble", "placeBubble",
   ],
   "widget.html habitmark.js → load.js": [
     "load", "loadSeq",
@@ -130,6 +121,9 @@ const BACK = {
   ],
   "widget.html inbox.js → bubble.js": [
     "hideBubble", "say",
+  ],
+  "widget.html inbox.js → bubbleview.js": [
+    "noticeLabel",
   ],
   "widget.html inbox.js → fold.js": [
     "fitBubble", "placeBubble",

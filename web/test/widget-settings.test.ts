@@ -72,9 +72,16 @@ test("копия виджета на сайте — те же цвета, раз
   // Числа копии лежат в widgetdemo/look.ts — общие с копией виджета на «Возможностях» (07.12.2026); экран берёт их оттуда.
   const look = readFileSync(new URL("../src/widgetdemo/look.ts", import.meta.url), "utf8");
   assert.match(look, /const TYPE_CPS = \{ slow: 22, normal: 35, fast: 60 \};/, "скорость печати — как у виджета");
-  assert.match(src, /import \{ EX_NAP, EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT \} from "\.\.\/widgetdemo\/look";/, "экран «Виджет» берёт числа из общего файла");
+  const shared = src.match(/import \{ ([^{}]+) \} from "\.\.\/widgetdemo\/look";/)?.[1].split(", ") ?? [];
+  for (const name of ["EX_NAP", "EX_PLANS", "MAID_W", "TEXT_ZOOM", "TYPE_CPS", "WIDGET_ACCENT", "reminderExample"]) {
+    assert.ok(shared.includes(name), `экран «Виджет» берёт ${name} из общего файла`);
+  }
   const clock = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8");
-  const { EX_PLANS } = await import("../src/widgetdemo/look.ts");
+  const { EX_PLANS, reminderExample } = await import("../src/widgetdemo/look.ts");
+  assert.deepEqual(reminderExample("Задача", "Оплатить свет"), {
+    label: "Задача", text: "Напомню на всякий случай 😊\nОплатить свет", acts: ["Хорошо"], close: false,
+  });
+  assert.match(src, /<button type="button" onClick=\{\(\) => setBub\(null\)\}>\{bub\.reminder\.acts\[0\]\}/);
   const colors = JSON.parse(clock.match(/const ARC_COLORS = (\[.*?\]);/)![1]) as string[];
   assert.deepEqual(EX_PLANS.map((p) => p.color), colors.slice(0, EX_PLANS.length));
   assert.match(src, /<PlanRows plans=\{EX_PLANS\} sub="через 50 мин" \/>/);

@@ -47,10 +47,10 @@ check(!/\.bubble\.angry \{ background/.test(css) && !/\.bubble\.happy, \.bubble\
 check(/\.bubble-actions button\.main \{ background: color-mix\(in oklab, var\(--accent/.test(css), "главная кнопка не из акцента");
 check(/\.bubble\[data-kind="error"\] \{ box-shadow: inset 3px 0 0 #e0566a/.test(css), "у ошибки нет красной полоски");
 
-// «Пора» крупным временем, «Ок · +10 мин»; вопрос о привычке — серия квадратиками; после «Да» — полоса дня (решение владельца 44).
+// «Пора» крупным временем, «Ок · +10 мин»; напоминания без отчёта о прогрессе.
 {
   const src = widget.match(/\n\/\*\* Письмо с сервера — облачком[^]*?\n(?=\/\/ Лента уведомлений)/)?.[0];
-  check(Boolean(src), "в widget.js нет sayNotice / poraHero / habitAskBlock");
+  check(Boolean(src), "в widget.js нет sayNotice / poraHero");
   const c = { data: { day: "2026-12-01", events: [{ time: "19:00", title: "Йога" }, { time: "21:00", title: "Позвонить маме" }],
     habits: [{ id: 1, title: "Пить воду", streak: 5, status: null }, { id: 2, title: "Зарядка", status: "done" }, { id: 3, title: "Чтение", status: null }] } };
   vm.createContext(c);
@@ -59,8 +59,8 @@ check(/\.bubble\[data-kind="error"\] \{ box-shadow: inset 3px 0 0 #e0566a/.test(
   check(Boolean(words), "в common.js нет блока «числа словами»");
   vm.runInContext(`const esc = (s) => String(s), tgHtml = (s) => s;
 ${words ?? ""}
-${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN, morningParse };`, c);
-  const { poraHero, habitAskBlock, habitDayBlock, durText, PORA_SNOOZE_MIN, morningParse } = c.t;
+${src ?? ""}; this.t = { poraHero, durText, PORA_SNOOZE_MIN, morningParse };`, c);
+  const { poraHero, durText, PORA_SNOOZE_MIN, morningParse } = c.t;
   // Утро (макет 2): фраза со счётом, до трёх строк планов, задача и градусы пилюлями.
   const am = morningParse("☀️ Доброе утро.\n\n<b>2 декабря, ср</b>\nВ этот день в 1867 году…\n☁ +4°, облачно, к обеду дождь\n\n<b>Планы</b>\n• 10:00 — Созвон с Олей\n• 13:30–14:30 — Стоматолог\n• 19:00 — Йога\n• весь день — Дача\n\n<b>Задачи</b>\n• ❗ Оплатить интернет (сегодня)\n\n💭 Мысль");
   check(am && am.phrase === "Доброе утро! Сегодня 4 плана и 1 задача.", `утро, фраза: ${am?.phrase}`);
@@ -75,16 +75,7 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
     "крупное время у всех трёх напоминаний плана");
   check(durText(90) === "1 ч 30 мин" && durText(45) === "45 мин" && durText(60) === "1 ч" && durText(0) === "0 мин", "длительность словами (0 — «0 мин», как на сайте)");
   check(PORA_SNOOZE_MIN === 10, "«+10 мин» — 10 минут");
-  const ask = { text: "🔁 Пить воду — сегодня сделали? (серия 5 🔥)", buttons: [{ data: "habit:1:2026-12-01:done" }] };
-  const blk = habitAskBlock(ask);
-  check((blk.match(/<i class="on">/g) ?? []).length === 5 && /<i class="now">/.test(blk) && /5 дней подряд · ещё 2 — и неделя/.test(blk) && !/style=/.test(blk), `серия: ${blk}`);
-  c.data.habits[0].streak = 12;
-  check(/b-bar/.test(habitAskBlock(ask)) && /12 дней подряд · ещё 18 — и 30 дней/.test(habitAskBlock(ask)), "серия больше недели — полосой до 30");
-  c.data.habits[0].streak = 0;
-  check(habitAskBlock(ask) === "", "без серии — без блока");
-  const day = habitDayBlock(1, "2026-12-01");
-  check(/data-from="33%" data-w="67%"/.test(day) && /Сегодня уже 2 из 3 · осталась одна: Чтение/.test(day), `после «Да»: ${day}`);
-  check(habitDayBlock(1, "2026-11-30") === "", "вопрос за вчера — без полосы дня");
+  check(!/habitAskBlock|habitDayBlock/.test(src), "в напоминании нет шкалы серии и требований к прогрессу");
   const notice = { text: "⏰ Пора: 20:00 — Позвонить маме" };
   const calls = [];
   const { startButtons } = vm.runInNewContext(fs.readFileSync(path.join(dir, "notices.js"), "utf8") + "\n({ startButtons })", {
@@ -123,7 +114,7 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   check(/if \(k === "error" && retry && !\/\^Сервер ещё не умеет\/\.test\(text\)\) \{[^]*?buttons = \[\{ text: "Повторить", run: \(\) => failRetryNow\(retry\) \}, \.\.\.buttons\];\n\s*ms = 0;/.test(widget), "say: у ошибки с повтором нет «Повторить» или она не висит");
   check(/failFlush\(\); \/\/ связь есть/.test(widget), "pollNotices не повторяет отложенное");
   const clock = fs.readFileSync(path.join(dir, "clock.js"), "utf8").replace(/\r\n/g, "\n");
-  check((clock.match(/retry: \(\) => /g) ?? []).length === 8 && (widget.match(/retry: \(\) => /g) ?? []).length === 8, "повтор привязан не ко всем действиям");
+  check((clock.match(/retry: \(\) => /g) ?? []).length === 8 && (widget.match(/retry: \(\) => /g) ?? []).length === 7, "повтор привязан не ко всем действиям");
 }
 // Новый уровень — облачко-праздник без наград, не чаще раза в 10 мин, вопрос не перебивает.
 {
@@ -136,8 +127,7 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
 // Хвосты списком (макет 5).
 {
   const tails = fs.readFileSync(path.join(dir, "tails.js"), "utf8").replace(/\r\n/g, "\n");
-  check(/const TAIL_ROWS = 3;/.test(tails) && /data-choice="done"[^]*data-choice="move"[^]*data-choice="failed"/.test(tails) && /ещё \$\{n - TAIL_ROWS\} — в списке под ⏰/.test(tails), "хвосты не списком с ✓ 📅 ✕");
-  check(/label: `Хвосты · \$\{n\}`/.test(tails) && !/Давай/.test(tails) && /moveAsk\(\{[^]*label: "Хвосты · перенос"[^]*back: list/.test(tails), "хвосты: метка, «вы», общий выбор дня и возврат к списку");
+  check(/label: "Задача"/.test(tails) && /text: "Хорошо", ack: true/.test(tails) && !/maid.api/.test(tails), "напоминание о задаче меняет задачу");
 }
 
 setTimeout(() => {

@@ -4,7 +4,7 @@ import { Card, Empty, LoadError, NoteBar, Spinner, useNote } from "../components
 import { todayKey } from "../format";
 import { navigate } from "../router";
 import { refusedPrefs, shownChip } from "../widgetprefs";
-import { EX_NAP, EX_PLANS, MAID_W, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
+import { EX_NAP, EX_PLANS, MAID_W, reminderExample, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
 import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
 import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
 import { WidgetSection } from "../widgetdemo/WidgetSection";
@@ -296,10 +296,10 @@ function Swatches({ value, onPick, peek, onPeek }: { value: Accent; onPick: (v: 
 export { MAID_W, TEXT_ZOOM, WIDGET_ACCENT };
 // Реплики облачка в «Так это выглядит»; «Ещё реплику» — следующая по кругу. {слово} — слово с характером («Эффекты»).
 const SAYS = [
-  "Доброе утро! В 11:30 врач, а хлеб ещё не куплен.",
+  "Доброе утро! В 11:30 врач, в 14:30 созвон.",
   "Зарядка шестой день подряд — так {держать!}",
   "В 14:30 созвон. Напомню за 15 минут.",
-  "Оплатить свет — {завтра}. Сделаем сегодня?",
+  reminderExample("Задача", "Оплатить свет"),
 ];
 
 let actx: AudioContext | null = null;
@@ -463,7 +463,7 @@ function AskBubble({ kind, wait, onEnd }: { kind: "add" | "clash"; wait: number;
   );
 }
 
-type Bub = { key: number; kind: "say"; text: string; loud: boolean } | { key: number; kind: "add" | "clash"; wait: number };
+type Bub = { key: number; kind: "say"; text: string; loud: boolean; reminder?: ReturnType<typeof reminderExample> } | { key: number; kind: "add" | "clash"; wait: number };
 const ST0 = { tick: "" as "" | "check" | "leave" | "fill" | "fly", ticked: false, habit: "" as "" | "check" | "leave", habitTicked: false,
   arrive: "" as "" | "done" | "count" | "habit" | "later" | "pins", xpShow: false, fly: 0, nap: "" as "" | "sleep" | "wake", folded: false, plans: false, happy: false };
 
@@ -495,8 +495,9 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const line = useRef(0);
   const later = (ms: number, f: () => void) => { timers.current.push(window.setTimeout(f, ms)); };
   const set = (patch: Partial<typeof ST0>) => setSt((s) => ({ ...s, ...patch }));
-  const say = (text: string, loud: boolean) => {
-    setBub({ key: Date.now() + Math.random(), kind: "say", text, loud });
+  const say = (value: string | ReturnType<typeof reminderExample>, loud: boolean) => {
+    const body = typeof value === "string" ? { text: value } : { text: value.text, reminder: value };
+    setBub({ key: Date.now() + Math.random(), kind: "say", ...body, loud });
     if (loud && !p.mute) pop(p.popSound);
   };
   const xp = () => {
@@ -638,7 +639,11 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
           <div className="wv-perch">
             {bub && <div ref={bubble} key={bub.key} className={`wv-bubble fx-${p.fx}${bub.kind === "say" && p.fx === "festive" && bub.text.includes("{") ? " glow" : ""}`}>
               {bub.kind === "say"
-                ? <SayBubble text={bub.text} mode={p.typing} speed={p.typeSpeed} loud={bub.loud && !p.mute} onBeep={() => setBeep((b) => b + 1)} />
+                ? <>
+                  {bub.reminder && <div className="wv-label">{bub.reminder.label}</div>}
+                  <SayBubble text={bub.text} mode={p.typing} speed={p.typeSpeed} loud={bub.loud && !p.mute} onBeep={() => setBeep((b) => b + 1)} />
+                  {bub.reminder && <div className="wv-acts"><button type="button" onClick={() => setBub(null)}>{bub.reminder.acts[0]}</button></div>}
+                </>
                 : <AskBubble kind={bub.kind} wait={bub.wait} onEnd={() => bub.kind === "add" ? later(900, () => setBub(null)) : later(400, () => say("Хорошо, оставила оба.", false))} />}
               {beep > 0 && bub.kind === "say" && p.typing === "sound" && <span className="wv-beep" key={beep}>♪</span>}
             </div>}

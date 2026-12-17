@@ -259,10 +259,10 @@ function inboxTidy() {
     const old = ibDated(noticeGroup(n)) && ibItemDay(n) < yesterday;
     if (!old && !ibSettled(n) && !ibPlanSettled(n)) return true;
     // Устаревший план или снятый с расписания вопрос закрываем молча. На ручную отметку ответит askSettled,
-    // письмо группы ведёт hgBubbleSync (оба вызываются в render сразу после inboxTidy).
+    // а в открытой группе hgBubbleSync обновит названия после частичной отметки.
     if (b?.dataset?.notice === String(n.id) && !b.classList.contains("hidden")) {
       const m = /^h:(\d+):(.+)$/.exec(b.dataset.ask ?? "");
-      if (ibPlanKey(n) || (m && !habitAnswered(Number(m[1]), m[2]))) hideBubble();
+      if (ibPlanKey(n) || b.dataset.hg != null || (m && !habitAnswered(Number(m[1]), m[2]))) hideBubble();
     }
     return false;
   });
@@ -319,17 +319,61 @@ function drawInbox(fresh = "") {
   }
 }
 
-/** Текст письма для показа: вопрос о привычке за прошлый день — «вчера сделали?» (с сервера он пришёл как «сегодня сделали?»).
- *  Так же он называется, когда всплывает сам (pollNotices). Кнопки отмечают вчерашний день. */
+/** В запасном списке напоминаний оставляем названия. Дату показывает вкладка «Вчера» или «Сегодня». */
 function ibShown(n) {
   // Вечерний итог: цифры дня («<b>Итог дня, …</b>» и строки до пустой) — в левой панели, в облачке только слова Рины и оценка.
   const text = n.kind === "evening" && /^<b>Итог дня/.test(n.text ?? "") ? String(n.text).replace(/^[^]*?(\n\n|$)/, "").trim() || String(n.text) : String(n.text ?? "");
-  return n.buttons?.some((b) => /^habit:/.test(b.data ?? "")) && ibDay(n) < ibToday() ? text.replace("— сегодня сделали?", "— вчера сделали?") : text;
+  const info = reminderText(n);
+  return info ? ibUnesc(info.text.split("\n").slice(1).join(", ")) || info.label : text;
+}
+// В облачко передаём только текст. Кнопки сервера остаются у исходного письма для сверки и панели ⏰.
+function reminderText(n) {
+  const keys = n.buttons ?? [];
+  const group = keys.some((b) => /^hgroup:/.test(b.data ?? "")) ? hgLetterOf(n) : null;
+  const habits = keys.map((b) => {
+    const m = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "");
+    return m && { id: Number(m[1]), day: m[2], title: b.text?.replace(/^✅\s*/, "") };
+  }).filter(Boolean);
+  const day = group?.day ?? habits[0]?.day;
+  const yesterday = day && day < ibToday();
+  const rows = typeof data !== "undefined" && data ? (yesterday ? data.habits_yesterday : data.habits) : [];
+  const title = (h) => rows?.find((r) => r.id === h.id)?.title;
+  if (group) {
+    const names = habits.filter((h) => !ibHabitSettled(h.id, day, group.gid))
+      .map((h) => title(h) || h.title).filter(Boolean);
+    return { text: [yesterday ? "Из вчерашнего списка" : "Напомню, что в списке на сегодня.", ...names.map(esc)].join("\n"),
+      label: noticeLabel(n), color: hgOf(group.gid)?.color ?? 0 };
+  }
+  if (habits.length || n.kind === "habit") {
+    const h = habits[0];
+    const raw = String(n.text ?? "").replace(/^🔁\s*/, "").replace(/\s*— (сегодня|вчера) сделали\?.*$/, "");
+    const name = h && title(h);
+    return { text: (yesterday ? "Из вчерашнего списка" : "Напомню на всякий случай 😊") + "\n" + (name ? esc(name) : raw),
+      label: "Привычка", ask: h ? `h:${h.id}:${day}` : "" };
+  }
+  const task = keys.map((b) => /^(?:task|tail):(\d+)/.exec(b.data ?? "")).find(Boolean);
+  if (!task && n.kind !== "task") return null;
+  const t = task && data?.tasks?.find((t) => t.id === Number(task[1]));
+  return { text: "Напомню на всякий случай 😊\n" + (t ? esc(t.title) : n.text), label: "Задача" };
+}
+let ibGroupBody = ""; // текст до печати, для сверки с изменившимся списком
+function softReminder(n, opened = false) {
+  const info = reminderText(n);
+  if (!info) return false;
+  say(info.text, { label: info.label, buttons: [{ text: "Хорошо", ack: true, ask: info.ask }], notice: n.id,
+    ms: opened ? 0 : 14000, mood: rinaMood(opened ? "notice_open_buttons" : "notice_buttons"), quiet: true });
+  if (info.color != null) {
+    const b = $("#bubble");
+    if (b?.dataset?.notice === String(n.id)) {
+      b.dataset.hg = String(info.color);
+      ibGroupBody = info.text;
+    }
+  }
+  return true;
 }
 function openNotice(n, extra = []) {
   if (ibOpenPlan && ibPlanKey(n)) return ibOpenPlan(n, n.emotion, true);
-  // Письмо группы привычек — своим облачком со списком привычек (groupask.js, крючок hgSay из state.js).
-  if (n.buttons?.some((b) => /^hgroup:/.test(b.data ?? "")) && hgSay(n, n.emotion, extra)) return;
+  if (softReminder(n, true)) return;
   const own = startButtons(n);
   const { text, label, block, less } = ibOpenDetails?.(n) ?? { text: ibShown(n) };
   say(text, { label, block, buttons: [...own, ...extra, ...(less ? [less] : [])], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
@@ -346,7 +390,7 @@ function ibLine(text) {
   const s = String(text ?? "").replace(/<[^>]+>/g, "").split("\n")[0].trim();
   return s.length > 64 ? `${s.slice(0, 62).trimEnd()}…` : s;
 }
-// Несколько оповещений в разделе — список: щелчок по строке открывает её (письмо — с его кнопками, хвост — вопрос «сделали?»).
+// Несколько оповещений в разделе — список: щелчок по строке открывает её (письмо — с его кнопками, хвост — напоминание).
 // У напоминаний — вкладки «Вчера / Сегодня» (если есть оба дня); у любого списка — «Прочитать все» внизу слева и ✕ на строке.
 let ibList = null; // открытый список: { g, tab }
 /** Напоминания по дням: хвосты — сегодня (они про сейчас), остальное — по своему дню. */

@@ -199,32 +199,7 @@ function stand(fail = false) {
     check(false, `stepHabit оборвался: ${e?.stack ?? e}`);
   }
 
-  // Ответ «Сделал» в облачке (habit:ID:день:done): у ×N сервер ставит одну отметку — праздник только при набранной норме.
-  {
-    const bub = widget.match(/\n          \/\/ ×N \(«Пить воду» ×5\)[^]*?say\(r\.text, \{ ms: full [^\n]*\);/)?.[0] ?? "";
-    check(bub, "в ответе облачка нет ветки для ×N");
-    const run = async (habits, reply, kind = "done") => {
-      const log = { tones: [], reacts: [] };
-      const bx = { data: { habits }, m: [null, "5", "2026-11-28", kind], Number, Math, Infinity, log,
-        popTone: (x) => log.tones.push(x), react: (x) => log.reacts.push(x), say: () => {}, habitDayBlock: () => "",
-        maid: { api: async () => reply, changed: () => {} } };
-      vm.createContext(bx);
-      await vm.runInContext(`${rinaSrc}${helpers}\n(async () => { ${bub} })()`, bx);
-      return log;
-    };
-    try {
-      let L = await run([{ id: 5, need: 5, count: 0 }], { text: "◐ Пить воду: 1/5", count: 1, need: 5, status: null });
-      check(!L.reacts.length && !L.tones.includes(3), `облачко: 1/5 сыграло праздник (${JSON.stringify(L)})`);
-      L = await run([{ id: 5, need: 5, count: 4 }], { text: "ok", count: 5, need: 5, status: "done" });
-      check(L.reacts.includes("streak") && L.tones.includes(3), `облачко: 5/5 без праздника (${JSON.stringify(L)})`);
-      L = await run([{ id: 5 }], { text: "ok" });
-      check(L.reacts.includes("streak") && L.tones[0] === 3, `облачко: обычная привычка (старый сервер) — не как раньше (${JSON.stringify(L)})`);
-      L = await run([{ id: 5, need: 5, count: 2 }], { text: "ok" }, "skipped");
-      check(L.reacts.includes("sad") && !L.reacts.includes("streak"), `облачко: пропуск ×N не как раньше (${JSON.stringify(L)})`);
-    } catch (e) {
-      check(false, `облачко оборвалось: ${e?.stack ?? e}`);
-    }
-  }
+  check(!/x\.data\.match\(\/\^habit:/.test(widget), "отметка ×N не должна отправляться из облачка");
 
   // Стиль: svg на месте кружка (поле на 1 px шире с каждой стороны), галочка и минус жирные тёмные, пропуск серый, доли 2,6 / 1,3.
   check(/\.w \.mark svg\.mk \{[^}]*inset: -1px[^}]*pointer-events: none/.test(css), "svg отметки не вровень с кружком или ловит щелчки (e.target)");

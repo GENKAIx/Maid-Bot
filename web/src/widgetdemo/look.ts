@@ -7,6 +7,11 @@ export const TEXT_ZOOM = { s: 0.9, m: 1, l: 1.12 };
 /** Дневная дремота и первая шутка napJoke из набора программы на ПК. */
 export const EX_NAP = { pose: "snooze", wake: "shy", joke: "Я просто прикрыла глаза на пару минут…" };
 
+/** Уведомление в облачке. «Хорошо» закрывает его без отметки в списке. */
+export function reminderExample(label: "Привычка" | "Задача", title: string) {
+  return { label, text: `Напомню на всякий случай 😊\n${title}`, acts: ["Хорошо"], close: false };
+}
+
 // Примеры идут в порядке времени. Цвет каждого плана остаётся с ним при смене ближайшего (clock.js, ARC_COLORS).
 export const EX_PLANS = [
   { time: "11:30", title: "Врач", color: "#6fb6ff" },

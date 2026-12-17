@@ -129,11 +129,11 @@ ${fn("bubbleAsk")}\n${fn("answeredInList")}\n${fn("askSettled")}\nthis.ask = bub
 // Где включено: облачко помнит вопрос (say), кнопки облачка его снимают, галочки списка и обновление данных — спрашивают.
 const sayFn = widget.match(/\nfunction say\([^]*?\n\}\r?\n/)?.[0] ?? "";
 check(/b\.dataset\.ask = bubbleAsk\(/.test(sayFn), "say не запоминает, о чём вопрос");
-// «⏰ Позже» у привычки — ещё не ответ (habitSnoozeStep: облачко ждёт второго шага), остальные кнопки снимают вопрос сразу.
-check(/btn\.onclick = async \(\) => \{\s*(?:\/\/[^\n]*\n\s*const kept = [^\n]*\n\s*if \(kept\?\.keep[^\n]*\n\s*)?(?:\/\/[^\n]*\n\s*const lm = [^\n]*\n\s*if \(lm\) return habitSnoozeStep\([^\n]*\n\s*)?b\.dataset\.ask = "";/.test(sayFn), "ответ кнопкой облачка — ещё и «вижу-вижу»");
+// Кнопка напоминания снимает привязку к делу до закрытия, чтобы случайно не вызвать «вижу-вижу».
+check(/btn\.onclick = async \(\) => \{[^]*?b\.dataset\.ask = "";[^]*?if \(notice\) inboxRead\(notice\);[^]*?if \(btn\.dataset\.i === "close"\) return hideBubble\(\)/.test(sayFn), "нажатие в облачке вызвало «вижу-вижу»");
 check(/answeredInList\(`t:\$\{id\}`\)/.test(widget) && /answeredInList\(`h:\$\{habit\}`\)/.test(widget), "галочки списка не закрывают вопрос");
 check(/askSettled\(\)/.test(fn("render")), "обновление данных не закрывает вопрос");
-check(/dataset\.ask = `t:\$\{t\.id\}`/.test(tails), "вопрос о задаче с прошедшим сроком не помечен");
+check(/ask: `t:\$\{t\.id\}`/.test(tails), "вопрос о задаче с прошедшим сроком не помечен");
 
 console.log(`${n - bad}/${n}`);
 process.exit(bad ? 1 : 0);

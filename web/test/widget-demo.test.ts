@@ -291,7 +291,10 @@ test("итог ключевых сценариев: списки меняютс�
   // Привычки: новая сверху, отметка словами и кнопкой «Сделано» слева.
   assert.deepEqual(finalState("habits1").habits[0], { t: "Пить воду", need: 8, n: 0, fresh: true });
   assert.equal(finalState("habits3").habits.find((h) => h.t === "Зарядка")?.done, true);
-  assert.equal(finalState("habits4").habits.find((h) => h.t === "Чтение")?.done, true);
+  const after = finalState("habits4");
+  assert.equal(after.bubble, null);
+  assert.deepEqual(after.habits, base.habits, "«Хорошо» не ставит отметку");
+  assert.deepEqual(after.xp, base.xp, "закрытие напоминания не даёт опыта");
   const h8 = finalState("habits8");
   assert.equal(h8.habits.find((h) => h.t === "Чтение")?.done, true);
   assert.deepEqual({ kind: h8.lp?.kind, done: h8.lp?.done }, { kind: "hside", done: true });
@@ -411,15 +414,15 @@ test("tasks6: ⏰ открывает панель дел слева — вкла
 test("реплики и кнопки облачка — дословно как в программе и на сервере", () => {
   const srv = (f: string) => readFileSync(new URL(`../../server/src/${f}`, import.meta.url), "utf8");
   const desk = (f: string) => readFileSync(new URL(`../../desktop/renderer/${f}`, import.meta.url), "utf8");
-  const engine = read("engine.ts");
   const first = (k: string, f: (s: DemoState) => boolean) => { const sc = script(k); let s = sc.start; for (const st of sc.steps) { s = applyStep(s, st); if (f(s)) return s; } throw new Error(`${k}: кадр не найден`); };
-  // Вопрос о привычке: виджет убирает эмодзи кнопок, сохраняет номера команд и ставит основную справа.
-  const sched = srv("scheduler.ts");
-  assert.match(sched, /`🔁 \$\{esc\(title\)\} — сегодня сделали\?/);
-  for (const b of ["✅ Да", "⏰ Позже", "✖ Нет"]) { assert.ok(sched.includes(`text: "${b}"`), `сервер: нет кнопки «${b}»`); assert.ok(engine.includes(`"${b}"`), `копия: нет кнопки «${b}»`); }
+  // В виджете достаточно закрыть мягкое напоминание. Кнопки других каналов сюда не переносятся.
   const ask = first("habits4", (s) => Boolean(s.bubble?.acts));
-  assert.deepEqual({ label: ask.bubble?.label, text: ask.bubble?.text, acts: ask.bubble?.acts }, { label: "Привычка", text: "🔁 Чтение — сегодня сделали?", acts: ["✅ Да", "⏰ Позже", "✖ Нет"] });
-  assert.match(html(ask), /data-k="bub:x".*>Позже<.*>Нет<.*data-k="bub:act0" class="main">Да<\/span>/);
+  assert.deepEqual({ label: ask.bubble?.label, text: ask.bubble?.text, acts: ask.bubble?.acts }, { label: "Привычка", text: "Напомню на всякий случай 😊\nЧтение", acts: ["Хорошо"] });
+  for (const solo of [false, true]) {
+    const view = html(ask, solo);
+    assert.match(view, /data-k="bub:act0" class="main">Хорошо<\/span>/);
+    assert.doesNotMatch(view, /bub:x|bub:act1|bub:more|Позже|>Нет<|>Да</);
+  }
   // Пересечение планов: вопрос — clash.ts clashLine, кнопки — chat.js clashButtons, итог — pipeline.ts. «Созвон» в копии без конца,
   // поэтому программа предложит час после него (POINT_MINUTES = 60): 15:30, а не 15:00.
   const clash = srv("clash.ts");
@@ -710,11 +713,11 @@ test("«Пора» на обеих ширинах показывает «…», 
       for (const solo of [false, true]) {
         const out = html(s, solo);
         assert.match(out, /Пора.*следующий план в 14:30.*data-k="bub:more".*\+10 мин.*class="main( hit)?">Ок/);
-        assert.doesNotMatch(out, /data-k="bub:x"|Отменить запись|Закрыть/);
+        assert.doesNotMatch(out, /data-k="bub:x"|Отменить запись|Закрыть|ИИ/);
         if (s.bubble.edit?.kind === "menu") assert.match(out, /Перенести.*Изменить название.*Попросить Рину.*Пропустить план/);
         if (s.bubble.edit?.kind === "time") {
           assert.equal(out.match(/class="wd-move-day\b/g)?.length, 7);
-          assert.match(out, /Перенести.*wd-move-day on"><b>7<\/b>пн<span>\(4\).*13<\/b>вс.*<svg.*Сегодня, 7 декабря, Пн.*−15.*\+15.*Без ИИ.*Перенести/);
+          assert.match(out, /Перенести.*wd-move-day on"><b>7<\/b>пн<span>\(4\).*13<\/b>вс.*<svg.*Сегодня, 7 декабря, Пн.*−15.*\+15.*Перенести/);
           times.add(s.bubble.edit.value);
         }
       }
@@ -748,8 +751,9 @@ test("меню сохранённого ответа ведёт к ручной 
         assert.ok(view.includes(key === "words5" ? "Изменить срок" : "Поправить время"));
         for (const text of ["Изменить название", "Попросить Рину", "Отменить запись"]) assert.ok(view.includes(text));
       }
-      if (s.bubble?.edit?.kind === "time") assert.match(html(s), /−15.*15:(00|15).*\+15.*Без ИИ.*Сохранить/);
-      if (s.bubble?.edit?.kind === "rina") assert.match(html(s), /Попросить Рину.*С помощью ИИ.*Попросить/);
+      if (s.bubble?.edit) assert.doesNotMatch(html(s), /ИИ/);
+      if (s.bubble?.edit?.kind === "time") assert.match(html(s), /−15.*15:(00|15).*\+15.*Сохранить/);
+      if (s.bubble?.edit?.kind === "rina") assert.match(html(s), /Попросить Рину.*Попросить/);
     }
     assert.deepEqual(clicks, key === "words5" ? ["bub:more", "bub:undo"] : key === "words4"
       ? ["bub:more", "bub:rina", "bub:save"] : ["bub:more", "bub:time", "bub:later", "bub:save"]);
@@ -784,7 +788,8 @@ test("копия — как программа: подсказка строки 
   // Ввод поправки доступен только из меню.
   const wHtml = readFileSync(new URL("../../desktop/renderer/widget.html", import.meta.url), "utf8");
   assert.match(wHtml, /id="chatInput"[^>]*placeholder="Скажи горничной…"/);
-  assert.match(wHtml, /id="answerMenu"[^>]*hidden[\s\S]*id="amendInput"[\s\S]*С помощью ИИ[\s\S]*Попросить/);
+  assert.match(wHtml, /id="answerMenu"[^>]*hidden[\s\S]*id="amendInput"[\s\S]*Попросить/);
+  assert.doesNotMatch(wHtml, /С помощью ИИ/);
   const form = readFileSync(new URL("../../desktop/renderer/amend.js", import.meta.url), "utf8");
   const menu = readFileSync(new URL("../../desktop/renderer/answer-menu.js", import.meta.url), "utf8");
   assert.match(form, /data-i="more"[\s\S]*Закрыть/);

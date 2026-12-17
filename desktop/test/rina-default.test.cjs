@@ -70,6 +70,14 @@ test("phrases — это LINES виджета (порядок, m, h, day)", () =
   for (const k of Object.keys(D.meta.phrases)) assert.equal(D.meta.phrases[k].pose, reads.includes(k) ? undefined : false, `meta.phrases.${k}.pose`);
 });
 
+test("редактор Рины отличает старые кнопки отметок от напоминания с «Хорошо»", () => {
+  for (const id of ["habit_bubble_done", "habit_bubble_skip", "task_tail_done", "task_tail_failed", "task_tail_pick", "task_tail_moved"]) {
+    assert.match(D.meta.events[id].title, /старые версии/);
+    assert.ok(D.events[id]);
+  }
+  assert.match(D.meta.events.notice_buttons.where, /«Хорошо»/);
+});
+
 test("события: описание, вид, позы из 52, шаги и поля в рамках", () => {
   const groups = D.meta.groups.map((g) => g.id);
   assert.deepEqual(groups, ["base", "tasks", "habits", "bg", "sleep", "poke", "reply", "words", "rate", "net", "notice", "party", "misc"]);

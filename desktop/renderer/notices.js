@@ -50,12 +50,10 @@ async function lessRun(data) {
   }
 }
 
-/** Письмо с сервера — облачком: метка вида, «Пора» — крупным временем, вопрос о привычке — с серией квадратиками. */
+/** Письмо с сервера — облачком. У привычек только напоминание, у «Пора» — план с крупным временем. */
 function sayNotice(n, emotion = n.emotion) {
   if (ibPlanKey(n)) return showPlanNotice(n, emotion);
-  // Письмо группы привычек (кнопки hgroup:…) — своим облачком: список привычек с кружками, «Всё сделано», «⏰ Позже»
-  // (groupask.js, крючок hgSay из state.js).
-  if ((n.buttons ?? []).some((x) => /^hgroup:/.test(x.data ?? "")) && hgSay(n, emotion)) return;
+  if (softReminder(n)) return;
   // Утро (макет 2): коротко — фраза, до трёх строк планов, задача и градусы пилюлями; письмо целиком — кнопкой и в ящике.
   const am = n.kind === "morning" ? morningParse(n.text) : null;
   if (am) {
@@ -70,10 +68,7 @@ function sayNotice(n, emotion = n.emotion) {
 }
 ibOpenDetails = noticeDetails;
 function noticeDetails(n) {
-  const block = habitAskBlock(n);
-  // Серия квадратиками — «(серия 5 🔥)» в тексте уже не нужна.
-  const text = block ? ibShown(n).replace(/\s*\(серия \d+ 🔥\)/, "") : ibShown(n);
-  return { text, block, label: noticeLabel(n), less: lessButton(n) };
+  return { text: ibShown(n), label: noticeLabel(n), less: lessButton(n) };
 }
 /** Утреннее письмо (server/src/morning.ts morningText) → { phrase, block }: «Доброе утро! Сегодня 3 плана и 1 задача.», строки
  *  «10:00 Созвон» (до трёх, дальше «ещё N»), пилюли — первая задача на сегодня и погода «☁ +4°». Не похоже на утро — null. */
@@ -188,34 +183,6 @@ function poraSnooze(n) {
   }, PORA_SNOOZE_MIN * 60000);
 }
 const PORA_SNOOZE_MIN = 10;
-/** Вопрос о привычке: серия квадратиками до недели («5 дней подряд · ещё 2 — и неделя»), сегодняшний пульсирует; дальше — полоса
- *  до 30 и 100 дней. Серия — с сервера (data.habits[].streak); серии нет — блока нет. */
-function habitAskBlock(n) {
-  const b = (n.buttons ?? []).map((x) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(x.data ?? "")).find(Boolean);
-  const h = b && (data?.habits ?? []).find((x) => x.id === Number(b[1]));
-  const s = Number(h?.streak) || 0;
-  if (!s) return "";
-  const goal = s < 7 ? 7 : s < 30 ? 30 : 100;
-  const left = goal - s;
-  const words = `${s} ${plural(s, "день", "дня", "дней")} подряд${left > 0 ? ` · ещё ${left} — и ${goal === 7 ? "неделя" : `${goal} дней`}` : ""}`;
-  const cells = goal === 7
-    ? `<div class="b-cells">${Array.from({ length: 7 }, (_, i) => `<i class="${i < s ? "on" : i === s ? "now" : ""}"></i>`).join("")}</div>`
-    : `<div class="b-bar"><i data-w="${Math.round((s / goal) * 100)}%"></i></div>`;
-  return `${cells}<div class="b-note">${words}</div>`;
-}
-/** После «Да» за сегодня: «сегодня уже 7 из 8» полосой (доезжает с 6 до 7) и «осталась одна: …». Не сегодня или привычек нет — пусто. */
-function habitDayBlock(id, day) {
-  if (!data?.habits?.length || day !== data.day) return "";
-  const all = data.habits;
-  // До ответа эта привычка не сделана (данные могли уже обновиться) — «было» без неё, «стало» с ней.
-  const done = new Set(all.filter((h) => h.status === "done" && h.id !== id).map((h) => h.id));
-  const was = done.size;
-  done.add(id);
-  const left = all.filter((h) => !done.has(h.id) && h.status !== "skipped");
-  const w = (k) => Math.round((k / all.length) * 100);
-  return `<div class="b-bar grow"><i data-from="${w(was)}%" data-w="${w(done.size)}%"></i></div>`
-    + `<div class="b-note">Сегодня уже ${done.size} из ${all.length}${left.length === 1 ? ` · осталась одна: ${esc(left[0].title)}` : ""}</div>`;
-}
 
 // Лента уведомлений: что ушло в Telegram — показать и здесь, с кнопками.
 async function pollNotices() {

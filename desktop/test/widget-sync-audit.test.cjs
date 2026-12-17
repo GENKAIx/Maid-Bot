@@ -10,57 +10,29 @@ const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
 const read = (f) => fs.readFileSync(path.join(__dirname, "..", "renderer", f), "utf8").replace(/\r\n/g, "\n");
 const tails = read("tails.js"), widget = widgetSrc(), inboxSrc = read("inbox.js");
 
-// 1. Настоящие кнопки хвостов в запасном облачке. Даже открытый выбор дня не должен переписать перенос с телефона.
+// Уведомление о задаче только закрывается. При смене срока прежняя карточка больше не открывается.
 async function checkTails() {
   const posts = [], said = [], day = "2026-12-01", yesterday = "2026-11-30";
-  const tasks = () => [{ id: 1, title: "Отчёт", due_date: yesterday }, { id: 2, title: "Заказ", due_date: "2026-11-29" }];
-  const data = { day, tasks: tasks() };
-  const bubble = { dataset: {}, classList: { contains: () => false } };
-  const row = { dataset: { id: "1" }, classList: { contains: () => false, add() {} }, animate: () => ({ finished: Promise.resolve() }) };
-  const done = { dataset: { choice: "done" }, closest: () => row };
-  const move = { dataset: { choice: "move" }, closest: () => row };
-  const cards = { innerHTML: "", querySelector: () => cards.innerHTML.includes("tail-list"), querySelectorAll: () => [done, move] };
+  const old = { id: 1, title: "Отчёт", due_date: yesterday };
+  const data = { day, tasks: [old] };
+  const bubble = { dataset: {} };
   const ctx = vm.createContext({
-    data, $: (q) => q === "#bubble" ? bubble : q === "#bubbleCards" ? cards : q === "#inbox" ? null : {},
-    maid: { api: async (...args) => posts.push(args), changed() {} },
-    say: (text) => { said.push(text); cards.innerHTML = ""; bubble.dataset.ask = ""; },
-    moveAsk: (o) => { cards.innerHTML = ""; return o; }, ubOn: () => false, rinaMood: () => null, popTone() {},
-    hideBubble() {}, matchMedia: () => ({ matches: true }), esc: String, plural: () => "задачи", humanDay: String,
+    data, $: () => bubble, esc: String, ubOn: () => false,
+    maid: { api: async (...args) => posts.push(args) },
+    say: (text, opt) => said.push({ text, opt }),
   });
-  vm.runInContext(inboxSrc + "\n" + tails + "\nthis.open = askTail; this.go = tailsSettled;", ctx);
-  ctx.open(data.tasks[0]);
-  check(cards.innerHTML.indexOf("Отчёт") < cards.innerHTML.indexOf("Заказ"), "выбранный хвост не первый");
-  ctx.go();
-  check(said.length === 1, "список перерисовался без перемен");
-  data.tasks.splice(1, 1);
-  ctx.go();
-  check(said.length === 2 && !cards.innerHTML.includes("Заказ"), "закрытая с телефона строка осталась в списке");
-  data.tasks = tasks();
-  ctx.open(data.tasks[0]);
-  const oldDone = done.onclick;
-  data.tasks[0].due_date = day;
-  ctx.go();
-  check(!cards.innerHTML.includes("Отчёт") && cards.innerHTML.includes("Заказ"), "перенесённый первый хвост появился снова");
-  await oldDone();
-  check(!posts.length, "старая кнопка отметила перенесённую задачу");
-  data.tasks = tasks();
-  ctx.open(data.tasks[0]);
-  const oldPick = await move.onclick();
-  const count = said.length;
-  data.tasks[0].due_date = "2026-12-05";
-  ctx.go();
-  check(!cards.innerHTML && said.length === count, "список перерисовался поверх другого облачка");
-  await oldPick.go(day);
-  check(!posts.length && data.tasks[0].due_date === "2026-12-05", "прежний выбор дня затёр новую дату");
-  data.tasks = tasks();
-  ctx.open(data.tasks[0]);
-  const pick = await move.onclick();
-  await pick.go(day);
-  await pick.go(day);
-  check(posts.length === 1 && posts[0][1] === "/api/tasks/1" && posts[0][2].due_date === day && posts[0][2].if_status === "open", "обычный перенос отправлен неверно или повторно");
-  check(data.tasks[0].due_date === day && !cards.innerHTML.includes("Отчёт") && cards.innerHTML.includes("Заказ"), "после переноса потеряна задача или остался хвост");
+  vm.runInContext(inboxSrc + "\n" + tails + "\nthis.open = askTail;", ctx);
+  ctx.open(old);
+  const [msg] = said;
+  check(msg.text === "Напомню на всякий случай 😊\nОтчёт" && msg.opt.label === "Задача", "неверный текст");
+  const [btn] = msg.opt.buttons;
+  check(msg.opt.buttons.length === 1 && btn.ack && btn.text === "Хорошо" && !btn.run && !btn.data, "у задачи осталось действие");
+  check(btn.ask === "t:1" && bubble.dataset.askDue === yesterday, "не сохранён срок для сверки");
+  data.tasks = [{ ...old, due_date: day }];
+  ctx.open(old);
+  check(said.length === 1 && !posts.length, "старая кнопка показала или изменила перенесённую задачу");
 }
-check(/function askSettled\(\)[^]*?tailsSettled\(\);/.test(widget), "обновление данных не сверяет список хвостов");
+check(/function askSettled\(\)[^]*?tailsOf\(\)/.test(widget), "обновление данных не сверяет напоминание о задаче");
 
 // 2. «+10 мин» у «Пора»: через 10 минут сверка — как у ящика (план перенесли на другое время — не всплывает).
 check(/function poraSnooze[^]*?setTimeout[^]*?ibPlanEvent\(n\)\?\.id !== e\.id\) return/.test(widget), "«+10 мин» не сверяет исходный план по времени и id");

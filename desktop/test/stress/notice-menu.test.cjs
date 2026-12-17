@@ -191,9 +191,10 @@ test("напоминания в Chrome: три точки, Ок, повтор, �
   await actions.getByText("Реже такое", { exact: true }).waitFor();
   await actions.locator("[data-i=close]").click();
 
-  // Сервер шлёт Да / Позже / Нет. После перестановки визуально справа остаётся «Да», её индекс всё ещё 0.
+  // Серверные команды доступны в панели ⏰. В облачко они не попадают.
+  const before = structuredClone(srv.state.habits);
   await page.evaluate((day) => sayNotice({
-    id: 212, kind: "habit", at: Date.now(), text: "Зарядка — сегодня сделали? (серия 4 🔥)",
+    id: 212, kind: "habit", at: Date.now(), text: "🔁 Зарядка — сегодня сделали? (серия 4 🔥)",
     buttons: [
       { text: "✅ Да", data: "habit:1:" + day + ":done" },
       { text: "⏰ Позже", data: "habit:1:" + day + ":later" },
@@ -201,13 +202,13 @@ test("напоминания в Chrome: три точки, Ок, повтор, �
     ],
   }), seen.date_iso);
   await actions.waitFor();
-  assert.deepEqual(await actions.locator("button").evaluateAll((bs) => bs.map((b) => [b.dataset.i, b.innerText])),
-    [["close", ""], ["1", "Позже"], ["2", "Нет"], ["0", "Да"]]);
-  assert.equal(await actions.locator("button.main").innerText(), "Да");
+  assert.deepEqual(await actions.locator("button").allTextContents(), ["Хорошо"]);
+  await page.locator("#bubbleText").filter({ hasText: "Напомню на всякий случай" }).waitFor();
+  assert.equal(await page.locator("#bubbleCards").innerText(), "");
   await screenshot("habit");
-  await actions.getByText("Да", { exact: true }).click();
-  await page.locator("#bubbleText").filter({ hasText: "Отметила" }).waitFor();
-  assert.equal(srv.state.habits.find((h) => h.id === 1).status, "done");
+  await actions.getByText("Хорошо", { exact: true }).click();
+  await actions.waitFor({ state: "hidden" });
+  assert.deepEqual(srv.state.habits, before);
 
   // При совпадении времени у второстепенного действия свой таймер. Меню не даёт ему сработать во время ввода.
   await page.evaluate(({ ref, seen }) => {

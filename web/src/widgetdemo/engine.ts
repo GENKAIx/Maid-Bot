@@ -1,7 +1,7 @@
 // Движок сценариев копии виджета на «Возможностях»: чистая логика без DOM. Сценарий — список шагов «когда → что поменять
 // в состоянии»; WidgetDemo.tsx играет их таймерами, а при prefers-reduced-motion сразу берёт итог (finalState).
 // Курсор, меню и нажатия здесь — имена целей (data-k в разметке), место на экране считает отрисовка (DemoView.tsx).
-import { EX_NAP, EX_PLANS, typeTimes } from "./look";
+import { EX_NAP, EX_PLANS, reminderExample, typeTimes } from "./look";
 import { changeGroup, type DemoGroup, exampleGroup, GROUP_HOLD_MS } from "./group";
 import { DEMOS, type Card, type Demo, type Fx, type HabitMore, type LpKind } from "./demos";
 
@@ -30,6 +30,7 @@ export interface Bubble {
   /** Номер кнопки с автоматическим ответом («Оставить» у пересечения планов). */
   auto?: number;
   undo?: boolean;
+  /** Явное false убирает крестик у напоминания с единственной кнопкой. */
   close?: boolean;
   extra?: Extra;
 }
@@ -330,13 +331,11 @@ export function script(key: string | null): Script {
       });
     }
   } else if (sc === "ask") {
-    // Вопрос и кнопки — как шлёт сервер (server/src/scheduler.ts habitQuestion, habitButtons).
-    const q: Omit<Bubble, "id" | "type"> = { label: "Привычка", text: "🔁 Чтение — сегодня сделали?", acts: ["✅ Да", "⏰ Позже", "✖ Нет"] };
+    const q = reminderExample("Привычка", "Чтение");
     at(400, (d) => { d.pose = "remind"; say(d, q); });
     hold(typeMs(q));
     press("bub:act0", 1000);
-    at(320, (d) => { d.bubble = null; d.hit = null; d.pose = "streak"; tick(d, "habit", "Чтение"); });
-    xpLand(XP_HABIT);
+    at(320, (d) => { d.bubble = null; d.hit = null; d.pose = "idle"; });
   } else if (sc === "hgroup") {
     // Последняя отметка дня продлевает серию группы. У счётчика появляется галочка, Рина подводит итог.
     const gtick = (d: DemoState, name: string) => {

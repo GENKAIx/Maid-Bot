@@ -81,8 +81,6 @@
 .wd .wd-bubble .tw { font-style: normal; opacity: 0; }
 .wd .wd-bubble .tw.on { opacity: 1; }
 .wd .wd-text { white-space: pre-wrap; }
-.wd .wd-label { display: flex; align-items: center; gap: 6px; margin: 0 0 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6d6780; }
-.wd .wd-label::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .wd .wd-heard { font-style: italic; opacity: .7; margin-bottom: 6px; font-size: .92em; }
 .wd .wd-hero { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .wd .wd-time { font-size: 26px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
@@ -109,6 +107,7 @@
 .wd .wd-bubble.typing .wd-acts { opacity: 0; }
 .wd .wd-acts > span { background: #f0eef5; color: #1d1830; border: 1px solid #e4e1ec; border-radius: 8px; padding: 4px 10px; font-size: 12px; line-height: 1.35; white-space: nowrap; transition: background .15s, color .15s, transform .15s; }
 .wd .wd-acts > span.main { background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: #fff; border-color: transparent; font-weight: 600; }
+.wd .wd-acts > span.main:only-child { min-height: 32px; display: flex; align-items: center; padding-inline: 14px; }
 .wd .wd-acts > span.auto { position: relative; overflow: hidden; }
 .wd .wd-acts > span.auto::before { content: ""; position: absolute; inset: 0; background: rgba(125, 82, 230, .22); transform-origin: left; animation: wdAuto 10s linear both; }
 @keyframes wdAuto { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -140,7 +139,6 @@
 .wd .wd-answer > div { display: flex; align-items: center; gap: 9px; padding: 0 8px; min-height: 33px; }
 .wd .wd-answer svg { color: #71618e; }
 .wd .wd-answer small { margin-left: auto; color: #6b6680; font-size: 11.5px; font-weight: 500; }
-.wd .wd-answer .wd-ai { background: #eee9fb; color: #664997; font-size: 10px; padding: 2px 5px; border-radius: 5px; }
 .wd .wd-answer .wd-undo, .wd .wd-answer .wd-skip { border-top: 1px solid #ece8f2; margin-top: 4px; padding-top: 4px; }
 .wd .wd-answer .wd-undo { color: #a03955; }
 .wd .wd-undo svg { color: inherit; }
@@ -161,8 +159,7 @@
 .wd .wd-ask .wd-car { background: #6b3fd4; }
 .wd .wd-time-edit strong { flex: 1; text-align: center; font-size: 17px; }
 .wd .wd-time-edit span, .wd .wd-apply span { background: #f1eef9; color: #563f80; padding: 9px 12px; border-radius: 8px; }
-.wd .wd-edit .wd-apply { justify-content: space-between; margin-top: 8px; }
-.wd .wd-apply small { margin: 0; }
+.wd .wd-edit .wd-apply { justify-content: flex-end; margin-top: 8px; }
 .wd .wd-apply span { background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: white; }
 .wd .wd-apply .hit { transform: scale(.94); }
 /* Утро (.b-plan, .b-pill), итог повтора. */

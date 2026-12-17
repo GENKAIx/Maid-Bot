@@ -817,6 +817,6 @@ function widgetCanRestart() {
   if ($("#reloginForm") && ($("#rlLogin").value || $("#rlPass").value || $("#rlGo").disabled || !$("#rlServer").classList.contains("hidden"))) return false;
   if (Voice.on || chatInput.value || $("#miniInput").value || $("#amendInput").value || pictures.length) return false;
   if (pumping || failFlushing || failQueue.length || outbox.some((m) => !obOnDisk(m) || m.state === "sending" || m.state === "wait")) return false;
-  if (hgSending || taskBinBusy || miniSaving || miniRateBusy || [...habitPending.values()].some((p) => p.n > 0)) return false;
+  if (taskBinBusy || miniSaving || miniRateBusy || [...habitPending.values()].some((p) => p.n > 0)) return false;
   return true;
 }

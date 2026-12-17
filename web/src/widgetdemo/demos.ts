@@ -27,7 +27,7 @@ export type Fx =
  *  панель дел под ⏰ (alarm). */
 export type LpKind = "spend" | "sleep7" | "sleep8" | "weight" | "games" | "hmark" | "hside" | "tod" | "sat" | "sun" | "alarm";
 /** Сценарий со своим ходом (без «фраза → ответ»): голос, поправка, отмена, меню задачи, хвосты в панели дел ⏰, повтор, пересечение, «Пора»,
- *  вопрос о привычке, привычка слева, утро, дневная дремота, отметка щелчком. */
+ *  напоминание о привычке, привычка слева, утро, дневная дремота, отметка щелчком. */
 export type Scene = "mic" | "amend" | "manual" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "reschedule" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick";
 
 export interface Demo {

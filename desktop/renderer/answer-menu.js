@@ -38,7 +38,7 @@ function amendActions(keyboard) {
     html += item("when", title, rows.length === 1 && value ? `<small>${esc(value)}</small>` : "");
     html += item("name", "Изменить название");
   }
-  if (amendChoices(cards, "rina").length) html += item("rina", "Попросить Рину", '<small class="answer-ai">ИИ</small>');
+  if (amendChoices(cards, "rina").length) html += item("rina", "Попросить Рину");
   if (reverse) html += item("revert", "Отменить правку");
   if (plan?.due) {
     html += `<hr><button data-edit="skip" title="Закрыть напоминание и оставить план в расписании">${amendIcon("skip")}Пропустить план</button>`;
@@ -91,7 +91,7 @@ function amendOpenField(field, card) {
     }
     const key = field === "name" ? "title" : task ? "due_date" : "time";
     amendDisplay("manual", head + `<form autocomplete="off" data-key="${key}">${control}
-      <div class="answer-bottom"><small>Без ИИ</small><button type="submit">${run.plan && key === "time" ? "Перенести" : "Сохранить"}</button></div></form>`);
+      <div class="answer-bottom"><button type="submit">${run.plan && key === "time" ? "Перенести" : "Сохранить"}</button></div></form>`);
     input = amendBody.querySelector("[name=value]");
     if (input.form.elements.date) {
       const day = card.edit.date_iso;

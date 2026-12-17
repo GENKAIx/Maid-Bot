@@ -325,45 +325,13 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .b-time { font-size: 26px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .b-what { min-width: 0; font-size: 14px; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
 .b-sub { margin-top: 2px; font-size: 11.5px; color: #6d6780; }
-/* Облачко письма группы привычек (groupask.js): точка метки — цветом группы, под фразой список привычек с кружками (отметить
-   по одной), кнопки «Всё сделано» и «⏰ Позже». Облачко белое — цвета групп здесь свои, тёмные (те же имена токенов). */
-.bubble { --hgrp-1: #8a6600; --hgrp-2: #12808c; --hgrp-3: #5a4fd0; --hgrp-4: #a04bb5; --hgrp-5: #3f7a20;
-  /* серые и «сделано» списка в белом облачке — те же значения, что у его кнопок и подписей */
-  --b-soft: #6d6780; --b-hover: #f0eef5; --b-ring: #8d87a3; --b-off: #b9b3cb; --b-ok: #2fa86e; --b-on: #fff; }
+/* Белое облачко. Цветная точка у названия группы остаётся, сами названия привычек без отметок. */
+.bubble { --hgrp-1: #8a6600; --hgrp-2: #12808c; --hgrp-3: #5a4fd0; --hgrp-4: #a04bb5; --hgrp-5: #3f7a20; }
 .bubble[data-hg="1"] { --gc: var(--hgrp-1); } .bubble[data-hg="2"] { --gc: var(--hgrp-2); } .bubble[data-hg="3"] { --gc: var(--hgrp-3); }
 .bubble[data-hg="4"] { --gc: var(--hgrp-4); } .bubble[data-hg="5"] { --gc: var(--hgrp-5); }
 .bubble[data-hg] .b-label::before { background: var(--gc, var(--accent)); }
-.b-hg { display: flex; flex-direction: column; gap: 1px; margin: 1px 0; }
-.b-hgr { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-.b-hgr:hover:not(:disabled) { background: var(--b-hover); }
-.b-hgr:disabled { cursor: default; color: var(--b-soft); }
-.b-hgr.busy { opacity: .6; }
-.b-hgc { position: relative; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--b-ring); display: grid; place-items: center; }
-.b-hgc.done, .b-hgc.skipped, .b-hgc.multi { border: 0; }
-.b-hgc svg.mk { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; }
-.b-hgc .mk-bg, .b-hgc .mk-pie { fill: var(--gc, var(--b-ok)); }
-.b-hgc.skipped .mk-bg { fill: var(--b-off); }
-.b-hgc .mk-fg { fill: none; stroke: var(--b-on); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.b-hgc .mk-on, .b-hgc .mk-off { fill: none; stroke-linecap: round; }
-.b-hgc .mk-on { stroke: var(--gc, var(--b-ok)); stroke-width: 2.6; }
-.b-hgc .mk-off { stroke: var(--b-off); stroke-width: 1.3; }
-.b-hgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.b-hgn { flex: none; font-size: 11px; color: var(--b-soft); font-variant-numeric: tabular-nums; }
-.b-hgerr { font-size: 11.5px; color: var(--b-soft); }
-/* Блок данных под фразой: серия привычки квадратиками (зажигаются по одному, сегодняшний пульсирует) и полоса дня. */
+/* Блок данных под фразой. */
 .b-block { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; animation: cardIn .3s ease both; }
-.b-cells { display: flex; gap: 4px; }
-.b-cells i { width: 14px; height: 14px; border-radius: 4px; background: #ece9f3; }
-.b-cells i.on { background: #4fd09a; animation: cellOn .25s ease-out both; }
-.b-cells i.now { box-shadow: inset 0 0 0 1.5px #4fd09a; animation: cellNow 1.4s ease-in-out infinite; }
-.b-cells i:nth-child(2) { animation-delay: .07s; } .b-cells i:nth-child(3) { animation-delay: .14s; } .b-cells i:nth-child(4) { animation-delay: .21s; }
-.b-cells i:nth-child(5) { animation-delay: .28s; } .b-cells i:nth-child(6) { animation-delay: .35s; } .b-cells i:nth-child(7) { animation-delay: .42s; }
-@keyframes cellOn { from { opacity: 0; transform: scale(.4); } }
-@keyframes cellNow { 50% { box-shadow: inset 0 0 0 1.5px #4fd09a, 0 0 0 3px rgba(79, 208, 154, .25); } }
-.b-bar { height: 6px; border-radius: 3px; background: #ece9f3; overflow: hidden; }
-.b-bar i { display: block; height: 100%; width: var(--w, 0%); border-radius: 3px; background: #4fd09a; }
-.b-bar.grow i { animation: barGrow .9s cubic-bezier(.3, .8, .3, 1) both; }
-@keyframes barGrow { from { width: var(--from, 0%); } }
 .b-note { font-size: 11.5px; color: #6d6780; font-variant-numeric: tabular-nums; }
 /* Утро (макет 2): строки планов «время · что» — сразу, без печати; пилюли с главным. Погода (макет 3): пилюли и шесть часов. */
 .b-plans { display: flex; flex-direction: column; gap: 3px; }
@@ -390,7 +358,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble[data-kind="party"] { animation: pop .25s cubic-bezier(.3, 1.8, .5, 1), partyGlow 1.6s ease-out .2s; }
 @keyframes partyGlow { 0% { box-shadow: 0 0 0 2px #f2c14e, 0 0 0 0 rgba(242, 193, 78, .7), 0 10px 28px rgba(0,0,0,.3); } 100% { box-shadow: 0 0 0 2px #f2c14e, 0 0 0 14px rgba(242, 193, 78, 0), 0 10px 28px rgba(0,0,0,.3); } }
 @media (prefers-reduced-motion: reduce) { .b-badge, .b-badge::before, .bubble[data-kind="party"] { animation: none; } .b-badge::before { display: none; } }
-@media (prefers-reduced-motion: reduce) { .b-cells i, .b-bar i, .b-block { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .b-block { animation: none !important; } }
 .bubble-text { max-height: 220px; overflow: auto; white-space: pre-wrap; }
 /* Строки плана в облачке (widget.js, planRows): время колонкой, «весь день» — серым и мельче. */
 .plan-list { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 2px; white-space: normal; }
@@ -480,7 +448,6 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .answer-menu #answerBody > button { width: 100%; min-height: 33px; }
 .answer-menu button > small, .answer-menu [data-pick] .answer-icon { margin-left: auto; }
 .answer-menu button > small { max-width: 84px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.answer-menu .answer-ai { border-radius: 5px; color: #664997; background: #eee9fb; padding: 2px 5px; font-size: 10px; font-weight: 675; }
 .answer-menu hr { border: 0; border-top: 1px solid #ece8f2; margin: 4px 6px; }
 .answer-menu [data-i=undo], .answer-menu [data-i=undo] svg { color: #a03955; }
 .answer-menu [data-i=undo]:enabled:is(:hover,:focus-visible) { background: #fbedf0; }
@@ -499,7 +466,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .answer-time input { text-align: center; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .answer-time button { min-height: 37px; min-width: 51px; justify-content: center; background: #f1eef9; color: #563f80; font-variant-numeric: tabular-nums; }
 .answer-time button:enabled:hover { background: #e5def9; }
-.answer-bottom { justify-content: space-between; margin-top: 8px; }
+.answer-bottom { justify-content: flex-end; margin-top: 8px; }
 .answer-bottom button { min-height: 30px; padding: 0 14px; background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: white; font-weight: 620; }
 .answer-bottom button:enabled:is(:hover,:focus-visible) { background: color-mix(in oklab, var(--accent) 44%, #1d1830); }
 .answer-menu .amend-err { overflow-wrap: anywhere; margin: 6px; }
@@ -507,7 +474,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .amend.busy .amend-spin { display: inline-block; }
 .amend-err { margin-top: 3px; font-size: 11.5px; line-height: 1.3; color: #c0364f; }
 /* Время сна (sleepask.js): записали сон одними часами — «лёг [00:30] встал [07:30] = 7 ч», «Записать» / «Пропустить».
-   Поля — как выбор времени у «Позже» привычки (.snooze-time); шаг 5 минут, стрелки ↑↓ меняют часы и минуты. */
+   Поля времени, шаг 5 минут, стрелки ↑↓ меняют часы и минуты. */
 .bubble > .sleep-ask { flex: none; }
 .sleep-ask { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(107, 63, 212, .14); font-size: 12px; color: #6f6a82; }
 .sleep-ask.hidden { display: none; }
@@ -719,10 +686,11 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions:empty { display: none; }
 .bubble-actions button { background: #f0eef5; color: var(--ink); border-color: #e4e1ec; padding: 4px 10px; font-size: 12px; }
 .bubble-actions button:hover { border-color: #c9c2da; }
+.bubble-actions button.reminder-ok { margin-left: auto; min-height: 32px; padding-inline: 14px; }
 .bubble-actions button.ghost { margin-left: auto; background: transparent; border-color: transparent; }
-.bubble-actions:has(> .choice-close):not(:has([data-s])) { justify-content: flex-end; align-items: center; }
-.bubble-actions:has(> .choice-close):not(:has([data-s])) > button { min-height: 32px; }
-.bubble-actions:not(:has([data-s])) button.choice-close { margin: 0 auto 0 0; color: #655b78; }
+.bubble-actions:has(> .choice-close) { justify-content: flex-end; align-items: center; }
+.bubble-actions:has(> .choice-close) > button { min-height: 32px; }
+.bubble-actions button.choice-close { margin: 0 auto 0 0; color: #655b78; }
 /* «Реже такое» под письмом Рины (widget.js lessButton, ревью И-01): тихая серая, на месте, не у правого края. */
 .bubble-actions button.ghost.less { margin-left: 0; color: #6f6888; text-decoration: underline; text-underline-offset: 2px; }
 /* Главная кнопка облачка — залитая тёмным вариантом акцента виджета (белый текст читается), остальные серые. */
@@ -734,13 +702,6 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions:has(> button.auto) .answer-footer button.life { color: #64587b; background: transparent; }
 .bubble-actions:has(> button.auto) .answer-footer button.life:hover { background: #ede9f7; }
 .bubble-actions:has(> button.auto) .answer-footer .life-ring { stroke: #907caf; }
-/* «⏰ Позже» у вопроса о привычке (widget.js, habitSnoozeStep): второй шаг — те же кнопки; «Выбрать» — поле времени, «Ок», «←»
-   и строка ошибки во всю ширину под ними. Пока спрашивает сервер — кнопки шага бледнее и не нажимаются, а ✕ живой. */
-.bubble-actions.busy > :not([data-i="close"]) { opacity: .6; pointer-events: none; }
-.bubble-actions input.snooze-time { width: auto; flex: none; height: 26px; box-sizing: border-box; padding: 0 6px; border-radius: 8px; border: 1px solid #d9d4e6; background: #fff; color: var(--ink); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; color-scheme: light; }
-.bubble-actions input.snooze-time:focus { border-color: #9a7de8; }
-.bubble-actions .snooze-err { flex-basis: 100%; color: #b0334a; font-size: 11.5px; line-height: 1.3; }
-.bubble-actions .snooze-err:empty { display: none; }
 /* Оценка дня — ряд из десяти звёзд (widget.js, say): серые, под курсором зажигаются все до той, на которую навели. */
 /* Тот же ряд — на вечерней свёрнутой карточке (.mini-stars): правила общие, размер звёзд там меньше (.mini-rate .mini-stars выше). */
 :is(.bubble-actions, .mini-stars) button.rate-star { padding: 0; margin-right: -7px; width: 21px; height: 22px; border: 0; background: none; display: grid; place-items: center; }
@@ -789,29 +750,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions.shake { animation: propShake .32s ease; }
 @keyframes propShake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .bubble-actions.shake { animation: none; } }
-/* Разбор хвостов (tails.js): ответы столбиком, после «Перенести» — дни недели */
-.tail-choices { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
-.tail-choices button { text-align: left; padding: 7px 12px; border-radius: 10px; border: 1px solid #e4e1ec; background: #f0eef5; color: var(--ink);
-  font: inherit; font-size: 13px; cursor: pointer; transition: transform .12s, border-color .12s; }
-.tail-choices button:hover { transform: translateX(2px); border-color: #b9b1cf; }
-.tail-choices .tail-yes { background: #e2f6ea; border-color: #bfe7cf; }
-.tail-choices .tail-move { background: #ece6fb; border-color: #d6cbf6; }
-.tail-choices .tail-no { background: #fbe6ea; border-color: #f2c6cf; }
 .tail-count { float: right; margin: 0 0 4px 8px; padding: 1px 7px; border-radius: 9px; background: #ece6fb; color: #6b54c4; font-size: 11px; }
-/* Хвосты списком (tails.js, ревью облачков, макет 5): строка «название · когда» и три кнопки; разобранная гаснет и смыкается. */
-.tail-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
-.tail-row { display: grid; grid-template-columns: 1fr 26px 26px 26px; gap: 4px; align-items: center; max-height: 44px; overflow: hidden; animation: tailIn .3s ease-out both; }
-.tail-row:nth-child(2) { animation-delay: .08s; } .tail-row:nth-child(3) { animation-delay: .16s; }
-.tail-row.busy button { pointer-events: none; opacity: .6; }
-@keyframes tailIn { from { opacity: 0; transform: translateX(-10px); } }
-.tail-what { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
-.tail-what b { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tail-what small { font-size: 10.5px; color: #6d6780; }
-.tail-row button { width: 26px; height: 26px; padding: 0; border-radius: 8px; border: 1px solid #e4e1ec; background: #f0eef5; color: var(--ink); font-size: 12px; cursor: pointer; }
-.tail-row .tail-yes:hover { background: #e2f6ea; border-color: #bfe7cf; }
-.tail-row .tail-move:hover { background: #ece6fb; border-color: #d6cbf6; }
-.tail-row .tail-no:hover { background: #f3f1f7; border-color: #cfc9dc; }
-@media (prefers-reduced-motion: reduce) { .tail-row { animation: none; } }
 /* Перенос в облачке — одна форма у всех (movepick.js, moveAsk): семь дней и календарь, день словами и время. */
 .mv-week { display: grid; grid-template-columns: repeat(7, 1fr) 24px; gap: 3px; margin-top: 8px; }
 .mv-day, .mv-calbtn { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; padding: 4px 0 3px; border-radius: 9px;
@@ -853,8 +792,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 @keyframes mvIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @keyframes mvNo { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .mv-month, .mv .bad { animation: none; } }
-.bubble-actions .tail-x { font-size: 13px; color: #9a94ad; }
-.bubble-actions .tail-x:hover { color: #d0566b; }
+
 @keyframes pop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
 .w .head { display: flex; gap: 10px; align-items: baseline; cursor: grab; margin: -12px -14px 0; padding: 12px 14px 4px; border-radius: 16px 16px 0 0; }
 .w .head:hover { background: rgba(255, 255, 255, .03); }

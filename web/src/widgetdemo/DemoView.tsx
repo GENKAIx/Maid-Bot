@@ -68,7 +68,7 @@ function AnswerMenu({ b, hit }: { b: Bubble; hit: string | null }) {
       <div data-k="bub:time"><Icon name={task ? "plans" : "clock"} size={16} />{task ? "Изменить срок" : when}
         {!task && <small>{b.hero?.time ?? card?.detail?.slice(-5)}</small>}</div>
       <div><Icon name="edit" size={16} />Изменить название</div>
-      <div data-k="bub:rina"><Icon name="features" size={16} />Попросить Рину<small className="wd-ai">ИИ</small></div>
+      <div data-k="bub:rina"><Icon name="features" size={16} />Попросить Рину</div>
       {b.hero ? <div className="wd-skip"><Icon name="skip" size={16} />Пропустить план</div>
         : <div data-k="bub:undo" className={cx("wd-undo", hit === "bub:undo" && "hit")}><Icon name="undo" size={16} />Отменить запись</div>}
     </div>;
@@ -88,7 +88,7 @@ function AnswerMenu({ b, hit }: { b: Bubble; hit: string | null }) {
     </>}
     {time ? <div className="wd-time-edit"><span>−15</span><strong>{edit.value}</strong><span data-k="bub:later">+15</span></div>
       : <div className="wd-ask">{edit.value}<i className="wd-car" /></div>}
-    <div className="wd-apply"><small>{time ? "Без ИИ" : "С помощью ИИ"}</small>
+    <div className="wd-apply">
       <span data-k="bub:save" className={hit === "bub:save" ? "hit" : undefined}>{time ? b.hero ? "Перенести" : "Сохранить" : "Попросить"}</span>
     </div>
   </div>;
@@ -116,7 +116,7 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
   const saved = b.undo && !!b.cards?.length;
   return (
     <div ref={bubRef} className={cx("wv-bubble wd-bubble", !done && b.type && "typing")}>
-      {b.label && <div className="wd-label">{b.label}</div>}
+      {b.label && <div className="wv-label">{b.label}</div>}
       {b.hero && <div className="wd-hero"><span className="wd-time">{b.hero.time}</span><span className="wd-what">{b.hero.what}</span></div>}
       {b.hero && <div className="wd-sub">{b.hero.sub}</div>}
       {(b.text || b.heard) && <div className="wd-text">
@@ -130,7 +130,7 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
       {ex?.kind === "made" && <div className="wd-block"><div className="wd-pills"><span>{ex.text}</span></div></div>}
       {b.cards && <div className="wd-cards">{b.cards.map((c, i) => <CardRow key={`${c.title}|${c.detail ?? ""}`} c={c} i={i} />)}</div>}
       {!b.hero && (actions.length > 0 || !saved && (b.undo || b.close)) && <div className="wd-acts">
-        {!saved && <span className={cx("ghost life", b.undo && "timed")} data-k="bub:x">
+        {!saved && b.close !== false && <span className={cx("ghost life", b.undo && "timed")} data-k="bub:x">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="life-ring" cx="12" cy="12" r="10" /><path className="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7" /></svg>
         </span>}
         {!saved && b.undo && <span data-k="bub:undo">↩ Отменить</span>}

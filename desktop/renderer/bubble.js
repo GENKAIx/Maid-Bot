@@ -68,6 +68,7 @@ async function bubbleUndo(undo, btn) {
 // Основное действие справа. Индекс data-i указывает на исходную команду и не зависит от её места в строке.
 function bubbleButtons(buttons, { plan, notice, undo, weighty, changes }) {
   if (plan?.note) return amendFooter(plan);
+  if (buttons[0]?.ack) return `<button class="main reminder-ok" data-i="close">${esc(buttons[0].text)}</button>`;
   const rows = buttons.map((x, i) => {
     if (x.auto) return `<button class="auto" data-i="${i}" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">${esc(x.text)}</span></button>`;
     if (/^rate:/.test(x.data ?? "")) return `<button class="rate-star" data-i="${i}" title="${esc(x.text)} из 10" aria-label="Оценить день на ${esc(x.text)} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`;
@@ -164,18 +165,12 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
     cards.appendChild(el);
     typeTimers.push(setTimeout(() => play("pop"), late + 160 + i * 140));
   });
-  // Блок данных под фразой (ревью облачков: «фраза → данные → действия») — серия привычки, полоса «7 из 8».
+  // Блок данных под фразой, например строки утреннего плана.
   if (block) {
     const el = document.createElement("div");
     el.className = "b-block";
     el.innerHTML = block;
     el.style.animationDelay = `${late + 120}ms`;
-    // Ширина полос — через CSSOM (style= в разметке запрещает CSP).
-    for (const i of el.querySelectorAll("[data-w]")) {
-      i.style.setProperty("--w", i.dataset.w);
-      i.style.setProperty("--from", i.dataset.from ?? i.dataset.w);
-      i.style.animationDelay = `${late + 260}ms`;
-    }
     cards.appendChild(el);
   }
   // Задачи, которые уже есть и о которых ответ (taskref.js): «↗ название» — щелчок ведёт к строке в списке.
@@ -244,9 +239,6 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
       // Кнопка, после которой облачко остаётся (keep: «Итог дня ←» у вечернего итога, — оценка дня ещё ждёт).
       const kept = /^\d+$/.test(btn.dataset.i ?? "") ? buttons[Number(btn.dataset.i)] : null;
       if (kept?.keep && kept.run) return kept.run();
-      // «⏰ Позже» у вопроса о привычке — второй шаг в этом же облачке (habitSnoozeStep): ответа ещё нет, облачко ждёт.
-      const lm = /^\d+$/.test(btn.dataset.i ?? "") ? /^habit:(\d+):(\d{4}-\d{2}-\d{2}):later$/.exec(buttons[Number(btn.dataset.i)]?.data ?? "") : null;
-      if (lm) return habitSnoozeStep(acts, { id: Number(lm[1]), day: lm[2], notice });
       b.dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
       if (notice) inboxRead(notice);
       if (btn.dataset.i === "close") return hideBubble();
@@ -257,21 +249,9 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
         hideBubble();
         return x.run();
       }
-      let m = x.data.match(/^habit:(\d+):(\d{4}-\d{2}-\d{2}):(done|skipped)$/);
+      let m;
       try {
-        if (m) {
-          // «Позже» (later) сюда не доходит — habitSnoozeStep выше.
-          // ×N («Пить воду» ×5): «Сделал» — одна отметка из нормы (сервер ставит step 1), поэтому сначала тихий «чпок», а праздник —
-          // только если ответ говорит, что норма набрана (status «done» или count >= need). Обычная привычка — как раньше.
-          const multi = m[3] === "done" && habitNeed(data?.habits?.find((v) => v.id === Number(m[1]))) > 1;
-          if (multi) popTone(1, { vol: 0.18, soft: true });
-          else if (m[3] === "done") { popTone(3); reactEv("habit_bubble_done"); } else if (m[3] === "skipped") { popTone(-5, { vol: 0.2, soft: true }); reactEv("habit_bubble_skip"); }
-          const r = await maid.api("POST", `/api/habits/${m[1]}/mark`, { status: m[3], day: m[2] });
-          if (multi && (r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need))) { popTone(3); reactEv("habit_bubble_done"); }
-          const full = m[3] === "done" && (!multi || r?.status === "done" || (Number.isInteger(r?.count) && Number.isInteger(r?.need) && r.count >= r.need));
-          say(r.text, { ms: full ? 3500 : 5000, block: full ? habitDayBlock(Number(m[1]), m[2]) : "" });
-          maid.changed();
-        } else if ((m = x.data.match(/^trait:(\d+):(yes|no)$/))) {
+        if ((m = x.data.match(/^trait:(\d+):(yes|no)$/))) {
           // Закономерность из уведомления: добавить в дебафы профиля или нет.
           const r = await maid.api("POST", `/api/traits/${m[1]}`, { status: m[2] === "yes" ? "active" : "declined" });
           say(r.text || "Готово", { ms: 5000 });
@@ -302,7 +282,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   const main = acts.querySelector(":scope > button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])");
   if (main) {
     main.classList.add("main");
-    if ((notice || retry) && !acts.querySelector(".rate-star,.auto,.answer-footer")) {
+    if ((notice || retry) && !buttons[0]?.ack && !acts.querySelector(".rate-star,.auto,.answer-footer")) {
       const close = acts.querySelector("[data-i=close]");
       if (close) { close.classList.add("choice-close"); acts.prepend(close); }
       acts.append(main);
@@ -568,10 +548,10 @@ function refoldLater() {
 $("#w").addEventListener("pointerdown", e => {
   if (autoOpened && !e.target.closest(".prank-layer")) { autoOpened = false; saveFold(); }
 });
-// Облачко спрашивает о привычке за день («… — сегодня сделали?») или о задаче с прошедшим сроком (tails.js), а ответили не в нём:
-// галочкой в списке, в Telegram, на сайте. Тогда облачко с вопросом закрывается, оповещение прочитано, и она коротко реагирует.
+// Если дело отметили в списке, в Telegram или на сайте, закрываем напоминание и коротко реагируем.
 // dataset.ask: «h:id:день» — привычка, «t:id» — задача (askDue — срок на момент вопроса); пусто — не вопрос.
 function bubbleAsk(buttons) {
+  if (buttons[0]?.ack) return buttons[0].ask ?? "";
   const m = buttons.map((x) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(x.data ?? "")).find(Boolean);
   return m ? `h:${m[1]}:${m[2]}` : "";
 }
@@ -594,5 +574,5 @@ function askSettled() {
   if (m && habitAnswered(Number(m[1]), m[2])) return answeredInList(ask); // и вчерашний вопрос, отмеченный за вчера
   m = /^t:(\d+)$/.exec(ask);
   if (m && !tailsOf().some((t) => t.id === Number(m[1]) && (!askDue || t.due_date === askDue))) return answeredInList(ask);
-  tailsSettled(); // список из нескольких хвостов: закрытые где-то ещё строки уходят (tails.js)
+
 }
