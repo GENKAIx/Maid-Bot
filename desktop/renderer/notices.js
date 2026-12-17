@@ -18,7 +18,7 @@ function startButtons(n) {
   if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^(?:habit|hgroup):\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) : n.buttons;
   if (!/^⏰ Пора:/.test(n.text)) return [];
   // «Ок» подтверждает получение напоминания. «+10 мин» повторяет его без переноса плана.
-  return [{ text: "Ок", run: () => { reactEv("notice_ok"); ackStarted(n.text); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
+  return [{ text: "Ок", run: () => { reactEv("notice_ok"); ackStarted(n); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
 }
 
 // «Реже такое» под письмом Рины (ревью И-01, решение 64). Вид — как на сервере (server/src/letters.ts letterOf): непогода — weather,
@@ -52,21 +52,28 @@ async function lessRun(data) {
 
 /** Письмо с сервера — облачком: метка вида, «Пора» — крупным временем, вопрос о привычке — с серией квадратиками. */
 function sayNotice(n, emotion = n.emotion) {
+  if (ibPlanKey(n)) return showPlanNotice(n, emotion);
   // Письмо группы привычек (кнопки hgroup:…) — своим облачком: список привычек с кружками, «Всё сделано», «⏰ Позже»
   // (groupask.js, крючок hgSay из state.js).
   if ((n.buttons ?? []).some((x) => /^hgroup:/.test(x.data ?? "")) && hgSay(n, emotion)) return;
   // Утро (макет 2): коротко — фраза, до трёх строк планов, задача и градусы пилюлями; письмо целиком — кнопкой и в ящике.
   const am = n.kind === "morning" ? morningParse(n.text) : null;
   if (am) {
-    const buttons = [{ text: "Открыть день ←", run: plansTodayShow }, { text: "Всё письмо", run: () => say(ibShown(n), { label: noticeLabel(n), notice: n.id, ms: 20000 }) }];
-    return say(am.phrase, { label: noticeLabel(n), block: am.block, buttons: [...buttons, lessButton(n)].filter(Boolean), emotion, ms: 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+    const buttons = [{ text: "Открыть день ←", run: plansTodayShow }, { text: "Всё письмо", run: () => say(ibShown(n), {
+      label: noticeLabel(n), buttons: [lessButton(n)].filter(Boolean), notice: n.id, ms: 20000,
+    }) }];
+    return say(am.phrase, { label: noticeLabel(n), block: am.block, buttons, emotion, ms: 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
   }
   const buttons = startButtons(n);
-  const less = lessButton(n);
+  const { text, label, block, less } = noticeDetails(n);
+  say(text, { label, block, buttons: less ? [...buttons, less] : buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+}
+ibOpenDetails = noticeDetails;
+function noticeDetails(n) {
   const block = habitAskBlock(n);
   // Серия квадратиками — «(серия 5 🔥)» в тексте уже не нужна.
   const text = block ? ibShown(n).replace(/\s*\(серия \d+ 🔥\)/, "") : ibShown(n);
-  say(text, { label: noticeLabel(n), hero: poraHero(n), block, buttons: less ? [...buttons, less] : buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+  return { text, block, label: noticeLabel(n), less: lessButton(n) };
 }
 /** Утреннее письмо (server/src/morning.ts morningText) → { phrase, block }: «Доброе утро! Сегодня 3 плана и 1 задача.», строки
  *  «10:00 Созвон» (до трёх, дальше «ещё N»), пилюли — первая задача на сегодня и погода «☁ +4°». Не похоже на утро — null. */
@@ -102,30 +109,82 @@ function plansTodayShow() {
   showClock(data.day, { open: true });
   loadFar();
 }
-/** «⏰ Пора: 19:00–20:00 — Йога» → крупное «19:00», «Йога», ниже «1 ч · следующий план в 21:00». Не «Пора» — null. */
-function poraHero(n) {
-  const m = /^⏰ Пора: (\d{1,2}:\d{2})(?:–(\d{1,2}:\d{2}))? — ([^\n]+)$/.exec(n.text ?? "");
+// Одинаковая карточка в ленте, при открытии из ящика и по повтору. Команды привязаны к снимку на момент показа.
+ibOpenPlan = showPlanNotice;
+function showPlanNotice(n, emotion, opened = false) {
+  const day = ibPlanDay(n);
+  const e = ibPlanEvent(n);
+  const note = { ...n, eventDate: day, eventId: n.eventId ?? e?.id };
+  const buttons = startButtons(note);
+  const due = buttons.length > 0;
+  const card = e?.id ? {
+    kind: "event", title: e.title, ref: { tbl: "events", id: e.id },
+    edit: { title: e.title, date_iso: day, time: e.time ?? null, end_time: e.end_time ?? null },
+  } : null;
+  const label = due ? "Пора" : /^⏰ (Через [^:]+):/.exec(n.text)?.[1] ?? "Сегодня";
+  say(ibShown(n), {
+    label, hero: poraHero(n, day), buttons, emotion, notice: n.id, plan: { note, due, card, result: noticePlanResult },
+    ms: due || opened ? 0 : 20000, sound: opened ? null : "hey",
+    mood: opened ? (due ? rinaMood("notice_open_buttons") : null) : noticeMood(n, buttons),
+  });
+}
+// Сохранение из напоминания создаёт отдельную правку. Её отмена не затрагивает создание самого плана.
+function noticePlanResult(run, r, text, here) {
+  const changed = r.changed?.includes(amendKey(run.plan.card.ref));
+  if (!changed && !r.stale) {
+    if (!here) return;
+    if (r.clarify && run.view === "rina") {
+      run.replyTo = r.messageId;
+      amendInput.value = "";
+      amendInput.placeholder = AMEND_ASK;
+      amendBox.querySelector("button").disabled = true;
+      const prompt = amendBody.querySelector(".answer-prompt") ?? document.createElement("div");
+      prompt.className = "answer-prompt";
+      prompt.setAttribute("role", "status");
+      prompt.textContent = ibUnesc(r.text);
+      amendBody.append(prompt);
+    } else amendErr(ibUnesc(r.text || "План не изменился."));
+    return;
+  }
+  if (run.plan.note) inboxRead(run.plan.note.id);
+  if (changed) remember(`✎ ${text}`, r);
+  farPlans.clear();
+  maid.changed();
+  if (!here) return;
+  const card = r.changes?.find((c) => c.edit && amendKey(c.ref) === amendKey(run.plan.card.ref));
+  say(r.text, {
+    changes: r.changes ?? [], emotion: r.emotion, ms: 12000, sound: changed ? "ding" : null,
+    undo: changed && r.undoable ? r.messageId : null, plan: { card, result: noticePlanResult }, buttons: clashButtons(r),
+  });
+}
+
+/** «⏰ Пора: 19:00–20:00 — Йога» → крупное «19:00», «Йога», ниже длительность и следующий план того же дня. */
+function poraHero(n, day = data?.day) {
+  const m = /^(?:⏰ Пора|⏰ Через [^:]+|📅 Сегодня): (\d{1,2}:\d{2})(?:–(\d{1,2}:\d{2}))? — ([^\n]+)$/.exec(n.text ?? "");
   if (!m) return null;
   const sub = [];
+  if (day && day !== data?.day) sub.push(humanDay(day));
   if (m[2]) {
     const [a, b] = [m[1], m[2]].map((t) => t.split(":").map(Number)).map(([h, mm]) => h * 60 + mm);
     if (b > a) sub.push(durText(b - a));
   }
-  const next = (data?.events ?? []).find((e) => e.time && e.time > m[1] && (!e.status || e.status === "active"));
+  const events = day === data?.day ? data?.events : data?.upcoming?.filter((e) => e.date_iso === day);
+  const next = events?.find((e) => e.time && e.time > m[1] && (!e.status || e.status === "active"));
   if (next) sub.push(`следующий план в ${next.time}`);
   return { time: m[1], title: m[3], sub: sub.join(" · ") };
 }
 /** «+10 мин» у «Пора»: план затихает на 10 минут (горящая плашка тоже), потом облачко «Пора» приходит снова — если план ещё не отмечен.
  *  Таймер живёт в окне виджета: перезапуск программы его сбрасывает. */
 function poraSnooze(n) {
+  const e = ibPlanEvent(n);
+  if (!e || e.date_iso !== data?.day) return;
   reactEv("plan_snooze");
-  const started = (data?.events ?? []).filter((e) => e.time && minutesUntil(e) <= 0);
-  const hit = started.filter((e) => (n.text ?? "").includes(e.title));
-  for (const e of hit.length ? hit : started.slice(-1)) quench(e, Date.now() + PORA_SNOOZE_MIN * 60000);
+  quench(e, Date.now() + PORA_SNOOZE_MIN * 60000);
   setTimeout(() => {
-    // Сверка — как у ящика (inbox.js, ibPlanSettled): за 10 минут план могли отметить, удалить или перенести на другое время.
-    const open = (data?.events ?? []).some((e) => (n.text ?? "").includes(e.title) && (!e.status || e.status === "active"));
-    if (open && !ibPlanSettled({ ...n, at: Date.now() })) sayNotice(n);
+    // Проверяем и сам план, и первоначальный день: после полуночи одноимённая встреча уже другая.
+    if (ibPlanEvent(n)?.id !== e.id) return;
+    // Возвращаем и в ящик: повтор погаснет при отметке в другом окне, даже если его не открывали.
+    if (inboxAdd(n) && !ibAlarmOn() && !amendHeld()) sayNotice(n);
   }, PORA_SNOOZE_MIN * 60000);
 }
 const PORA_SNOOZE_MIN = 10;
@@ -176,6 +235,7 @@ async function pollNotices() {
       if (!inboxAdd({ ...n, emotion })) continue;
       // Открыта панель дел ⏰ (решение 80): облачка нет — письмо уже в ящике и молча вливается в панель (alarmside.js alTick).
       if (ibAlarmOn()) continue;
+      if (amendHeld()) continue; // не заменять поле под рукой, новое письмо уже в ящике
       sayNotice(n, emotion);
     }
     return true;

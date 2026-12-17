@@ -109,11 +109,10 @@ function quench(e, until) {
   ackPlan(e, until);
   render();
 }
-// Облачко «⏰ Пора: Спортзал» → «Ок»: ответ на начавшиеся планы, чьё название в тексте (не нашлось — на последний начавшийся).
-function ackStarted(text) {
-  const started = (data?.events ?? []).filter((e) => e.time && minutesUntil(e) <= 0);
-  const hit = started.filter((e) => text.includes(e.title));
-  for (const e of hit.length ? hit : started.slice(-1)) quench(e);
+// Не гасим другой план с похожим названием, даже если исходный уже перенесли или удалили.
+function ackStarted(n) {
+  const e = ibPlanEvent(n);
+  if (e?.time && e.date_iso === data.day) quench(e);
 }
 // ПКМ по плану в ленте «Дальше» (ближайший, строки, прошедший план) — то же меню, что у карточки в панели планов
 // (clock.js openPlanMenu): повтор, время, перенести или копия на завтра, переименовать, «✓ Состоялось», «× Убрать из планов».

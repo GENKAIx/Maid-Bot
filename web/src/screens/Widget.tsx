@@ -456,7 +456,7 @@ function AskBubble({ kind, wait, onEnd }: { kind: "add" | "clash"; wait: number;
         <div className="wv-acts"><span className="yes">✅ Добавить</span><span className={done ? "pressed" : ""}><i style={{ transform: `scaleX(${filled})` }} />Не надо</span></div>
       </> : <>
         В 14:30 уже «Созвон». Сдвинуть «Стрижку» на 15:00?
-        <div className="wv-acts"><span>➜ Сдвинуть на 15:00</span><span className={done ? "pressed" : ""}><i style={{ transform: `scaleX(${filled})` }} />Оставить</span></div>
+        <div className="wv-acts"><span className={done ? "pressed" : ""}><i style={{ transform: `scaleX(${filled})` }} />Оставить</span><span className="yes">➜ Сдвинуть на 15:00</span></div>
       </>}
       <div className="wv-ask-hint">{hint}</div>
     </div>

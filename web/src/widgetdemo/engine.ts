@@ -18,17 +18,17 @@ export interface Bubble {
   id: number;
   label?: string;
   /** «Пора»: время крупно и название рядом. */
-  hero?: { time: string; what: string };
+  hero?: { time: string; what: string; sub: string; todayCount: number };
   heard?: string;
   text: string;
   /** Печатать по буквам (иначе текст сразу). */
   type: boolean;
   cards?: Card[];
-  /** Меню сохранённого ответа. Выбор в нём ведёт в форму в том же облачке. */
+  /** Меню сохранённого ответа или напоминания. Выбор в нём ведёт в форму в том же облачке. */
   edit?: { kind: "menu" } | { kind: "time" | "rina"; value: string };
   acts?: string[];
-  /** Номер тихой кнопки «Реже такое» среди acts. */
-  less?: number;
+  /** Номер кнопки с автоматическим ответом («Оставить» у пересечения планов). */
+  auto?: number;
   undo?: boolean;
   close?: boolean;
   extra?: Extra;
@@ -151,7 +151,7 @@ export function script(key: string | null): Script {
   const send = () => at(450, (d) => { d.input = ""; d.pose = "think"; say(d, { text: "…", type: false }); });
   const reply = (b: Omit<Bubble, "id" | "type"> & { pose?: string }) => {
     const { pose, ...bub } = b;
-    at(750, (d) => { d.pose = pose ?? "write"; say(d, bub); });
+    at(750, (d) => { d.pose = pose ?? "write"; say(d, { ...bub, type: bub.auto === undefined }); });
     hold(typeMs(bub));
   };
   const go = (k: string, ms = 500, fx = 0.5, fy = 0.5) => at(ms, (d) => { d.cur = { k, fx, fy, n: ++d.seq }; });
@@ -298,17 +298,37 @@ export function script(key: string | null): Script {
     send();
     // Вопрос — server/src/clash.ts clashLine; «Созвон» без конца, поэтому сдвиг на час после него (POINT_MINUTES): 15:30.
     // Кнопки — desktop/renderer/chat.js clashButtons; итог — pipeline.ts decideClash.
-    reply({ pose: "salute", text: "Записала.\n⚠ В 14:30 у тебя уже «Созвон». Сдвинуть «Стрижка» на 15:30?", cards: [{ kind: "event", title: "Стрижка", detail: "сегодня в 14:30" }], acts: ["➜ Сдвинуть на 15:30", "Оставить"], undo: true });
+    reply({ pose: "salute", text: "Записала.\n⚠ В 14:30 у тебя уже «Созвон». Сдвинуть «Стрижка» на 15:30?", cards: [{ kind: "event", title: "Стрижка", detail: "сегодня в 14:30" }], acts: ["Оставить", "➜ Сдвинуть на 15:30"], auto: 0, undo: true });
     at(250, (d) => { d.plans.splice(2, 0, { time: "14:30", title: "Стрижка", color: EX_PLANS[4].color, fresh: true }); });
-    press("bub:act0", 1000);
+    press("bub:act1", 1000);
     at(350, (d) => {
       d.plans = d.plans.map((p) => (p.title === "Стрижка" ? { ...p, time: "15:30", fresh: true } : p));
       say(d, { text: "Сдвинула «Стрижка» на 15:30.", close: true });
     });
-  } else if (sc === "remind") {
-    at(400, (d) => { d.clock = "11:30"; d.sub = "сейчас"; d.now = true; d.pose = "remind"; say(d, { label: "Пора", hero: { time: "11:30", what: "Врач" }, text: "", acts: ["Ок", "+10 мин"], type: false }); });
-    press("bub:act0", 2000);
-    at(350, (d) => { d.pose = "salute"; d.bubble = null; d.hit = null; });
+  } else if (sc === "remind" || sc === "reschedule") {
+    const [plan, next] = start.plans;
+    at(400, (d) => {
+      d.clock = plan.time; d.sub = "сейчас"; d.now = true; d.pose = "remind";
+      say(d, { label: "Пора", hero: { time: plan.time, what: plan.title, sub: `следующий план в ${next.time}`, todayCount: d.plans.length }, text: "", acts: ["Ок", "+10 мин"], type: false });
+    });
+    if (sc === "remind") {
+      press("bub:act0", 2000);
+      at(350, (d) => { d.pose = "salute"; d.bubble = null; d.hit = null; });
+    } else {
+      openActions();
+      go("bub:time", 1000);
+      const setTime = (value: string) => hit((d) => { if (d.bubble) d.bubble.edit = { kind: "time", value }; });
+      setTime(plan.time);
+      go("bub:later");
+      setTime("11:45");
+      setTime("12:00");
+      press("bub:save");
+      at(650, (d) => {
+        d.plans[0] = { ...plan, time: "12:00", fresh: true };
+        d.now = false; d.sub = "через 30 мин"; d.pose = "write";
+        say(d, { text: "Поправила.", cards: [{ kind: "event", title: plan.title, detail: "7 декабря, Пн 12:00" }], undo: true });
+      });
+    }
   } else if (sc === "ask") {
     // Вопрос и кнопки — как шлёт сервер (server/src/scheduler.ts habitQuestion, habitButtons).
     const q: Omit<Bubble, "id" | "type"> = { label: "Привычка", text: "🔁 Чтение — сегодня сделали?", acts: ["✅ Да", "⏰ Позже", "✖ Нет"] };
@@ -358,7 +378,7 @@ export function script(key: string | null): Script {
     // В утреннее письмо идут только задачи со сроком сегодня или раньше (server/src/morning.ts); у копии таких нет.
     const m: Omit<Bubble, "id" | "type"> = { label: "Утро", text: "Доброе утро! Сегодня 4 плана.",
       extra: { kind: "morning", plans: s0.plans.slice(0, 3).map((p): [string, string] => [p.time, p.title]), note: "ещё 1 — в «Планах дня»" },
-      acts: ["Открыть день ←", "Всё письмо", "Реже такое"], less: 2 };
+      acts: ["Открыть день ←", "Всё письмо"] };
     at(400, (d) => { d.pose = "list"; say(d, m); });
     hold(typeMs(m));
     press("bub:act0", 1300);

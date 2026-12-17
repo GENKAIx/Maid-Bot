@@ -10,20 +10,20 @@ import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
 import { GroupRow, HabitTime, MiniWidget } from "../src/widgetdemo/parts.tsx";
 import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 39 сценариев играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 40 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
 const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6",
-  "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
+  "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
   "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
 const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 39, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 40, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 39);
+  assert.equal(Object.keys(DEMOS).length, 40);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -285,7 +285,7 @@ test("итог ключевых сценариев: списки меняютс�
   const p4 = finalState("plans4").plans.map((p) => `${p.time} ${p.title}`);
   assert.deepEqual(p4, ["11:30 Врач", "14:30 Созвон", "15:30 Стрижка", "16:00 Забрать посылку", "19:00 Йога"]);
   assert.equal(finalState("plans4").bubble?.text, "Сдвинула «Стрижка» на 15:30.");
-  // plans5 — «Пора»: часы 11:30, облачко закрыто кнопкой «Иду».
+  // plans5 — «Пора»: часы 11:30, облачко закрыто кнопкой «Ок».
   assert.equal(finalState("plans5").clock, "11:30");
   assert.equal(finalState("plans5").bubble, null);
   // Привычки: новая сверху, отметка словами и кнопкой «Сделано» слева.
@@ -413,24 +413,25 @@ test("реплики и кнопки облачка — дословно как 
   const desk = (f: string) => readFileSync(new URL(`../../desktop/renderer/${f}`, import.meta.url), "utf8");
   const engine = read("engine.ts");
   const first = (k: string, f: (s: DemoState) => boolean) => { const sc = script(k); let s = sc.start; for (const st of sc.steps) { s = applyStep(s, st); if (f(s)) return s; } throw new Error(`${k}: кадр не найден`); };
-  // Вопрос о привычке: текст и кнопки (scheduler.ts habitQuestion, habitButtons); виджет печатает их как пришли.
+  // Вопрос о привычке: виджет убирает эмодзи кнопок, сохраняет номера команд и ставит основную справа.
   const sched = srv("scheduler.ts");
   assert.match(sched, /`🔁 \$\{esc\(title\)\} — сегодня сделали\?/);
   for (const b of ["✅ Да", "⏰ Позже", "✖ Нет"]) { assert.ok(sched.includes(`text: "${b}"`), `сервер: нет кнопки «${b}»`); assert.ok(engine.includes(`"${b}"`), `копия: нет кнопки «${b}»`); }
   const ask = first("habits4", (s) => Boolean(s.bubble?.acts));
   assert.deepEqual({ label: ask.bubble?.label, text: ask.bubble?.text, acts: ask.bubble?.acts }, { label: "Привычка", text: "🔁 Чтение — сегодня сделали?", acts: ["✅ Да", "⏰ Позже", "✖ Нет"] });
-  assert.match(html(ask), /<span data-k="bub:act0" class="main">✅ Да<\/span><span data-k="bub:act1" class="">⏰ Позже<\/span><span data-k="bub:act2" class="">✖ Нет<\/span>/);
+  assert.match(html(ask), /data-k="bub:x".*>Позже<.*>Нет<.*data-k="bub:act0" class="main">Да<\/span>/);
   // Пересечение планов: вопрос — clash.ts clashLine, кнопки — chat.js clashButtons, итог — pipeline.ts. «Созвон» в копии без конца,
   // поэтому программа предложит час после него (POINT_MINUTES = 60): 15:30, а не 15:00.
   const clash = srv("clash.ts");
   assert.match(clash, /export const POINT_MINUTES = 60;/);
   assert.match(clash, /`⚠ В \$\{c\.span\} у тебя уже «\$\{esc\(c\.withTitle\)\}»\.\$\{c\.shiftTo \? ` Сдвинуть «\$\{esc\(c\.title\)\}» на \$\{c\.shiftTo\}\?` : ""\}`/);
-  assert.match(desk("chat.js"), /\{ text: `➜ Сдвинуть на \$\{c\.shiftTo\}`, run: \(\) => act\("shift"\) \}\] : \[\]\), \{ text: "Оставить"/);
+  assert.match(desk("chat.js"), /\{ text: "Оставить", run: \(\) => act\("keep"\), auto: cfg\.clashWait \}.*\{ text: `➜ Сдвинуть на \$\{c\.shiftTo\}`, run: \(\) => act\("shift"\)/);
   assert.match(srv("pipeline.ts"), /text = `Сдвинула «\$\{esc\(e\.title\)\}» на \$\{to\.time\}/);
   assert.equal(baseState().plans.find((p) => p.title === "Созвон")?.time, "14:30");
   const cl = first("plans4", (s) => Boolean(s.bubble?.acts));
   assert.equal(cl.bubble?.text, "Записала.\n⚠ В 14:30 у тебя уже «Созвон». Сдвинуть «Стрижка» на 15:30?");
-  assert.deepEqual(cl.bubble?.acts, ["➜ Сдвинуть на 15:30", "Оставить"]);
+  assert.deepEqual(cl.bubble?.acts, ["Оставить", "➜ Сдвинуть на 15:30"]);
+  assert.match(html(cl), /class="auto">Оставить<\/span>.*class="main">➜ Сдвинуть на 15:30/);
   assert.ok(!/15:00/.test(JSON.stringify([cl.bubble, finalState("plans4").bubble, finalState("plans4").plans])), "15:00 в примере пересечения нет");
   // «Отменить» и поправка: реплики характера по умолчанию и сервера.
   assert.match(srv("personas.ts"), /undone: "Убрала, как будто и не было\.",/);
@@ -440,6 +441,8 @@ test("реплики и кнопки облачка — дословно как 
   assert.ok(baseState().tasks.every((t) => t.due !== "сегодня" && t.due !== "вчера"));
   const morning = first("rina0", (s) => s.bubble?.extra?.kind === "morning");
   assert.equal(morning.bubble?.text, "Доброе утро! Сегодня 4 плана.");
+  assert.match(html(morning), /data-k="bub:x".*Всё письмо.*class="main">Открыть день ←/);
+  assert.doesNotMatch(html(morning), /Реже такое/);
   const ex = morning.bubble?.extra;
   assert.ok(ex && !("pills" in ex), "погоды в утреннем списке нет");
   assert.deepEqual(ex?.kind === "morning" && [ex.plans.length, ex.note], [3, "ещё 1 — в «Планах дня»"]);
@@ -690,6 +693,44 @@ test("полоска опыта и «ур. N» — в шапке панели п
   // Прибавка: метка показывает «+10 ✦», полоска дорастает.
   const gain = { ...baseState(), xp: { ...baseState().xp, tag: "+10 ✦", pct: 68, show: true } };
   assert.match(html(gain), /<span class="wv-xp-tag gain">\+10 ✦<\/span><i class="wv-xp-bar"><b style="width:68%">/);
+});
+
+test("«Пора» на обеих ширинах показывает «…», «+10 мин» и «Ок». Перенос меняет план только после сохранения", () => {
+  for (const key of ["plans5", "plans7"]) {
+    const sc = script(key), clicks: string[] = [], times = new Set<string>();
+    let s = sc.start;
+    for (const step of sc.steps) {
+      s = applyStep(s, step);
+      if (s.cur?.k && s.cur.k !== clicks.at(-1)) {
+        clicks.push(s.cur.k);
+        for (const solo of [false, true]) assert.ok(html(s, solo).includes(`data-k="${s.cur.k}"`), `${key}: нет цели ${s.cur.k}`);
+      }
+      if (!s.bubble?.hero) continue;
+      assert.equal(s.plans[0].time, "11:30");
+      for (const solo of [false, true]) {
+        const out = html(s, solo);
+        assert.match(out, /Пора.*следующий план в 14:30.*data-k="bub:more".*\+10 мин.*class="main( hit)?">Ок/);
+        assert.doesNotMatch(out, /data-k="bub:x"|Отменить запись|Закрыть/);
+        if (s.bubble.edit?.kind === "menu") assert.match(out, /Перенести.*Изменить название.*Попросить Рину.*Пропустить план/);
+        if (s.bubble.edit?.kind === "time") {
+          assert.equal(out.match(/class="wd-move-day\b/g)?.length, 7);
+          assert.match(out, /Перенести.*wd-move-day on"><b>7<\/b>пн<span>\(4\).*13<\/b>вс.*<svg.*Сегодня, 7 декабря, Пн.*−15.*\+15.*Без ИИ.*Перенести/);
+          times.add(s.bubble.edit.value);
+        }
+      }
+    }
+    if (key === "plans5") {
+      assert.deepEqual(clicks, ["bub:act0"]);
+      assert.equal(s.plans[0].time, "11:30");
+      assert.equal(s.bubble, null);
+    } else {
+      assert.deepEqual(clicks, ["bub:more", "bub:time", "bub:later", "bub:save"]);
+      assert.deepEqual([...times], ["11:30", "11:45", "12:00"]);
+      assert.deepEqual([s.plans[0].time, s.now, s.sub], ["12:00", false, "через 30 мин"]);
+      assert.equal(s.bubble?.text, "Поправила.");
+      assert.match(html(s), /7 декабря, Пн 12:00.*data-k="bub:more".*Закрыть/);
+    }
+  }
 });
 
 test("меню сохранённого ответа ведёт к ручной правке, просьбе к Рине или отмене", () => {

@@ -114,15 +114,21 @@ const AMEND_ICONS = {
   name: "M14 5l5 5M4 15 16 3a1.5 1.5 0 0 1 2 0l3 3a1.5 1.5 0 0 1 0 2L9 20l-6 1Z",
   rina: "M4 16.5v-10A3.5 3.5 0 0 1 7.5 3H13m7 9v2.5a3.5 3.5 0 0 1-3.5 3.5H10l-6 3.2v-4.7 M15 6c2.6-.4 3.5-1.6 4-4 .4 2.4 1.4 3.6 4 4-2.6.4-3.6 1.6-4 4-.5-2.4-1.4-3.6-4-4ZM8 13l3-3 2 2 2-2",
   undo: "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3",
+  skip: "M4 5l11 7-11 7Z M20 5v14",
   revert: "M4 4v6h6M4 10a8.6 8.6 0 1 1 .8 6.7",
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7",
 };
 function amendIcon(key) {
   return `<svg class="answer-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${AMEND_ICONS[key]}"/></svg>`;
 }
-function amendFooter() {
-  return `<div class="answer-footer"><button type="button" data-i="more" aria-controls="answerMenu" aria-expanded="false" aria-label="Правки и отмена" title="Правки и отмена">${amendIcon("more")}</button>
-    <button class="main life" data-i="close" title="Закрыть ответ и оставить записи"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M7.8 12l2.8 2.8 5.6-5.6"/></svg>Закрыть</button></div>`;
+function amendFooter(plan, secondary = "") {
+  const label = plan ? "Действия с планом" : "Правки и отмена";
+  const more = amendRun ? `<button type="button" data-i="more" aria-controls="answerMenu" aria-expanded="false" aria-label="${label}" title="${label}">${amendIcon("more")}</button>` : "";
+  const primary = plan?.due
+    ? (plan.card ? '<button data-i="1" title="Напомнить через 10 минут, время плана не изменится">+10 мин</button>' : "")
+       + '<button class="main" data-i="0" title="Закрыть напоминание">Ок</button>'
+    : `<button class="main life" data-i="close" title="${plan?.note ? "Закрыть напоминание" : "Закрыть ответ и оставить записи"}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M7.8 12l2.8 2.8 5.6-5.6"/></svg>Закрыть</button>`;
+  return `<div class="answer-footer">${secondary || more}${primary}</div>`;
 }
 function amendDescription({ set, seen }, revert) {
   if (revert) return "Отменить правку";
@@ -152,8 +158,10 @@ function amendMenuBusy(on) {
     if (on && !b.disabled) { b.dataset.waiting = "1"; b.disabled = true; }
     else if (!on && b.dataset.waiting) { delete b.dataset.waiting; b.disabled = false; }
   }
-  const input = amendBody.querySelector("[name=value]");
-  if (input) input.readOnly = on;
+  for (const input of amendBody.querySelectorAll("input,textarea")) input.readOnly = on;
+  if (amendRun.plan) {
+    for (const btn of $("#bubbleActions").querySelectorAll(".answer-footer button")) btn.disabled = on;
+  }
   if (!on) amendBox.querySelector("button").disabled = !amendInput.value.trim();
 }
 function amendMenuClose(focus = false) {
@@ -171,6 +179,7 @@ function amendMenuClose(focus = false) {
   amendErr("");
   amendRun.view = null;
   amendRun.target = undefined;
+  amendRun.replyTo = undefined;
   if (focus) trigger?.focus({ preventScroll: true });
 }
 
@@ -182,9 +191,8 @@ function amendBusy(on) {
   amendInput.readOnly = on;
   amendMenuBusy(on);
 }
-/** Новое облачко (say): меню — только у ответа, который что-то записал (есть «Отменить» и карточка с ref), не у вопроса
- *  «добавить?» и не у «…». Недописанная поправка к прошлому облачку пропадает. */
-function amendMount({ undo = null, changes = [], proposal = null, text = "" } = {}) {
+/** У ответа с карточками меню привязано к сообщению, у напоминания — к конкретному плану. */
+function amendMount({ undo = null, changes = [], proposal = null, text = "", plan = null } = {}) {
   amendMenuClose();
   amendRun = null;
   if (amendBox.contains(document.activeElement)) amendInput.blur();
@@ -193,6 +201,10 @@ function amendMount({ undo = null, changes = [], proposal = null, text = "" } = 
   amendErr("");
   amendInput.value = "";
   amendInput.placeholder = AMEND_HINT;
+  if (plan?.card) {
+    amendRun = { plan, messageId: undo, cards: [plan.card], busy: false };
+    return;
+  }
   if (!undo || proposal || text === "…" || !changes.some((c) => amendKey(c.ref))) return;
   // warn — строка «⚠ …» о наложении планов (с ней кнопки «Сдвинуть» / «Оставить»): поправка другой записи её не убирает.
   const last = String(text).split("\n").at(-1);
@@ -255,7 +267,7 @@ async function amendSend(manual = null, revert = false) {
   const text = manual ? amendDescription(manual, revert) : amendInput.value.trim().slice(0, AMEND_MAX);
   if (!run || run.busy || !text) return;
   const target = run.target;
-  const attempt = JSON.stringify(manual ?? { text, target });
+  const attempt = JSON.stringify(manual ?? { text, target, replyTo: run.replyTo });
   if (run.idText !== attempt) {
     run.id = crypto.randomUUID();
     run.idText = attempt;
@@ -268,9 +280,15 @@ async function amendSend(manual = null, revert = false) {
   let r = null, fail = null;
   try {
     const base = { messageId: run.messageId, id: run.id };
-    r = manual
-      ? await maid.api("POST", "/api/correct/manual", { ...base, ...manual })
-      : await maid.api("POST", "/api/correct", { messageId: run.messageId, text, id: run.id, ...(target && { target }) });
+    if (run.plan) {
+      const { edit, ref } = run.plan.card;
+      const patch = manual ? { set: manual.set } : { text, ...(run.replyTo && { replyTo: run.replyTo }) };
+      r = await maid.api("POST", `/api/events/${ref.id}/notice`, { id: run.id, seen: edit, ...patch });
+    } else {
+      r = manual
+        ? await maid.api("POST", "/api/correct/manual", { ...base, ...manual })
+        : await maid.api("POST", "/api/correct", { messageId: run.messageId, text, id: run.id, ...(target && { target }) });
+    }
   } catch (e) {
     fail = e;
   }
@@ -289,6 +307,7 @@ async function amendSend(manual = null, revert = false) {
     return;
   }
   run.idText = "";
+  if (run.plan) return run.plan.result(run, r, text, here);
   const merged = amendMerge(run.cards, r);
   if (r.stale || r.changed?.length) {
     run.reverse = manual && !revert && !r.stale && r.changed?.includes(amendKey(manual.ref)) ? amendReverse(manual, merged) : null;
@@ -404,7 +423,10 @@ function amendShow(run, was, merged, r, manual = null) {
         btn.innerHTML = `<span class="fill"></span><span class="lbl">${esc(x.text)}</span>`;
         autoBtn = btn;
         btn.dataset.wait = String(x.auto * 1000);
-      } else btn.textContent = x.text;
+      } else {
+        btn.className = "main";
+        btn.textContent = x.text;
+      }
       btn.onclick = () => {
         b.dataset.ask = "";
         hideBubble();

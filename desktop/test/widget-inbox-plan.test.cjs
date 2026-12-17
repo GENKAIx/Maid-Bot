@@ -97,6 +97,26 @@ t.inboxTidy();
 check(has(14), "вчерашний план выкинут при сверке по дню письма");
 check(t.inboxAdd({ id: 15, text: "⏰ Пора: 00:30 — Ночной поезд", kind: "plan", at: "?" }) && get(15).at === NoonDate.now(),
   "неизвестный формат времени не вернулся к часам ПК");
+// У двух одинаковых планов раздельные напоминания. Старое письмо без id безопасно только при одном совпадении.
+ctx.data.events = [ev(81, "Йога", "14:00"), ev(82, "Йога", "14:00")];
+const due = { text: "⏰ Пора: 14:00 — Йога", at: new Date(at(14)).toISOString(), kind: "plan" };
+check(!ctx.ibPlanEvent(due), "в старом письме выбрали произвольный дубликат");
+for (const id of [81, 82]) t.inboxAdd({ ...due, id, eventId: id, eventDate: DAY });
+check(has(81) && has(82) && ctx.ibPlanEvent(get(82))?.id === 82 && get(81).eventDate === DAY, "перепутаны два одинаковых плана");
+check(t.ibPlanDay({ ...due, text: "⏰ Через 1 дн.: 14:00 — Йога" }) === NEXT
+  && t.ibPlanDay({ ...due, eventDate: PREV }) === PREV, "дата из ISO или дата плана из письма");
+const snoozed = [], wakes = [], ack = [];
+Object.assign(ctx, { setTimeout: (f) => wakes.push(f), quench: (e) => ack.push(e.id), reactEv() {}, amendHeld: () => false });
+vm.runInContext(fs.readFileSync(path.join(root, "renderer", "notices.js"), "utf8"), ctx);
+ctx.sayNotice = (n) => snoozed.push(n.eventId);
+ctx.poraSnooze(get(81));
+ctx.poraSnooze(get(82));
+ctx.inboxRead(81);
+ctx.inboxRead(82);
+ctx.data.events[0].time = "15:00";
+t.inboxTidy();
+wakes.forEach((f) => f());
+check(!has(81) && has(82) && ack.join() === "81,82" && snoozed.join() === "82", "повтор после переноса задел одноимённый план");
 ctx.data.events = undefined;
 check(add(9, "⏰ Пора: 21:00 — Без данных", at(21)) && has(9), "без data.events напоминание не легло");
 

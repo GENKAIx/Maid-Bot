@@ -215,7 +215,7 @@ const BACK = {
     "failFlush",
   ],
   "widget.html notices.js → panel.js": [
-    "ackStarted", "minutesUntil", "quench",
+    "ackStarted", "quench",
   ],
   "widget.html notices.js → widget.js": [
     "lastNotice",

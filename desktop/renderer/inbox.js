@@ -19,6 +19,9 @@
 // ⏰ — панель дел слева (решение 80, alarmside.js): крючки ставит alarmside.js (грузится последним). ibAlarmOpen — открыть или
 // закрыть её (false — нельзя, например при выключенных часах планов, тогда список в облачке), ibAlarmOn — открыта ли она.
 let ibAlarmOpen = null;
+// Представление письма подключает notices.js после загрузки ящика.
+let ibOpenPlan = null;
+let ibOpenDetails = null;
 let ibAlarmOn = () => false;
 let ibAlarmAdded = null; // новое письмо без изменения данных дня тоже должно попасть в открытую панель
 
@@ -81,9 +84,11 @@ function ibLeadMin(text) {
   for (const [, v, u] of m[1].matchAll(/(\d+)\s*(дн|ч|мин)/g)) min += Number(v) * (u === "дн" ? 1440 : u === "ч" ? 60 : 1);
   return min;
 }
-// «Через 1 ч» в 23:30 относится к следующему дню. В ящике at всегда хранится в миллисекундах.
+// Дата плана с сервера точнее расчёта по опережению. В старом письме at — ISO в ленте, миллисекунды в ящике.
 function ibPlanDay(n) {
-  return ibDay({ at: (n.at ?? Date.now()) + ibLeadMin(n.text) * 60000 });
+  if (n.eventDate) return n.eventDate;
+  const sent = new Date(n.at ?? Date.now()).getTime();
+  return ibDay({ at: (Number.isFinite(sent) ? sent : Date.now()) + ibLeadMin(n.text) * 60000 });
 }
 const ibItemDay = (n) => ibPlanKey(n) ? ibPlanDay(n) : ibDay(n);
 const ibDated = (group) => group === "alarm" || group === "date";
@@ -92,18 +97,26 @@ const ibUnesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&q
  *  или день: на его день в данных нет действующего плана с тем же «время — название». Судим только о днях, что знаем целиком:
  *  сегодня (data.events) и две недели вперёд (data.upcoming); вчерашнее и данных нет — не трогаем. 01.12.2026: «Купить крем для
  *  рук» отметили вручную, а «⏰ Пора» о нём висело в ящике и всплывало облачком с «Иду / +10 мин». */
-function ibPlanSettled(n) {
+function ibPlanMatches(n) {
   const key = ibPlanKey(n);
-  if (!key || typeof data === "undefined" || !data?.day || !Array.isArray(data.events)) return false;
+  if (!key || typeof data === "undefined" || !data?.day || !Array.isArray(data.events)) return null;
   const day = ibPlanDay(n);
   const last = new Date(Date.parse(`${data.day}T00:00:00Z`) + 14 * 864e5).toISOString().slice(0, 10);
-  if (day < data.day || day > last) return false;
-  if (day > data.day && !Array.isArray(data.upcoming)) return false;
+  if (day < data.day || day > last) return null;
+  if (day > data.day && !Array.isArray(data.upcoming)) return null;
   const pool = day === data.day ? data.events : data.upcoming.filter((e) => e.date_iso === day);
   const want = ibUnesc(key);
   const line = (e) => `${e.time ? `${e.time}${e.end_time ? `–${e.end_time}` : ""}` : "весь день"} — ${e.title}`;
-  return !pool.some((e) => (!e.status || e.status === "active") && line(e) === want);
+  return pool.filter((e) => (!e.status || e.status === "active") && (!e.date_iso || e.date_iso === day)
+    && (n.eventId == null || n.eventId === e.id) && line(e) === want);
 }
+const ibPlanSettled = (n) => ibPlanMatches(n)?.length === 0;
+// Старые письма без id: при двух одинаковых планах не выбираем за человека.
+function ibPlanEvent(n) {
+  const matches = ibPlanMatches(n);
+  return matches?.length === 1 ? matches[0] : null;
+}
+const ibPlanThread = (n) => n.eventId != null ? `event:${n.eventId}` : ibPlanKey(n);
 
 /** Есть ответ на вопрос? Вчерашний вопрос гасит и сегодняшняя отметка, обратное неверно. Вчерашняя привычка может
  *  не входить в сегодняшнее расписание. Минус полуночи и часть повторов ×N не закрывают вопрос. */
@@ -213,12 +226,13 @@ function inboxAdd(n) {
   // После сна ПК может забрать вчерашнее «Пора» уже сегодня. /api/notices присылает at в ISO.
   const sent = ibDated(group) && n.at != null ? new Date(n.at).getTime() : NaN;
   const at = Number.isFinite(sent) ? sent : Date.now();
-  const note = { id: n.id, text: n.text, emotion: n.emotion, buttons: n.buttons ?? [], kind: n.kind ?? "", at };
+  const note = { id: n.id, text: n.text, emotion: n.emotion, buttons: n.buttons ?? [], kind: n.kind ?? "", at,
+    ...(n.eventId != null && { eventId: n.eventId }), ...(n.eventDate && { eventDate: n.eventDate }) };
   if (ibPlanSettled(note)) return false;
   if (Number.isFinite(sent) && typeof data !== "undefined" && data?.day && ibItemDay(note) < ibPrevDay(data.day)) return false;
   // Новое напоминание о плане — прежние о нём же («Через 1 ч» → «Пора») больше не нужны.
-  const plan = ibPlanKey(n);
-  if (plan) inbox = inbox.filter((x) => ibPlanKey(x) !== plan);
+  const plan = ibPlanThread(n);
+  if (plan) inbox = inbox.filter((x) => ibPlanThread(x) !== plan);
   inbox.push(note);
   saveInbox();
   drawInbox(group);
@@ -253,8 +267,8 @@ function inboxTidy() {
     return false;
   });
   const last = new Map();
-  for (const n of inbox) if (ibPlanKey(n)) last.set(ibPlanKey(n), n.id);
-  inbox = inbox.filter((n) => !ibPlanKey(n) || last.get(ibPlanKey(n)) === n.id);
+  for (const n of inbox) if (ibPlanThread(n)) last.set(ibPlanThread(n), n.id);
+  inbox = inbox.filter((n) => !ibPlanThread(n) || last.get(ibPlanThread(n)) === n.id);
   if (inbox.length !== before) saveInbox();
   const tails = new Set((data.tasks ?? []).filter((t) => t.due_date).map(ibTailKey));
   const kept = ibHidden.filter((k) => tails.has(k));
@@ -313,10 +327,12 @@ function ibShown(n) {
   return n.buttons?.some((b) => /^habit:/.test(b.data ?? "")) && ibDay(n) < ibToday() ? text.replace("— сегодня сделали?", "— вчера сделали?") : text;
 }
 function openNotice(n, extra = []) {
+  if (ibOpenPlan && ibPlanKey(n)) return ibOpenPlan(n, n.emotion, true);
   // Письмо группы привычек — своим облачком со списком привычек (groupask.js, крючок hgSay из state.js).
   if (n.buttons?.some((b) => /^hgroup:/.test(b.data ?? "")) && hgSay(n, n.emotion, extra)) return;
   const own = startButtons(n);
-  say(ibShown(n), { buttons: [...own, ...extra], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
+  const { text, label, block, less } = ibOpenDetails?.(n) ?? { text: ibShown(n) };
+  say(text, { label, block, buttons: [...own, ...extra, ...(less ? [less] : [])], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
   // Через ⚠ человек сам открыл предупреждение. Автоматический показ идёт отдельно через sayNotice.
   if (n.kind === "game") {
     const b = $("#bubble");

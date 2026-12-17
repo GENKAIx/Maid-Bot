@@ -70,7 +70,9 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   check(morningParse("Итог дня") === null, "не утро — как было");
   const h = poraHero({ text: "⏰ Пора: 19:00–20:00 — Йога" });
   check(h && h.time === "19:00" && h.title === "Йога" && h.sub === "1 ч · следующий план в 21:00", `«Пора»: ${JSON.stringify(h)}`);
-  check(poraHero({ text: "⏰ Через 10 мин: 19:00 — Йога" }) === null && poraHero({ text: "Привет" }) === null, "не «Пора» — без крупного времени");
+  check(poraHero({ text: "⏰ Через 10 мин: 19:00 — Йога" })?.time === "19:00"
+    && poraHero({ text: "📅 Сегодня: 19:00 — Йога" })?.title === "Йога" && poraHero({ text: "Привет" }) === null,
+    "крупное время у всех трёх напоминаний плана");
   check(durText(90) === "1 ч 30 мин" && durText(45) === "45 мин" && durText(60) === "1 ч" && durText(0) === "0 мин", "длительность словами (0 — «0 мин», как на сайте)");
   check(PORA_SNOOZE_MIN === 10, "«+10 мин» — 10 минут");
   const ask = { text: "🔁 Пить воду — сегодня сделали? (серия 5 🔥)", buttons: [{ data: "habit:1:2026-12-01:done" }] };
@@ -86,12 +88,12 @@ ${src ?? ""}; this.t = { poraHero, habitAskBlock, habitDayBlock, durText, PORA_S
   const notice = { text: "⏰ Пора: 20:00 — Позвонить маме" };
   const calls = [];
   const { startButtons } = vm.runInNewContext(fs.readFileSync(path.join(dir, "notices.js"), "utf8") + "\n({ startButtons })", {
-    reactEv: (event) => calls.push(event), ackStarted: (text) => calls.push(text),
+    reactEv: (event) => calls.push(event), ackStarted: (n) => calls.push(n),
   });
   const buttons = startButtons(notice);
   check(buttons.map(b => b.text).join("|") === "Ок|+10 мин", "у «Пора» нужны «Ок» и «+10 мин»");
   buttons[0].run();
-  check(calls.join("|") === "notice_ok|" + notice.text, "«Ок» подтверждает напоминание о начале плана");
+  check(calls[0] === "notice_ok" && calls[1] === notice, "«Ок» подтверждает конкретное напоминание о начале плана");
   check(/run: \(\) => poraSnooze\(n\)/.test(widget), "«+10 мин» повторяет напоминание");
 }
 

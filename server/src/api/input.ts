@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { proposalView } from "../pipeline.ts";
 import { refKey } from "../correct.ts";
+import { countFeature } from "../feature-events.ts";
 import { isTime } from "../time.ts";
 import { isOpusMime, transcribe, VOICE_MAX_BYTES, voiceSeconds } from "../voice.ts";
 import { errLine, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_TYPES, IMAGES_MAX_BYTES, llmErrorCode } from "../llm.ts";
@@ -15,11 +16,18 @@ import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 const positiveId = z.number().int().positive();
 const editTime = z.string().refine(isTime, "время ЧЧ:ММ").nullable();
 const rename = z.strictObject({ title: z.string().trim().min(1).max(200) });
+const eventSeen = z.strictObject({ title: z.string(), date_iso: Day, time: editTime, end_time: editTime });
+const noticeBase = { id: z.string().min(1).max(80), seen: eventSeen };
+const noticeBody = z.union([
+  z.strictObject({ ...noticeBase, set: z.union([rename, z.strictObject({ date_iso: Day, time: editTime })]) })
+    .refine((b) => !("time" in b.set) || !b.seen.time || !!b.set.time, "укажите новое время плана"),
+  z.strictObject({ ...noticeBase, text: z.string().trim().min(1).max(500), replyTo: positiveId.optional() }),
+]);
 const manualBase = { messageId: positiveId, id: z.string().min(1).max(80) };
 const manualBody = z.union([
   z.strictObject({
     ...manualBase, ref: z.strictObject({ tbl: z.literal("events"), id: positiveId }),
-    seen: z.strictObject({ title: z.string(), date_iso: Day, time: editTime, end_time: editTime }),
+    seen: eventSeen,
     set: z.union([rename, z.strictObject({ time: editTime, end_time: editTime.optional() }).refine((s) => !s.end_time || !!s.time, "нужно начало")]),
   }),
   z.strictObject({
@@ -128,6 +136,21 @@ export async function inputRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   if (m === "POST" && p === "/api/undo") {
     const b = parseBody(z.object({ messageId: z.number().int().optional() }), await readJson(req));
     return { text: await pipeline.undo(u, b.messageId) };
+  }
+  // Напоминание — про одно занятие, у которого может и не быть исходного ответа (создано вручную, копия повтора).
+  const notice = p.match(/^\/api\/events\/([1-9]\d*)\/notice$/);
+  if (m === "POST" && notice) {
+    const b = parseBody(noticeBody, await readJson(req));
+    const eventId = Number(notice[1]);
+    if (!Number.isSafeInteger(eventId)) throw new HttpError(400, "неверный номер плана");
+    const text = "text" in b ? b.text : "title" in b.set ? `название «${b.set.title}»` : [b.set.date_iso, b.set.time].filter(Boolean).join(" ");
+    const r = await pipeline.correct(u, { eventId, seen: b.seen, replyTo: "text" in b ? b.replyTo : undefined }, text, {
+      sourceId: b.id, client, target: `events:${eventId}`, ...("set" in b ? { manual: { seen: b.seen, set: b.set } } : {}),
+    });
+    if (!r) throw new HttpError(404, "нет такого плана или уточнения");
+    if (r.blocked) return refuse(u, r.blocked, r.text, { messageId: r.messageId });
+    if (!r.duplicate && !r.stale) countFeature(u, client, "set" in b ? "correct.manual" : "correct");
+    return r;
   }
   // Ручная поправка из меню облачка. Текст только для истории, без запроса к модели.
   if (m === "POST" && p === "/api/correct/manual") {

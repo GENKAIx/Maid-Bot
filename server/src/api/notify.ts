@@ -82,7 +82,10 @@ export async function notifyRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       const cursor = await store.noticeCursor();
       return cursor > 0 ? [{ id: cursor, user_id: u.id, text: "", emotion: "neutral", buttons: [], at: new Date().toISOString(), kind: "cursor" }] : [];
     }
-    return rows.map((r) => ({ ...r, buttons: r.buttons ? (JSON.parse(r.buttons) as Button[]) : [] }));
+    return rows.map(({ event_id, event_date, ...r }) => ({
+      ...r, buttons: r.buttons ? (JSON.parse(r.buttons) as Button[]) : [],
+      ...(event_id && event_date ? { eventId: event_id, eventDate: event_date } : {}),
+    }));
   }
   // История писем горничной: ?kinds=morning,plan — только этих видов, ?before=<id> — старше этого письма.
   if (m === "GET" && p === "/api/history") {

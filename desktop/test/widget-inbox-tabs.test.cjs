@@ -251,6 +251,8 @@ check(/\.ib-tabs button\.on \{ background: #4b3f72;/.test(css) && /\.ib-toast \{
 // (ПК спал, привычку отметили в Telegram, виджет проснулся и забрал вчерашний вопрос 23:00), ложился в ящик и всплывал облачком.
 // Здесь — настоящий pollNotices из widget.js на той же ленте: отвеченный вопрос не кладётся и не говорится.
 const wsrc = widget;
+ctx.amendHeld = () => false;
+ctx.noticeDetails = (n) => ({ text: ctx.ibShown(n), label: "", block: "", less: null });
 const poll = wsrc.match(/\nasync function pollNotices\(\) \{[^]*?\n\}\r?\n/);
 check(Boolean(poll), "в widget.js нет pollNotices");
 let feed = [];

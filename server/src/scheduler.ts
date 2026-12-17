@@ -53,7 +53,8 @@ export interface Button {
   url?: string;
 }
 /** kind — вид письма для «Истории» (notices.ts); без него письмо попадёт в «Прочее». */
-export type Send = (u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) => Promise<void>;
+export type NoticeEvent = Pick<EventRow, "id" | "date_iso">;
+export type Send = (u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind, event?: NoticeEvent) => Promise<void>;
 
 /** Кнопки вопроса про привычку на день: «Да», «Позже», «Нет» (пропуск — в курсе крестик за день). «⏰ Позже» (later) открывает
  *  второй шаг (habitLaterRows); later = false — до полуночи не успеть даже 15 минут (snoozeOptions), «Позже» нет.
@@ -460,7 +461,7 @@ export class Scheduler {
     // Сначала забрать (pending → sent), потом слать: два такта или два сервера разом не пришлют одно напоминание дважды (Н-29).
     if (await this.store.claimReminder(r.id, "sent")) {
       if (r.ref_kind === "event") timely.add(r.ref_id);
-      await this.safeSend(u, text, "neutral", buttons, kind);
+      await this.safeSend(u, text, "neutral", buttons, kind, plan && { id: plan.id, date_iso: plan.date_iso });
     }
   }
 
@@ -753,14 +754,14 @@ export class Scheduler {
     await this.store.addReminder(u.id, QUIET_REF + (kind ?? ""), letterRef(now), quietEnd(u, now), text, buttons?.length ? JSON.stringify(buttons) : "");
   }
 
-  private async safeSend(u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) {
+  private async safeSend(u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind, event?: NoticeEvent) {
     // Замороженному аккаунту (admin-account.ts) горничная не пишет: ни напоминаний, ни утра, ни итога дня.
     if (u.frozen_at) return;
     // Вид выключен или «раз в неделю», а такое уже было за 7 дней (letters.ts, И-01) — не шлём. Проверка здесь, в момент отправки:
     // письмо, придержанное тихими часами или отложенное «Через 30 мин», тоже сверяется с тем, что выбрано сейчас.
     if (!(await letterAllowed(this.store, u, letterOf(kind, text)).catch(() => true))) return;
     try {
-      await this.send(u, text, emotion, buttons, kind);
+      await this.send(u, text, emotion, buttons, kind, event);
     } catch (e) {
       console.error("[send]", u.id, e);
     }

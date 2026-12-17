@@ -57,32 +57,44 @@ function CardRow({ c, i }: { c: Card; i: number }) {
   );
 }
 
-/** Три шага из меню сохранённого ответа. Как и в остальных сценах, нажимает только курсор примера. */
+/** Меню ответа и напоминания. Как и в остальных сценах, нажимает только курсор примера. */
 function AnswerMenu({ b, hit }: { b: Bubble; hit: string | null }) {
   const edit = b.edit;
   if (!edit) return null;
+  const when = b.hero ? "Перенести" : "Поправить время";
   if (edit.kind === "menu") {
     const card = b.cards?.[0], task = card?.kind === "task";
     return <div className="wd-answer">
-      <div data-k="bub:time"><Icon name={task ? "plans" : "clock"} size={16} />{task ? "Изменить срок" : "Поправить время"}
-        {!task && <small>{card?.detail?.slice(-5)}</small>}</div>
+      <div data-k="bub:time"><Icon name={task ? "plans" : "clock"} size={16} />{task ? "Изменить срок" : when}
+        {!task && <small>{b.hero?.time ?? card?.detail?.slice(-5)}</small>}</div>
       <div><Icon name="edit" size={16} />Изменить название</div>
       <div data-k="bub:rina"><Icon name="features" size={16} />Попросить Рину<small className="wd-ai">ИИ</small></div>
-      <div data-k="bub:undo" className={cx("wd-undo", hit === "bub:undo" && "hit")}><Icon name="undo" size={16} />Отменить запись</div>
+      {b.hero ? <div className="wd-skip"><Icon name="skip" size={16} />Пропустить план</div>
+        : <div data-k="bub:undo" className={cx("wd-undo", hit === "bub:undo" && "hit")}><Icon name="undo" size={16} />Отменить запись</div>}
     </div>;
   }
   const time = edit.kind === "time";
   return <div className="wd-answer wd-edit">
-    <div><Icon name="chevron-left" size={16} />{time ? "Поправить время" : "Попросить Рину"}</div>
+    <div><Icon name="chevron-left" size={16} />{time ? when : "Попросить Рину"}</div>
+    {time && b.hero && <>
+      <div className="wd-move-week">
+        {["пн", "вт", "ср", "чт", "пт", "сб", "вс"].map((day, i) =>
+          <span key={day} className={cx("wd-move-day", i === 0 && "on", i > 4 && "off")}>
+            <b>{i + 7}</b>{day}{i === 0 && <span>({b.hero?.todayCount})</span>}
+          </span>)}
+        <span><Icon name="plans" size={15} /></span>
+      </div>
+      <div className="wd-move-when">Сегодня, 7 декабря, Пн</div>
+    </>}
     {time ? <div className="wd-time-edit"><span>−15</span><strong>{edit.value}</strong><span data-k="bub:later">+15</span></div>
       : <div className="wd-ask">{edit.value}<i className="wd-car" /></div>}
     <div className="wd-apply"><small>{time ? "Без ИИ" : "С помощью ИИ"}</small>
-      <span data-k="bub:save" className={hit === "bub:save" ? "hit" : undefined}>{time ? "Сохранить" : "Попросить"}</span>
+      <span data-k="bub:save" className={hit === "bub:save" ? "hit" : undefined}>{time ? b.hero ? "Перенести" : "Сохранить" : "Попросить"}</span>
     </div>
   </div>;
 }
 
-/** У сохранённого ответа есть меню. Пока печатается текст, кнопки прозрачны, как в программе. */
+/** Пока печатается текст, кнопки прозрачны, как в программе. */
 function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string | null; bubRef: RefObject<HTMLDivElement> }) {
   const chars = [...b.text];
   const typed = b.type && !still;
@@ -95,12 +107,18 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const on = (i: number) => done || !b.type || i < n;
   const ex = b.extra;
-  const acts = b.acts ?? [];
+  // Сохранить исходные номера для курсора примера. В самом облачке главная кнопка справа.
+  const main = b.auto === 0 ? 1 : 0;
+  const actions = (b.acts ?? []).map((a, i) => <span key={a} data-k={`bub:act${i}`} className={cx(i === main && "main", i === b.auto && "auto", hit === `bub:act${i}` && "hit")}>
+    {a.replace(/^(?:✅|✖|⏰)\s*/u, "")}
+  </span>);
+  const acts = <>{actions.filter((_, i) => i !== main)}{actions[main]}</>;
   const saved = b.undo && !!b.cards?.length;
   return (
     <div ref={bubRef} className={cx("wv-bubble wd-bubble", !done && b.type && "typing")}>
       {b.label && <div className="wd-label">{b.label}</div>}
       {b.hero && <div className="wd-hero"><span className="wd-time">{b.hero.time}</span><span className="wd-what">{b.hero.what}</span></div>}
+      {b.hero && <div className="wd-sub">{b.hero.sub}</div>}
       {(b.text || b.heard) && <div className="wd-text">
         {b.heard && <div className="wd-heard">🎙 {b.heard}</div>}
         {chars.map((ch, i) => <i key={i} className={on(i) ? "tw on" : "tw"}>{ch}</i>)}
@@ -111,21 +129,21 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
       </div>}
       {ex?.kind === "made" && <div className="wd-block"><div className="wd-pills"><span>{ex.text}</span></div></div>}
       {b.cards && <div className="wd-cards">{b.cards.map((c, i) => <CardRow key={`${c.title}|${c.detail ?? ""}`} c={c} i={i} />)}</div>}
-      {(acts.length > 0 || !saved && (b.undo || b.close)) && <div className="wd-acts">
-        {acts.map((a, i) => <span key={a} data-k={`bub:act${i}`} className={cx(i === 0 && "main", i === b.less && "less", hit === `bub:act${i}` && "hit")}>{a}</span>)}
-        {!saved && b.undo && <span data-k="bub:undo">↩ Отменить</span>}
-        {!saved && (b.undo || b.close) && <span className={cx("ghost life", b.undo && "timed")} data-k="bub:x">
+      {!b.hero && (actions.length > 0 || !saved && (b.undo || b.close)) && <div className="wd-acts">
+        {!saved && <span className={cx("ghost life", b.undo && "timed")} data-k="bub:x">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="life-ring" cx="12" cy="12" r="10" /><path className="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7" /></svg>
         </span>}
+        {!saved && b.undo && <span data-k="bub:undo">↩ Отменить</span>}
+        {acts}
       </div>}
-      {saved && <div className="wd-acts wd-saved">
+      {(saved || b.hero) && <div className="wd-acts wd-saved">
         <span data-k="bub:more" className={cx("wd-more", b.edit && "active")}><Icon name="more" size={20} /></span>
-        <span data-k="bub:x" className="main life timed">
+        {b.hero ? acts : <span data-k="bub:x" className="main life timed">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="life-ring" cx="12" cy="12" r="10" style={{ animationDuration: `${16 + b.cards!.length * .9}s` }} /><path className="x" d="M8 12l2.5 2.5L16 9" /></svg>
           Закрыть
-        </span>
+        </span>}
       </div>}
-      {saved && <AnswerMenu b={b} hit={hit} />}
+      {(saved || b.hero) && <AnswerMenu b={b} hit={hit} />}
     </div>
   );
 }

@@ -184,7 +184,8 @@ function alBuild() {
     if (pk && day < today && !farPlans.has(day)) continue; // вчерашние планы ещё не перечитаны (alLoadY) — ряд встанет следом
     const tab = day < today ? "y" : "t";
     const want = pk ? ibUnesc(pk) : "";
-    const e = pk ? plansOf(day).find((x) => (!x.status || x.status === "active") && alLine(x) === want) : null;
+    const e = pk ? plansOf(day).find((x) => (n.eventId == null || n.eventId === x.id)
+      && (!x.status || x.status === "active") && alLine(x) === want) : null;
     // За вчера ibPlanSettled не отвечает. После загрузки дня убираем устаревшее напоминание.
     if (pk && day < today && !e) { inboxRead(n.id); continue; }
     const title = e ? e.title : want ? want.split(" — ").slice(1).join(" — ") || want : ibLine(ibShown(n));

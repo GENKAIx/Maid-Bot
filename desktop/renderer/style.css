@@ -323,7 +323,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* «Пора» (ревью облачков, макет 10): время 26 px, название рядом, строка о плане мельче. */
 .b-hero { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .b-time { font-size: 26px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.b-what { min-width: 0; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-what { min-width: 0; font-size: 14px; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
 .b-sub { margin-top: 2px; font-size: 11.5px; color: #6d6780; }
 /* Облачко письма группы привычек (groupask.js): точка метки — цветом группы, под фразой список привычек с кружками (отметить
    по одной), кнопки «Всё сделано» и «⏰ Позже». Облачко белое — цвета групп здесь свои, тёмные (те же имена токенов). */
@@ -443,16 +443,21 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .card.day:hover { background: #ece6fb; }
 .card.k-memory { border-color: #a29db2; } .card.k-edit { border-color: #b4430b; }
 @keyframes cardIn { from { opacity: 0; transform: translateX(-14px) scale(.96); } to { opacity: 1; transform: none; } }
-/* Записанный ответ. Стрелка отмены спрятана в меню, справа — закрытие с тем же кольцом времени. */
-.bubble:has(.answer-footer) { width: 270px; }
-.answer-footer { flex-basis: 100%; min-width: 0; display: flex; justify-content: space-between; gap: 4px; container-type: inline-size; }
+/* Одна строка действий для записей и напоминаний. «Ещё» слева, подтверждение справа. */
+.bubble:has(.answer-footer, .choice-close) { width: 270px; }
+.answer-footer { flex-basis: 100%; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; container-type: inline-size; }
+.bubble-actions .answer-footer button { height: 32px; }
+.bubble-actions .answer-footer [data-i=more], .answer-footer > :first-child:has(+ .life) { margin-right: auto; }
+.bubble-actions .answer-footer button[data-i="0"].main { padding-inline: 16px; }
+.bubble-actions .answer-footer button:not(.main):not([data-i="1"]) { color: #64587b; background: transparent; border-color: transparent; }
+.bubble-actions .answer-footer button:not(.main):not([data-i="1"]):is(:hover,[aria-expanded=true]) { color: #503b85; background: #ede9f7; }
 .answer-icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .answer-footer button[data-i=more] { color: #64587b; padding: 0; width: 32px; height: 32px; background: transparent; border: 0; display: grid; place-items: center; }
-.answer-footer button[data-i=more]:is(:hover,[aria-expanded=true]) { color: #503b85; background: #ede9f7; }
 .answer-footer .answer-icon { width: 20px; height: 20px; stroke-width: 3; }
 .bubble-actions .answer-footer button.life { width: auto; height: 32px; display: flex; gap: 7px; align-items: center; padding: 0 12px 0 9px; }
 .bubble-actions .answer-footer button.life svg { width: 18px; height: 18px; }
-@container (max-width: 132px) {
+@container (max-width: 168px) {
+  .bubble-actions .answer-footer button[data-i="0"].main, .bubble-actions .answer-footer button[data-i="1"] { padding-inline: 4px; font-size: 11px; }
   .answer-footer button[data-i=more] { width: 24px; }
   .bubble-actions .answer-footer button.life { padding: 0 4px; gap: 3px; font-size: 11px; }
   .bubble-actions .answer-footer button.life svg { width: 15px; }
@@ -465,9 +470,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
   border: 1px solid #e8e4f0; border-radius: 13px; box-shadow: 0 12px 30px #130a3350, 0 2px 6px #160d3324; padding: 5px; }
 .answer-menu.hidden, .amend.hidden { display: none; }
 .answer-menu:is([data-view=manual],[data-view=rina],[data-view=pick]) { width: 270px; padding: 7px 10px 10px; }
-.answer-menu button { display: flex; gap: 9px; align-items: center; border: 0; background: none; min-height: 32px;
+.answer-menu button:where(:not(.mv *)) { display: flex; gap: 9px; align-items: center; border: 0; background: none; min-height: 32px;
   padding: 5px 8px; text-align: left; font-weight: 525; }
-.answer-menu button:enabled:is(:hover,:focus-visible) { background: #f1eef9; }
+.answer-menu button:where(:not(.mv *)):enabled:is(:hover,:focus-visible) { background: #f1eef9; }
 .answer-menu button:focus-visible, .answer-footer button:focus-visible { outline: 2px solid #7450bd; outline-offset: -1px; }
 .answer-menu button:disabled { opacity: .48; cursor: default; }
 .answer-menu .answer-icon { color: #71618e; }
@@ -482,6 +487,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .answer-menu [data-pick] { overflow-wrap: anywhere; }
 .answer-menu [data-pick] small { display: block; margin-bottom: 2px; }
 .answer-menu .answer-target { margin: 0 0 7px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: #6d6480; }
+.answer-menu .answer-prompt { margin: 4px 0 8px; color: var(--ink); overflow-wrap: anywhere; }
+.answer-menu .mv-when { margin: 8px 0 6px; }
+.answer-menu:has(.mv-month) { max-height: min(390px, 100vh - 8px); }
 .answer-head, .answer-bottom, .answer-time, .amend-line { display: flex; align-items: center; gap: 6px; }
 .answer-head { font-weight: 670; margin-bottom: 5px; gap: 2px; }
 .answer-head button { min-height: 26px; width: 28px; justify-content: center; padding: 0; margin-left: -3px; }
@@ -712,11 +720,20 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions button { background: #f0eef5; color: var(--ink); border-color: #e4e1ec; padding: 4px 10px; font-size: 12px; }
 .bubble-actions button:hover { border-color: #c9c2da; }
 .bubble-actions button.ghost { margin-left: auto; background: transparent; border-color: transparent; }
+.bubble-actions:has(> .choice-close):not(:has([data-s])) { justify-content: flex-end; align-items: center; }
+.bubble-actions:has(> .choice-close):not(:has([data-s])) > button { min-height: 32px; }
+.bubble-actions:not(:has([data-s])) button.choice-close { margin: 0 auto 0 0; color: #655b78; }
 /* «Реже такое» под письмом Рины (widget.js lessButton, ревью И-01): тихая серая, на месте, не у правого края. */
 .bubble-actions button.ghost.less { margin-left: 0; color: #6f6888; text-decoration: underline; text-underline-offset: 2px; }
 /* Главная кнопка облачка — залитая тёмным вариантом акцента виджета (белый текст читается), остальные серые. */
 .bubble-actions button.main { background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; border-color: transparent; font-weight: 600; }
 .bubble-actions button.main:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); border-color: transparent; }
+/* При пересечении планов акцент у «Сдвинуть». Закрытие остаётся на привычном месте. */
+.bubble-actions:has(> button.auto) { justify-content: flex-end; }
+.bubble-actions:has(> button.auto) > button { min-height: 32px; }
+.bubble-actions:has(> button.auto) .answer-footer button.life { color: #64587b; background: transparent; }
+.bubble-actions:has(> button.auto) .answer-footer button.life:hover { background: #ede9f7; }
+.bubble-actions:has(> button.auto) .answer-footer .life-ring { stroke: #907caf; }
 /* «⏰ Позже» у вопроса о привычке (widget.js, habitSnoozeStep): второй шаг — те же кнопки; «Выбрать» — поле времени, «Ок», «←»
    и строка ошибки во всю ширину под ними. Пока спрашивает сервер — кнопки шага бледнее и не нажимаются, а ✕ живой. */
 .bubble-actions.busy > :not([data-i="close"]) { opacity: .6; pointer-events: none; }

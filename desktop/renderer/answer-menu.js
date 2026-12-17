@@ -1,4 +1,4 @@
-// Меню подтверждённой записи. Состояние живёт ровно столько, сколько её amendRun.
+// Меню подтверждённой записи или напоминания. Состояние живёт ровно столько, сколько его amendRun.
 // Вынесено из #perch: край панели обрезает всё ниже облачка. reportRegions учитывает меню отдельно.
 $("#bubbleActions").addEventListener("click", (e) => {
   if (e.target.closest("[data-i=more]")) amendMenuToggle(e);
@@ -12,6 +12,7 @@ function amendDisplay(view, html, keyboard = false) {
   amendBox.classList.toggle("hidden", view !== "rina");
   amendMenu.classList.remove("hidden");
   amendMenu.dataset.view = view;
+  amendMenu.setAttribute("aria-label", amendRun.plan ? "Действия с планом" : "Правки и отмена");
   amendMenu.scrollTop = 0;
   $("#bubbleActions [data-i=more]").setAttribute("aria-expanded", "true");
   if (keyboard) amendBody.querySelector("button")?.focus({ preventScroll: true });
@@ -23,7 +24,7 @@ function amendMenuToggle(e) {
   else amendActions(!e.detail);
 }
 function amendActions(keyboard) {
-  const { cards, reverse } = amendRun;
+  const { cards, reverse, plan } = amendRun;
   const rows = amendChoices(cards, "when");
   const count = cards.filter((c) => !c.gone).length;
   const undo = count > 2 ? "Отменить все записи" : count === 2 ? "Отменить обе записи" : "Отменить запись";
@@ -31,7 +32,7 @@ function amendActions(keyboard) {
   let html = "";
   if (rows.length) {
     const tasks = rows.some((c) => c.kind === "task"), plans = rows.some((c) => c.kind === "event");
-    const title = tasks ? (plans ? "Время или срок" : "Изменить срок") : "Поправить время";
+    const title = plan ? "Перенести" : tasks ? (plans ? "Время или срок" : "Изменить срок") : "Поправить время";
     const ed = rows[0].edit;
     const value = ed.time ?? (ed.due_date ? humanDay(ed.due_date).split(",")[0] : "");
     html += item("when", title, rows.length === 1 && value ? `<small>${esc(value)}</small>` : "");
@@ -39,8 +40,13 @@ function amendActions(keyboard) {
   }
   if (amendChoices(cards, "rina").length) html += item("rina", "Попросить Рину", '<small class="answer-ai">ИИ</small>');
   if (reverse) html += item("revert", "Отменить правку");
-  if (html) html += "<hr>";
-  amendDisplay("actions", html + `<button data-i="undo">${amendIcon("undo")}${undo}</button>`, keyboard);
+  if (plan?.due) {
+    html += `<hr><button data-edit="skip" title="Закрыть напоминание и оставить план в расписании">${amendIcon("skip")}Пропустить план</button>`;
+  } else if (amendRun.messageId) {
+    if (html) html += "<hr>";
+    html += `<button data-i="undo">${amendIcon("undo")}${plan ? "Отменить правку" : undo}</button>`;
+  }
+  amendDisplay("actions", html, keyboard);
 }
 function amendHead(title) {
   return `<div class="answer-head"><button type="button" data-back aria-label="Назад">${amendIcon("back")}</button>${title}</div>`;
@@ -64,11 +70,12 @@ function amendOpenField(field, card) {
   run.picked = picked;
   run.target = field === "rina" && (picked || card.edit) ? amendKey(card.ref) : undefined;
   const task = card.kind === "task";
-  const title = field === "rina" ? "Попросить Рину" : field === "name" ? "Изменить название" : task ? "Изменить срок" : "Поправить время";
+  const title = field === "rina" ? "Попросить Рину" : field === "name" ? "Изменить название" : task ? "Изменить срок" : run.plan ? "Перенести" : "Поправить время";
   const head = amendHead(title) + (picked ? `<div class="answer-target" title="${esc(card.title)}">${esc(card.title)}</div>` : "");
   let input;
   if (field === "rina") {
     amendDisplay("rina", head);
+    if (run.plan) amendInput.placeholder = "Что изменить в плане?";
     amendBox.querySelector("button").disabled = !amendInput.value.trim();
     input = amendInput;
   } else {
@@ -80,11 +87,24 @@ function amendOpenField(field, card) {
     } else {
       const step = (n) => `<button type="button" data-step="${n}" aria-label="На 15 минут ${n > 0 ? "позже" : "раньше"}">${n > 0 ? "+15" : "−15"}</button>`;
       control = `<div class="answer-time">${step(-15)}<input type="text" name="value" aria-label="Новое время" placeholder="ЧЧ:ММ" maxlength="5" required>${step(15)}</div>`;
+      if (run.plan) control = '<div class="mv"></div><input type="hidden" name="date"><div class="mv-when" aria-live="polite"></div>' + control;
     }
     const key = field === "name" ? "title" : task ? "due_date" : "time";
     amendDisplay("manual", head + `<form autocomplete="off" data-key="${key}">${control}
-      <div class="answer-bottom"><small>Без ИИ</small><button type="submit">Сохранить</button></div></form>`);
+      <div class="answer-bottom"><small>Без ИИ</small><button type="submit">${run.plan && key === "time" ? "Перенести" : "Сохранить"}</button></div></form>`);
     input = amendBody.querySelector("[name=value]");
+    if (input.form.elements.date) {
+      const day = card.edit.date_iso;
+      const st = { day, month: day.slice(0, 7), view: day > dayAfter(data.day, DAYS_AHEAD) ? "month" : "week" };
+      const redraw = () => {
+        moveCalendar(input.form.querySelector(".mv"), st, redraw);
+        input.form.elements.date.value = st.day;
+        input.form.querySelector(".mv-when").textContent = moveWhen(st.day);
+        amendErr("");
+        amendValidate(input.form);
+      };
+      redraw();
+    }
     input.value = card.edit[key] ?? "";
     amendValidate(input.form);
   }
@@ -97,10 +117,11 @@ function amendValidate(form) {
   const raw = input.value.trim().replace(/\s+/g, " ");
   const value = key === "time" ? amendTime(raw) : raw;
   for (const step of form.querySelectorAll("[data-step]")) step.disabled = !amendTime(value, Number(step.dataset.step));
-  const unchanged = (amendRun.card.edit[key] ?? "") === value;
-  const disabled = unchanged || !input.validity.valid || (!value && key !== "due_date");
+  const date = form.elements.date;
+  const unchanged = (amendRun.card.edit[key] ?? "") === value && (!date || date.value === amendRun.card.edit.date_iso);
+  const disabled = unchanged || (date && !date.validity.valid) || !input.validity.valid || (!value && key !== "due_date");
   form.querySelector("[type=submit]").disabled = disabled;
-  return disabled ? null : { [key]: value || null };
+  return disabled ? null : { [key]: value || null, ...(date && { date_iso: date.value }) };
 }
 function amendMenuBack() {
   const run = amendRun;
@@ -110,6 +131,7 @@ function amendMenuBack() {
   amendInput.value = "";
   amendInput.placeholder = AMEND_HINT;
   run.target = undefined;
+  run.replyTo = undefined;
   if (run.view !== "pick" && run.picked) amendPick(run.field, true);
   else amendActions(true);
 }
@@ -118,6 +140,13 @@ amendBody.addEventListener("click", (e) => {
   if (!btn || !run || run.busy) return;
   const d = btn.dataset;
   if (d.i === "undo") return bubbleUndo(run.messageId, btn);
+  if (d.edit === "skip" && run.plan?.due) {
+    const note = run.plan.note;
+    inboxRead(note.id);
+    hideBubble();
+    ackStarted(note);
+    return;
+  }
   if (d.edit === "revert") return amendSend(run.reverse, true);
   if (d.edit) return amendPick(d.edit, !e.detail);
   if (d.pick !== undefined) return amendOpenField(run.field, amendChoices(run.cards, run.field)[Number(d.pick)]);

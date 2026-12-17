@@ -1023,6 +1023,12 @@ CREATE TABLE IF NOT EXISTS desktop_updates (
   error_code TEXT
 );
 `,
+  // Шаг 62: у напоминания хранится номер плана и его дата на момент отправки.
+  // У старых писем оба поля пусты. Название и час не уникальны, по ним номер не восстанавливаем.
+  `
+ALTER TABLE notices ADD COLUMN event_id INTEGER;
+ALTER TABLE notices ADD COLUMN event_date TEXT;
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1522,6 +1528,8 @@ export interface NoticeRow {
   at: string;
   /** Вид письма (NOTICE_KINDS в notices.ts); пусто — записано до появления видов. */
   kind: string;
+  event_id?: number | null;
+  event_date?: string | null;
 }
 export interface PushSub {
   endpoint: string;
@@ -3272,8 +3280,9 @@ export class Store {
   }
 
   // --- лента уведомлений ---
-  addNotice(userId: number, text: string, emotion: string, buttons = "", kind = ""): Promise<number> {
-    return this.insert("INSERT INTO notices (user_id, text, emotion, buttons, at, kind) VALUES (?, ?, ?, ?, ?, ?)", userId, text, emotion, buttons, now(), kind);
+  addNotice(userId: number, text: string, emotion: string, buttons = "", kind = "", event?: Pick<EventRow, "id" | "date_iso">): Promise<number> {
+    return this.insert("INSERT INTO notices (user_id, text, emotion, buttons, at, kind, event_id, event_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      userId, text, emotion, buttons, now(), kind, event?.id ?? null, event?.date_iso ?? null);
   }
   /** Последние письма человека, от свежих к старым — для «Истории» (notices.ts). */
   noticesAll(userId: number, limit: number): Promise<NoticeRow[]> {

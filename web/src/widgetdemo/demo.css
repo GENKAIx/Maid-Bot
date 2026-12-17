@@ -87,6 +87,7 @@
 .wd .wd-hero { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .wd .wd-time { font-size: 26px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .wd .wd-what { min-width: 0; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd .wd-sub { margin-top: 2px; font-size: 11.5px; color: #6d6780; }
 .wd .wd-cards { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
 .wd .wd-card { display: flex; gap: 8px; align-items: flex-start; padding: 6px 9px; border-radius: 10px; background: #f3f1f8; border-left: 3px solid #6b3fd4; animation: wdCard .35s cubic-bezier(.2, .9, .3, 1.2) both; }
 .wd .wd-card-icon { font-size: 15px; line-height: 1.2; }
@@ -103,13 +104,16 @@
 .wd .wd-card.flash { animation: wdLit 1.1s ease-out; }
 @keyframes wdCard { from { opacity: 0; transform: translateX(-14px) scale(.96); } }
 @keyframes wdLit { from { background: #e4dafe; } }
-/* Кнопки (.bubble-actions): серые, первая — залитая тёмным акцентом; ✕ 26×26 с кольцом времени. */
-.wd .wd-acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; align-items: center; transition: opacity .2s; }
+/* Кнопки (.bubble-actions). Главное действие справа, меню и вспомогательный крестик слева. */
+.wd .wd-acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; transition: opacity .2s; }
 .wd .wd-bubble.typing .wd-acts { opacity: 0; }
 .wd .wd-acts > span { background: #f0eef5; color: #1d1830; border: 1px solid #e4e1ec; border-radius: 8px; padding: 4px 10px; font-size: 12px; line-height: 1.35; white-space: nowrap; transition: background .15s, color .15s, transform .15s; }
 .wd .wd-acts > span.main { background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: #fff; border-color: transparent; font-weight: 600; }
-.wd .wd-acts > span.less { background: transparent; border-color: transparent; color: #6f6888; text-decoration: underline; text-underline-offset: 2px; }
-.wd .wd-acts > span.ghost { margin-left: auto; background: transparent; border-color: transparent; }
+.wd .wd-acts > span.auto { position: relative; overflow: hidden; }
+.wd .wd-acts > span.auto::before { content: ""; position: absolute; inset: 0; background: rgba(125, 82, 230, .22); transform-origin: left; animation: wdAuto 10s linear both; }
+@keyframes wdAuto { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.wd .wd-acts > span.ghost { background: transparent; border-color: transparent; }
+.wd .wd-acts > span.ghost:not(:only-child), .wd .wd-saved > span.wd-more { margin-right: auto; }
 .wd .wd-acts > span.life { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; box-sizing: border-box; color: #1d1830; }
 .wd .wd-acts .life svg { width: 24px; height: 24px; display: block; overflow: visible; }
 .wd .wd-acts .life .x { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; fill: none; }
@@ -124,21 +128,35 @@
 .wd .wd-saved > span.wd-more { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; color: #64587b; background: transparent; border: 0; }
 .wd .wd-saved .wd-more svg { stroke-width: 3; }
 .wd .wd-saved .wd-more.active { background: #ede9f7; }
-.wd .wd-saved > span.main { width: auto; height: 32px; margin-left: auto; padding: 0 12px 0 9px; display: flex; align-items: center; gap: 7px; color: white; }
+.wd .wd-saved > span:not(.wd-more) { width: auto; height: 32px; padding: 0 12px; display: flex; align-items: center; gap: 7px; }
+.wd .wd-saved > span.main.life { padding-left: 9px; color: white; }
 .wd .wd-saved .life svg { width: 18px; height: 18px; }
 .wd .wd-saved .life-ring { stroke: #d9ccff; opacity: 1; }
+.wd .wd-acts:has(> span.auto) > span { min-height: 32px; box-sizing: border-box; display: flex; align-items: center; }
+.wd .wd-acts:has(> span.auto) + .wd-saved > span.main.life { color: #64587b; background: transparent; }
+.wd .wd-acts:has(> span.auto) + .wd-saved .life-ring { stroke: #907caf; }
 .wd .typing .wd-saved .life.timed .life-ring, .wd .wd-saved:has(.active) .life.timed .life-ring { animation-play-state: paused; }
 .wd .wd-answer { position: absolute; top: calc(100% + 6px); left: 0; width: min(220px, 100%); background: white; border: 1px solid #e8e4f0; box-shadow: 0 10px 24px #12083144; border-radius: 13px; padding: 5px; font-size: 12px; font-weight: 525; }
 .wd .wd-answer > div { display: flex; align-items: center; gap: 9px; padding: 0 8px; min-height: 33px; }
 .wd .wd-answer svg { color: #71618e; }
 .wd .wd-answer small { margin-left: auto; color: #6b6680; font-size: 11.5px; font-weight: 500; }
 .wd .wd-answer .wd-ai { background: #eee9fb; color: #664997; font-size: 10px; padding: 2px 5px; border-radius: 5px; }
-.wd .wd-answer .wd-undo { border-top: 1px solid #ece8f2; color: #a03955; margin-top: 4px; padding-top: 4px; }
+.wd .wd-answer .wd-undo, .wd .wd-answer .wd-skip { border-top: 1px solid #ece8f2; margin-top: 4px; padding-top: 4px; }
+.wd .wd-answer .wd-undo { color: #a03955; }
 .wd .wd-undo svg { color: inherit; }
 .wd .wd-undo.hit { background: #fbedf0; }
 .wd .wd-answer.wd-edit { width: 100%; padding: 6px 10px 10px; }
 .wd .wd-edit > div { padding: 0; gap: 6px; font-weight: 650; }
 .wd .wd-edit .wd-ask, .wd .wd-time-edit strong { background: #f8f7fc; border: 2px solid #9174d3; border-radius: 8px; padding: 7px 9px; color: #1d1830; }
+/* Перенос в меню напоминания. Ряд .mv-week из movepick.js, с выбранным понедельником примера. */
+.wd .wd-edit .wd-move-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) 24px; gap: 3px; margin-top: 8px; }
+.wd .wd-move-week > span { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; padding: 4px 0 3px; border-radius: 9px; border: 1px solid #e4e1ec; background: #f0eef5; font-size: 10px; font-weight: 500; line-height: 1.2; color: #7a7490; }
+.wd .wd-move-day b { font-size: 13px; color: #1d1830; }
+.wd .wd-move-day span { font-size: 9.5px; }
+.wd .wd-move-day.off { background: #f7eef3; }
+.wd .wd-move-day.on { background: color-mix(in oklab, var(--accent) 52%, #1d1830); border-color: color-mix(in oklab, var(--accent) 70%, #1d1830); color: #f3f0fb; }
+.wd .wd-move-day.on b, .wd .wd-move-day.on span { color: #fff; }
+.wd .wd-edit .wd-move-when { font-size: 12.5px; font-weight: 600; }
 .wd .wd-edit .wd-ask { gap: 1px; font-weight: 500; }
 .wd .wd-ask .wd-car { background: #6b3fd4; }
 .wd .wd-time-edit strong { flex: 1; text-align: center; font-size: 17px; }

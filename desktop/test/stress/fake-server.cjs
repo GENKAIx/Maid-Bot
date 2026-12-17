@@ -472,6 +472,12 @@ ${req.method} ${p}${url.search} ${rk}`;
       return finish(200, srv.notices.filter((n) => n.id > after).sort((a, b) => b.id - a.id));
     }
     if (req.method === "GET" && p === "/api/events") return finish(200, []);
+    // Уведомление о существующем плане. У него нет исходного /api/input, ответ задаёт сценарий.
+    if (req.method === "POST" && /^\/api\/events\/\d+\/notice$/.test(p)) {
+      const reply = srv.nextNoticeEdit;
+      srv.nextNoticeEdit = null;
+      return reply ? finish(200, reply) : finish(404, { error: "Нет ответа на правку плана" });
+    }
     // Погода (weather.js): что задано через /__ctl {"weather": {...}}; без города — null.
     if (req.method === "GET" && p === "/api/weather") return finish(200, { weather: srv.weather ?? null });
     // Свой порядок задач (перетащили строку в виджете): ids сверху вниз → pos 0, 1, 2… (как server/src/api/plans.ts).

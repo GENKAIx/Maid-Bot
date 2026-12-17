@@ -63,7 +63,7 @@ async function checkTails() {
 check(/function askSettled\(\)[^]*?tailsSettled\(\);/.test(widget), "обновление данных не сверяет список хвостов");
 
 // 2. «+10 мин» у «Пора»: через 10 минут сверка — как у ящика (план перенесли на другое время — не всплывает).
-check(/function poraSnooze[^]*?if \(open && !ibPlanSettled\(\{ \.\.\.n, at: Date\.now\(\) \}\)\) sayNotice\(n\);/.test(widget), "«+10 мин» не сверяет план по времени");
+check(/function poraSnooze[^]*?setTimeout[^]*?ibPlanEvent\(n\)\?\.id !== e\.id\) return/.test(widget), "«+10 мин» не сверяет исходный план по времени и id");
 
 // 3. Письма 🎂 («— завтра», «— сегодня») старше вчерашнего гаснут, как напоминания.
 const store = {};

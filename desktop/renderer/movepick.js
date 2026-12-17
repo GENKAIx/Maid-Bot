@@ -34,6 +34,16 @@ function moveDraw(st) {
   const box = $("#bubbleCards");
   const typed = box.querySelector(".mv-time")?.value; // перерисовка (другой день, месяц) не теряет набранное время
   const time = typed ?? st.o.time;
+  const at = `<div class="mv-at"><span class="mv-when">${esc(moveWhen(st.day))}</span>`
+    + `${st.o.time !== undefined ? `<input type="time" class="mv-time" value="${esc(time ?? "")}" aria-label="Во сколько" title="Во сколько">` : ""}</div>`;
+  box.innerHTML = `<div class="mv"><div class="mv-picker"></div>${at}</div>`;
+  moveCalendar(box.querySelector(".mv-picker"), st, () => moveDraw(st));
+  const inp = box.querySelector(".mv-time");
+  if (inp) inp.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); moveSave(st); } };
+}
+
+// Один выбор дня для переноса в облачке и в его меню. Поле времени в меню при смене дня остаётся на месте.
+function moveCalendar(box, st, redraw) {
   const wknd = (d) => { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); return w === 0 || w === 6; };
   let head;
   if (st.view === "week") {
@@ -62,15 +72,13 @@ function moveDraw(st) {
       + `<button type="button" data-mv="next" aria-label="Следующий месяц">›</button></div>`
       + `<div class="mv-grid">${MV_WD.map((w, i) => `<span class="mv-wd${i > 4 ? " off" : ""}">${w}</span>`).join("")}${cells.join("")}</div></div>`;
   }
-  const at = `<div class="mv-at"><span class="mv-when">${esc(moveWhen(st.day))}</span>`
-    + `${st.o.time !== undefined ? `<input type="time" class="mv-time" value="${esc(time ?? "")}" aria-label="Во сколько" title="Во сколько">` : ""}</div>`;
-  box.innerHTML = `<div class="mv">${head}${at}</div>`;
+  box.innerHTML = head;
   box.querySelectorAll("[data-day]").forEach((b) => {
     b.onclick = (ev) => {
       ev.stopPropagation();
       popTone(1);
       st.day = b.dataset.day;
-      moveDraw(st);
+      redraw();
     };
   });
   box.querySelectorAll("[data-mv]").forEach((b) => {
@@ -84,11 +92,9 @@ function moveDraw(st) {
         const x = new Date(Date.UTC(y, m - 1 + (k === "next" ? 1 : -1), 1));
         st.month = x.toISOString().slice(0, 7);
       }
-      moveDraw(st);
+      redraw();
     };
   });
-  const inp = box.querySelector(".mv-time");
-  if (inp) inp.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); moveSave(st); } };
 }
 
 // Не то — поле (или выбранный день) вздрагивает красным, облачко остаётся.

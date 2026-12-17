@@ -137,7 +137,7 @@ check(/Сегодня <span>2/.test(nodes["#bubbleCards"].html), "после п�
 
 // Оценка дня — ряд из десяти звёзд, а не кнопки с числами (17.11.2026: было четыре смайлика).
 check(fs.existsSync(path.join(root, "assets", "star.png")), "нет картинки звезды");
-check(/\/\^rate:\/\.test\(x\.data \?\? ""\) \? `<button class="rate-star"/.test(widget), "кнопки оценки дня рисуются не звёздами");
+check(/\/\^rate:\/\.test\(x\.data \?\? ""\)\) return `<button class="rate-star"/.test(widget), "кнопки оценки дня рисуются не звёздами");
 check(/(\.bubble-actions|:is\(\.bubble-actions, \.mini-stars\)):has\(\.rate-star:hover\) \.rate-star img \{ filter: none; \}/.test(css) && /\.rate-star:hover ~ \.rate-star img/.test(css),
   "звёзды не зажигаются до той, на которую навели");
 const server = read("../server/src/scheduler.ts");

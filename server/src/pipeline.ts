@@ -185,13 +185,15 @@ export interface CorrectReply {
 /** Что поправка помнит о себе (parse_json её служебного сообщения) — для повтора доставки. asked — что ушло модели
  *  (поправка вместе с прошлыми «(уточнение: …)»), если она переспросила: следующая поправка — ответ на вопрос. */
 interface CorrectSaved { changed: string[]; clarify: boolean; emotion: Emotion; clash?: Clash; clashDone?: ClashPair; asked?: string; target?: string; stale?: boolean }
-type ManualSet = { title: string } | { time: string | null; end_time?: string | null } | { due_date: string | null };
+type ManualSet = { title: string } | { time: string | null; end_time?: string | null } | { date_iso: string; time: string | null } | { due_date: string | null };
+type PlanNotice = { eventId: number; seen: Extract<EditSnapshot, { date_iso: string }>; replyTo?: number };
 type CorrectOptions = { sourceId: string; at?: Date; client?: string } & (
   | { target?: string; manual?: never }
   | { target: string; manual: { seen: EditSnapshot; set: ManualSet } }
 );
 type CorrectionIssue = { stale: boolean } | { clarify: true; asked: string };
 const STALE_CARD = "Запись уже изменилась. Ничего не поменяла.";
+const NOTICE_FIELDS = ["title", "date_iso", "time", "end_time"];
 const CORRECT_SOURCE = "correct:";
 const CORRECT_TEXT = "✎ Поправка: ";
 /** Пара вопроса «Сдвинуть?»: план eventId лёг на withId. По ней decideClash узнаёт, чей вопрос и какую строку ⚠ менять:
@@ -1423,6 +1425,17 @@ export class Pipeline {
         const unremove = restore && "deleted" in before;
         if (a.tbl === "diary") await (unremove ? s.setDiaryDeleted(a.row_id, false) : restore ? s.updateDiary(a.row_id, before) : s.setDiaryDeleted(a.row_id, true));
         else if (a.tbl === "events") {
+          // Отмена из напоминания относится к одному снимку. Чужую отметку, перенос и новое имя не трогаем.
+          if (before?.if_edit) {
+            await s.lockRow("events", a.row_id);
+            const cur = await s.event(a.row_id);
+            if (!cur || cur.user_id !== u.id || !isDeepStrictEqual(eventCard(cur).edit, before.if_edit)) {
+              await s.markUndone(a.id);
+              unchanged++;
+              continue;
+            }
+            delete before.if_edit;
+          }
           await s.cancelReminders("event", a.row_id);
           if (a.kind === "add") await s.updateEvent(a.row_id, { status: "deleted" });
           else if (before) {
@@ -1658,28 +1671,36 @@ export class Pipeline {
    *  Не через handle: открытые вопросы и ждущее уточнение не трогаются. Сама поправка — служебное сообщение (текст и ответ —
    *  в истории разговора), журнал — под исходным сообщением: отдельно поправка не отменяется. null — нет такого ответа.
    *  Повтор с тем же sourceId возвращает прежний итог без второй записи. */
-  async correct(u: User, messageId: number, text: string, opts: CorrectOptions): Promise<CorrectReply | null> {
-    const { value, again } = await this.inFlight(`correct:${u.id}:${messageId}:${opts.sourceId}`, () => this.counted((c) => this.correctOne(u, messageId, text, opts, c)));
+  async correct(u: User, from: number | PlanNotice, text: string, opts: CorrectOptions): Promise<CorrectReply | null> {
+    const key = typeof from === "number" ? from : `notice:${from.eventId}`;
+    const { value, again } = await this.inFlight(`correct:${u.id}:${key}:${opts.sourceId}`, () => this.counted((c) => this.correctOne(u, from, text, opts, c)));
     return again && value ? { ...value, duplicate: true } : value;
   }
   /** Вызовы модели поправки считаются на её служебное сообщение (ветка «correct»). */
-  private async correctOne(u: User, messageId: number, text: string, opts: CorrectOptions, c: MsgCalls): Promise<CorrectReply | null> {
+  private async correctOne(u: User, from: number | PlanNotice, text: string, opts: CorrectOptions, c: MsgCalls): Promise<CorrectReply | null> {
     const s = this.store;
     const at = opts.at ?? new Date();
     const p = persona(u.persona, u);
-    let target = await s.message(messageId);
-    if (!target || target.user_id !== u.id) return null;
+    const notice = typeof from === "number" ? null : from;
+    const plan = notice ? await s.event(notice.eventId) : undefined;
+    if (notice && (!plan || plan.user_id !== u.id || opts.target !== `events:${plan.id}`)) return null;
+    let target = typeof from === "number" ? await s.message(from) : undefined;
+    if (!notice && (!target || target.user_id !== u.id)) return null;
     // Ответ на уточнение и прежняя поправка — служебные: записи лежат у исходного сообщения.
-    if (target.reply_to && (target.reply === CLARIFIED || target.source_id.startsWith(CORRECT_SOURCE))) {
+    if (target?.reply_to && (target.reply === CLARIFIED || target.source_id.startsWith(CORRECT_SOURCE))) {
       const first = await s.message(target.reply_to);
       if (first && first.user_id === u.id) target = first;
     }
-    const orig = target;
-    const service = `${CORRECT_SOURCE}${orig.id}:`;
+    // У напоминания свой журнал под номером самой поправки. «Отменить» не удаляет исходный план и соседей из ответа.
+    const service = `${CORRECT_SOURCE}${target?.id ?? `notice:${plan!.id}`}:`;
+    const questionMsg = notice?.replyTo ? await s.message(notice.replyTo) : undefined;
+    if (notice?.replyTo && (!questionMsg || questionMsg.user_id !== u.id || !questionMsg.source_id.startsWith(service)
+      || questionMsg.state !== "done" || !savedOf(questionMsg).clarify)) return null;
     const { message, created } = await s.saveMessage({
       userId: u.id, source: "desktop", sourceId: `${service}${opts.sourceId}`, text: `${CORRECT_TEXT}${text}`,
-      dayKey: dayKey(at, u.tz), replyTo: orig.id, at,
+      dayKey: dayKey(at, u.tz), replyTo: target?.id, at,
     });
+    const orig = target ?? message;
     const view = async (reply: string, o: CorrectSaved, duplicate = false): Promise<CorrectReply> => ({
       text: reply, emotion: o.emotion, messageId: orig.id, undoable: (await s.actionsOf(orig.id)).length > 0,
       changes: answerCards(await answerRows(s, u.id, orig.id)), changed: o.changed,
@@ -1710,7 +1731,11 @@ export class Pipeline {
       const done = await s.transaction(async () => ((await s.claimMessage(message.id)) ? keep(reply, issue) : null));
       return done ? view(done.reply, done.o) : stored();
     };
-    const items = await answerRows(s, u.id, orig.id);
+    // Старое уведомление не расходует запрос к модели. Повторно проверяем снимок под блокировкой перед записью.
+    if (plan && !isDeepStrictEqual(eventCard(plan).edit, notice!.seen)) return say(STALE_CARD, { stale: true });
+    const items = plan
+      ? [{ x: { tbl: "events" as const, id: plan.id, row: plan }, added: false, corrected: true, alive: true }]
+      : await answerRows(s, u.id, orig.id);
     // У выбранной карточки обязана быть ссылка в этом ответе. Номер из другой записи не расширяет поиск.
     const cands = items.filter((i) => i.alive && (!opts.target || ((i.added || i.corrected) && refKey(i.x) === opts.target)))
       .map((i) => i.x).filter(editable);
@@ -1750,7 +1775,7 @@ export class Pipeline {
 
       // Прошлая поправка этого ответа кончилась вопросом («В 7 утра или вечера?») — эта, скорее всего, ответ на него: модель
       // видит ту поправку, вопрос и ответ вместе, как разбор с уточнением. Это всё тот же ответ — чужих данных в запросе нет.
-      const prev = (await s.repliesTo(u.id, orig.id)).filter((m) => m.id < message.id && m.source_id.startsWith(service) && m.state === "done").at(-1);
+      const prev = notice ? questionMsg : (await s.repliesTo(u.id, orig.id)).filter((m) => m.id < message.id && m.source_id.startsWith(service) && m.state === "done").at(-1);
       const last = prev ? savedOf(prev) : null;
       const question = prev && last?.clarify && last.target === opts.target ? prev.reply ?? "" : "";
       if (prev && question) asked = `${last?.asked ?? prev.text.replace(CORRECT_TEXT, "")}\n(уточнение: ${text})`;
@@ -1758,7 +1783,8 @@ export class Pipeline {
       const ask = [
         {
           role: "system" as const,
-          content: correctPrompt({ voice: p.voice, today, now: timeOf(at, u.tz), tz: u.tz, original: orig.text, rows: cands, question: question || undefined }),
+          content: correctPrompt({ voice: p.voice, today, now: timeOf(at, u.tz), tz: u.tz, original: plan?.title ?? orig.text, rows: cands, question: question || undefined })
+            + (notice ? "\nЭто напоминание об одном занятии. Разрешены только edits для r1 (title, date_iso, time, end_time). Для удаления, добавления или смены вида верни unsupported." : ""),
         },
         { role: "user" as const, content: asked },
       ];
@@ -1777,6 +1803,9 @@ export class Pipeline {
       }
     }
 
+    if (notice && (out.unsupported || out.remove.length || out.edits.some((e) => e.ref !== "r1" || Object.keys(e.set).some((k) => !NOTICE_FIELDS.includes(k))))) {
+      return say("Здесь можно изменить название, день или время этого плана. Ничего не поменяла.");
+    }
     if (out.unsupported) return say(KIND_CHANGE);
     if (out.clarify) return say(`${p.clarify} ${esc(out.clarify)}`, { clarify: true, asked });
     // Одна запись — один набор полей; номер не из списка ответа — мимо.
@@ -1802,6 +1831,7 @@ export class Pipeline {
     for (const ref of removes) sets.delete(ref);
     // Новые записи (смена вида) — тем же разбором, что сообщение; не прошли проверку — вопрос, ничего не пишем.
     const adds = addOf(out.add, { today, now: timeOf(at, u.tz), day: orig.day_key });
+    if (notice && adds) return say("Здесь можно изменить название, день или время этого плана. Ничего не поменяла.");
     if (adds && "unsupported" in adds) return say(KIND_CHANGE);
     if (adds && "problem" in adds) return say(esc(adds.problem), { clarify: true, asked });
 
@@ -1813,7 +1843,7 @@ export class Pipeline {
       // идущее в это время, не затрётся значениями, прочитанными до него.
       await s.lockRow("messages", orig.id);
       if (!(await s.claimMessage(message.id))) return null;
-      if (!(await s.actionsOf(orig.id)).length) return keep(ALREADY_UNDONE, { stale: !!opts.target });
+      if (!notice && !(await s.actionsOf(orig.id)).length) return keep(ALREADY_UNDONE, { stale: !!opts.target });
       const lockedRow = async (was: Editable) => {
         await s.lockRow(was.tbl, was.id);
         return reload(s, was);
@@ -1822,7 +1852,7 @@ export class Pipeline {
       if (picked) {
         // Перечитать под блокировкой даже для смены вида записи. Просроченная кнопка не меняет закрытую задачу
         // и не затирает перенос с другого устройства. Точно так же проверяется «Отменить правку».
-        const seen = opts.manual?.seen ?? cardOf(picked).edit;
+        const seen = notice?.seen ?? opts.manual?.seen ?? cardOf(picked).edit;
         if (!current || !alive(current) || !isDeepStrictEqual(cardOf(current).edit, seen)) return keep(STALE_CARD, { stale: true });
       }
       const checks: ReturnType<typeof planEdit>[] = [];
@@ -1857,7 +1887,8 @@ export class Pipeline {
       const changed = plans.map((pl) => refKey(pl.x));
       for (const pl of plans) {
         const was = cardOf(pl.x);
-        await s.logAction(u.id, orig.id, "edit", pl.x.tbl, pl.x.id, pl.before);
+        const before = notice ? { ...pl.before, if_edit: { ...notice.seen, ...pl.patch } } : pl.before;
+        await s.logAction(u.id, orig.id, "edit", pl.x.tbl, pl.x.id, before);
         await applyPlanned(s, pl);
         if (pl.x.tbl === "events") {
           await s.cancelReminders("event", pl.x.id);

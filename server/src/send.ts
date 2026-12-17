@@ -2,7 +2,7 @@ import type { Store, User } from "./db.ts";
 import { lessButton, letterOf, type LetterKind } from "./letters.ts";
 import { NOTICES_KEEP, type NoticeKind } from "./notices.ts";
 import type { Emotion } from "./personas.ts";
-import type { Button, Send } from "./scheduler.ts";
+import type { Button, NoticeEvent, Send } from "./scheduler.ts";
 
 // Общий Send: всё, что горничная пишет первой, уходит всюду, где человек есть, — строка в ленте (notices: сайт, виджет на ПК),
 // Web Push на все подписки браузеров и Telegram, если он привязан. Собирается один раз в index.ts.
@@ -39,9 +39,9 @@ export function makeSend(p: SendParts): { send: Send; deliver: Deliver } {
     return k && k !== "habit" ? k : null;
   };
   const withLess = (buttons: Button[] | undefined, k: LetterKind | null) => (k ? [...(buttons ?? []), lessButton(k)] : buttons);
-  const feed = async (u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind) => {
+  const feed = async (u: User, text: string, emotion: Emotion, buttons?: Button[], kind?: NoticeKind, event?: NoticeEvent) => {
     const b = own(buttons);
-    await p.store.addNotice(u.id, text, emotion, b?.length ? JSON.stringify(b) : "", kind ?? "");
+    await p.store.addNotice(u.id, text, emotion, b?.length ? JSON.stringify(b) : "", kind ?? "", event);
     await p.store.pruneNotices(u.id, NOTICES_KEEP);
   };
   const telegram = async (u: User, text: string, emotion: Emotion, buttons?: Button[]) => {
@@ -54,8 +54,8 @@ export function makeSend(p: SendParts): { send: Send; deliver: Deliver } {
   };
 
   /** Не записалось в ленту или Telegram не принял — исключение (планировщик решает, что с ним делать). */
-  const send: Send = async (u, text, emotion, buttons, kind) => {
-    await feed(u, text, emotion, buttons, kind);
+  const send: Send = async (u, text, emotion, buttons, kind, event) => {
+    await feed(u, text, emotion, buttons, kind, event);
     const k = lessOf(text, kind, buttons);
     const jobs: Promise<unknown>[] = [p.push.send(u, text, emotion, own(buttons), k)];
     if (p.telegram && u.chat_id) jobs.push(telegram(u, text, emotion, withLess(buttons, k)));

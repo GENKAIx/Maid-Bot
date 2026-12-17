@@ -524,7 +524,7 @@ function clashButtons(r) {
     }
   };
   // «Оставить» заполняется и нажимается сама через cfg.clashWait секунд — молчание и есть «оставить».
-  return [...(c.shiftTo ? [{ text: `➜ Сдвинуть на ${c.shiftTo}`, run: () => act("shift") }] : []), { text: "Оставить", run: () => act("keep"), auto: cfg.clashWait }];
+  return [{ text: "Оставить", run: () => act("keep"), auto: cfg.clashWait }, ...(c.shiftTo ? [{ text: `➜ Сдвинуть на ${c.shiftTo}`, run: () => act("shift") }] : [])];
 }
 function failedButtons(r) {
   if (!r.failed) return [];
