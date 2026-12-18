@@ -521,7 +521,7 @@ export const CLIENT_NAMES: Record<string, string> = {
 
 /** Ветка разбора сообщения (messages.route, server/src/pipeline.ts). */
 export const ROUTE_NAMES: Record<string, string> = {
-  weather: "Погода", chat: "Разговор", parse: "Разбор упал", clarify: "Уточнение", draw: "Рисование", answer: "Ответ на вопрос",
+  weather: "Погода", birthday: "Вопрос о дне рождения", chat: "Разговор", parse: "Разбор упал", clarify: "Уточнение", draw: "Рисование", answer: "Ответ на вопрос",
   talk: "Болтовня", apply: "Запись", correct: "Поправка",
 };
 

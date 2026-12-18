@@ -18,6 +18,7 @@ import { freezeTemplate } from "./repeat.ts";
 import { EVER, answerData, linkDays } from "./ask.ts";
 import { clashLine, findClash, keepPair, overlaps, shiftTime, type Clash } from "./clash.ts";
 import { addTraitFromChat, traitPrompt } from "./profile.ts";
+import { answeredBirthday, birthdayFollowUp, birthdayQuestion, birthdayReply } from "./birthday.ts";
 import { aboutOffer, cityOf, findCities, type City, type YouButton } from "./you.ts";
 import { weatherFor } from "./weather.ts";
 import { answerPanel, writtenPanels, type Panel } from "./panel.ts";
@@ -489,12 +490,20 @@ export class Pipeline {
       this.running.delete(key);
     }
   }
+  /** Для вопроса о дне рождения в сообщении нет копии даты. Даже при повторе доставки
+   *  берём её из актуального профиля, в том числе после правки или очистки поля. */
+  private async replayText(u: User, m: Message, at: Date): Promise<string> {
+    const owner = answeredBirthday(m);
+    if (owner) return birthdayReply(this.store, u, owner, dayKey(at, u.tz));
+    return m.reply ?? persona(u.persona, u).saved[0];
+  }
+
   /** Уже разобранное сообщение с этим id (повтор доставки): прежний ответ — до списания лимита и до платного распознавания
    *  голоса (api/input.ts, bot.ts). heard — текст сообщения (что услышали). Нет или ещё не готово — null. */
   async delivered(u: User, source: string, sourceId: string): Promise<(Reply & { heard: string }) | null> {
     const m = await this.store.messageBySource(u.id, source, sourceId);
     if (!m || m.state !== "done") return null;
-    return { text: m.reply ?? persona(u.persona, u).saved[0], emotion: "neutral", messageId: m.id, undoable: false, duplicate: true, heard: m.text };
+    return { text: await this.replayText(u, m, new Date()), emotion: "neutral", messageId: m.id, undoable: false, duplicate: true, heard: m.text };
   }
 
   async handle(inc: Incoming): Promise<Reply> {
@@ -526,14 +535,23 @@ export class Pipeline {
     const u = inc.user;
     const today = dayKey(at, u.tz);
     const p = persona(u.persona, u);
-    const pending = inc.chatOnly ? undefined : await s.pendingClarify(u.id);
     const pics = inc.images?.length ? inc.images : undefined;
+    let birthday = !pics && birthdayQuestion(inc.text);
+    const followUp = !pics && !birthday && birthdayFollowUp(inc.text);
+    if (followUp) {
+      const [prev] = await s.recentMessages(u.id, 1);
+      if (prev?.source === inc.source && answeredBirthday(prev)) {
+        const elapsed = at.getTime() - Date.parse(prev.received_at);
+        if (elapsed >= 0 && elapsed <= 5 * 60_000) birthday = followUp;
+      }
+    }
+    const pending = inc.chatOnly || birthday ? undefined : await s.pendingClarify(u.id);
     const { message, created } = await s.saveMessage({
       userId: u.id, source: inc.source, sourceId: inc.sourceId, text: pics ? pictureText(inc.text, pics.length) : inc.text, dayKey: today,
       replyTo: pics ? undefined : pending?.id, at,
     });
     if (!created && message.state === "done") {
-      return { text: message.reply ?? p.saved[0], emotion: "neutral", messageId: message.id, undoable: false, duplicate: true };
+      return { text: await this.replayText(u, message, at), emotion: "neutral", messageId: message.id, undoable: false, duplicate: true };
     }
     // Повтор доставки сообщения, на которое уже задан вопрос (ответ с вопросом не дошёл до клиента): тот же вопрос ещё раз.
     // Без этого повтор считался бы ответом на собственный вопрос («X (уточнение: X)»).
@@ -552,6 +570,17 @@ export class Pipeline {
     };
     // Новое сообщение — прежний вопрос «добавить?» без ответа закрывается (кнопки висят до следующего сообщения).
     await this.closeProposals(u, "expired");
+
+    // Вопрос о Рине не открывает профиль человека. Вопрос о себе не требует модели или календаря.
+    if (birthday) {
+      const text = await birthdayReply(s, u, birthday, today);
+      // Ветка нужна уже для следующего «а у меня?» и повторной доставки. Обычный учёт в counted идёт в фоне.
+      await s.transaction(async () => {
+        await s.addMessageCalls(message.id, 0, "birthday");
+        await s.setMessage(message.id, { state: "done", reply: "" });
+      });
+      return { text, emotion: "neutral", messageId: message.id, undoable: false };
+    }
 
     // «Какая погода?» — погода дня по городу из «О вас» (weather.ts), без модели и без записи.
     if (!pics && WEATHER_ASK.test(inc.text)) {
@@ -943,6 +972,8 @@ export class Pipeline {
   private async history(userId: number, beforeId: number) {
     return (await this.store.recentMessages(userId, 7))
       .filter((m) => m.id !== beforeId && m.state !== "failed" && !m.reply?.startsWith(ASKED_AGAIN))
+      // Также исключаем старые ответы модели на эти вопросы, где дата могла быть выдумана.
+      .filter((m) => m.route !== "birthday" && !birthdayQuestion(m.text))
       .slice(-6)
       .flatMap((m) => [
         { role: "user" as const, content: m.text },

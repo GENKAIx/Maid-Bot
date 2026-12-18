@@ -54,6 +54,31 @@ async function stand(open: () => Promise<Store>) {
 }
 
 for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: повтор вопроса о дне рождения после смены профиля и перезапуска, один ключ у двух людей`, async () => {
+    const s = await stand(open);
+    try {
+      const owner = await s.login("owner", "secret-pass-1");
+      const other = await s.login("other", "secret-pass-2");
+      const ask = (token: string, key: string, text: string) => s.call("/api/input", { text, id: key }, { token, key });
+      await s.call("/api/you", { birthday: "1998-09-17" }, { token: owner });
+      await s.call("/api/you", { birthday: "2000-02-29", address: "mistress" }, { token: other });
+      const first = await ask(other, "birthday-1", "когда у тебя др?");
+      assert.equal(first.status, 200);
+      assert.doesNotMatch(String(first.json.text), /\d/);
+      const mine = (token: string) => ask(token, "birthday-2", "когда моё др");
+      assert.match(String((await mine(owner)).json.text), /17 сентября/);
+      const answer = await mine(other);
+      assert.equal(answer.json.text, "У вас день рождения 29 февраля.");
+      await s.call("/api/you", { birthday: "" }, { token: other });
+      s.restart();
+      const replay = await mine(other);
+      assert.equal(replay.replay, "1");
+      assert.equal(replay.json.messageId, answer.json.messageId);
+      assert.match(String(replay.json.text), /О вас/);
+      assert.match(String((await mine(owner)).json.text), /17 сентября/);
+    } finally { await s.close(); }
+  });
+
   test(`${kind}: ответ потерялся — повтор с тем же номером не создаёт вторую запись и отдаёт прежний ответ`, async () => {
     const s = await stand(open);
     try {

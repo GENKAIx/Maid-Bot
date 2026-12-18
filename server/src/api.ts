@@ -1,6 +1,7 @@
 import http from "node:http";
 import { sendBody } from "./compress.ts";
 import { authByToken, clientMeta } from "./auth.ts";
+import { answeredBirthday, birthdayReply } from "./birthday.ts";
 import { countFeature, featureClient } from "./feature-events.ts";
 import { featureOfApi } from "./feature-list.ts";
 import type { User } from "./db.ts";
@@ -87,7 +88,16 @@ export function createApi(deps: ApiDeps) {
     // повтор с тем же номером получает прежний ответ (once). Без номера — как раньше.
     const ctx: Ctx = { url, p, q, m, token, auth, u, client };
     const rk = m === "GET" ? null : requestKeyOf(req.headers);
-    return rk ? once(req, u.id, `${m} ${p}${url.search} ${rk}`, () => routeAs(req, res, ctx)) : routeAs(req, res, ctx);
+    if (!rk) return routeAs(req, res, ctx);
+    const out = await once(req, u.id, `${m} ${p}${url.search} ${rk}`, () => routeAs(req, res, ctx));
+    // При повторе HTTP-запроса once обходит Pipeline. Не возвращать старую дату после очистки профиля.
+    if (replayed.has(req) && (p === "/api/input" || p === "/api/voice") && out && typeof out === "object"
+      && "messageId" in out && typeof out.messageId === "number") {
+      const msg = await store.message(out.messageId);
+      const owner = msg?.user_id === u.id && answeredBirthday(msg);
+      if (owner) return { ...out, text: await birthdayReply(store, u, owner, dayKey(new Date(), u.tz)) };
+    }
+    return out;
   }
 
   type Ctx = {
