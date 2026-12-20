@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { readFold, saveFold, toggleFold } from "../habitgroup";
 import { Icon } from "../icons";
 import { TaskBox } from "../taskdone";
-import { buckets, LOOSE } from "../taskgroups";
+import { buckets, type LOOSE_GROUP, withLoose } from "../taskgroups";
 import { canEdit, canReopen, statusChips, type TaskItem } from "../tasksview";
 import type { TaskGroup, TaskRow } from "../types";
 import { colorVars, type GroupControls } from "./TaskGroups";
@@ -52,19 +52,21 @@ export function TaskBoard({ groups, rows, ungrouped, api, today, closing, select
     </div>;
   }
 
-  function card(g?: TaskGroup) {
-    const id = g?.id ?? 0, items = lists.get(id)!, title = g?.title ?? LOOSE;
+  function card(group: TaskGroup | typeof LOOSE_GROUP) {
+    const { id, title, color } = group, items = lists.get(id)!;
+    const g = "style" in group ? group : undefined;
+    const movable = !busy && groups.length > 0;
     const closed = fold.has(foldId(id));
     const total = g ?? ungrouped;
     const count = total ? `${total.done}/${total.done + total.open}` : String(items.length);
-    return <section key={id} data-gid={id} className={`tgroup-card is-${g?.style ?? "tint"}`} style={colorVars(g?.color ?? 0)}>
+    return <section key={id} data-gid={id} className={`tgroup-card is-${g?.style ?? "tint"}`} style={colorVars(color)}>
       <div className="tgroup-top" onContextMenu={e => {
         e.preventDefault();
         if (g && !taken.current && !busy) api.appearance(g);
       }}>
-        <button type="button" className="tgroup-heading" aria-expanded={!closed}
+        <button type="button" className={`tgroup-heading${movable ? " movable" : ""}`} aria-expanded={!closed}
           onClick={() => updateFold(toggleFold(fold, foldId(id)))}
-          onPointerDown={e => { if (g && !busy && groups.length > 1) begin(e, { group: g }); }}>
+          onPointerDown={e => { if (movable) begin(e, { group }); }}>
           <Icon name="chevron-right" size={16} /><Icon name={g ? "folder" : "inbox"} size={18} />
           <span className="grow">{title}</span>
           <small title="Выполнено из всех открытых и выполненных задач группы">{count}</small>
@@ -85,11 +87,11 @@ export function TaskBoard({ groups, rows, ungrouped, api, today, closing, select
   }
   return <>
     <div className="tgroup-hint">
-      <span>{groups.length ? "Перетащите задачу в группу. Правый клик по заголовку меняет цвет и стиль." : "Перетащите одну задачу на середину другой, чтобы объединить их."}</span>
+      <span>{groups.length ? "Перетащите задачу в группу. Чтобы поменять порядок групп, перетащите заголовок на другую карточку." : "Перетащите одну задачу на середину другой, чтобы объединить их."}</span>
       <button type="button" className="link" onClick={() => updateFold(expanded ? new Set([...lists.keys()].map(foldId)) : new Set())}>
         <Icon name={expanded ? "fold" : "unfold"} size={15} />{expanded ? "Свернуть все" : "Развернуть все"}
       </button>
     </div>
-    <div className="tgroup-board">{card()}{groups.map(card)}</div>
+    <div className="tgroup-board">{withLoose(groups).map(card)}</div>
   </>;
 }

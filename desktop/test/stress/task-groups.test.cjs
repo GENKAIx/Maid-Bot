@@ -45,9 +45,11 @@ test("Группы задач на ПК — ПКМ, создание, перен
         const { title, color, style } = body;
         if (endpoint === "/api/task-groups") {
           id = 21 + state.task_groups.length;
-          state.task_groups.push({ id, title, color, style });
+          state.task_groups.push({ id, title, color, style, pos: state.task_groups.length });
         } else if (endpoint.endsWith("/order")) {
-          state.task_groups = body.ids.map((id) => state.task_groups.find((g) => g.id === id));
+          const loose = body.ids.indexOf(0);
+          state.task_groups = body.ids.filter(id => id !== 0).map((id, i) =>
+            ({ ...state.task_groups.find((g) => g.id === id), pos: i - loose }));
         } else if (!endpoint.endsWith("/move")) {
           const g = state.task_groups.find((g) => endpoint.endsWith("/" + g.id));
           if (body.dissolve) {
@@ -65,6 +67,8 @@ test("Группы задач на ПК — ПКМ, создание, перен
   });
   const row = (id) => page.locator(`li[data-tid="${id}"] .t`);
   const head = (id) => page.locator(`[data-tg-toggle="${id}"]`);
+  const order = (ids) => page.waitForFunction(expected =>
+    [...document.querySelectorAll(".task-group")].map(el => el.dataset.tg).join() === expected, ids.join());
   const menu = page.locator('[data-act="group"]');
   const drag = async (from, to, at = .5) => {
     const a = await from.boundingBox(), b = await to.boundingBox();
@@ -107,7 +111,29 @@ test("Группы задач на ПК — ПКМ, создание, перен
   assert.deepEqual(writes.at(-1), { endpoint: "/api/task-groups/move", body: { ids: [13], group_id: 21, before_id: null,
     if_groups: [{ id: 13, group_id: null }] } });
   assert.equal(await head(21).getAttribute("aria-expanded"), "false", "при переносе закрытая группа не раскрывается");
+  const beforeCancel = writes.length;
+  await head(0).hover();
+  await page.mouse.down();
+  await head(21).hover();
+  await page.locator('[data-tg="21"].tg-after').waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(70);
+  await page.mouse.up();
+  assert.equal(await page.locator(".tg-ghost, .tg-after, .tg-before").count(), 0);
+  assert.equal(writes.length, beforeCancel, "Esc не отправляет перестановку");
+  assert.equal(await head(0).getAttribute("aria-expanded"), "true", "после Esc отпускание мыши не сворачивает группу");
+  await drag(head(0), head(21));
+  await order([21, 0]);
+  assert.deepEqual(writes.at(-1), { endpoint: "/api/task-groups/order", body: { ids: [21, 0], if_ids: [0, 21] } });
+  assert.equal(await head(21).getAttribute("aria-expanded"), "false");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.evaluate(() => setCollapsed(false));
+  await order([21, 0]);
+  assert.equal(await head(21).getAttribute("aria-expanded"), "false", "порядок и сворачивание переживают перезапуск");
   await head(21).click();
+  await drag(head(21), head(0));
+  await order([0, 21]);
+  assert.deepEqual(writes.at(-1).body, { ids: [0, 21], if_ids: [21, 0] });
   await drag(row(11), head(0));
   await page.waitForFunction(() => data.tasks.find((t) => t.id === 11)?.group_id === null);
   await drag(row(11), row(12));
@@ -126,7 +152,10 @@ test("Группы задач на ПК — ПКМ, создание, перен
   assert.deepEqual(writes.at(-1).body, { title: "Дом и сад", color: 3, style: "outline", if_group: { title: "Дом", color: 2, style: "tint" } });
   await drag(head(22), head(21), .2);
   await page.waitForFunction(() => data.task_groups[0].id === 22);
-  assert.deepEqual(writes.at(-1).body, { ids: [22, 21], if_ids: [21, 22] });
+  assert.deepEqual(writes.at(-1).body, { ids: [0, 22, 21], if_ids: [0, 21, 22] });
+  await drag(head(0), head(22));
+  await order([22, 0, 21]);
+  assert.deepEqual(writes.at(-1).body, { ids: [22, 0, 21], if_ids: [0, 22, 21] });
   await row(13).click(right);
   await menu.click();
   await page.locator('.tg-picker [data-target="22"]').click();

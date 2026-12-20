@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { ApiError, get, post } from "../api";
 import { Icon } from "../icons";
 import { errorText, type Note, shortText } from "../notice";
-import { groupFields, groupProblem, LOOSE, taskGroupColor, taskIds, TASK_COLORS, TASK_STYLES } from "../taskgroups";
+import { groupFields, groupProblem, LOOSE, taskGroupColor, taskIds, TASK_COLORS, TASK_STYLES, withLoose } from "../taskgroups";
 import type { TaskGroup, TaskGroupsData, TaskRow } from "../types";
 import "./taskgroups.css";
 
@@ -19,7 +19,6 @@ type Options = {
   onSuccess?: (created?: number) => void;
 };
 const path = "/api/task-groups";
-const loose = { id: 0, title: LOOSE, color: 0 };
 
 /** Общее меню для таблицы, доски, «Сегодня» и «Недели». Передаём снимок привязки, не копируем сроки/категории. */
 export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
@@ -84,7 +83,7 @@ export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
     const byPointer = e.type === "contextmenu" && (e.clientX || e.clientY);
     show({ kind: "menu", tasks, edit, x: byPointer ? e.clientX : rect.left, y: byPointer ? e.clientY : rect.bottom });
   }
-  const reorder = (ids: number[]) => void save("/order", { ids, if_ids: current.map(g => g.id) }, "Порядок групп изменён");
+  const reorder = (ids: number[]) => void save("/order", { ids, if_ids: withLoose(current).map(g => g.id) }, "Порядок групп изменён");
   const overlay = sheet && (sheet.kind === "menu" ? (
     <TaskActions sheet={sheet} close={close} choose={() => choose(sheet.tasks)} create={() => create(sheet.tasks)} />
   ) : (
@@ -93,7 +92,7 @@ export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
         <p className="muted small">{sheet.tasks.length === 1 ? sheet.tasks[0].title : `Выбрано задач · ${sheet.tasks.length}`}</p>
         <div className="tgroup-options">
           {!groups && !loaded ? (!error && <span role="status">Загружаем группы…</span>) :
-            [...current, loose].map(g => {
+            withLoose(current).map(g => {
               const here = sheet.tasks.every(t => (t.group_id ?? 0) === g.id);
               return <button type="button" key={g.id} disabled={busy || here} onClick={() => move(sheet.tasks, g.id)}>
                 <span style={{ color: taskGroupColor(g.color) }}><Icon name={g.id ? "folder" : "inbox"} size={18} /></span>

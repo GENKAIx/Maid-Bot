@@ -1,5 +1,5 @@
 import { type CSSProperties, type HTMLAttributes, type MouseEventHandler, type ReactNode, useEffect, useRef, useState } from "react";
-import { TASK_COLORS, TASK_STYLES, taskGroupColor } from "../taskgroups";
+import { reorderCards, TASK_COLORS, TASK_STYLES, taskGroupColor } from "../taskgroups";
 import { FOLD_CHEVRON } from "./parts";
 import type { DemoTaskGroup } from "./taskGroups";
 
@@ -37,7 +37,8 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
   const [moved, setMoved] = useState<Record<string, number>>({});
   const [action, setAction] = useState<Action>();
   const [all, setAll] = useState(false);
-  const drag = useRef<string>();
+  const [order, setOrder] = useState<number[]>();
+  const drag = useRef<string | number>(); // строка — название задачи, число — номер группы, включая 0
   const [target, setTarget] = useState<number>();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (action && !dialog.current?.open) dialog.current?.showModal(); }, [action]);
@@ -47,12 +48,14 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
   } : undefined;
   if (!groups?.length) return <ul className="wv-list">{tasks.filter(t => !t.hidden).map(t => children(t))}</ul>;
   const current = groups.map(g => edits[g.id] ?? g);
+  if (order) current.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  const placement = typeof drag.current === "number" && target !== undefined ? reorderCards(current, drag.current, target) : null;
+  const endDrag = () => { drag.current = undefined; setTarget(undefined); };
   const update = (g: DemoTaskGroup) => setEdits(prev => ({ ...prev, [g.id]: g }));
   const move = (task: string, g: DemoTaskGroup) => {
     setMoved(prev => ({ ...prev, [task]: g.id }));
     update({ ...g, folded: false });
-    drag.current = undefined;
-    setTarget(undefined);
+    endDrag();
   };
   return <div className="wv-task-groups">
     {current.map(g => {
@@ -62,11 +65,21 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
       const more = all ? 0 : rows.filter(t => t.hidden && !t.done).length;
       const head = <>{FOLD_CHEVRON}{g.title}<span data-full={done > 0 && done === rows.length}>{done}/{rows.length}</span></>;
       return <div key={g.id} style={paint(g.color)} className={`wv-task-group ${g.style}`} data-folded={!!g.folded}
-        data-target={target === g.id || undefined}
-        onDragOver={e => { if (drag.current) { e.preventDefault(); setTarget(g.id); } }}
-        onDrop={e => { if (drag.current) { e.preventDefault(); move(drag.current, g); } }}>
+        data-target={target === g.id && typeof drag.current === "string" || undefined}
+        data-insert={target === g.id && placement ? (placement.after ? "after" : "before") : undefined}
+        onDragOver={e => { if (drag.current !== undefined) { e.preventDefault(); setTarget(g.id); } }}
+        onDrop={e => {
+          if (drag.current === undefined) return;
+          e.preventDefault();
+          if (typeof drag.current === "string") return move(drag.current, g);
+          const next = reorderCards(current, drag.current, g.id);
+          if (next) setOrder(next.ids);
+          endDrag();
+        }}>
         {interactive ? <button type="button" className="wv-tg-head" aria-expanded={!g.folded}
-          title={g.id ? "Правой кнопкой — цвет и стиль" : undefined} onContextMenu={g.id ? menu({ group: g }) : undefined}
+          draggable onDragStart={e => { drag.current = g.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g.title); }}
+          onDragEnd={endDrag} title={g.id ? "Потяните, чтобы поменять порядок. Правый щелчок — цвет и стиль." : "Потяните, чтобы поменять порядок"}
+          onContextMenu={g.id ? menu({ group: g }) : undefined}
           onClick={() => update({ ...g, folded: !g.folded })}>{head}</button>
           : <div className="wv-tg-head" data-k={`tg:${g.id}`}>{head}</div>}
         <div className="wv-section-body" ref={el => { if (el) el.inert = !!g.folded; }} aria-hidden={!!g.folded}>
@@ -74,7 +87,7 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
             {visible.map(t => children(t, !interactive || t.done ? undefined : {
               draggable: true, onContextMenu: menu({ move: t.t, from: g.id }),
               onDragStart: e => { drag.current = t.t; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", t.t); },
-              onDragEnd: () => { drag.current = undefined; setTarget(undefined); },
+              onDragEnd: endDrag,
             }))}
             {interactive && more > 0 && <li><button type="button" className="wv-more" onClick={() => setAll(true)}>Показать ещё {more}</button></li>}
             {!visible.length && !more && <li className="wv-more">{done ? "Все задачи выполнены" : "Перетащите задачу сюда"}</li>}

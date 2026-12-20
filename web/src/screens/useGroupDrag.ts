@@ -1,10 +1,10 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
-import { beforeTask, reorderGroups } from "../taskgroups";
+import { beforeTask, reorderCards, withLoose } from "../taskgroups";
 import type { TaskGroup } from "../types";
 import type { TaskItem } from "../tasksview";
 import type { GroupControls } from "./TaskGroups";
 
-type Source = { tasks: TaskItem[] } | { group: TaskGroup };
+type Source = { tasks: TaskItem[] } | { group: Pick<TaskGroup, "id" | "title"> };
 type Drop = { kind: "move"; id: number; before: number | null } | { kind: "create"; tasks: TaskItem[] } | { kind: "order"; ids: number[] };
 
 /** Сначала измеряем перемещение, затем захватываем указатель. До порога обычный щелчок редактирует задачу
@@ -45,10 +45,8 @@ export function useGroupDrag(groups: TaskGroup[], lists: Map<number, TaskItem[]>
       if (!column) return;
       const gid = Number(column.dataset.gid);
       if ("group" in source) {
-        const bounds = column.getBoundingClientRect();
-        const after = x > bounds.left + bounds.width / 2;
-        const ids = reorderGroups(groups, source.group.id, gid, after);
-        if (ids) hint(column, after ? "tg-after" : "tg-before", { kind: "order", ids });
+        const order = reorderCards(withLoose(groups), source.group.id, gid);
+        if (order) hint(column, order.after ? "tg-after" : "tg-before", { kind: "order", ids: order.ids });
         return;
       }
       const tasks = source.tasks, rows = lists.get(gid) ?? [];
@@ -126,10 +124,13 @@ export function useGroupDrag(groups: TaskGroup[], lists: Map<number, TaskItem[]>
         el.classList.remove("tg-taken");
         ghost.remove();
         clear();
-        // Ловим только щелчок, который браузер синтезирует сразу после отпускания строки.
-        const suppress = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
-        addEventListener("click", suppress, { capture: true, once: true });
-        setTimeout(() => removeEventListener("click", suppress, true), 0);
+        // После Esc кнопку могут отпустить гораздо позже. Гасим щелчок только на источнике
+        // до следующего нажатия, не мешая клавиатуре и остальным карточкам.
+        const suppress = (click: MouseEvent) => {
+          if (click.detail) { click.stopPropagation(); click.preventDefault(); }
+        };
+        el.addEventListener("click", suppress, { capture: true, once: true });
+        el.addEventListener("pointerdown", () => el.removeEventListener("click", suppress, true), { capture: true, once: true });
       }
     }
     cancel.current = end;

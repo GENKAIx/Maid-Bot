@@ -2114,6 +2114,9 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-task-group { min-width: 0; margin-inline: -4px; border: 1px solid color-mix(in srgb, var(--gc) 32%, transparent); border-radius: 9px;
   background: color-mix(in srgb, var(--gc) 4%, transparent); }
 .wv-task-group[data-target] { outline: 2px solid var(--gc); }
+.wv-task-group[data-insert="before"] { box-shadow: 0 -2px var(--accent); }
+.wv-task-group[data-insert="after"] { box-shadow: 0 2px var(--accent); }
+.wv-task-group button.wv-tg-head[draggable="true"] { cursor: grab; }
 .wv-task-group.plain { border-color: transparent; background: none; }
 .wv-task-group .wv-tg-head { display: flex; align-items: center; width: 100%; min-height: 28px; padding: 4px 3px; border: 0; border-radius: 8px;
   text-align: left; font: inherit; font-weight: 670; color: var(--text); overflow-wrap: anywhere; background: transparent; }

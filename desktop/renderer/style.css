@@ -962,7 +962,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
   border-radius: 9px; margin: 1px -4px; background: color-mix(in srgb, var(--tg) 4%, transparent); }
 .w .list li.task-group.tg-plain { border-color: transparent; background: none; }
 .w .tg-head { display: flex; width: 100%; gap: 10px; align-items: center; min-height: 28px; text-align: left;
-  background: none; color: var(--text); border: none; padding: 4px 3px; border-radius: 8px; font: inherit; font-weight: 670; cursor: pointer; }
+  background: none; color: var(--text); border: none; padding: 4px 3px; border-radius: 8px; font: inherit; font-weight: 670; cursor: grab; }
+.w .tg-head:active { cursor: grabbing; }
 .w .tg-tint .tg-head { background: color-mix(in srgb, var(--tg) 12%, transparent); }
 .w .task-group .tg-head:hover { background: color-mix(in srgb, var(--tg) 19%, transparent); }
 .w .tg-head:focus-visible { outline: 2px solid var(--tg); outline-offset: -2px; }
@@ -988,6 +989,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
   left: 0; right: 0; border-radius: 2px; pointer-events: none; }
 .w .list li.tg-before::after { top: -1px; }
 .w .list li.tg-after::after { bottom: -1px; }
+.w .task-group:is(.tg-before, .tg-after) > .tg-head { background: color-mix(in srgb, var(--accent) 23%, transparent); }
 .w .list li:is(.tg-target, .tg-join) { outline: 2px solid var(--tg, var(--accent)); outline-offset: -1px; border-radius: 7px; }
 .w .list li.tg-join::after { content: "+ Группа"; position: absolute; right: 0; pointer-events: none; font-size: 12px; font-weight: 600;
   border-radius: 6px; background: #6c5ce7; color: #fff; padding: 1px 5px; }

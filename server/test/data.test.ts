@@ -761,6 +761,35 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       await call(board + "/order", { ids: [g, h], if_ids: [g, h] }, 409);
       await call(board + "/order", { ids: [g] }, 409);
       await undo(order);
+
+      // Перемещение «Без группы» меняет местоположение разделителя даже при том же порядке настоящих групп.
+      const positions = async (path = board) => (await call(path)).task_groups.map((x: J) => [x.id, x.pos]);
+      const revision = syncOf(u.id);
+      const middle = await call(board + "/order", { ids: [g, 0, h], if_ids: [0, g, h] });
+      assert.notEqual(syncOf(u.id), revision);
+      for (const path of [board, "today", "tasks/all"]) assert.deepEqual(await positions(path), [[g, -1], [h, 0]]);
+      assert.deepEqual(await list(null), [d, c]);
+      await call(board + "/order", { ids: [h, g, 0], if_ids: [0, g, h] }, 409);
+      await call(board + "/order", { ids: [h, g, 0], if_ids: [g, h] }, 409);
+      await call(board + "/order", { ids: [g, 0, 0] }, 400);
+      await call(board + "/order", { ids: [0, g, h], if_ids: [g, 0, 0] }, 400);
+      await call(board + "/order", { ids: [g, g, 0] }, 400);
+      await call(board + "/order", { ids: [g, 0] }, 409);
+      const legacy = await call(board + "/order", { ids: [h, g], if_ids: [g, h] });
+      assert.deepEqual(await positions(), [[h, -1], [g, 0]]);
+      await undo(legacy);
+      assert.deepEqual(await positions(), [[g, -1], [h, 0]]);
+      const end = await call(board + "/order", { ids: [g, h, 0], if_ids: [g, 0, h] });
+      assert.deepEqual(await positions(), [[g, -2], [h, -1]]);
+      const removed = await call(board + "/" + h, { dissolve: true });
+      const addedLast = await call(board, { title: "Спорт" });
+      assert.deepEqual(await positions(), [[g, -2], [addedLast.id, 0]], "новая группа после «Без группы» даже при разрыве позиций");
+      await undo(addedLast);
+      await undo(removed);
+      await undo(end);
+      await undo(middle);
+      assert.deepEqual(await positions(), [[g, 0], [h, 1]]);
+
       const updated = await call(board + "/" + g, { title: "Пейзаж", color: 4, style: "plain", if_group: first });
       assert.deepEqual((await call(board)).task_groups[0], { ...first, title: "Пейзаж", color: 4, style: "plain" });
       await call(board + "/" + g, { dissolve: true, if_group: first }, 409);
@@ -787,6 +816,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       await undo(draft);
       assert.deepEqual(await list(null), [d, c, b, a]);
       assert.deepEqual((await call(board)).task_groups, []);
+      await call(board + "/order", { ids: [0] }, 400);
 
       // Перенос в чужую группу, перенос чужой задачи, уже закрытая задача в выборе: без частичной записи.
       const other = await store.ensureUser("200", "Другой", TZ);
@@ -801,6 +831,11 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal(await groupOf(foreign), null);
       const group = await call(board, { title: "Эскиз", ids: [a] });
       const id = group.id;
+      await call(board + "/order", { ids: [theirs, 0], if_ids: [0, id] }, 404);
+      const only = await call(board + "/order", { ids: [id, 0], if_ids: [0, id] });
+      assert.deepEqual(await positions(), [[id, -1]]);
+      await undo(only);
+      assert.deepEqual(await positions(), [[id, 0]]);
       const added = await call("tasks", { title: "Ластик", group_id: id });
       assert.equal(added.group_id, id);
       assert.equal(await undo(group), UNDO_STALE, "после добавления другой задачи группа не должна исчезнуть");

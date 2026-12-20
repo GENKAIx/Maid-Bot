@@ -4,7 +4,13 @@ const TG_COLORS = ["Серый", "Сиреневый", "Бирюзовый", "П
 const TG_STYLES = { tint: "Заливка", outline: "Рамка", plain: "Просто" };
 const tgKey = (id) => `tg-${data.account}-${id}`;
 const tgClass = (g) => `tg-c${TG_COLORS[g.color] ? Number(g.color) : 0} tg-${Object.hasOwn(TG_STYLES, g.style) ? g.style : "tint"}`;
-const tgList = () => [{ id: 0, title: "Без группы", color: 0, style: "outline", ...data.ungrouped_tasks }, ...data.task_groups];
+function tgList() {
+  // Виртуальная группа разделяет отрицательные и неотрицательные позиции. Тот же порядок в меню.
+  const list = [...data.task_groups];
+  const at = list.filter((g) => g.pos < 0).length;
+  list.splice(at, 0, { id: 0, title: "Без группы", color: 0, style: "outline", ...data.ungrouped_tasks });
+  return list;
+}
 
 widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, taskItem, doneItem }) => {
   const groups = new Map(tgList().map((g) => [g.id, { g, open: [], done: [], more: 0, pending: 0, finished: 0 }]));
@@ -27,7 +33,7 @@ widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, ta
     const rows = open.join("") + extra + done.join("");
     const empty = total ? "Все задачи в списке выполнены" : g.open ? "Задачи за пределами списка"
       : `<button type="button" class="tg-add" data-tg-add="${g.id}">+ Добавить задачу</button>`;
-    const hint = g.id ? "Правой кнопкой — цвет, стиль и название. Потяните, чтобы изменить порядок групп." : "Перетащите сюда задачу из группы";
+    const hint = "Потяните за заголовок, чтобы изменить порядок групп." + (g.id ? " Правый щелчок — цвет, стиль и название." : "");
     return `<li class="task-group ${tgClass(g)}" data-tg="${g.id}">`
       + `<button type="button" class="tg-head" data-tg-toggle="${g.id}" aria-expanded="${!closed}" aria-controls="tg-rows-${g.id}" title="${hint}">`
       + `${FOLD_ICON}<span class="t">${esc(g.title)}</span><span class="tg-count${total && count === total ? " full" : ""}" title="Выполнено сегодня / всего в списке">${count}/${total}</span></button>`

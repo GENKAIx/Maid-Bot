@@ -22,7 +22,8 @@ const EditGroup = z.union([
   Look.partial().extend({ if_group: Look.optional() }).strict(),
 ]);
 const Move = z.object({ ids: Ids.min(1), group_id: Id.nullable(), before_id: Id.nullable().optional(), if_groups: Seen }).strict();
-const GroupIds = z.array(Id).min(1).max(TASK_GROUP_MAX);
+// Только в порядке колонок 0 обозначает «Без группы». Хотя бы одна настоящая группа обязательна.
+const GroupIds = z.array(z.union([Id, z.literal(0)])).min(1).max(TASK_GROUP_MAX + 1).refine(ids => ids.some(id => id > 0));
 const Order = z.object({ ids: GroupIds, if_ids: GroupIds.optional() }).strict();
 const stale = () => new HttpError(409, "список уже изменился в другом месте. Проверьте задачи и повторите");
 
@@ -70,7 +71,8 @@ export async function taskGroupRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       const { ids, if_groups, ...look } = parseBody(NewGroup, body);
       checkName(groups, look.title);
       if (groups.length >= TASK_GROUP_MAX) throw new HttpError(409, `можно создать до ${TASK_GROUP_MAX} групп задач`);
-      const group = { ...look, pos: (groups.at(-1)?.pos ?? -1) + 1 };
+      // Если все оставшиеся группы перед «Без группы», новая всё равно встаёт после неё.
+      const group = { ...look, pos: Math.max(0, (groups.at(-1)?.pos ?? -1) + 1) };
       id = await store.addTaskGroup(u.id, group);
       edit.groups.push({ before: null, after: { id, ...group } });
       await place(ids, if_groups, id, null);
@@ -84,13 +86,23 @@ export async function taskGroupRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     } else if (p === root + "/order") {
       const { ids, if_ids } = parseBody(Order, body);
       unique(ids);
-      if (ids.length !== groups.length) throw stale();
-      if (if_ids && (if_ids.length !== groups.length || groups.some((g, i) => g.id !== if_ids[i]))) throw stale();
-      for (const [pos, gid] of ids.entries()) {
+      if (if_ids) unique(if_ids);
+      // Отрицательные позиции стоят перед «Без группы», остальные — после. Старые клиенты
+      // присылают только настоящие группы и не меняют число колонок слева от «Без группы».
+      const loose = groups.filter(g => g.pos < 0).length;
+      const nextLoose = ids.indexOf(0);
+      const current = groups.map(g => g.id);
+      if (nextLoose >= 0) current.splice(loose, 0, 0);
+      if (ids.length !== current.length) throw stale();
+      if (if_ids && (if_ids.length !== current.length || current.some((gid, i) => gid !== if_ids[i]))) throw stale();
+      const ordered = ids.filter(gid => gid !== 0);
+      const offset = nextLoose < 0 ? loose : nextLoose;
+      for (const [i, gid] of ordered.entries()) {
         const g = getGroup(gid);
+        const pos = i - offset;
         if (g.pos !== pos) edit.groups.push({ before: g, after: { ...g, pos } });
       }
-      id = ids[0];
+      id = ordered[0];
       label = "Порядок групп задач";
     } else {
       id = Number(p.slice(root.length + 1));

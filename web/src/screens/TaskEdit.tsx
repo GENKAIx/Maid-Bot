@@ -3,6 +3,7 @@ import { post } from "../api";
 import type { TaskGroup } from "../types";
 import type { Note } from "../notice";
 import { shortText } from "../notice";
+import { withLoose } from "../taskgroups";
 import {
   CATEGORY_MAX, NOTES_MAX, TITLE_MAX, type TaskForm, type TaskItem, catColor, staleTask, taskBody, taskFormOf, taskProblem,
 } from "../tasksview";
@@ -94,9 +95,8 @@ export function TaskEditSheet({ task, live, init, categories, onDone, onClose, g
           {!task && (!!groups?.length || !!destination) && <label className="he-field">
             <span className="he-l">Группа</span>
             <select className="tgroup-select" value={destination} onChange={e => setDestination(Number(e.target.value))}>
-              <option value={0}>Без группы</option>
               {!!destination && stale && <option value={destination} disabled>Группа расформирована</option>}
-              {groups?.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
+              {withLoose(groups ?? []).map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
             </select>
           </label>}
           <div className="he-field">

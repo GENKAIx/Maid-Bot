@@ -16,7 +16,7 @@ button.link.tgroup-table { display: flex; color: var(--muted); font-size: 12px; 
 .tgroup-select { display: block; width: 100%; padding: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 9px; font: inherit; }
 .tgroup-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--muted); font-size: 13px; margin: 4px 0 2px; }
 .tgroup-hint button { margin-left: auto; }
-.tgroup-board { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.tgroup-board { --tg-gap: 14px; display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tg-gap); }
 .tgroup-card {
   position: relative; min-width: 0; border-radius: 14px; background: var(--panel);
   border: 1px solid color-mix(in srgb, var(--tg-color) 28%, var(--line));
@@ -48,6 +48,8 @@ button.ghost.tgroup-icon:hover { color: var(--text); background: color-mix(in sr
 .tgroup-row:hover { background: color-mix(in srgb, var(--tg-color) 5%, transparent); }
 .tgroup-row.picked { background: var(--accent-soft); }
 .tgroup-row.movable, .tgroup-heading { user-select: none; -webkit-user-select: none; }
+button.tgroup-heading.movable { cursor: grab; -webkit-touch-callout: none; }
+button.tgroup-heading.tg-taken { cursor: grabbing; }
 button.tgroup-name { display: block; text-align: left; flex: 1; font-size: 14px; min-width: 0; overflow-wrap: anywhere; padding: 11px 0; background: none; border: none; }
 .tgroup-row.movable .tgroup-name { cursor: grab; }
 button.tgroup-name:enabled:hover { color: var(--accent-ink); }
@@ -71,6 +73,11 @@ button.tgroup-name:active, button.tgroup-heading:active { transform: none; }
 .tg-pair::after { position: absolute; right: 6px; content: "Объединить"; color: white; font-size: 12px; font-weight: 600; background: var(--accent-fill); border-radius: 7px; padding: 5px 9px; }
 .tgroup-row.tg-before { box-shadow: inset 0 2px var(--accent); }
 .tgroup-row.tg-after { box-shadow: inset 0 -2px var(--accent); }
+/* Только пока тянут группу, принимаем отпускание и на линии между карточками. */
+.tgroup-board:has(.tgroup-heading.tg-taken) .tgroup-card::before {
+  content: ""; position: absolute; inset: calc(var(--tg-gap) / -2);
+}
+.tgroup-card:is(.tg-before, .tg-after) .tgroup-top { background: var(--accent-soft); }
 .tgroup-card.tg-before { box-shadow: -4px 0 var(--accent); }
 .tgroup-card.tg-after { box-shadow: 4px 0 var(--accent); }
 
@@ -101,6 +108,8 @@ button.tgroup-name:active, button.tgroup-heading:active { transform: none; }
 .tgroup-buttons button { padding: 8px 10px; font-size: 14px; }
 @media (max-width: 760px) {
   .tgroup-board { grid-template-columns: minmax(0, 1fr); }
+  .tgroup-card.tg-before { box-shadow: 0 -4px var(--accent); }
+  .tgroup-card.tg-after { box-shadow: 0 4px var(--accent); }
   .tgroup-row, button.tgroup-heading { gap: 7px; padding-left: 9px; }
   .tgroup-top, .tgroup-row { padding-right: 3px; }
   .tgroup-dialog > div { padding: 13px; }

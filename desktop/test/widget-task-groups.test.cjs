@@ -88,3 +88,44 @@ test("Перенос мышью перед заданной строкой, ко
   await groups.drop(d);
   assert.equal(calls.some(Array.isArray), false, "нельзя перенести закрытую, уже перенесённую или чужую задачу");
 });
+
+test("«Без группы» между карточками, наверху и внизу, даже если группы пусты", async () => {
+  const { ctx, data, groups, calls } = setup();
+  const rows = () => Array.from(groups.rows({ openTasks: [], finishedTasks: [], visibleDone: [] }),
+    html => Number(html.match(/data-tg="(\d+)"/)[1]));
+  assert.deepEqual(rows(), [0, 23, 24]);
+  data.task_groups[0].pos = -3; // После расформирования возможны пропуски в позициях.
+  data.task_groups[1].pos = 0;
+  assert.deepEqual(rows(), [23, 0, 24]);
+  const drag = { account: data.account, isGroup: true, id: 0, groups: rows() };
+  await groups.drop({ ...drag, dest: { before: null } });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), [
+    "POST", "/api/task-groups/order", { ids: [23, 24, 0], if_ids: [23, 0, 24] },
+  ]);
+  data.task_groups[1].pos = -1;
+  assert.deepEqual(rows(), [23, 24, 0]);
+  calls.length = 0;
+  await groups.drop({ ...drag, id: 23, groups: rows(), dest: { before: 0 } });
+  assert.deepEqual(Array.from(calls[0][2].ids), [24, 23, 0], "ноль — допустимая граница вставки");
+  assert.equal(ctx.folded["tg-98-23"], true);
+});
+
+test("Перенос группы на заголовок длинной карточки и в промежуток между карточками", () => {
+  const { ctx } = setup();
+  vm.runInContext(read("taskdrag.js").match(/function taskGroupAt\([^]*?\n\}/)[0], ctx);
+  const cards = [0, 90, 604].map(top => ({
+    classList: { add(cls) { this.marker = cls; } }, getBoundingClientRect: () => ({ top }),
+  }));
+  function drag(id, py, card) {
+    const d = { id, py, cards, groups: [0, 23, 24] };
+    ctx.taskGroupAt(d, card);
+    if (d.dest) return [cards.indexOf(d.marker), d.marker.classList.marker, d.dest.before];
+  }
+  assert.deepEqual(drag(0, 96, cards[1]), [1, "tg-after", 24]);
+  assert.deepEqual(drag(24, 96, cards[1]), [1, "tg-before", 23]);
+  assert.deepEqual(drag(24, 3, cards[0]), [0, "tg-before", 0]);
+  assert.deepEqual(drag(0, 602, null), [1, "tg-after", 24]);
+  assert.deepEqual(drag(23, 700, null), [2, "tg-after", null]);
+  assert.equal(drag(23, 88, null), undefined);
+  assert.equal(drag(23, 96, cards[1]), undefined);
+});

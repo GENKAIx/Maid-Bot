@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beforeTask, boardOrder, buckets, groupFields, groupProblem, reorderGroups, taskIds } from "../src/taskgroups.ts";
+import { beforeTask, boardOrder, buckets, groupFields, groupProblem, reorderCards, taskIds, withLoose } from "../src/taskgroups.ts";
 import type { TaskGroup, TaskRow } from "../src/types.ts";
 
 const groups: TaskGroup[] = ["В путь", "Дома", "Работа"].map((title, i) => ({
@@ -28,13 +28,28 @@ test("Перенос набора привязан к исходным груп�
   assert.equal(beforeTask(rows, taken, 4, false), null);
 });
 
-test("Карточки можно переставить, «Без группы» всегда первая", () => {
-  assert.deepEqual(reorderGroups(groups, 1, 3, true), [2, 3, 1]);
-  assert.deepEqual(reorderGroups(groups, 3, 1, false), [3, 1, 2]);
-  assert.equal(reorderGroups(groups, 1, 2, false), null);
-  assert.equal(reorderGroups(groups, 0, 1, false), null);
-  assert.equal(reorderGroups(groups, 2, 0, false), null);
+test("Заголовок переносится на место карточки в обе стороны, включая «Без группы»", () => {
+  const cards = withLoose(groups);
+  assert.deepEqual(reorderCards(cards, 1, 3), { ids: [0, 2, 3, 1], after: true });
+  assert.deepEqual(reorderCards(cards, 3, 1), { ids: [0, 3, 1, 2], after: false });
+  assert.deepEqual(reorderCards(cards, 0, 2), { ids: [1, 2, 0, 3], after: true });
+  assert.deepEqual(reorderCards(cards, 2, 0), { ids: [2, 0, 1, 3], after: false });
+  assert.deepEqual(reorderCards(withLoose(groups.slice(0, 1)), 0, 1), { ids: [1, 0], after: true });
+  assert.equal(reorderCards(cards, 0, 0), null);
+  assert.equal(reorderCards(cards, 42, 0), null);
+  assert.equal(reorderCards(cards, 2, 42), null);
+  assert.deepEqual(cards.map(g => g.id), [0, 1, 2, 3]);
   assert.deepEqual(groups.map(g => g.id), [1, 2, 3]);
+});
+
+test("«Без группы» сохраняет место после обновления доски, даже если часть групп расформировали", () => {
+  const saved = groups.map((g, i) => ({ ...g, pos: [-4, -2, 1][i] }));
+  const cards = withLoose(saved);
+  assert.deepEqual(cards.map(g => g.id), [1, 2, 0, 3]);
+  assert.deepEqual([...buckets(saved, []).keys()], [1, 2, 0, 3]);
+  assert.deepEqual(reorderCards(cards, 0, 1), { ids: [0, 1, 2, 3], after: false });
+  assert.deepEqual(withLoose(saved.slice(0, 2)).map(g => g.id), [1, 2, 0]);
+  assert.deepEqual(withLoose([]).map(g => g.id), [0]);
 });
 
 test("Редактор разрешает менять цвет с прежним именем и отсекает дубликаты", () => {
