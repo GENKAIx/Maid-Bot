@@ -16,25 +16,21 @@ widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, ta
     if (leavingRows.get(`t${t.id}`)?.gone) group.pending++;
   }
   for (const t of visibleDone) of(t).done.push(doneItem(t));
-  // Сервер считает и скрытые по сроку, и выполненные раньше. Сразу учитываем местную отметку до ответа.
-  const stillOpen = new Set(data.tasks.map((t) => t.id));
-  for (const t of finishedTasks) {
-    const group = of(t);
-    group.finished++;
-    if (stillOpen.has(t.id)) group.pending++;
-  }
+  // Как в заголовке «Задачи» в panel.js. Сделанное сегодня учитываем даже при скрытых строках.
+  // Пока доступно «Вернуть», задача ещё в openTasks. После keepDone она только в finishedTasks.
+  for (const t of finishedTasks) of(t).finished++;
   return [...groups.values()].map(({ g, open, done, more, pending, finished }) => {
     const closed = !!folded[tgKey(g.id)];
-    const total = (g.open ?? open.length + more) + (g.done ?? finished);
-    const count = Math.min(total, (g.done ?? finished) + pending);
+    const total = open.length + more + finished;
+    const count = finished + pending;
     const extra = more ? `<li class="more-tasks"><button type="button" data-tg-more>Показать ещё ${more}</button></li>` : "";
     const rows = open.join("") + extra + done.join("");
-    const empty = g.open ? "Задачи за пределами списка" : total ? "Все задачи выполнены"
+    const empty = total ? "Все задачи в списке выполнены" : g.open ? "Задачи за пределами списка"
       : `<button type="button" class="tg-add" data-tg-add="${g.id}">+ Добавить задачу</button>`;
     const hint = g.id ? "Правой кнопкой — цвет, стиль и название. Потяните, чтобы изменить порядок групп." : "Перетащите сюда задачу из группы";
     return `<li class="task-group ${tgClass(g)}" data-tg="${g.id}">`
       + `<button type="button" class="tg-head" data-tg-toggle="${g.id}" aria-expanded="${!closed}" aria-controls="tg-rows-${g.id}" title="${hint}">`
-      + `${FOLD_ICON}<span class="t">${esc(g.title)}</span><span class="tg-count${total && count === total ? " full" : ""}" title="Выполнено во всей группе">${count}/${total}</span></button>`
+      + `${FOLD_ICON}<span class="t">${esc(g.title)}</span><span class="tg-count${total && count === total ? " full" : ""}" title="Выполнено сегодня / всего в списке">${count}/${total}</span></button>`
       + `<div class="tg-slide" id="tg-rows-${g.id}"${closed ? " inert" : ""}><div><ul class="list">${rows || `<li class="tg-empty">${empty}</li>`}</ul></div></div></li>`;
   });
 };
