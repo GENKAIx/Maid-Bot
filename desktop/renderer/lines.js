@@ -61,8 +61,14 @@ function line(key, vars) {
 
 // Подстановки в напоминаниях — буквальный текст. Если в названии свои скобки, сохраняем их
 // и снимаем эффект с шаблона ДО подстановки. Название не становится разметкой Рины.
-function softLine(key, title, time) {
+function softLine(key, title, time, taskMark = null) {
   const template = lineCallIn(chooseLine(key).t);
+  if (taskMark) {
+    // Позицию берём из шаблона, даже если то же слово встречается во вступлении.
+    const plain = wordfxStrip(template);
+    taskMark.start = plain.indexOf("{title}");
+    return plain.replaceAll("{title}", () => title).replaceAll(WORDFX_OWN, "");
+  }
   const marked = template.includes("[/]") && !/[\[\]<>]/.test(title) && !(template.includes("{title}") && /[\r\n]/.test(title));
   const body = (marked ? template : wordfxStrip(template)).replace(/\{(title|time)\}/g,
     (_, k) => k === "time" ? time : title).replaceAll(WORDFX_OWN, "");

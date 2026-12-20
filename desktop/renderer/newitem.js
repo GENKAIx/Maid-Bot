@@ -97,7 +97,7 @@ itemForm.open = (anchor, slot) => {
     if (pane === "time") { when.focus(); when.select(); }
     else if (!pane) title.focus();
   }
-  showPlanMenu(box, rect.left, rect.top);
+  showPlanMenu(box, rect.left, rect.top, true);
   show("");
   const refresh = () => {
     if (!live()) return closePlanMenu();

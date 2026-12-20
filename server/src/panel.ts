@@ -128,6 +128,8 @@ function byDay(rows: MetricRow[], key: string, skip = new Set<number>()): Map<st
   const out = new Map<string, number>();
   for (const r of rows) {
     if (r.key !== key || skip.has(r.id)) continue;
+    // Как в дневнике и вечернем письме (dayRating): одна оценка в день, первая неудалённая запись.
+    if (key === "rating_day" && out.has(r.day_key)) continue;
     out.set(r.day_key, SUM_KEYS.has(key) ? (out.get(r.day_key) ?? 0) + r.value : r.value);
   }
   return out;

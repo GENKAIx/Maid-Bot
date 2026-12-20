@@ -104,9 +104,8 @@ function lpNumsHtml(p) {
   return `<div class="lp-nums">${p.numbers.map((n) => `<div class="lp-num"><small>${esc(n.label)}</small><b>${esc(n.delta ? "" : lpFmt(n.v, n.fmt, n.sign) + (n.of != null ? ` из ${lpFmt(n.of, n.fmt)}` : ""))}</b>${lpChip(n)}</div>`).join("")}</div>`;
 }
 // --- итог дня, недели, месяца (режим summary) ---
-// Ревью левой панели, «Итог дня»: строки «значок · что · сколько · столбики» (без чипов и «ср.» — решение 01.12.2026), вкладки «День · Неделя · Месяц»; открывается
-// только руками и сам не закрывается; ящика нет — в свёрнутом виде кнопка в облачке разворачивает виджет сразу в итоге,
-// ✕ сворачивает обратно. Слова Рины — в облачке (вечерний итог), в панели только цифры (решение владельца 01.12.2026).
+// Слова Рины — в облачке, в панели только цифры. С вечерним письмом показываем сразу.
+// Отдельный вопрос об итогах в свёрнутом виджете оставляет кнопку для разворота.
 const LP_SUM_TABS = [["day", "День"], ["week", "Неделя"], ["month", "Месяц"]];
 const LP_SUM_TITLE = { day: "Итог дня", week: "Итог недели", month: "Итог месяца" };
 const LP_SUM_NONE = { day: "За сегодня записей нет.", week: "За эту неделю записей нет.", month: "За этот месяц записей нет." };
@@ -128,9 +127,16 @@ function lpSummaryHtml(p) {
   const v = s[tab];
   const tabs = `<div class="lp-tabs" role="tablist">${LP_SUM_TABS.map(([k, t]) => `<button type="button" role="tab" class="lp-tab${k === tab ? " on" : ""}" data-tab="${k}" aria-selected="${k === tab}">${t}</button>`).join("")}</div>`;
   const per = `<div class="lp-period">${esc(lpPeriod(v.from, v.to))}</div>`;
-  const rows = v.rows.map((r) => `<div class="lp-srow"><i class="lp-sicon" aria-hidden="true">${esc(r.icon)}</i>`
-    + `<div class="lp-swhat"><small>${esc(r.label)}</small><b>${esc(r.of != null ? `${r.v} из ${r.of}` : lpFmt(r.v, r.fmt))}</b></div>`
-    + `${lpSumBars(r.bars, r.at)}</div>`).join("");
+  const week = s.week.rows.find(r => r.key === "rating");
+  const shown = tab === "day" && week ? [...v.rows, week] : v.rows;
+  const rows = shown.map((r) => {
+    const period = r.key === "rating" && (r === week ? "недели" : tab === "month" ? "месяца" : "");
+    const label = period ? `Оценка ${period}` : r.label;
+    const tip = period ? ` title="Среднее по дням с оценкой (${r.bars.filter(x => x != null).length})"` : "";
+    return `<div class="lp-srow"${tip}><i class="lp-sicon" aria-hidden="true">${esc(r.icon)}</i>`
+      + `<div class="lp-swhat"><small>${esc(label)}</small><b>${esc(r.of != null ? `${r.v} из ${r.of}` : lpFmt(r.v, r.fmt))}</b></div>`
+      + `${lpSumBars(r.bars, r.at)}</div>`;
+  }).join("");
   return `${tabs}${per}${rows ? `<div class="lp-srows">${rows}</div>` : `<div class="lp-empty">${LP_SUM_NONE[tab]}</div>`}`;
 }
 /** Итог — открыть руками: свёрнут — развернуть виджет ради него (✕ свернёт обратно, как щелчок по ящику). */
@@ -153,17 +159,6 @@ function lpSummaryButton(p) {
   b.textContent = `${LP_SUM_TITLE[p.summary?.tab] ?? "Итог"} ←`;
   b.onclick = (e) => { e.stopPropagation(); lpSummaryShow(p); };
   acts.prepend(b);
-}
-/** Кнопка у вечернего итога (notices.js, startButtons): строки итога с сервера — в панель. day — день письма: открыли его
- *  после полуночи — итог того дня, а не начавшегося. */
-async function lpSummaryFetch(day) {
-  const ok = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day);
-  try {
-    lpSummaryShow(await maid.api("GET", ok ? `/api/summary?day=${day}` : "/api/summary"));
-  } catch (e) {
-    play("oops");
-    say(errText(e), { kind: "error", retry: () => lpSummaryFetch(day), ms: 6000 });
-  }
 }
 
 // --- привычка, открытая щелчком (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html, 07.12.2026) ---
@@ -401,7 +396,7 @@ function lpOpen(r, { manual = false } = {}) {
   if (!manual && lpHabitOpenId() != null) return false;
   if (!manual && lp?.steps[0]?.alarm) return false; // панель дел ⏰ — тоже ваша (решение 80)
   if (!manual && ubOn()) return false; // идёт уборка списка (решение 87): график ответа не встаёт рядом с колодой
-  // Итог — только руками, без ящика: свёрнут — кнопка в облачке; развёрнут — открыт «руками» (сам не закрывается).
+  // Пока читают итог, статистика остаётся на экране. В свёрнутом виде при ответе на вопрос — кнопка в облачке.
   if (steps.length === 1 && steps[0].mode === "summary") {
     if (collapsed) return lpSummaryButton(steps[0]), false;
     manual = true;

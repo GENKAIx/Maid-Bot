@@ -82,7 +82,7 @@ const s = {
   habitRing: (c, k) => `<svg class="mk" data-ring="${c}/${k}"></svg>`,
   habitPost: (id, p, body) => s.maid.api("POST", `/api/habits/${id}/${p}`, body),
   LP_ICON_X: "x", say: (t, o) => { cnt.say++; said.push([t, o]); }, react() { cnt.react++; }, answeredInList() { cnt.answered++; },
-  hideBubble() { cnt.hide++; }, load: async () => { cnt.load++; }, startButtonsHook: null, lpWeekday: () => "пн", lpSummaryFetch() {},
+  hideBubble() { cnt.hide++; }, settle() {}, load: async () => { cnt.load++; }, startButtonsHook: null, lpWeekday: () => "пн", lpSummaryFetch() {},
   moveAsk: (o) => { asked = o; return {}; },
   lpOpen: (r, o) => { if (s.lp && s.lp.steps[0].onClose) s.lp.steps[0].onClose({ quiet: true }); s.lp = { steps: [r.panel], folded: s.collapsed, manual: o?.manual }; s.lpDraw(0); return true; },
   lpDraw: () => { const p = s.lp.steps[0]; head = p.head(s.lp.folded); page = p.html(s.lp.folded); },
@@ -94,10 +94,12 @@ const realSet0 = s.setTimeout, realClear0 = s.clearTimeout;
 Object.defineProperty(s, "lp", { get: () => lp, set: (v) => { lp = v; }, enumerable: true });
 vm.createContext(s);
 const startButtons = notices.match(/\nfunction startButtons\(n\) \{[^]*?\n\}/)[0];
-vm.runInContext(`${rinaSrc}\n${lines}\n${read("renderer/habitgroup.js")}\n${inboxSrc}\n${startButtons}\n${alarm}\n
+const due = read("renderer/fun.js").match(/let dueMood = [^]*?function tickDue\(\) \{[^]*?\n\}/)[0];
+vm.runInContext(`${rinaSrc}\n${lines}\n${due}\n${read("renderer/habitgroup.js")}\n${inboxSrc}\n${startButtons}\n${alarm}\n
 reactEv = () => { globalThis.__reactEv = (globalThis.__reactEv ?? 0) + 1; };
 globalThis.A = { open: () => ibAlarmOpen(), get al() { return al; }, alSummary, alAct, alRefresh, startButtons, drawInbox, inboxAdd, get inbox() { return inbox; }, get hidden() { return ibHidden; }, alarmN: () => groupItems("alarm").length, tails: () => tailsOf().map((t) => t.id).join() };`, s);
 const A = s.A;
+const readLine = (text, rest = false) => s.RINA_DEFAULT.phrases[rest ? "alarmReadLeft" : "alarmRead"].some((v) => v.t === text);
 const flush = () => new Promise((r) => setImmediate(r));
 const at = (d, h) => new Date(`${d}T${String(h).padStart(2, "0")}:00:00`).getTime();
 const q = (id, day, h) => ({ id, text: `🔁 Привычка — сегодня сделали?`, buttons: [{ text: "✅", data: `habit:${h}:${day}:done` }, { text: "⏰ Позже", data: `habit:${h}:${day}:later` }], kind: "habit" });
@@ -342,18 +344,18 @@ async function sim() {
   check(row("p:21").res?.ext, "перенесённый где-то ещё план не перечитан");
   s.lpClose({ quiet: true });
 
-  // 16. «↩» отказан (409): свой итог и «↩» уходят, ряд — как в базе. ×N после «−1» до нуля — «↩» не висит.
+  // 16. «↩» отказан (409): свой итог и «↩» уходят, ряд — как в базе. У снятой отметки «↩» предлагает вернуть её.
   setup();
   A.open(); await flush();
   s.reply = (_m, url) => (/habits\/1\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 701 } : { status: null, count: 0, need: 3, undo: 702 });
   await tap("h:1:2026-12-06", "mark");
   tab("t");
   await tap("h:2:2026-12-07", "minus");
-  check(row("h:2:2026-12-07").undo && /Снять последнюю отметку/.test(page), "×N «−1»: нет «↩»");
+  check(row("h:2:2026-12-07").undo && /Вернуть снятую отметку/.test(page) && calls.at(-1)[2].step === -1, "×N: отметка не снята или «↩» не предлагает её вернуть");
   s.data.habits_yesterday[0] = { id: 1, title: "Зарядка", need: 1, status: "skipped", count: 0, auto: false };
   s.reply = () => { throw Object.assign(new Error("Нечего отменять."), { status: 409 }); };
   await tap("h:2:2026-12-07", "undo");
-  check(!row("h:2:2026-12-07").undo && !/Снять последнюю отметку/.test(page), "×N: после 409 «↩» висит");
+  check(!row("h:2:2026-12-07").undo && !/Вернуть снятую отметку/.test(page), "×N: после 409 «↩» висит");
   s.reply = () => { throw Object.assign(new Error("Эту привычку уже поменяли в другом месте — показываю, как сейчас."), { status: 409 }); };
   await tap("h:1:2026-12-06", "undo");
   check(row("h:1:2026-12-06").res?.ext && row("h:1:2026-12-06").res.s === "skipped", `409 на «↩»: ряд не перечитан (${JSON.stringify(row("h:1:2026-12-06").res)})`);
@@ -727,8 +729,11 @@ async function sim() {
   check(A.al.ses.gone.size === 0 && live().length === 0 && cnt.say === say0 && calls.length === calls0, "«Вернуть»: убранное осталось в сессии, таймер жив или ушёл запрос");
   check(JSON.parse(store["maid.tailsHidden"]).length === 0 && JSON.parse(store["maid.inbox"]).length === 6, "возвращённое не сохранено");
   check(!/Здесь пусто/.test(page), "после «Вернуть» осталось «Здесь пусто»");
-  // 5 секунд вышли — «Прочитано» уходит, старая «Вернуть» ничего не делает; новое письмо встаёт рядом и раскрыто первым.
+  // Переключение вкладок отменяет закрытие. Через 5 с «Прочитано» уходит, старая «Вернуть» ничего не делает.
   sweep();
+  check(/al-countdown/.test(head), "во время «Вернуть» нет кольца у крестика");
+  tab("t"); tab("y");
+  check(!/al-countdown/.test(head), "переход к другим делам не остановил закрытие");
   fire();
   check(!A.al.swept && !hasBack() && !hasAll() && /Здесь пусто/.test(page), "через 5 с «Прочитано · Вернуть» не ушла");
   back();
@@ -738,7 +743,7 @@ async function sim() {
   s.farPlans.clear();
   await sync("s2");
   check(keysOf("y") === `${H1} p:22` && A.al.focus === "p:22", `новое письмо после «Прочитать все» не встало одно или не раскрыто: ${keysOf("y")} / ${A.al.focus}`);
-  // Итог: один ряд отметили, три убрали — «Разобрали 1 из 7», а не «всё разобрано» (и «с телефона» картину не меняет).
+  // Итог смешанного разбора с прочтением не отправляет к уже скрытым напоминаниям.
   s.yPlans[1].status = "done"; s.farPlans.clear();
   await sync("s3");
   check(row("p:22").res?.ext, "новый план, отмеченный с телефона, не сверился");
@@ -748,12 +753,12 @@ async function sim() {
   check(!alOpenAny(), "к закрытию остались неразобранные ряды");
   said.length = 0; cnt.say = 0;
   s.lpClose({ user: true });
-  check(cnt.say === 1 && said[0][0] === "Разобрали 4 из 7. Остальное подождёт под ⏰.", `убранное посчитано разобранным: ${said[0]?.[0]}`);
+  check(cnt.say === 1 && readLine(said[0][0]), `убранное посчитано разобранным: ${said[0]?.[0]}`);
   // Повторное открытие и запасной список: убранного нет.
   A.open(); await flush();
   check(!A.al.rows.some((r) => !r.res) && A.alarmN() === 0, `после повторного открытия убранное всплыло: ${A.al.rows.map((r) => r.key)}`);
   s.lpClose({ quiet: true });
-  // Нажимали только «Прочитать все» — Рина при закрытии молчит.
+  // Нажимали только «Прочитать все» — при закрытии Рина подтверждает прочтение.
   setup();
   A.open(); await flush();
   sweep(); tab("t"); sweep();
@@ -765,12 +770,13 @@ async function sim() {
   sweep();
   said.length = 0; cnt.say = 0;
   s.lpClose({ user: true });
-  check(cnt.say === 0, `только «Прочитать все» — Рина заговорила: ${said[0]?.[0]}`);
+  check(cnt.say === 1 && readLine(said[0][0]), `только «Прочитать все» — нет подтверждения: ${said[0]?.[0]}`);
   check(live().length === 0, "панель закрыли — таймер «Вернуть» жив");
-  // alSummary напрямую: всё на панели с итогом, но одно убрано — не «всё разобрано»; убрано всё, нажатий нет — молчит.
+  // alSummary напрямую: после прочтения учитывает, остались ли другие напоминания.
   const sesG = (ids, acts, gone) => ({ ids, acts, mv: new Set(), del: new Set(), gone: new Map(gone.map((k) => [k, { tab: "y", k: "h", day: Y }])) });
-  check(A.alSummary(sesG(["a", "b"], 1, ["b"]), [{ key: "a", res: { s: "done" } }]) === "Разобрали 1 из 2. Остальное подождёт под ⏰.", "убранное: сказано «всё разобрано»");
-  check(A.alSummary(sesG(["a", "b"], 0, ["a", "b"]), []) === null, "убрали всё без нажатий — Рина говорит");
+  check(readLine(A.alSummary(sesG(["a", "b"], 1, ["b"]), [{ key: "a", res: { s: "done" } }])), "убранное: сказано «всё разобрано»");
+  check(readLine(A.alSummary(sesG(["a", "b"], 0, ["a", "b"]), [])), "не подтвердила прочтение");
+  check(readLine(A.alSummary(sesG(["a", "b"], 0, ["b"]), [{ key: "a" }]), true), "не упомянула другие напоминания");
   // Одна запись — много копий: за 5 секунд привычку и задачу отметили в другом месте — возвращаются с итогом «с телефона».
   setup();
   A.open(); await flush();
@@ -831,7 +837,7 @@ async function sim() {
   tab("t");
   check(keysOf("t") === `${H2} p:20` && row("t:10").res?.s === "moved" && !/Отчёт/.test(page), "повторный вопрос о задаче после переноса");
   sweep();
-  check(A.al.ses.gone.size === 2 && !A.hidden.length, "перенос попал в «Прочитать все» вкладки «Сегодня»");
+  check(A.al.ses.gone.size === 2 && A.hidden.join() === H2, "перенос попал в «Прочитать все» вкладки «Сегодня»");
   tab("y");
   await tap("t:10", "undo");
   s.data.tasks[0].due_date = "2026-12-05";
@@ -893,7 +899,7 @@ async function sim() {
   A.open(); await flush();
   s.reply = (_m, url) => (/habits\/1\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 901 } : /habits\/2/.test(url) ? { status: "skipped", count: 0, need: 3, undo: 905 } : { undo: 902 });
   await tap(H1, "mark");
-  sweep(); fire();
+  sweep(); tab("t"); tab("y"); fire();
   check(A.al.ses.gone.size === 3 && /Здесь пусто/.test(page), "три ряда не убраны");
   habitY(3, "done");
   await sync("s10");
@@ -912,12 +918,12 @@ async function sim() {
   setup();
   A.open(); await flush();
   await tap(H1, "mark");
-  sweep(); fire();
+  sweep(); tab("t"); tab("y"); fire();
   habitY(3, "skipped");
   s.data = { ...s.data, tasks: [{ ...s.data.tasks[0], due_date: "2026-12-20" }, s.data.tasks[1]] };
   said.length = 0; cnt.say = 0;
   s.lpClose({ user: true });
-  check(said[0]?.[0] === "Разобрали 3 из 6. Остальное подождёт под ⏰.", `закрытие не сверило убранное: ${said[0]?.[0]}`);
+  check(readLine(said[0]?.[0], true), `закрытие не сверило убранное: ${said[0]?.[0]}`);
 
   // Свёртка щелчком и «Вернуть» (решение 82): за 5 с сменили вкладку — свёртка снята, раскрыт первый неразобранный.
   setup();
@@ -953,6 +959,76 @@ async function sim() {
   free2(); await slow5;
   back();
   check(A.al.shut === false && A.al.focus === keysOf("y").split(" ")[0] && onRow() === A.al.focus, `после своего нажатия «Вернуть» вернула свёртку: ${A.al.focus}`);
+  s.lpClose({ quiet: true });
+
+  // Прочтение работает и под свёрнутой карточкой. Отмена возвращает ту же просрочку и её позу.
+  setup();
+  s.collapsed = true;
+  const mood = () => vm.runInContext("dueMood", s);
+  vm.runInContext("tickDue()", s);
+  check(mood() === "angry", "просрочка ещё не прочитана, а Рина уже спокойна");
+  A.open(); await flush();
+  sweep();
+  const oldSweep = live()[0];
+  check(oldSweep.ms === 5000 && mood() === "" && A.al.swept.close && !cnt.say, "чтение не убрало злость сразу или не оставило 5 секунд на отмену");
+  back(); oldSweep.fn();
+  check(mood() === "angry" && s.lp && !cnt.say && !live().length, "после возврата просрочки поза или таймер не восстановились");
+  sweep(); fire();
+  check(!s.lp && !A.al && cnt.say === 1 && readLine(said[0]?.[0], true) && said[0]?.[1].stay, "в свёрнутом виде нет автозакрытия и реплики об оставшейся вкладке");
+  check(!calls.length && mood() === "" && badge() === 2 && A.alarmN() === 2, "прочитали одну вкладку, а пропала другая, изменилась база или вернулась злость");
+  A.open(); await flush();
+  check(A.al.tab === "t" && tabN("t") === 2 && !tabN("y"), "оставшиеся напоминания недоступны под ⏰");
+  sweep(); fire();
+  check(!s.lp && !A.al && cnt.say === 2 && readLine(said[1]?.[0]) && !A.alarmN(), "после прочтения последней вкладки нет автозакрытия или неверный итог");
+  vm.runInContext("inboxTidy(); tickDue();", s);
+  check(!mood() && !A.alarmN(), "прочитанная просрочка вернулась после обновления");
+  s.data.tasks[0].due_date = Y;
+  vm.runInContext("inboxTidy(); tickDue();", s);
+  check(mood() === "angry" && A.alarmN() === 1, "новый просроченный срок не вернул напоминание и позу");
+  s.collapsed = false;
+
+  setup();
+  A.open(); await flush();
+  sweep();
+  check(A.inboxAdd(q(78, T, 1)) && !/al-countdown/.test(head), "новое письмо на другой вкладке не остановило закрытие");
+  fire();
+  check(s.lp && !cnt.say && tabN("t") === 3 && !hasBack(), "после нового письма старая отмена осталась или панель закрылась");
+  s.lpClose({ quiet: true });
+
+  // Магний 1/2 без исходного письма. День, норма и seen берутся из вчерашнего снимка, а не из сегодняшнего.
+  setup();
+  vm.runInContext("inbox = []", s);
+  s.data.tasks = [];
+  s.data.habits = [{ id: 2, title: "Магний", need: 2, count: 0, status: null }];
+  const partial = { id: 2, title: "Магний", need: 2, count: 1, status: null, auto: false };
+  const yesterdayKey = `h:2:${Y}`;
+  s.data.habits_yesterday = [partial, { ...partial, id: 3, count: 0 }, { ...partial, id: 4, count: 2, status: "done" },
+    { ...partial, id: 5, quiet: 1 }, { ...partial, id: 6, status: "skipped" },
+    { ...partial, id: 7, in_letter: true, group_id: 8 }, { ...partial, id: 8, count: 2, status: "done" }];
+  s.data.habit_groups = [{ id: 8, members: [7, 8], need: 1, remind: "together" }];
+  check(A.alarmN() === 1 && !A.inbox.length, "вчерашнее 1/2 не даёт значка без письма или включило тихие, пустые, закрытые");
+  A.open(); await flush();
+  check(A.al.tab === "y" && keysOf("y") === yesterdayKey && !tabN("t") && /1 из 2/.test(page) && /data-ring="1\/2"/.test(page), "вчерашний 1/2 не попал в панель");
+  check(/data-al="minus" title="Останется 0 из 2">Снять одну отметку/.test(page), "у снятия повтора нет понятной подписи и результата");
+  check(A.inboxAdd(q(93, Y, 2)) && A.alarmN() === 1 && keysOf("y") === yesterdayKey && row(yesterdayKey).noticeIds.join() === "93", "позднее письмо создало дубль или не связано с рядом");
+  s.reply = () => ({ status: "done", count: 2, undo: 915 });
+  await tap(yesterdayKey, "mark");
+  check(calls[0]?.[2].day === Y && calls[0]?.[2].step === 1 && calls[0]?.[2].seen.count === 1 && calls[0]?.[2].seen.status === null && !s.data.habits[0].count, "отметили не тот день или не передали вчерашний счёт");
+  partial.status = "done"; partial.count = 2;
+  s.lpClose({ quiet: true });
+  check(!A.alarmN(), "после добора нормы остался лишний будильник");
+  partial.status = null; partial.count = 1;
+  s.data.tasks = [{ id: 10, title: "Отчёт", due_date: Y }];
+  A.open(); await flush();
+  sweep();
+  vm.runInContext("inboxTidy()", s);
+  A.alRefresh();
+  check(!A.alarmN() && !tabN("y") && A.hidden.includes(yesterdayKey), "прочитанное 1/2 вернулось из снимка");
+  back();
+  check(A.alarmN() === 2 && !A.hidden.length && row(yesterdayKey).count === 1, "отмена прочтения не вернула частичный повтор");
+  partial.status = "done"; partial.count = 2;
+  await sync("partial-phone");
+  check(row(yesterdayKey).res?.ext && A.alarmN() === 1 && tabN("y") === 1, "добор с телефона не погасил вчерашний повтор");
   s.lpClose({ quiet: true });
   s.setTimeout = realSet; s.clearTimeout = realClear;
   setup(); // день снова 7 декабря

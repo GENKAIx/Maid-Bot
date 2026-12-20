@@ -899,7 +899,12 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-hero.live .hero-dot { animation: liveDot 3.2s ease-in-out infinite; }
 .w .next .nx-hero.live .hero-when { color: #ffb87a; }
 @keyframes liveDot { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--plan-color) 18%, transparent), 0 0 12px color-mix(in srgb, var(--plan-color) 65%, transparent); } }
-.stage.folded .mini.live { border-color: #ff9a4d; animation: liveGlowMini 3.2s ease-in-out infinite; }
+/* Обводка отдельно от размытого фона. SVG сохраняет дробную толщину и радиус на 125% и 150%. */
+.mini-outline { display: none; position: absolute; pointer-events: none; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); }
+.mini-outline rect { x: .625px; y: .625px; width: calc(100% - 1.25px); height: calc(100% - 1.25px); rx: 21.375px;
+  fill: none; stroke: #ff9a4d; stroke-width: 1.25px; stroke-opacity: .94; }
+.stage.folded .mini.live { border-color: transparent; animation: liveGlowMini 3.2s ease-in-out infinite; }
+.stage.folded .mini.live .mini-outline { display: block; }
 @keyframes liveGlowMini { 50% { box-shadow: 0 0 12px -4px rgba(255, 154, 77, .65); } }
 /* За 10 мин до начала — один мягкий всплеск кольцом от точки (--flash-at — сколько уже прошло). */
 .w .next .nx-hero.soon .hero-dot { animation: heroSoon 1.2s ease-out 1 both; animation-delay: var(--flash-at, 0ms); }
@@ -1767,7 +1772,7 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .tg-actions button:disabled { opacity: .5; cursor: default; }
 .pl-rep { font-style: normal; font-size: 11px; opacity: .75; }
 
-/* Окно повтора плана (ПКМ → «Повторять…»). */
+/* Окно серии планов (ПКМ → «Создать серию планов…»). */
 .pl-menu.rp-box { width: 326px; padding: 10px 12px 11px; display: grid; gap: 8px; }
 .rp-box button { width: auto; display: inline-flex; justify-content: center; padding: 4px 9px; background: rgba(255, 255, 255, .06); }
 .rp-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }

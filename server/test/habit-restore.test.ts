@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApi } from "../src/api.ts";
+import { todayJson } from "../src/api/today.ts";
 import { hashPassword } from "../src/auth.ts";
 import { Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
 import { isoWeekday } from "../src/habits.ts";
 import { Pipeline } from "../src/pipeline.ts";
-import { addDays, dayKey } from "../src/time.ts";
+import { Scheduler } from "../src/scheduler.ts";
+import { addDays, dayKey, zonedToUtc } from "../src/time.ts";
 
 // Панель дел ⏰ и ряд «Вчера» панели привычки (решение 80, вариант В ревью docs/review/ревью-входящие-вопросы-привычек-2026-12-07.html):
 // /mark отдаёт undo; POST /api/habits/:id/restore {day, undo, seen} — «↩» своей отметки: возвращает прежнюю строку дня (и минус
@@ -72,6 +74,73 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal(t.habits.find((h) => h.id === id)?.yesterday, "none", "вчера снова можно спасти");
       // Тот же номер второй раз — отменять нечего.
       assert.equal((await call("POST", `/api/habits/${id}/restore`, { day: Y, undo: r.json.undo, seen: { status: "skipped", count: 0 } })).status, 409);
+    } finally {
+      await close();
+      await store.close();
+    }
+  });
+
+  test(`${kind}: вчерашние 1/2 доступны при отбое до и после полуночи, «↩» возвращает этот шаг за тот же день`, async () => {
+    const store = await open();
+    const { u, call, close } = await api(store);
+    const today = dayKey(new Date(), TZ), y = addDays(today, -1), older = addDays(today, -2);
+    try {
+      const late = await store.ensureUser("200", "Поздний отбой", TZ);
+      const setup = async (user_id: number, bed: string) => {
+        await store.updateUser(user_id, { quiet_hours: 1, bed, wake: 7 * 60 });
+        const id = await store.addHabit({ user_id, title: "Вода", days: "1234567", times: '["23:30"]', start_date: older, end_date: null, message_id: null, per_day: 2 });
+        await store.stepMark(id, older, 1, 2, null);
+        await store.stepMark(id, y, 1, 2, null);
+        return id;
+      };
+      const id = await setup(u.id, "23:00"), other = await setup(late.id, "01:00");
+      const sent: number[] = [];
+      const sch = new Scheduler(store, null, async (user, _text, _emotion, _buttons, kind) => {
+        if (kind === "habit") sent.push(user.id);
+      });
+      await sch.tick(zonedToUtc(y, "23:30", TZ));
+      await sch.tick(zonedToUtc(today, "00:01", TZ));
+      await sch.tick(zonedToUtc(today, "07:00", TZ));
+      assert.deepEqual(sent, [late.id], "в тихие часы письма нет, утром вчерашний вопрос уже не рассылается");
+      const read = async () => (await call<{ habits_yesterday: YRow[]; habits: { id: number; count: number }[] }>("GET", "/api/today")).json;
+      const partial = { id, title: "Вода", need: 2, status: null, count: 1, auto: false };
+      assert.deepEqual((await read()).habits_yesterday, [partial]);
+      assert.deepEqual((await todayJson(store, (await store.user(late.id))!)).habits_yesterday, [{ ...partial, id: other }]);
+
+      const next = await call<Marked>("POST", `/api/habits/${id}/mark`, { day: y, step: 1, seen: { status: null, count: 1 } });
+      assert.ok(next.json.undo);
+      assert.deepEqual((await read()).habits_yesterday, [{ ...partial, status: "done", count: 2 }]);
+      const back = await call("POST", `/api/habits/${id}/restore`, { day: y, undo: next.json.undo, seen: { status: "done", count: 2 } });
+      assert.equal(back.status, 200);
+      const day = await read();
+      assert.deepEqual(day.habits_yesterday, [partial]);
+      assert.equal(day.habits[0].count, 0, "сегодняшние повторы отдельно");
+      const history = (await call<{ habits: YRow[] }>("GET", `/api/day?day=${older}`)).json.habits[0];
+      assert.deepEqual([history.status, history.count, history.need], [null, 1, 2], "позавчерашние 1/2 остались в истории");
+    } finally {
+      await close();
+      await store.close();
+    }
+  });
+
+  test(`${kind}: habits_yesterday передаёт настройки вопросов, даже если сегодня у группы выходной`, async () => {
+    const store = await open();
+    const { u, call, close } = await api(store);
+    const y = addDays(dayKey(new Date(), TZ), -1), days = String(isoWeekday(y));
+    try {
+      const g = await store.addHabitGroup({ user_id: u.id, title: "Утро", days, remind: "together" });
+      const base = { user_id: u.id, days, times: "[]", start_date: y, end_date: null, message_id: null, per_day: 2 };
+      const together = await store.addHabit({ ...base, title: "Вода", group_id: g });
+      const quiet = await store.addHabit({ ...base, title: "Чай", quiet: 1 });
+      const own = await store.addHabit({ ...base, title: "Кофе", group_id: g, own_remind: 1 });
+      for (const id of [together, quiet, own]) await store.stepMark(id, y, 1, 2, null);
+      const read = async () => (await call<{ habits_yesterday: (YRow & { quiet?: number; in_letter?: boolean; group_id?: number })[] }>("GET", "/api/today")).json.habits_yesterday;
+      const rows = await read();
+      assert.deepEqual(rows.map(h => [h.id, h.count, h.quiet, h.in_letter, h.group_id]), [
+        [together, 1, undefined, true, g], [quiet, 1, 1, undefined, undefined], [own, 1, undefined, undefined, undefined],
+      ]);
+      await store.updateUser(u.id, { letters: "habit:off" });
+      assert.deepEqual((await read()).map(h => h.quiet), [1, 1, 1]);
     } finally {
       await close();
       await store.close();

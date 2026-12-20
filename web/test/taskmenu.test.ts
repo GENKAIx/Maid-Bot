@@ -7,7 +7,7 @@ import { copyDay, TASK_MENU, timeOf } from "../src/taskmenu.ts";
 
 test("пункты — те же и в том же порядке, что в меню задачи виджета; «Сделано» — кнопкой сверху", () => {
   const widget = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8");
-  const fn = widget.slice(widget.indexOf("function openTaskMenu("), widget.indexOf("showPlanMenu(menu, x, y);", widget.indexOf("function openTaskMenu(")));
+  const fn = widget.match(/function openTaskMenu\([^]*?\n\}/)?.[0] ?? "";
   const theirs = [...fn.matchAll(/item\("(\w+)", "([^"]+)"\)/g)].map((m) => `${m[1]}:${m[2]}`);
   const ours = TASK_MENU.filter((x) => x !== null).map((x) => `${x!.act}:${x!.text}`);
   assert.deepEqual(ours, theirs.filter((x) => !x.startsWith("done:")));

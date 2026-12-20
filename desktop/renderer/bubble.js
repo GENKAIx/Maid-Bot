@@ -65,16 +65,41 @@ async function bubbleUndo(undo, btn) {
     btn.disabled = false;
   }
 }
+/** Вечернее письмо и статистика живут вместе. Узел кнопки отличает даже повторное открытие того же письма. */
+async function lpSummaryFetch(thanks) {
+  const day = thanks.dataset.evening;
+  const account = data?.account;
+  const here = () => thanks.isConnected && !$("#bubble").classList.contains("hidden") && account === data?.account
+    && !collapsed && cfg.clock !== "off" && !lp?.manual && miniPlanId === null && !planMenu && !ubOn();
+  if (!here() || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+  try {
+    const panel = await maid.api("GET", `/api/summary?day=${day}`);
+    if (here() && panel?.mode === "summary" && panel.summary) lpOpen({ panel: { ...panel, evening: true } });
+  } catch {
+    if (!here()) return;
+    // Ошибка статистики не заменяет письмо и не мешает поставить оценку.
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Загрузить итог ещё раз";
+    retry.onclick = () => { retry.remove(); void lpSummaryFetch(thanks); };
+    thanks.before(retry);
+    fitBubble();
+  }
+}
+
 // Основное действие справа. Индекс data-i указывает на исходную команду и не зависит от её места в строке.
 function bubbleButtons(buttons, { plan, notice, undo, weighty, changes }) {
   if (plan?.note) return amendFooter(plan);
   if (buttons[0]?.ack) return `<button class="main reminder-ok" data-i="close">${esc(buttons[0].text)}</button>`;
+  const evening = buttons.find(x => x.evening);
   const rows = buttons.map((x, i) => {
+    if (x.evening) return "";
     if (x.auto) return `<button class="auto" data-i="${i}" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">${esc(x.text)}</span></button>`;
     if (/^rate:/.test(x.data ?? "")) return `<button class="rate-star" data-i="${i}" title="${esc(x.text)} из 10" aria-label="Оценить день на ${esc(x.text)} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`;
     const label = notice ? x.text.replace(/^(?:✅|✖|⏰)\s*/u, "") : x.text;
     return `<button data-i="${i}"${x.less ? ' class="ghost less"' : ""}>${esc(label)}</button>`;
   });
+  if (evening) return rows.join("") + `<button class="main reminder-ok" data-i="close" data-evening="${esc(evening.evening)}">${esc(evening.text)}</button>`;
   const back = undo ? '<button data-i="undo">↩ Отменить</button>' : "";
   if (amendRun || plan) return rows.join("") + amendFooter(plan);
   // Одноразовые действия (вернуть удалённое, отменить перенос) не конкурируют с закрытием.
@@ -91,6 +116,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   if (touring && !tour) return;
   if (napping) wakeDayNap();
   ibToastOff(); // «Прочитано · ↩ Вернуть» над списком (inbox.js) — только у своего списка
+  if (lp?.steps[0]?.evening) lpClose({ quiet: true });
   const b = $("#bubble");
   // Оповещение или ответ прерывает проделку до смены текста и позы.
   if (b.dataset.prank) widgetPranks.stop();
@@ -144,9 +170,11 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   // В личном названии даже <b> — часть текста. HTML Telegram сюда не попадает.
   const format = buttons[0]?.ack ? esc : (s) => planRows(tgHtml(s));
-  $("#bubbleText").innerHTML = (heard ? `<div class="heard">🎙 ${esc(heard)}</div>` : "") + (fxOn ? wordfxHtml(format(shownOf(marked))) : format(plain));
+  const mark = buttons[0]?.taskMark;
+  const movingMark = mark && fxAllow && !still && cfg.typing !== "off";
+  $("#bubbleText").innerHTML = mark ? taskNoteHtml(plain, mark, movingMark) : (heard ? `<div class="heard">🎙 ${esc(heard)}</div>` : "") + (fxOn ? wordfxHtml(format(shownOf(marked))) : format(plain));
   // fxb (текст не обрезается: слову с эффектом нужно место вокруг) ставит fitBubble — только пока облачку хватает высоты.
-  $("#bubbleText").dataset.fx = fxOn && $("#bubbleText .fx") ? "1" : "";
+  $("#bubbleText").dataset.fx = (fxOn || movingMark) && $("#bubbleText .fx") ? "1" : "";
   $("#bubbleText").classList.remove("fxb");
   $("#bubbleText").classList.toggle("still", still);
   // Печать по буквам: не у «…», вопросов с полосой и кнопок-самонажатий (у них свои таймеры), не при «меньше движения».
@@ -240,7 +268,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
     if (btn.dataset.p) return; // кнопки вопроса «добавить?» — startProposal
     if (btn.dataset.i === "more") return; // обработчик меню — answer-menu.js
     btn.onclick = async () => {
-      // Кнопка, после которой облачко остаётся (keep: «Итог дня ←» у вечернего итога, — оценка дня ещё ждёт).
+      // Кнопка, после которой облачко остаётся (например, выбор дня переноса).
       const kept = /^\d+$/.test(btn.dataset.i ?? "") ? buttons[Number(btn.dataset.i)] : null;
       if (kept?.keep && kept.run) return kept.run();
       b.dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
@@ -273,11 +301,15 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
         } else if ((m = x.data.match(/^rate:(\d{4}-\d{2}-\d{2}):(\d+)$/))) {
           // Оценка дня под вечерним итогом (звёзды, 1–10): звёзды зажигаются по одной и по ступени оценки осыпаются,
           // подпрыгивают или летят к горничной (rate.js); ответ сервера — когда анимация закончилась.
+          const account = data?.account;
           const shown = rateShow(Number(m[2]));
           const r = await maid.api("POST", "/api/rate", { day: m[1], value: Number(m[2]) });
-          await shown;
-          say(r.text, { ms: 5000, mood: rinaMood(rateEv(Number(m[2]))) });
           maid.changed();
+          await shown;
+          // Пока летели звёзды, человек мог закрыть итог или открыть другое письмо.
+          if (!btn.isConnected || b.classList.contains("hidden") || account !== data?.account) return;
+          const follow = thanks && lp?.steps[0]?.evening ? buttons.filter(x => x.evening || x.less) : [];
+          say(r.text, { ms: 5000, mood: rinaMood(rateEv(Number(m[2]))), buttons: follow });
         } else hideBubble();
       } catch (e) {
         say(errText(e), { kind: "error", retry: () => btn.onclick(), ms: 6000 });
@@ -288,10 +320,11 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   if (k) b.dataset.kind = k; else delete b.dataset.kind;
   b.dataset.failq = queued ? "1" : "";
   // Ряд оценки и выбор интервала живут по своим правилам. У вопроса крестик закрывает его без ответа.
-  const main = acts.querySelector(":scope > button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])");
+  const thanks = acts.querySelector("[data-evening]");
+  const main = thanks ?? acts.querySelector(":scope > button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])");
   if (main) {
     main.classList.add("main");
-    if ((notice || retry) && !buttons[0]?.ack && !acts.querySelector(".rate-star,.auto,.answer-footer")) {
+    if (!thanks && (notice || retry) && !buttons[0]?.ack && !acts.querySelector(".rate-star,.auto,.answer-footer")) {
       const close = acts.querySelector("[data-i=close]");
       if (close) { close.classList.add("choice-close"); acts.prepend(close); }
       acts.append(main);
@@ -310,6 +343,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   placeBubble();
   fitBubble();
   if (tw) runType(tw, emotion, brief);
+  if (thanks) void lpSummaryFetch(thanks);
   // Кнопка с самонажатием (auto: секунды) — облачко держит она, своего таймера нет.
   const autoBtn = acts.querySelector("button.auto");
   if (autoBtn) {
@@ -507,6 +541,7 @@ function typeBlip(base) {
   } catch {}
 }
 function hideBubble() {
+  if (lp?.steps[0]?.evening) lpClose({ quiet: true });
   taskNote = null;
   if (moodOfBubble) {
     moodOfBubble = false;
@@ -569,11 +604,25 @@ function taskNoteBody(tasks) {
   if (tasks.length > rows.length) rows.push("Ещё " + tasksCount(tasks.length - rows.length));
   return rows.join("\n");
 }
+// Маркер идёт только по названиям. Разметку из самих задач не разбираем, длинные строки переносятся.
+function taskNoteHtml(text, { start, titles }, animate = false) {
+  if (start < 0) return esc(text);
+  let html = "", pos = 0;
+  for (const title of titles) {
+    if (!text.startsWith(title, start)) return esc(text);
+    html += esc(text.slice(pos, start)) + `<span class="fx-mark task-mark ${animate ? "fx" : "go"}" data-fx="mark">${esc(title)}</span>`;
+    pos = start + title.length;
+    start = pos + 1;
+  }
+  return html + esc(text.slice(pos));
+}
 // Если состав поменялся во время печати, сохраняем отсчёт и кнопку у прежнего облачка.
-function refreshSoftList(intro, body) {
+function refreshSoftList(intro, body, titles = null) {
   const then = typing?.then;
   stopType();
-  $("#bubbleText").textContent = intro + "\n" + body;
+  const text = intro + "\n" + body;
+  if (titles) $("#bubbleText").innerHTML = taskNoteHtml(text, { start: intro.length + 1, titles });
+  else $("#bubbleText").textContent = text;
   then?.();
   fitBubble();
 }
@@ -588,7 +637,7 @@ function syncTaskNote() {
   if (next === body) return;
   if (ids.length === 1) return hideBubble(); // изменилось название внутри фразы
   taskNote.body = next;
-  refreshSoftList(intro, next);
+  refreshSoftList(intro, next, tasks.slice(0, 3).map(t => t.title));
 }
 
 // Если дело отметили в списке, в Telegram или на сайте, закрываем напоминание и коротко реагируем.

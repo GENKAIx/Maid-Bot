@@ -256,6 +256,25 @@ test("итог: день, календарные неделя и месяц, б�
   assert.equal((await summaryPanel(store, u, "2026-11-29", AT)).summary?.tab, "week");
 });
 
+test("итог: по одной оценке из дневника на день, без нулей за дни без оценки и без прошлой недели", async () => {
+  const { store, u } = await setup();
+  const rate = (day: string, value: number) => store.addMetric({
+    user_id: u.id, day_key: day, key: "rating_day", label: "Оценка дня", value, unit: "/10", note: "", source: "text", message_id: null,
+  });
+  const monday = "2026-11-23", friday = "2026-11-27";
+  await rate(addDays(monday, -1), 2);
+  assert.equal((await summaryPanel(store, u, monday, AT)).summary?.week.rows.some(r => r.key === "rating"), false);
+  await rate(monday, 7);
+  await rate(monday, 2);
+  await rate(friday, 10);
+  await rate(friday, 3);
+  const summary = (await summaryPanel(store, u, friday, AT)).summary!;
+  assert.equal(summary.day.rows.find(r => r.key === "rating")?.v, 10);
+  const week = summary.week.rows.find(r => r.key === "rating")!;
+  assert.equal(week.v, 8.5);
+  assert.deepEqual(week.bars, [7, null, null, null, 10, null, null]);
+});
+
 test("итог: привычки «сделано из», вопрос «итог недели» — панель с вкладкой «Неделя»", async () => {
   const { store, u } = await setup();
   const id = await store.addHabit({ user_id: u.id, title: "Зарядка", days: "1234567", times: "[]", start_date: addDays(DAY, -10), end_date: null, message_id: null, per_day: 1 });

@@ -12,7 +12,9 @@ const at = (time) => new Date(day + "T" + time + ":00+03:00");
 function stand(storage = new Map()) {
   const calls = [];
   const bubble = { dataset: {}, hidden: true, classList: { contains: () => bubble.hidden } };
-  const body = {};
+  const body = {
+    set innerHTML(html) { this.html = html; this.textContent = html.replace(/<[^>]*>/g, ""); },
+  };
   const ctx = vm.createContext({
     data: { day, account: 17, tz: "Europe/Moscow", tasks: [task(1, "Забрать заказ")] },
     daySleep: { wakeMin: 420, bed: "auto" }, cfg: { taskReminder: true, sections: { tasks: true } },
@@ -118,6 +120,10 @@ test("одно облачко о задачах на сегодня, измен�
   ctx.rinaApply({ phrases: { softTasks: [{ t: "На сегодня" }] } });
   tick();
   assert.equal(calls[0].opt.label, "Задачи");
+  const marked = ctx.taskNoteHtml(calls[0].text, calls[0].opt.buttons[0].taskMark, true);
+  assert.equal((marked.match(/data-fx="mark"/g) ?? []).length, 3);
+  assert.match(marked, /^На сегодня\n<span.*?>Смета<\/span>/);
+  assert.match(marked, /<\/span>\nЕщё 1 задача$/);
   assert.equal(body.textContent, "На сегодня\nСмета\nЗабрать заказ\nКупить чай\nЕщё 1 задача");
   let resumed = 0;
   ctx.typing = { then: () => { resumed++; } };
@@ -125,6 +131,7 @@ test("одно облачко о задачах на сегодня, измен�
   ctx.data.tasks[3].status = "done";
   ctx.askSettled();
   assert.equal(body.textContent, "На сегодня\nКупить чай\nКнига");
+  assert.equal((body.html.match(/task-mark go/g) ?? []).length, 2);
   assert.equal(resumed, 1);
   assert.equal(calls.length, 1);
   ctx.data.tasks = [task(9, "Новое дело")];
@@ -132,6 +139,17 @@ test("одно облачко о задачах на сегодня, измен�
   assert.equal(bubble.hidden, true);
   tick();
   assert.equal(calls.length, 1);
+});
+
+test("маркер идёт по подстановке, скобки и HTML в названии остаются текстом", () => {
+  const { ctx, calls, tick } = stand();
+  ctx.esc = s => s.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  ctx.data.tasks[0].title = "Чай [крик]чай[/] <b>чай</b>";
+  ctx.rinaApply({ phrases: { softTask: [{ t: "Чай на сегодня — [маркер]{title}[/]." }] } });
+  tick();
+  const { text, opt } = calls[0];
+  const html = ctx.taskNoteHtml(text, opt.buttons[0].taskMark, true);
+  assert.match(html, /^Чай на сегодня — <span[^>]*>Чай \[крик\]чай\[\/\] &lt;b&gt;чай&lt;\/b&gt;<\/span>\.$/);
 });
 
 test("нет актуальных дел, перенос, смена дня, аккаунта, отключение и потеря связи", () => {

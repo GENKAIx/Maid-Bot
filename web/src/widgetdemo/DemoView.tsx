@@ -309,10 +309,10 @@ function LpBody({ lp, plans, hit, burst }: { lp: Lp; plans: Plan[]; hit: string 
   }
 }
 
-/** Окно «Повтор» — разметка openRepeat из desktop/renderer/clock.js. */
+/** Окно «Серия планов» — разметка openRepeat из desktop/renderer/clock.js. */
 function RepeatBox({ m, hit }: { m: Extract<Menu, { kind: "repeat" }>; hit: string | null }) {
   return <>
-    <div className="wd-rp-top"><b>🔁 Повтор</b><span>«{m.name}»</span><i>✕</i></div>
+    <div className="wd-rp-top"><b>🔁 Серия планов</b><span>«{m.name}»</span><i>✕</i></div>
     <div className="wd-rp-row"><span>Время</span><span className="wd-rp-time"><i className="wd-rp-in">{m.time}</i> – <i className="wd-rp-in">--:--</i></span></div>
     <div className="wd-rp-row"><span>Как часто</span><span className="wd-rp-seg"><i>Дни</i><i className="on">Неделя</i><i>Месяц</i></span></div>
     <div className="wd-rp-row"><span>Каждые</span><span className="wd-rp-step"><i>−</i><b>1</b><i>+</i> неделю</span></div>
@@ -320,7 +320,7 @@ function RepeatBox({ m, hit }: { m: Extract<Menu, { kind: "repeat" }>; hit: stri
     <div className="wd-rp-row wd-rp-quick"><span /><span><i>будни</i><i>выходные</i><i>все</i></span></div>
     <div className="wd-rp-row"><span>Сколько</span><span className="wd-rp-seg"><i className="on">Без конца</i><i>Раз</i><i>До даты</i></span></div>
     <div className="wd-rp-sum"><b>{m.sum}</b> · без конца<div>Дальше: {m.next}</div></div>
-    <div className="wd-rp-btns"><span /><i className="ghost">Отмена</i><i className={cx("ok", hit === "rp:go" && "hit")} data-k="rp:go">Повторять</i></div>
+    <div className="wd-rp-btns"><span /><i className="ghost">Отмена</i><i className={cx("ok", hit === "rp:go" && "hit")} data-k="rp:go">Создать серию</i></div>
   </>;
 }
 
@@ -388,7 +388,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
     curAt.current = p;
   }, [s.cur?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Меню встаёт у курсора (вложенное — на место первого), окно «Повтор» — слева от панели; за край сцены не выходит.
+  // Меню встаёт у курсора (вложенное — на место первого), окно «Серия планов» — слева от панели; за край сцены не выходит.
   useLayoutEffect(() => {
     const m = menu.current, w = win.current, c = col.current;
     if (!m || !w || !s.menu) return;

@@ -44,7 +44,8 @@ try {
   inbox = [];
 }
 
-const IB_HIDDEN_KEY = "maid.tailsHidden"; // хвосты, закрытые ✕, «Прочитать все» в списке или в панели дел (alarmside.js): «id:срок» — до смены срока
+// Прочитанные задачи «id:срок» — до смены срока, повторы «h:id:день» — пока день есть в панели.
+const IB_HIDDEN_KEY = "maid.tailsHidden";
 const IB_UNDO_MS = 5000;
 let ibHidden = [];
 try {
@@ -55,6 +56,7 @@ try {
 const ibTailKey = (t) => `${t.id}:${t.due_date}`;
 function saveHidden() {
   try { localStorage.setItem(IB_HIDDEN_KEY, JSON.stringify(ibHidden)); } catch {}
+  if (typeof tickDue === "function") tickDue(); // «Прочитать все» и «Вернуть» меняют позу сразу
 }
 
 /** День напоминания берётся из кнопки привычки, группы или оценки. Для остальных писем используем сохранённое
@@ -63,6 +65,17 @@ function ibDay(n) {
   const m = n.buttons?.map((b) => /^(?:habit:\d+|hgroup:\d+|rate):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
   if (m) return m[1];
   const d = new Date(n.at ?? Date.now());
+  // Уже оценённый день приходит без кнопок rate. Тихие часы могут сдвинуть доставку на утро.
+  if (n.kind === "evening") {
+    const header = /^<b>Итог дня, (\d{1,2}) ([а-яё]+),/i.exec(n.text ?? "");
+    if (header) {
+      const month = MONTHS.indexOf(header[2]);
+      if (month >= 0) {
+        const year = d.getFullYear() + (month - d.getMonth() > 6 ? -1 : d.getMonth() - month > 6 ? 1 : 0);
+        return `${year}-${String(month + 1).padStart(2, "0")}-${header[1].padStart(2, "0")}`;
+      }
+    }
+  }
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function ibPrevDay(day) {
@@ -148,16 +161,42 @@ function tailsOf() {
     .filter((t) => t.due_date && t.due_date < data.day && !ibHidden.includes(ibTailKey(t)))
     .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
 }
+if (typeof dueUnseen !== "undefined") dueUnseen = () => tailsOf().length > 0;
 function tailWhen(due) {
   const n = Math.round((Date.parse(data.day) - Date.parse(due)) / 864e5);
   return n === 1 ? "вчера" : n === 2 ? "позавчера" : humanDay(due).split(",")[0];
 }
 
-/** Что лежит в разделе, свежее сверху: письма с сервера, у будильника в конце — хвосты (старый срок выше). */
+/** У ×N вчера был хотя бы один повтор, но не вся норма. Письмо могло не дойти или уже уйти по «Ок».
+ *  Добавляем только недостающие ряды в панель, ничего не записывая в ящик и не показывая нового облачка. */
+function ibPartialItems(notes) {
+  if (!ibAlarmOpen || !data?.day || !Array.isArray(data.habits_yesterday) || cfg.clock === "off") return [];
+  const day = ibPrevDay(data.day);
+  const asked = new Set();
+  for (const { notice } of notes) {
+    if (ibSettled(notice)) continue; // устаревшее письмо группы не заменяет личный вопрос
+    for (const b of notice.buttons ?? []) {
+      const m = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "");
+      if (m && m[2] === day) asked.add(Number(m[1]));
+    }
+  }
+  const items = [];
+  for (const h of data.habits_yesterday) {
+    if (!(h.count > 0 && h.count < h.need) || h.status || asked.has(h.id) || ibHabitSettled(h.id, day)) continue;
+    const key = `h:${h.id}:${day}`;
+    if (ibHidden.includes(key)) continue;
+    const letter = h.in_letter ? { gid: h.group_id, day, ids: [h.id] } : null;
+    if (letter && hgLetterSettled(letter)) continue;
+    items.push({ key, partial: h, day, letter });
+  }
+  return items;
+}
+
+/** Что лежит в разделе, свежее сверху: письма с сервера, у будильника ещё вчерашние повторы и хвосты (старый срок выше). */
 function groupItems(id) {
   if (id === "update") return ibUpdate ? [{ key: "u", update: ibUpdate }] : [];
   const notes = inbox.filter((n) => noticeGroup(n) === id).reverse().map((n) => ({ key: `n${n.id}`, notice: n }));
-  return id === "alarm" ? [...notes, ...tailsOf().map((t) => ({ key: `t${t.id}`, tail: t }))] : notes;
+  return id === "alarm" ? [...notes, ...ibPartialItems(notes), ...tailsOf().map((t) => ({ key: `t${t.id}`, tail: t }))] : notes;
 }
 
 // При ручном обновлении оставляем значок до подтверждения, что выпуск больше недоступен.
@@ -197,7 +236,11 @@ function ibHabitSettled(id, day, group = null) {
   // Отсутствие в полном списке за день означает, что привычку убрали или сменили расписание.
   // У старого сервера списка за вчера нет, по сегодняшнему расписанию об этом судить нельзя.
   if (day < yesterday || habitAnswered(id, day)) return true;
-  if (day === yesterday) return Array.isArray(data.habits_yesterday) && !data.habits_yesterday.some((h) => h.id === id);
+  if (day === yesterday) {
+    if (!Array.isArray(data.habits_yesterday)) return false;
+    const y = data.habits_yesterday.find((h) => h.id === id);
+    return !y || Boolean(y.quiet);
+  }
   if (day !== data.day) return false; // письмо нового дня пришло раньше данных
   const h = data.habits.find((x) => x.id === id);
   if (!h || h.quiet) return true;
@@ -224,12 +267,12 @@ function inboxAdd(n) {
   if (ibSettled(n) || inbox.some((x) => x.id === n.id)) return false;
   const group = noticeGroup(n);
   // После сна ПК может забрать вчерашнее «Пора» уже сегодня. /api/notices присылает at в ISO.
-  const sent = ibDated(group) && n.at != null ? new Date(n.at).getTime() : NaN;
+  const sent = (ibDated(group) || n.kind === "evening") && n.at != null ? new Date(n.at).getTime() : NaN;
   const at = Number.isFinite(sent) ? sent : Date.now();
   const note = { id: n.id, text: n.text, emotion: n.emotion, buttons: n.buttons ?? [], kind: n.kind ?? "", at,
     ...(n.eventId != null && { eventId: n.eventId }), ...(n.eventDate && { eventDate: n.eventDate }) };
   if (ibPlanSettled(note)) return false;
-  if (Number.isFinite(sent) && typeof data !== "undefined" && data?.day && ibItemDay(note) < ibPrevDay(data.day)) return false;
+  if (ibDated(group) && Number.isFinite(sent) && typeof data !== "undefined" && data?.day && ibItemDay(note) < ibPrevDay(data.day)) return false;
   // Новое напоминание о плане — прежние о нём же («Через 1 ч» → «Пора») больше не нужны.
   const plan = ibPlanThread(n);
   if (plan) inbox = inbox.filter((x) => ibPlanThread(x) !== plan);
@@ -271,7 +314,7 @@ function inboxTidy() {
   inbox = inbox.filter((n) => !ibPlanThread(n) || last.get(ibPlanThread(n)) === n.id);
   if (inbox.length !== before) saveInbox();
   const tails = new Set((data.tasks ?? []).filter((t) => t.due_date).map(ibTailKey));
-  const kept = ibHidden.filter((k) => tails.has(k));
+  const kept = ibHidden.filter((k) => tails.has(k) || (/^h:\d+:/.test(k) && [data.day, yesterday].includes(k.slice(-10))));
   if (kept.length !== ibHidden.length) { ibHidden = kept; saveHidden(); }
   drawInbox();
 }
@@ -319,10 +362,27 @@ function drawInbox(fresh = "") {
   }
 }
 
+// Если пришло короткое письмо (без слов модели), выбираем совет по его собственным цифрам.
+// Никаких дополнительных запросов, личных записей или данных уже начавшегося дня.
+function eveningHint(facts) {
+  const habits = /🔁 привычки (\d+) из (\d+)/.exec(facts);
+  if (habits && +habits[1] < +habits[2]) return "Можно выбрать одну привычку на завтра и привязать её к чему-то знакомому, например к завтраку.";
+  if (habits && +habits[2] > 0) return "Все привычки отмечены! Что помогло сегодня? Попробуем повторить это завтра.";
+  if (/✔ \d+ задач/.test(facts)) return "Дела на завтра можно начать с одного маленького шага. Что займёт всего пять минут?";
+  if (/📝 \d+ запис/.test(facts)) return "Предлагаю выбрать из записей одну хорошую мысль, которую хочется взять в завтрашний день.";
+  if (/🎮 |💸 /.test(facts)) return "Может, оставим в планах на завтра немного свободного времени для себя?";
+  return "Можно записать одну приятную мелочь за день. Даже если это просто вкусный чай.";
+}
 /** В запасном списке напоминаний оставляем названия. Дату показывает вкладка «Вчера» или «Сегодня». */
 function ibShown(n) {
-  // Вечерний итог: цифры дня («<b>Итог дня, …</b>» и строки до пустой) — в левой панели, в облачке только слова Рины и оценка.
-  const text = n.kind === "evening" && /^<b>Итог дня/.test(n.text ?? "") ? String(n.text).replace(/^[^]*?(\n\n|$)/, "").trim() || String(n.text) : String(n.text ?? "");
+  const text = String(n.text ?? "");
+  if (n.kind === "evening" && /^<b>Итог дня/.test(text)) {
+    const [facts, ...parts] = text.trim().split(/\n\n+/);
+    if (parts.length === 1 && (/^⭐ Оценка дня/.test(parts[0]) || n.buttons?.some(b => /^rate:/.test(b.data)))) {
+      parts.unshift(eveningHint(facts));
+    }
+    return parts.join("\n\n") || text;
+  }
   const info = reminderText(n);
   return info ? info.text.split("\n").join(", ") || info.label : text;
 }
@@ -370,9 +430,12 @@ function reminderText(n) {
 let ibGroupBody = "", ibGroupIntro = "";
 function showSoftReminder(info, options) {
   const group = info.color != null;
-  const intro = softLine(info.key, info.text, info.time);
+  const taskMark = ["softTasks", "softTask", "softTaskPast"].includes(info.key)
+    ? { titles: info.titles ?? [info.text], start: 0 } : null;
+  const intro = softLine(info.key, info.text, info.time, taskMark);
+  if (info.key === "softTasks") taskMark.start = intro.length + 1;
   const text = group || info.key === "softTasks" ? intro + "\n" + info.text : intro;
-  const button = { text: chooseLine("softAck").t.trim(), ack: true, ask: info.ask, serious: BUBBLEFX_SERIOUS.test(text) };
+  const button = { text: chooseLine("softAck").t.trim(), ack: true, ask: info.ask, serious: BUBBLEFX_SERIOUS.test(text), taskMark };
   say(text, { ...options, label: info.label, buttons: [button], quiet: true });
   const plainIntro = wordfxStrip(intro.replace(WORDFX_OWN, ""));
   if (group) {

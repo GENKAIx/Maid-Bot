@@ -20,7 +20,7 @@ export function TaskMenu({ task, at, today, onClose, onDone, onPlan, onGroup, sa
   onClose: () => void;
   /** «Сделано» — та же отметка, что раньше по щелчку (useTaskDone). */
   onDone: (t: TaskRow) => void;
-  /** «Повторять…»: задача стала планом — открыть его лист (там повтор). */
+  /** «Создать серию планов…»: задача стала планом — открыть его лист (там повтор). */
   onPlan: (plan: EventRow) => void;
   say: (n: Note) => void;
   onChanged: () => void;
@@ -87,7 +87,7 @@ export function TaskMenu({ task, at, today, onClose, onDone, onPlan, onGroup, sa
       const r = await patch({ status: "deleted" });
       return { text: taskSaid.deleted(task.title), undo: r.undo };
     });
-    // «Повторять…»: задача становится планом на свой день (как в виджете), повтор ставится в его листе.
+    // «Создать серию планов…»: задача становится планом на свой день (как в виджете), повтор ставится в его листе.
     return run(async () => {
       const plan = await post<EventRow>(`/api/tasks/${task.id}/plan`, { date: task.due_date ?? today });
       onPlan(plan);

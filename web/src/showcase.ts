@@ -9,7 +9,7 @@
 export type AnimGroup = "base" | "event" | "once";
 export interface AnimInfo {
   id: string; name: string; group: AnimGroup;
-  /** Основа при просроченных задачах (fun.js dueMood). */
+  /** Основа при непрочитанных просроченных задачах (fun.js dueMood). */
   due?: boolean;
   /** Эмоции ответа сервера, которые включают эту анимацию (EMOTION_MOOD в widget.js). */
   emotions: string[];
@@ -42,7 +42,7 @@ export const ANIM_GROUPS: Record<AnimGroup, string> = { base: "основа", ev
 export function animWhen(a: AnimInfo): string {
   if (a.group === "base") return "основа (baseMood)";
   if (a.group === "once") return "один раз, по событию";
-  return a.due ? "по событию; основа при просроченных задачах" : "по событию";
+  return a.due ? "по событию и пока в будильнике есть непрочитанные просроченные задачи" : "по событию";
 }
 
 /** Скорости проигрывателя. */

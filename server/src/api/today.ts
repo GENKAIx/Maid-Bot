@@ -4,6 +4,7 @@ import type { EventRow, HabitRow, Store, User } from "../db.ts";
 import { settleDiary } from "../diaryfate.ts";
 import { groupViews } from "../habitgroups.ts";
 import { habitsDue, habitsLater, habitsOfDay, perDayOf, seenOf } from "../habits.ts";
+import { lettersOf } from "../letters.ts";
 import { noteCounts } from "../notes.ts";
 import { upcomingDates } from "../report.ts";
 import { xpOf } from "../profile.ts";
@@ -127,7 +128,17 @@ export async function habitsYesterday(store: Store, u: User, today: string, acti
   const rows = habitsDue(active.filter((h) => h.start_date <= y && (h.end_date == null || h.end_date >= y)), u, y, today);
   if (!rows.length) return [];
   const marks = await store.marksOf(u.id, y, y);
-  return rows.map((h) => ({ id: h.id, title: h.title, need: perDayOf(h), ...seenOf(marks.find((m) => m.habit_id === h.id), perDayOf(h)) }));
+  // Вчерашней привычки может не быть в сегодняшнем списке. Виджет учитывает настройки вопросов
+  // и без вчерашнего письма. Тихие часы влияют только на доставку письма.
+  const muted = lettersOf(u).habit === "off";
+  return rows.map((h) => {
+    const need = perDayOf(h);
+    return {
+      id: h.id, title: h.title, need, ...seenOf(marks.find((m) => m.habit_id === h.id), need),
+      ...(muted || h.quiet ? { quiet: 1 } : {}),
+      ...(h.in_letter && h.group_id != null ? { in_letter: true, group_id: Number(h.group_id) } : {}),
+    };
+  });
 }
 
 /** «Сегодня», набор Рины (rina.ts), прогноз и совместимость со старой кнопкой переноса. */

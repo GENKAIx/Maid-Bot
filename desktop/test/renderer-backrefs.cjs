@@ -131,17 +131,8 @@ const BACK = {
   "widget.html inbox.js → tails.js": [
     "askTail",
   ],
-  "widget.html leftpanel.js → bubble.js": [
-    "say",
-  ],
-  "widget.html leftpanel.js → chat.js": [
-    "errText",
-  ],
   "widget.html leftpanel.js → fold.js": [
     "foldAnimated", "saveFold",
-  ],
-  "widget.html leftpanel.js → sound.js": [
-    "play",
   ],
   "widget.html lines.js → fun.js": [
     "dayMood",

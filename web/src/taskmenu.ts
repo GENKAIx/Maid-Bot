@@ -8,7 +8,7 @@ export type TaskAct = "repeat" | "time" | "move" | "group" | "copy" | "rename" |
 /** Пункты меню по порядку; null — черта между группами (как <hr> в виджете). «Сделано» — не в списке, а крупной кнопкой
  *  в самом верху меню (07.12.2026, владелец: отметить выполнение — первым делом). */
 export const TASK_MENU: ({ act: TaskAct; text: string } | null)[] = [
-  { act: "repeat", text: "🔁 Повторять…" },
+  { act: "repeat", text: "🔁 Создать серию планов…" },
   null,
   { act: "time", text: "🕒 Задать время" },
   { act: "move", text: "↪ Перенести…" },

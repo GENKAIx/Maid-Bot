@@ -2,7 +2,7 @@
 // Щелчок по ⏰ во входящих открывает ручную панель (leftpanel.js, режим alarm) слева от виджета или под свёрнутой карточкой
 // с вкладками «Вчера N · Сегодня N»
 // (первая — «Вчера», если там есть неразобранное). Внутри — то же, что было под ⏰: пришедшие напоминания (вопросы привычек,
-// напоминания планов) и просроченные задачи (хвосты). Задачи со сроком сегодня сюда не кладутся (решение владельца: «как сейчас»).
+// напоминания планов), недобранные вчера повторы ×N и просроченные задачи (хвосты). Задачи со сроком сегодня сюда не кладутся.
 // Ряд (решения 98 и 99) — слева время, срок, счёт или итог. Справа название и значок (круг — привычка, квадрат — задача, круг с фиолетовой
 // рамкой — план, кольцо — привычка ×N). Щелчок по значку — сделано (прошлый план — «состоялся», будущий — «понятно», кольцо — +1),
 // и на нераскрытом ряду. Щелчок по ряду раскрывает под ним справа [Перенести] [Пропустить] [✕]. «Пропустить» везде (задаче — failed,
@@ -13,7 +13,8 @@
 // вкладка помнит свой ряд (kept). На вкладке было нечего разбирать и появился ряд (новое письмо, полночь) — раскрыт первый.
 // Внизу справа — тихая «Прочитать все» (решения 83 и 97; на вкладке два и больше неразобранных ряда, день переноса не выбирается):
 // неразобранные ряды открытой вкладки уходят из панели, в базе ничего не отмечается — письма гаснут, хвост скрыт до смены срока
-// (inbox.js ibForget, ibHidden), число у ⏰ падает; 5 с (IB_UNDO_MS) на месте кнопки «Прочитано: N · ↩ Вернуть» (alSweep, alSweepBack).
+// (inbox.js ibForget, ibHidden), число у ⏰ падает. Через 5 с (IB_UNDO_MS) панель закроется с репликой Рины, если не нажали
+// «↩ Вернуть», не сменили вкладку и не пришло новое дело (alSweep, alSweepBack).
 // Убранное в итоге закрытия разобранным не считается, пока его не отметили, не удалили или не перенесли в другом месте
 // (alGoneSync — сверка убранного, как у рядов); за 5 с ряд отметили в другом месте — возвращается уже с итогом.
 // Отмеченный ряд остаётся с итогом и «↩». Перенос — выбор дня в облачке (movepick.js moveAsk, решение 46): вчерашнее — на
@@ -32,7 +33,7 @@
 
 const AL_TICK = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>`;
 const AL_MINUS = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg>`;
-const AL_TIP = { h: "Сделано", n: "+1", t: "Сделано", p: "Состоялся", f: "Понятно" };
+const AL_TIP = { h: "Сделано", n: "Добавить одну отметку", t: "Сделано", p: "Состоялся", f: "Понятно" };
 const AL_ORDER = { h: 0, n: 0, p: 1, f: 1, t: 2 };
 const AL_HOLD_MS = 8000; // после «↩» или шага ×N даём снимку дня догнать ответ на нажатие
 const AL_RANGE_MS = 60_000; // срок кэша вчерашних планов, если не изменилась версия данных
@@ -143,11 +144,17 @@ function alBuild() {
     // Влилось, пока панель открыта (новое письмо): в итоге оно тоже «из M» (alSummary).
     // Ряд, скрытый кнопкой «Прочитать все», пришёл заново (новое письмо о том же) — он снова в панели и в «из M» один раз.
     if (al.ses && !row.res) {
+      if (al.swept) al.swept.close = false; // новый вопрос во время отсчёта
       al.ses.gone.delete(row.key);
       if (!al.ses.ids.includes(row.key)) al.ses.ids.push(row.key);
     }
   };
   for (const it of groupItems("alarm")) {
+    if (it.partial) {
+      const { id, title, need, count, status } = it.partial;
+      add({ key: it.key, k: "n", tab: "y", day: it.day, id, title, need, count, seen: { status: status ?? null, count }, letter: it.letter });
+      continue;
+    }
     if (it.tail) {
       const t = it.tail;
       add({ key: `t:${t.id}`, k: "t", tab: "y", day: t.due_date, due: t.due_date, id: t.id, title: t.title, when: `срок ${tailWhen(t.due_date)}` });
@@ -262,7 +269,7 @@ function alSweepEnd() {
 /** «Прочитать все»: неразобранные ряды открытой вкладки уходят из панели, в базе ничего не отмечается. Их письма уходят из ящика,
  *  хвост скрыт до смены срока — как «Прочитать все» старого списка (inbox.js ibForget): убранное не всплывёт ни здесь, ни в
  *  запасном списке, число у ⏰ падает.
- *  Ряды с итогом остаются. IB_UNDO_MS — «↩ Вернуть». Рина молчит. */
+ *  Ряды с итогом остаются. За IB_UNDO_MS до закрытия можно нажать «↩ Вернуть». */
 function alSweep() {
   if (!al?.open || !alSweepOn()) return;
   alSweepEnd();
@@ -271,7 +278,7 @@ function alSweep() {
   const ids = new Set(rows.flatMap((r) => r.noticeIds));
   const sw = {
     tab: al.tab, rows, order: al.rows.map((r) => r.key), notes: inbox.filter((n) => ids.has(n.id)), mail: inbox.map((n) => n.id), hidden: [],
-    focus: al.focus, shut: al.shut, timer: 0,
+    focus: al.focus, shut: al.shut, timer: 0, start: Date.now(), close: true,
   };
   for (const n of sw.notes) ibForget({ notice: n });
   for (const r of rows) {
@@ -279,6 +286,8 @@ function alSweep() {
       const key = ibTailKey({ id: r.id, due_date: r.due });
       if (!ibHidden.includes(key)) { ibForget({ tail: { id: r.id, due_date: r.due } }); sw.hidden.push(key); }
     }
+    // Завтра ibPartialItems восстановит частичный ×N даже без письма. Явное прочтение относится к конкретному дню.
+    if (r.k === "n" && !ibHidden.includes(r.key)) { ibHidden.push(r.key); sw.hidden.push(r.key); }
     al.ses.gone.set(r.key, { tab: r.tab, k: r.k, day: r.day, row: r });
   }
   saveInbox();
@@ -290,7 +299,10 @@ function alSweep() {
   al.swept = sw;
   sw.timer = setTimeout(() => {
     if (al?.swept !== sw) return;
+    if (lastJson !== al.seenJson || daySyncSeen !== al.seenV) alRefresh();
+    if (al?.swept !== sw) return;
     al.swept = null;
+    if (sw.close && lp?.steps[0]?.alarm) return lpClose({ user: true });
     alRedraw();
   }, IB_UNDO_MS);
   alRedraw();
@@ -360,7 +372,7 @@ function alHeadHtml() {
     const n = alOpenRows(k).length;
     return `<button type="button" role="tab" data-altab="${k}" aria-selected="${al.tab === k}" class="${al.tab === k ? "on" : ""}">${t} <i class="${n ? "" : "z"}">${n}</i></button>`;
   };
-  const ring = al.done ? '<svg class="al-countdown" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" pathLength="1" stroke-dasharray="1"/></svg>' : "";
+  const ring = al.done || al.swept?.close ? '<svg class="al-countdown" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" pathLength="1" stroke-dasharray="1"/></svg>' : "";
   return `<div class="lp-head al-head"><div class="al-tabs" role="tablist" aria-label="День">${tab("y", "Вчера")}${tab("t", "Сегодня")}</div>`
     + `<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}${ring}</button></div>`;
 }
@@ -406,7 +418,8 @@ function alRowHtml(r) {
     ki = `<button type="button" class="al-ki al-${r.k}" data-al="mark" title="${tip}" aria-label="${tip}: ${title}"${r.busy ? " disabled" : ""}>${r.k === "n" ? habitRing(r.count, r.need) : ""}</button>`;
   }
   const canUndo = s ? !r.res.ext : r.k === "n" && r.undo;
-  const undoTip = !s ? "Снять последнюю отметку" : s === "deleted" ? "Вернуть" : s === "moved" ? "Отменить перенос" : "Снять отметку";
+  const undoTip = !s ? (r.undo?.removed ? "Вернуть снятую отметку" : "Снять последнюю отметку")
+    : s === "deleted" ? "Вернуть" : s === "moved" ? "Отменить перенос" : "Снять отметку";
   const when = r.k === "n" ? `${r.count} из ${r.need}` : r.when;
   const left = s
     ? `<span class="al-rs${s === "done" || (r.res.ext && s !== "moved" && s !== "deleted" && s !== "skipped" && s !== "failed") ? " al-d" : ""}">${esc(alResText(r))}</span>`
@@ -418,7 +431,7 @@ function alRowHtml(r) {
     const b = (act, text) => `<button type="button" class="al-lb" data-al="${act}">${text}</button>`;
     const del = (w) => `<button type="button" class="al-lb al-del" data-al="del" title="Удалить ${w}" aria-label="Удалить ${w}: ${title}">✕</button>`;
     const inner = r.k === "h" ? b("skip", "Пропустить")
-      : r.k === "n" ? (r.count > 0 ? b("minus", "−1") : b("skip", "Пропустить"))
+      : r.k === "n" ? (r.count > 0 ? `<button type="button" class="al-lb" data-al="minus" title="Останется ${r.count - 1} из ${esc(r.need)}">Снять одну отметку</button>` : b("skip", "Пропустить"))
       : r.k === "t" ? b("move", "Перенести") + b("skip", "Пропустить") + del("задачу")
       : r.id == null ? ""
       : r.k === "p" ? b("move", "Перенести") + b("skip", "Пропустить") + del("план")
@@ -433,9 +446,10 @@ function alRedraw() {
   if (!lp?.steps[0]?.alarm) return;
   lpDraw(0);
   // lpDraw заменяет всю шапку. При смене вкладки продолжаем тот же отсчёт.
-  if (al?.done) {
+  const countdown = al?.done || (al?.swept?.close && al.swept);
+  if (countdown) {
     $(".al-countdown circle")?.animate([{ strokeDashoffset: "0" }, { strokeDashoffset: "1" }],
-      { duration: AL_DONE_MS, delay: al.done.start - Date.now(), fill: "both" });
+      { duration: al.done ? AL_DONE_MS : IB_UNDO_MS, delay: countdown.start - Date.now(), fill: "both" });
   }
 }
 /** Разбирать больше нечего: в панели было неразобранное, а теперь на обеих вкладках пусто, ничего не в пути, день переноса не
@@ -447,6 +461,9 @@ function alAllDone() {
  *  «↩», пришло новое письмо, начали перенос — не закрывается. */
 function alDoneCheck() {
   if (!al) return;
+  if (al.swept && (al.swept.tab !== al.tab || alOpenRows(al.tab).length || al.pick || al.rows.some((r) => r.busy || r.err))) {
+    al.swept.close = false;
+  }
   if (alOpenRows().length) al.had = true;
   if (!alAllDone()) {
     if (al.done) clearTimeout(al.done.timer);
@@ -526,7 +543,7 @@ async function alDo(row, act) {
     if (Number.isInteger(r?.count)) row.count = r.count;
     const full = seen.status === "done";
     if (full) { popTone(2); xpGain(null, "habit"); xpSent(); } else popTone(act === "mark" ? 1 : -3, { vol: 0.15, soft: true });
-    if (row.k === "n" && !full && seen.status !== "skipped") return void (row.undo = r?.undo ? { undo: r.undo, seen } : null);
+    if (row.k === "n" && !full && seen.status !== "skipped") return void (row.undo = r?.undo ? { undo: r.undo, seen, removed: act === "minus" } : null);
     row.undo = null;
     row.res = { s: seen.status ?? "done", undo: r?.undo ?? null, seen };
     return;
@@ -765,15 +782,15 @@ setInterval(() => {
 // --- закрытие ---
 /** Одна реплика за открытие (решение 80): всё разобрано — «Отлично, всё разобрано ✓»; иначе «Разобрали N из M…» (если N > 0);
  *  строка «Перенесли N · Удалили N» — только ненулевые части. Ничего не нажимали или ничего не вышло — null (молчит).
- *  Скрытое кнопкой «Прочитать все» (ses.gone) остаётся в остатке: не
- *  разобрано, так что «всё разобрано» не говорится; отметили, удалили или перенесли его в другом месте — из остатка уходит
- *  (alGoneSync). Нажимали только «Прочитать все» (acts = 0) — молчит. */
+ *  «Прочитать все» (ses.gone) — отдельная реплика без обещания, что дела сделаны. Упоминаем другие напоминания,
+ *  только когда они действительно остались. «Вернуть» и отметка в другом месте (alGoneSync) снимают это условие. */
 function alSummary(ses, rows) {
   if (!ses) return null;
   const M = ses.ids.length;
-  const left = rows.filter((r) => !r.res).length + (ses.gone?.size ?? 0);
+  const left = rows.filter((r) => !r.res).length;
   const N = Math.max(0, M - left);
   const facts = [ses.mv.size ? `Перенесли ${ses.mv.size}` : "", ses.del.size ? `Удалили ${ses.del.size}` : ""].filter(Boolean).join(" · ");
+  if (ses.gone?.size) return [line(left ? "alarmReadLeft" : "alarmRead"), facts].filter(Boolean).join("\n");
   if (!ses.acts || (!N && !facts)) return null;
   const head = !left ? line("alarmAllDone") : N ? line("alarmLeft", { n: N, m: M }) : "";
   return [head, facts].filter(Boolean).join("\n");

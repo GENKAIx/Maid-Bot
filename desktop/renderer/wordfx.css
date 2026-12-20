@@ -230,6 +230,9 @@
 #bubbleText .fx-mark { --dur: 550ms; --color: #ffd43b; --dense: 88%; --top: 10%; --bot: 8%; --weight: 650; }
 #bubbleText .fx-mark { font-weight: var(--weight); padding: 0 2px; margin: 0 -2px; border-radius: 3px; background: linear-gradient(transparent var(--top), color-mix(in srgb, var(--color) var(--dense), transparent) var(--top), color-mix(in srgb, var(--color) var(--dense), transparent) calc(100% - var(--bot)), transparent calc(100% - var(--bot))) no-repeat 0 0 / 0% 100%; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-size var(--dur) cubic-bezier(.3, .8, .3, 1); }
 #bubbleText .fx-mark.go { background-size: 100% 100%; }
+#bubbleText .fx-mark.task-mark { --top: 72%; --bot: 2%; --weight: 550; --dense: 84%; }
+#bubbleText .task-mark:not(.fx) { transition: none; }
+#bubbleText .task-mark:not(.fx):has(.tw:not(.on)) { background-size: 0% 100%; }
 
 /* дыхание — Слово медленно дышит: чуть растёт и мягко светится. */
 #bubbleText .fx-breath { --dur: 3200ms; --grow: 1.07; --glow: 9px; --dense: 60%; --color: #5b3fc4; --halo: #6b3fd4; --weight: 700; }

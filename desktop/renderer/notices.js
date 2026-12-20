@@ -11,9 +11,8 @@ const noticeMood = (n, buttons) => (Object.hasOwn(NOTICE_EV, n.kind) ? rinaMood(
 // Напоминание «⏰ Пора: …» (план начинается) — своя кнопка «Ок»: облачко висит, пока не ответят, и всё это время
 // горничная звонит в колокольчик (настроение «remind»). Остальным — кнопки с сервера.
 function startButtons(n) {
-  // Вечерний итог: цифры — в левой панели (кнопка «Итог дня ←», в воскресенье — «Итог недели ←»; облачко не закрывает).
-  // День — у письма (ibDay), не «сегодня»: письмо, открытое после полуночи, показывает свой день.
-  if (n.kind === "evening") return [...(n.buttons ?? []), { text: `${lpWeekday(ibDay(n)) === "вс" ? "Итог недели" : "Итог дня"} ←`, run: () => lpSummaryFetch(ibDay(n)), keep: true }];
+  // День письма, в том числе при открытии из ящика после полуночи. «Спасибо» не ставит оценку.
+  if (n.kind === "evening") return [...(n.buttons ?? []), { text: "Спасибо", evening: ibDay(n) }];
   // «⏰ Позже» у вопроса за прошлый день не показываем (решение 80): отложить можно только сегодняшний.
   if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^(?:habit|hgroup):\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) : n.buttons;
   if (!/^⏰ Пора:/.test(n.text)) return [];

@@ -746,7 +746,8 @@ function taskReminderTick(now = new Date()) {
   const due = taskSort(data.tasks.filter(dueForNote)).sort((a, b) => +(b.priority === "high") - +(a.priority === "high"));
   const body = taskNoteBody(due);
   const group = due.length > 1;
-  const intro = showSoftReminder({ key: group ? "softTasks" : "softTask", text: body, label: group ? "Задачи" : "Задача", ask: "today" },
+  const intro = showSoftReminder({ key: group ? "softTasks" : "softTask", text: body, label: group ? "Задачи" : "Задача", ask: "today",
+    titles: due.slice(0, 3).map(t => t.title) },
     { ms: 14000, mood: rinaMood("notice_buttons"), stay: collapsed });
   const b = $("#bubble");
   if (b.dataset.ask !== "today" || b.classList.contains("hidden")) return;

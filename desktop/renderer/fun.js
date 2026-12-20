@@ -239,12 +239,13 @@ function tickDayEvents() {
 setInterval(tickDayEvents, 30_000);
 
 // --- реакция на дела ---
-// Есть просроченные задачи — недовольная мордочка вместо обычной (основа, см. baseMood). В колокольчик звонит только
+// Есть непрочитанные просроченные задачи — недовольная мордочка вместо обычной (основа, см. baseMood). В колокольчик звонит только
 // в момент начала плана, пока висит облачко «⏰ Пора» (widget.js, startButtons).
 let dueMood = "";
+let dueUnseen = null; // inbox.js подключает ту же проверку, что и у значка ⏰
 function tickDue() {
-  if (!data) return;
-  const overdue = (data.tasks ?? []).some((t) => t.due_date && t.due_date < data.day);
+  if (!data || !dueUnseen) return;
+  const overdue = dueUnseen();
   const next = overdue ? "angry" : "";
   if (next !== dueMood) {
     dueMood = next;

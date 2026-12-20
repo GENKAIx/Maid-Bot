@@ -748,7 +748,7 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
   menu.className = "pl-menu";
   // Как у плана (openPlanMenu); просроченную — на завтра от сегодня, а не от её прошлого дня.
   const next = dayAfter(t.date_iso < data.day ? data.day : t.date_iso, 1);
-  menu.innerHTML = item("repeat", "🔁 Повторять…")
+  menu.innerHTML = item("repeat", "🔁 Создать серию планов…")
     + `<hr>`
     + item("time", "🕒 Задать время")
     + item("move", "↪ Перенести…")
@@ -756,7 +756,7 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
     + item("copy", "⧉ Копия на завтра")
     + item("rename", "✎ Переименовать")
     + item("done", "✓ Сделано") + item("delete", "× Удалить задачу");
-  showPlanMenu(menu, x, y);
+  showPlanMenu(menu, x, y, true);
   menu.addEventListener("click", (ev) => {
     const act = ev.target.closest("[data-act]")?.dataset.act;
     if (!act) return;
@@ -793,8 +793,8 @@ function showClock(day, { fresh = [], gone = [], open = false, hand = false } = 
   hideClockLater(fresh.length || out ? FLY_SHOWN + out : CLOCK_SHOWN);
 }
 function hideClock() {
+  if (miniPlanId !== null || planMenu?.dataset.dayPanel) closePlanMenu();
   if (miniPlanId !== null) {
-    closePlanMenu();
     miniPlanId = null;
     $("#planClock").classList.remove("mini-manual");
     syncMiniPlanLinks();
@@ -855,7 +855,7 @@ function hideClockLater(ms = CLOCK_SHOWN) {
   // Под свёрнутой карточкой с корзиной — спрятать ровно тогда, когда последняя карточка в ней (а не до 1,2 с позже).
   const binWait = () => (collapsed && bin && !$("#planClock").classList.contains("flying") ? Math.max(40, dropUntil - performance.now()) : Math.min(ms, 1200));
   clockHideTimer = setTimeout(() => {
-    if (clockHover || planMenu?.classList.contains("pl-newplan")) {
+    if (clockHover || planMenu?.dataset.dayPanel) {
       // Курсор держит панель — корзина уезжает сама, чтобы не висеть.
       if (collapsed && bin && !bin.classList.contains("out") && performance.now() > dropUntil) hideBinLater(0);
       return hideClockLater();
@@ -1185,7 +1185,7 @@ function openCalendar(day) {
   };
   draw();
   const r = $("#planClock .pc-title").getBoundingClientRect();
-  showPlanMenu(box, r.left, r.bottom + 4);
+  showPlanMenu(box, r.left, r.bottom + 4, true);
   fetchMonth();
   let acc = 0;
   box.addEventListener("wheel", (ev) => {
@@ -2149,7 +2149,7 @@ async function sayUnlessClash(e, day, ok) {
   });
 }
 
-// ПКМ по плану — меню: «🔁 Повторять…» (окно настройки) и быстрые действия (на завтра — перенести или копия, состоялось, убрать).
+// ПКМ по плану — серия планов и быстрые действия (на завтра — перенести или копия, состоялось, убрать).
 // Окно повтора: время, как часто (дни, дни недели, месяц), каждые N, дни недели, сколько раз (без конца, N раз, до даты),
 // внизу — ближайшие даты. Сохранить — POST /api/events/:id/repeat: копии раскладывает сервер (без конца — на 8 недель вперёд
 // и дальше сам). После — горничная показывает, на сколько и по каким дням создала, пупырками, как у курса.
@@ -2239,7 +2239,7 @@ function openPlanMenu(e, li, x, y) {
   const item = (act, text) => `<button type="button" data-act="${act}">${text}</button>`;
   const menu = document.createElement("div");
   menu.className = "pl-menu";
-  menu.innerHTML = item("repeat", spec ? `🔁 Повтор <span>${esc(howOften(spec, spec.tpl?.from ?? head.date_iso))}</span>` : "🔁 Повторять…")
+  menu.innerHTML = item("repeat", spec ? `🔁 Серия планов <span>${esc(howOften(spec, spec.tpl?.from ?? head.date_iso))}</span>` : "🔁 Создать серию планов…")
     + `<hr>`
     + (e.status === "active" || !e.status ? item("time", e.time ? "🕒 Изменить время" : "🕒 Задать время") : "")
     + ((e.status === "active" || !e.status) && e.time ? item("notime", "⌀ Убрать время") : "")
@@ -2248,7 +2248,7 @@ function openPlanMenu(e, li, x, y) {
     + item("copy", "⧉ Копия на завтра")
     + item("rename", "✎ Переименовать")
     + (e.status === "active" || !e.status ? item("done", "✓ Состоялось") + item("cancelled", "× Убрать из планов") : "");
-  showPlanMenu(menu, x, y);
+  showPlanMenu(menu, x, y, true);
   menu.addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
@@ -2264,7 +2264,9 @@ function openPlanMenu(e, li, x, y) {
     setPlanStatus(e.id, act, e);
   });
 }
-function showPlanMenu(menu, x, y) {
+function showPlanMenu(menu, x, y, dayPanel = false) {
+  // Общие окна живут в body. Только меню открытой панели дня уходят вместе с ней.
+  if (dayPanel && !$("#planClock").classList.contains("hidden")) menu.dataset.dayPanel = "1";
   document.body.appendChild(menu);
   const w = menu.offsetWidth;
   const h = menu.offsetHeight;
@@ -2286,7 +2288,7 @@ function openMovePick(title, from, x, y, go) {
   const menu = document.createElement("div");
   menu.className = "pl-menu pl-move";
   menu.innerHTML = item("tomorrow", "На завтра", tomorrow) + item("week", "Через неделю", week) + item("pick", "📅 Выбрать дату…");
-  showPlanMenu(menu, x, y);
+  showPlanMenu(menu, x, y, true);
   menu.addEventListener("click", (ev) => {
     const act = ev.target.closest("[data-act]")?.dataset.act;
     if (!act) return;
@@ -2303,7 +2305,7 @@ function openMoveDate(title, from, x, y, go) {
     <label class="rp-row"><span>Дата</span><input type="date" data-in="day" min="${esc(data.day)}" value="${esc(dayAfter(from, 1))}"></label>
     <div class="tm-err"></div>
     <div class="tm-act"><span></span><button type="button" class="tm-save" data-save>Перенести</button></div>`;
-  showPlanMenu(box, x, y);
+  showPlanMenu(box, x, y, true);
   const input = box.querySelector('[data-in="day"]');
   const err = box.querySelector(".tm-err");
   setTimeout(() => input.focus(), 0);
@@ -2335,7 +2337,7 @@ function openTime(e, x, y) {
     <label class="rp-row tm-end"><span>Конец</span><span class="tm-endin"><input type="time" data-in="end" value="${esc(e.end_time ?? "")}"><button type="button" class="rp-x" data-noend title="Без конца">✕</button></span></label>
     <div class="tm-err"></div>
     <div class="tm-act"><button type="button" class="tm-more" data-addend>+ Время конца</button><button type="button" class="tm-save" data-save>Сохранить</button></div>`;
-  showPlanMenu(box, x, y);
+  showPlanMenu(box, x, y, true);
   const start = box.querySelector('[data-in="time"]');
   const end = box.querySelector('[data-in="end"]');
   const err = box.querySelector(".tm-err");
@@ -2418,7 +2420,7 @@ function openRepeat(e) {
     const shown = next.slice(0, 6).map((d) => `${WD_SHORT[wdOf(d)]} ${shortDay(d)}`).join(" · ");
     const total = sp.count || sp.until ? next.length + 1 : null;
     box.innerHTML = `
-      <div class="rp-top"><b>🔁 Повтор</b><span class="rp-name">«${esc(e.title)}»</span><button type="button" class="rp-x" data-close title="Закрыть">✕</button></div>
+      <div class="rp-top"><b>🔁 Серия планов</b><span class="rp-name">«${esc(e.title)}»</span><button type="button" class="rp-x" data-close title="Закрыть">✕</button></div>
       <label class="rp-row"><span>Время</span><span class="rp-time"><input type="time" data-in="time" value="${esc(st.time)}"> – <input type="time" data-in="endTime" value="${esc(st.endTime)}"></span></label>
       <div class="rp-row"><span>Как часто</span><span class="rp-seg">${seg("kind", "day", "Дни")}${seg("kind", "week", "Неделя")}${seg("kind", "month", "Месяц")}</span></div>
       <div class="rp-row"><span>Каждые</span><span class="rp-step"><button type="button" data-every="-1">−</button><b>${st.every}</b><button type="button" data-every="1">+</button> ${unit()}</span></div>
@@ -2430,12 +2432,12 @@ function openRepeat(e) {
       <div class="rp-sum"><b>${esc(howOften(sp, e.date_iso))}${st.time ? ` в ${esc(st.time)}` : ""}</b> · ${esc(total ? `${total} ${plural(total, "раз", "раза", "раз")}` : "без конца")}
         <div>${next.length ? `Дальше: ${esc(shown)}${next.length > 6 ? " …" : ""}` : "Повторов не будет — поменяйте дни или срок."}</div></div>
       <div class="rp-btns">${was ? `<button type="button" class="ghost" data-stop>Не повторять</button>` : ""}<span></span>
-        <button type="button" class="ghost" data-close>Отмена</button><button type="button" class="rp-ok" data-save${next.length ? "" : " disabled"}>Повторять</button></div>`;
+        <button type="button" class="ghost" data-close>Отмена</button><button type="button" class="rp-ok" data-save${next.length ? "" : " disabled"}>${was ? "Сохранить" : "Создать серию"}</button></div>`;
   };
   draw();
   // Открыли из ленты «Дальше» при закрытой панели — у ленты (у закрытой панели прямоугольник пустой, окно встало бы в угол).
   const r = ($("#planClock").classList.contains("hidden") ? $("#next") : $("#planClock")).getBoundingClientRect();
-  showPlanMenu(box, r.left + Math.max(0, (r.width - 300) / 2), r.top + 40);
+  showPlanMenu(box, r.left + Math.max(0, (r.width - 300) / 2), r.top + 40, true);
   box.addEventListener("input", (ev) => {
     const k = ev.target.dataset.in;
     if (!k) return;
@@ -2540,7 +2542,7 @@ function openRename(e, li) {
   box.innerHTML = `<input type="text" maxlength="200" spellcheck="true">`;
   const input = box.querySelector("input");
   input.value = e.title;
-  showPlanMenu(box, r.left, r.top);
+  showPlanMenu(box, r.left, r.top, true);
   box.style.width = `${Math.max(180, r.width)}px`;
   input.focus();
   input.select();

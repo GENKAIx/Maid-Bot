@@ -12,7 +12,7 @@ export async function activityReadRoutes(r: ApiReq, c: ApiCtx): Promise<unknown>
   const { store } = c;
   // Иконки программ и игр: { ключ: data-URL }; ключ — iconKey(имя).
   if (m === "GET" && p === "/api/icons") return Object.fromEntries((await store.icons(u.id)).map((i) => [i.name_key, `data:image/png;base64,${i.png}`]));
-  // Итог дня, недели и месяца для левой панели виджета (кнопка «Итог дня ←» у вечернего итога): строки из базы (panel.ts).
+  // Итог дня, недели и месяца для левой панели рядом с вечерним письмом. Строки из базы (panel.ts).
   if (m === "GET" && p === "/api/summary") {
     const tab = q("tab");
     // day — день письма «Итог дня»: открыли его после полуночи — итог всё равно того дня, а не начавшегося пустого.

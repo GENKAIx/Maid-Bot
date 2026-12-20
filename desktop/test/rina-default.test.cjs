@@ -45,11 +45,12 @@ test("meta.poses = MOODS виджета (52), звуки — 5 файлов", ()
 // Копию сверили с прежним lines.js при переносе (32 набора, 207 фраз); с 07.12.2026 (решение 80) ещё alarmAllDone и alarmLeft — 209;
 // с 08.12.2026 (решение 87) ещё uborkaOffer, uborkaDone, uborkaMoved, uborkaKept и uborkaEmpty (5 + 5 + 3 + 2 + 2) — 226;
 // с 15.12.2026 ещё 7 реплик дневной дремоты (napJoke) — 233. С 17.12.2026 ещё 97 строк для напоминаний.
+// После «Прочитать все» в ⏰ ещё 5 реплик (alarmRead, alarmReadLeft).
 test("phrases — это LINES виджета (порядок, m, h, day)", () => {
   const ctx = vm.createContext({ localStorage: { getItem: () => null, setItem() {} } });
   vm.runInContext(require("./rina-env.cjs").rinaSrc + read("lines.js") + "\n;globalThis.__L = LINES;", ctx);
   assert.match(read("lines.js"), /\nconst LINES = RINA\.phrases;/);
-  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 330);
+  assert.equal(Object.values(D.phrases).reduce((a, s) => a + s.length, 0), 335);
   const lines = JSON.parse(JSON.stringify(ctx.__L));
   assert.deepEqual(Object.keys(D.phrases), Object.keys(lines));
   assert.deepEqual(D.phrases, lines);

@@ -25,6 +25,7 @@ const { bubbleKind, noticeLabel, BUBBLE_LABEL } = ctx.t;
 const late = new Date(2026, 10, 30, 23, 30).getTime();
 check(noticeLabel({ kind: "evening", text: "x", at: late }) === "Итог дня · пн, 30 ноября", `вчерашний итог — вчерашним днём: ${noticeLabel({ kind: "evening", text: "x", at: late })}`);
 check(ctx.t.ibDay({ at: new Date(2026, 11, 1, 0, 5).getTime(), buttons: [{ data: "rate:2026-11-30:7" }] }) === "2026-11-30", "день итога — из кнопки оценки");
+check(ctx.t.ibDay({ kind: "evening", at: new Date(2027, 0, 1, 8, 0).getTime(), text: "<b>Итог дня, 31 декабря, Чт</b>\n\n⭐ Оценка дня: 7/10" }) === "2026-12-31", "итог без кнопок после тихих часов — за дату письма");
 
 check(noticeLabel({ kind: "evening", text: "<b>Итог дня</b>" }) === "Итог дня · вт, 1 декабря", `метка итога: ${noticeLabel({ kind: "evening", text: "" })}`);
 check(noticeLabel({ kind: "morning", text: "☀️ Доброе утро." }) === "Утро · вт, 1 декабря", "метка утра");

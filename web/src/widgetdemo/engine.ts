@@ -202,7 +202,7 @@ export function script(key: string | null): Script {
     go(k, 600, 0.4);
     hit((d) => {
       d.hover = k;
-      d.menu = { kind: "list", id: ++d.seq, at: "cursor", items: [{ text: "🔁 Повторять…" }, "hr", { text: "🕒 Задать время" }, { k: "mv", text: "↪ Перенести…" },
+      d.menu = { kind: "list", id: ++d.seq, at: "cursor", items: [{ text: "🔁 Создать серию планов…" }, "hr", { text: "🕒 Задать время" }, { k: "mv", text: "↪ Перенести…" },
         { k: "group", text: "Перенести в группу" }, { text: "⧉ Копия на завтра" }, { text: "✎ Переименовать" }, { text: "✓ Сделано" }, { text: "× Удалить задачу" }] };
     }, true);
   };
@@ -326,7 +326,7 @@ export function script(key: string | null): Script {
     hit((d) => {
       d.hover = "plan:Йога";
       // Как в программе (clock.js, openPlanMenu) у плана со временем.
-      d.menu = { kind: "list", id: ++d.seq, at: "cursor", items: [{ k: "rp", text: "🔁 Повторять…" }, "hr", { text: "🕒 Изменить время" }, { text: "⌀ Убрать время" }, { text: "↪ Перенести…" },
+      d.menu = { kind: "list", id: ++d.seq, at: "cursor", items: [{ k: "rp", text: "🔁 Создать серию планов…" }, "hr", { text: "🕒 Изменить время" }, { text: "⌀ Убрать время" }, { text: "↪ Перенести…" },
         { text: "⧉ Копия на завтра" }, { text: "✎ Переименовать" }, { text: "✓ Состоялось" }, { text: "× Убрать из планов" }] };
     }, true);
     go("menu:rp", 900, 0.35);
