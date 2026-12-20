@@ -20,7 +20,7 @@ export const daysFrom = (a: string, b: string) => Math.round((parts(b).date.getT
  *  одного шага виджета: между просроченными и «сегодня» у него ещё «только что проснувшиеся» (wokeFresh — 6 с анимации, это знает
  *  только виджет). Расставленные перетаскиванием (pos) — по pos ниже нерасставленных; те — просроченные (старые первыми), со
  *  сроком сегодня, дальше новые сверху. */
-export function taskRuleOrder(tasks: TaskRow[], day: string): TaskRow[] {
+export function taskRuleOrder<T extends TaskRow>(tasks: T[], day: string): T[] {
   const over = (t: TaskRow) => (t.due_date !== null && t.due_date < day ? 1 : 0);
   return [...tasks].sort((a, b) => {
     const pa = a.pos ?? null, pb = b.pos ?? null;

@@ -177,7 +177,7 @@ const foldBtn = (key, text, count = "", closed = folded[key]) => `<button type="
 // Список пересобирается целиком (опрос, отметка): кнопка в фокусе — по её data-* та же после пересборки; её нет (задача ушла
 // в сделанные) — соседняя на том же месте по порядку. Строку могла убрать и анимация (улетела) — тогда фокус уже на body:
 // вернуть его, только если работали с клавиатуры (нажатие не дольше FOCUS_KBD_MS назад), мышью фокус не трогать.
-const FOCUS_KEYS = ["data-habit", "data-done", "data-reopen", "data-plan", "data-fold-btn", "data-undo", "data-group", "data-glater", "data-other-days", "data-later", "data-ub"];
+const FOCUS_KEYS = ["data-habit", "data-done", "data-reopen", "data-plan", "data-fold-btn", "data-undo", "data-group", "data-glater", "data-other-days", "data-later", "data-tg-toggle", "data-ub"];
 const FOCUS_KBD_MS = 8000;
 let bodyFocus = null; // последняя кнопка списка в фокусе: { sel, at }
 let kbdAt = 0;
@@ -696,22 +696,27 @@ function render() {
     // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
     ...soon.map((e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}">${tickBtn("check", `data-plan="${e.id}"`, `Состоялось: ${e.title}`, "", "Состоялось")}`
       + `<span class="t">${esc(e.title)}</span>${planWokeFresh(e) ? `<span class="wake-tag">⏰ ${esc(dueWhen(e.date_iso))}</span>` : planTag(e)}</li>`),
-    ...(sec.tasks ? shownTasks : []).map((t) => {
-      if (binTasks.has(t.id)) return `<li class="bin-out" data-bin="${t.id}"><span class="check"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></li>`;
-      const go = leavingRows.get(`t${t.id}`);
-      if (go?.gone) return `<li class="undo-row${undoFresh(go)}" data-key="t${t.id}"><button type="button" class="undo-back" data-undo="t${t.id}">↶ Вернуть</button></li>`;
-      return go
-        ? `<li class="${rowLeaving(go)}" data-key="t${t.id}">${tickBtn("check done", `data-done="${t.id}"`, `Отменить: ${t.title}`, UNDO_MARK, "Отменить")}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span></li>`
-        : wokeFresh(t)
-          ? `<li class="woke" data-woke="${t.id}" data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span><span class="wake-tag">⏰ ${esc(t.wake_text ?? dueWhen(t.due_date))}</span></li>`
-          : `<li${arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""} data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
-    }),
-    ...(moreTasks > 0 ? [`<li class="more-tasks"><button type="button" id="moreTasks">Ещё ${Math.min(TASKS_STEP, moreTasks)}</button></li>`] : []),
-    // Сделанное: в режиме «прятать» — только пока открыт счётчик.
-    ...(hiding && !showFinished ? [] : [
-      ...finishedTasks.map((t) => `<li class="did">${tickBtn("check done", `data-reopen="${t.id}"`, `Снять галочку: ${t.title}`, "<i>✓</i><b>↶</b>", "Снять галочку")}<span>${esc(t.title)}</span></li>`),
-    ]),
   ];
+  const taskItem = (t) => {
+    if (binTasks.has(t.id)) return `<li class="bin-out" data-bin="${t.id}"><span class="check"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></li>`;
+    const go = leavingRows.get(`t${t.id}`);
+    if (go?.gone) return `<li class="undo-row${undoFresh(go)}" data-key="t${t.id}"><button type="button" class="undo-back" data-undo="t${t.id}">↶ Вернуть</button></li>`;
+    return go
+      ? `<li class="${rowLeaving(go)}" data-key="t${t.id}">${tickBtn("check done", `data-done="${t.id}"`, `Отменить: ${t.title}`, UNDO_MARK, "Отменить")}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span></li>`
+      : wokeFresh(t)
+        ? `<li class="woke" data-woke="${t.id}" data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span><span class="wake-tag">⏰ ${esc(t.wake_text ?? dueWhen(t.due_date))}</span></li>`
+        : `<li${arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""} data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
+  };
+  // Сделанное: в режиме «прятать» — только пока открыт счётчик.
+  const doneItem = (t) => `<li class="did">${tickBtn("check done", `data-reopen="${t.id}"`, `Снять галочку: ${t.title}`, "<i>✓</i><b>↶</b>", "Снять галочку")}<span>${esc(t.title)}</span></li>`;
+  const visibleDone = hiding && !showFinished ? [] : finishedTasks;
+  if (sec.tasks && data.task_groups?.length) {
+    items.push(...widgetTaskGroups.rows({ openTasks, shownTasks, finishedTasks, visibleDone, taskItem, doneItem }));
+  } else {
+    items.push(...(sec.tasks ? shownTasks : []).map(taskItem),
+      ...(moreTasks > 0 ? [`<li class="more-tasks"><button type="button" id="moreTasks">Ещё ${Math.min(TASKS_STEP, moreTasks)}</button></li>`] : []),
+      ...visibleDone.map(doneItem));
+  }
   // Улетевшие, но ещё не отправленные (идёт «Вернуть») уже считаются сделанными.
   const gone = [...leavingRows.values()].filter((x) => x.gone).length;
   const left = todo.length + (sec.tasks ? awake.filter((t) => !doneNow.has(t.id)).length : 0) + soon.length - gone;

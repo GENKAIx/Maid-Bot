@@ -267,7 +267,8 @@ function endOfDay() {
   return d.getTime();
 }
 function keepDone(id, title) {
-  doneNow.set(id, { title, until: endOfDay(), at: Date.now() });
+  const group_id = data?.tasks?.find((t) => t.id === id)?.group_id ?? null;
+  doneNow.set(id, { title, group_id, until: endOfDay(), at: Date.now() });
   localStorage.setItem(DONE_KEY_NOW, JSON.stringify([...doneNow]));
 }
 // Сняли галочку в самом виджете — забыть сразу (и минус один к счёту дня).
@@ -294,8 +295,9 @@ function takeServerDone(list) {
   let added = false;
   for (const t of list) {
     const d = doneNow.get(t.id);
-    if (!d) { doneNow.set(t.id, { title: t.title, until: endOfDay(), at: 0 }); added = true; }
+    if (!d) { doneNow.set(t.id, { title: t.title, group_id: t.group_id ?? null, until: endOfDay(), at: 0 }); added = true; }
     else if (t.title && d.title !== t.title) { d.title = t.title; added = true; } // сервер знает точное название (и чинит записанное с ошибкой)
+    if (d && d.group_id !== (t.group_id ?? null)) { d.group_id = t.group_id ?? null; added = true; }
   }
   if (added) localStorage.setItem(DONE_KEY_NOW, JSON.stringify([...doneNow]));
 }

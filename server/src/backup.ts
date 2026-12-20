@@ -37,6 +37,7 @@ export async function exportJson(store: Store, userId: number) {
     // Удалённое и стёртое навсегда в копию не идёт (ревью 03.12.2026, Н-27); отменённые планы и задачи — часть истории, идут.
     events: (await store.allEvents(userId)).filter(live),
     tasks: (await store.allTasks(userId)).filter(live),
+    task_groups: await store.taskGroups(userId),
     notes: (await store.allNotes(userId)).filter(live),
     dates: (await store.allDates(userId)).filter(live),
     memory: await store.allMemory(userId),

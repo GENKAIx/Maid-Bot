@@ -226,6 +226,7 @@ function prankBasket(ctx) {
     if (!area.height) continue;
     const rows = viewport.querySelectorAll(".nx-row, .pg-item, .fold-h.folded, li.habit, .grow:not(.open), .glater:not(.open), li[data-tid], li.soon-plan, #section-tasks li.did");
     for (const row of rows) {
+      if (row.closest?.("[inert]")) continue;
       const r = row.getBoundingClientRect();
       if (r.bottom < area.top || !r.height) continue;
       if (r.top >= area.bottom) break;

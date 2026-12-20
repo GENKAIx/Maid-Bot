@@ -11,7 +11,8 @@ import type { EventRow, TaskRow } from "../types";
 
 type Mode = "list" | "move" | "rename" | "time";
 
-export function TaskMenu({ task, at, today, onClose, onDone, onPlan, say, onChanged }: {
+export function TaskMenu({ task, at, today, onClose, onDone, onPlan, onGroup, say, onChanged }: {
+  onGroup: () => void;
   task: TaskRow;
   /** Плашка, у которой открыто меню: меню встаёт под ней (у края окна — сдвигается внутрь). */
   at: DOMRect;
@@ -76,6 +77,7 @@ export function TaskMenu({ task, at, today, onClose, onDone, onPlan, say, onChan
   function act(a: TaskAct) {
     if (a === "move" || a === "rename" || a === "time") return setMode(a);
     if (a === "done") { onClose(); return onDone(task); }
+    if (a === "group") { onClose(); return onGroup(); }
     if (a === "copy") return run(async () => {
       const d = copyDay(task.due_date, today);
       const r = await post<{ duplicate?: boolean }>(`/api/tasks/${task.id}/copy`, { date: d });

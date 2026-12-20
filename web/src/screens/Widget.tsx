@@ -8,6 +8,8 @@ import { EX_NAP, EX_PLANS, EX_SAME_TIME, MAID_W, reminderExample, TEXT_ZOOM, TYP
 import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
 import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
 import { WidgetSection } from "../widgetdemo/WidgetSection";
+import { TaskLists } from "../widgetdemo/TaskLists";
+import { exampleTaskGroups } from "../widgetdemo/taskGroups";
 
 // Виджет на рабочем столе: что на панели, горничная, задачи, сроки самонажатия кнопок. С 01.12.2026 (ревью
 // docs/review/ревью-настроек-виджета-2026-12-01.html, вариант А): группы карточками слева, в них каждая настройка — одна строка
@@ -371,10 +373,10 @@ function blip(base: number) {
 // с облачком, панель «Планы дня» слева), с примером дел, уменьшенный под колонку. Любая настройка меняет его сразу; сцены
 // (отметить задачу, вопрос «добавить?», сон…) играют при выборе, при наведении на вариант и по кнопкам над виджетом.
 
-export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "taskReminder" | "pins" | "xp" | "plans" | "add" | "clash" | "nap" | "mini" | "sameTime";
+export type SceneName = "none" | "say" | "fx" | "tick" | "habit" | "later" | "taskReminder" | "pins" | "xp" | "plans" | "add" | "clash" | "nap" | "mini" | "sameTime" | "taskGroups";
 interface Scene { name: SceneName; id: number; loud: boolean }
 /** Кнопки сцен над виджетом. */
-const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["nap", "Вздремнуть"], ["mini", "Мини-вид"], ["plans", "Планы дня"], ["sameTime", "Одно время"]];
+const SCENES: [SceneName, string][] = [["say", "Ещё реплику"], ["tick", "Отметить задачу"], ["add", "Вопрос «добавить?»"], ["nap", "Вздремнуть"], ["mini", "Мини-вид"], ["plans", "Планы дня"], ["sameTime", "Одно время"], ["taskGroups", "Группы задач"]];
 
 const EX_CLOCK = "10:40";
 const EX_DATES = [{ when: "Завтра", what: "День рождения мамы 🎂", days: 1 }, { when: "Через 5 дней", what: "Годовщина свадьбы", days: 5 }];
@@ -528,6 +530,9 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
     const loud = scene.loud;
     const tasksOn = p.sections.tasks !== false, habitsOn = p.sections.habits !== false;
     switch (scene.name) {
+      case "taskGroups":
+        say(tasksOn ? "Щёлкните правой кнопкой по задаче, чтобы перенести её, или по группе, чтобы выбрать цвет и стиль." : "Задачи на панели выключены.", false);
+        break;
       case "say": say(SAYS[line.current++ % SAYS.length], loud); break;
       case "taskReminder": say(reminderExample("Задача", EX_TASKS[0], "Спасибо"), false); break;
       case "fx": say(SAYS[1], loud); break;
@@ -703,20 +708,22 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
               {s.tasks !== false && <WidgetSection key={`tasks-${scene.id}`} kind="tasks" interactive={p.show && !st.folded}
                 done={done.length} total={tasks.length}>
                 {(peek) => <>
-                <ul className="wv-list">
-                  {shownTasks.map((t) => {
-                    const first = t === EX_TASKS[0] && !st.ticked && st.tick !== "";
+                <TaskLists groups={scene.name === "taskGroups" ? exampleTaskGroups() : undefined} interactive={p.show && !st.folded}
+                  tasks={[...open, ...done].map(t => ({ ...t, done: isDone(t), hidden: isDone(t) ? hide && !peek : !shownTasks.includes(t),
+                    group_id: t === EX_TASKS[1] || t === EX_TASKS[4] ? 1 : 0 }))}>
+                  {(t, events) => {
+                    if (t.done) return <li key={t.t} className={`did${t.t === EX_TASKS[0].t && st.arrive === "done" ? " arrive" : ""}`}><i className="wv-check done">✓</i><span className="t">{t.t}</span>{taskButton(t.t, true)}</li>;
+                    const first = t.t === EX_TASKS[0].t && !st.ticked && st.tick !== "";
                     return (
-                      <li key={t.t} className={`${first ? st.tick : ""}${t.later && st.arrive === "later" ? " arrive" : ""}`}>
+                      <li key={t.t} {...events} className={`${first ? st.tick : ""}${t.later && st.arrive === "later" ? " arrive" : ""}`}>
                         <i className={`wv-check${first ? " done" : ""}`}>{first ? "✓" : ""}</i><span className="t">{t.t}</span>
                         {t.due && <span className={`wv-due${t.near ? " near" : ""}`}>{t.due}</span>}
                         {taskButton(t.t, false)}
                       </li>
                     );
-                  })}
-                  {(!hide || peek) && done.map(({ t }) => <li key={t} className={`did${t === EX_TASKS[0].t && st.arrive === "done" ? " arrive" : ""}`}><i className="wv-check done">✓</i><span className="t">{t}</span>{taskButton(t, true)}</li>)}
-                </ul>
-                {more > 0 && <span className="wv-more">Ещё {more}</span>}
+                  }}
+                </TaskLists>
+                {scene.name !== "taskGroups" && more > 0 && <span className="wv-more">Ещё {more}</span>}
                 </>}
               </WidgetSection>}
               {s.next === false && s.habits === false && s.tasks === false && <p className="wv-empty">Разделы выключены — на панели только часы</p>}

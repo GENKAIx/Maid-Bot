@@ -103,6 +103,16 @@ async function seriesOf(store: Store, u: User, e: EventRow): Promise<{ head: Eve
   return { head, all: (await store.allEvents(u.id)).filter((x) => x.id === id || x.series === id) };
 }
 
+/** Внутри транзакции создания или копирования. Если группу уже расформировали, не останется и задачи. */
+async function addOpenTask(store: Store, task: Parameters<Store["addTask"]>[0], groupId?: number | null) {
+  if (groupId != null) await store.lockTaskBoard(task.user_id);
+  const id = await store.addTask(task);
+  if (groupId != null && !await store.setTaskPlacement(task.user_id, { id, status: "open", group_id: null, pos: null }, { group_id: groupId, pos: null })) {
+    throw new HttpError(404, "нет группы задач");
+  }
+  return id;
+}
+
 /** Планы и задачи: список, новые, порядок, правка, превращения, копии, повтор, «Сделать привычкой». */
 export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
@@ -120,15 +130,16 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const b = parseBody(z.object({
       title: z.string().trim().min(1).max(200), due_date: Day.nullable().optional(),
       category: TaskCategory.optional(), priority: TaskPriority.optional(), notes: z.string().trim().max(TASK_NOTES_MAX).optional(),
+      group_id: z.number().int().positive().max(2147483647).nullable().optional(),
     }), await readJson(req));
     let id = 0;
-    const undo = await pipeline.manual(u, `＋ ${b.title}`, async (log) => {
-      id = await store.addTask({
+    const undo = await store.transaction(() => pipeline.manual(u, `＋ ${b.title}`, async (log) => {
+      id = await addOpenTask(store, {
         user_id: u.id, title: b.title, priority: b.priority ?? "normal", category: b.category ?? "", due_date: b.due_date ?? null, notes: b.notes ?? "",
         message_id: null,
-      });
-      await log("tasks", id, { status: "deleted" });
-    });
+      }, b.group_id);
+      await log("tasks", id, { status: "deleted", if_group: b.group_id ?? null });
+    }));
     return { ...(await store.task(id)), undo };
   }
   // Новый план кнопкой «+ план на день» в панели планов виджета: название как есть, день, время (если задали). Отменяется («↩ Отменить»).
@@ -265,9 +276,9 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (["deleted", "cancelled", "purged", "planned"].includes(t.status)) throw new HttpError(409, "задача уже убрана — вернуть её можно в «Корзине»");
     const same = (await store.openTasks(u.id)).find((x) => x.title === t.title && x.due_date === date);
     if (same) return { ...same, duplicate: true };
-    const id = await store.addTask({
+    const id = await store.transaction(() => addOpenTask(store, {
       user_id: u.id, title: t.title, priority: t.priority, category: t.category, due_date: date, notes: t.notes, message_id: t.message_id,
-    });
+    }, t.group_id));
     pipeline.changed(u);
     return store.task(id);
   }

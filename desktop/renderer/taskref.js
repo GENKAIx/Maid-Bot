@@ -73,6 +73,11 @@ function taskRefShow(id) {
     taskRefLit = null;
     return maid.openSection("/plans");
   }
+  const group = li.closest?.(".task-group");
+  if (group) {
+    widgetTaskGroups.reveal(group);
+    li = taskRefRow(id) ?? li;
+  }
   li.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   taskRefRelight();
 }

@@ -539,7 +539,7 @@ $("#miniMic").onclick = () => {
 let taskDayTimer = 0;
 $("#body").addEventListener("dblclick", (e) => {
   clearTimeout(taskDayTimer);
-  const li = e.target.closest("ul.list li");
+  const li = e.target.closest("ul.list li[data-tid]");
   const tick = li?.querySelector(".check[data-done]:not(.done)");
   if (!tick || e.target === tick || li.matches(".leaving, .undo-row")) return;
   const t = (data?.tasks ?? []).find((x) => x.id === Number(tick.dataset.done));
@@ -556,7 +556,14 @@ $("#body").addEventListener("contextmenu", (e) => {
   openPlanMenu(ev, li, e.clientX, e.clientY);
 });
 $("#body").addEventListener("contextmenu", (e) => {
-  const li = e.target.closest("ul.list li");
+  const group = e.target.closest("li")?.dataset.tg;
+  if (Array.isArray(data?.task_groups) && (group != null || e.target.closest('h4[data-fold="tasks"]'))) {
+    e.preventDefault();
+    const g = data.task_groups.find((row) => row.id === Number(group));
+    if (!Number(group) || g) tgEditor(g, e.clientX, e.clientY);
+    return;
+  }
+  const li = e.target.closest("ul.list li[data-tid]");
   const tick = li?.querySelector(".check[data-done]:not(.done)");
   if (!tick || li.matches(".leaving, .undo-row, .fly")) return;
   const t = (data?.tasks ?? []).find((x) => x.id === Number(tick.dataset.done));
@@ -606,6 +613,11 @@ $("#body").addEventListener("click", async (e) => {
   if (e.target.closest("[data-ub]")) { e.stopPropagation(); return ubOpen("button"); }
   const foldH = e.target.closest("h4[data-fold]");
   if (foldH) return toggleFold(foldH.dataset.fold);
+  const group = e.target.closest("[data-tg-toggle]");
+  if (group) return tgToggle(group.closest(".task-group"), group.getAttribute("aria-expanded") === "true");
+  const add = e.target.closest("[data-tg-add]");
+  if (add) return tgAdd(Number(add.dataset.tgAdd), e.clientX, e.clientY);
+  if (e.target.closest("[data-tg-more]")) { tasksMore = Math.max(tasksMore, taskIdsShown.length); return render(); }
   if (e.target.closest("#moreTasks")) { tasksMore += TASKS_STEP; return render(); }
   const back = e.target.closest("[data-undo]");
   if (back) return undoGone(back.dataset.undo);
@@ -624,7 +636,7 @@ $("#body").addEventListener("click", async (e) => {
     }
     if (cfg.doneTasks === "hide" && !tick.closest("li.did")) return startLeave(key, tick);
   }
-  const row = !tick ? e.target.closest("ul.list li") : null;
+  const row = !tick ? e.target.closest("ul.list li[data-tid]") : null;
   const rowTick = row && !row.matches(".leaving, .undo-row") ? row.querySelector(".check[data-done]:not(.done)") : null;
   if (rowTick) {
     clearTimeout(taskDayTimer);

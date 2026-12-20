@@ -9,6 +9,7 @@ import { planCount, type AlRow, type Bubble, type DemoState, type Habit, type Lp
 import { MAID_W, typeTimes, WIDGET_ACCENT } from "./look";
 import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows, WidgetFlame } from "./parts";
 import { WidgetSection } from "./WidgetSection";
+import { TaskAppearance, TaskLists } from "./TaskLists";
 
 /** Размеры сцены: широкая — с левой панелью рядом (как окно виджета 620 px), узкая — одна панель, левая выезжает поверх неё. */
 export const STAGE = { wide: { w: 620, h: 730 }, solo: { w: 400, h: 760 } };
@@ -464,7 +465,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
             </WidgetSection>
             <WidgetSection kind="tasks" done={s.tasks.length - open.length} total={s.tasks.length} still={still}
               bump={s.bump?.which === "tasks" ? s.bump.n : undefined}>
-            <ul className="wv-list">{s.tasks.map((t) => {
+            <TaskLists tasks={s.tasks} groups={s.taskGroups}>{(t) => {
               const k = `task:${t.t}`;
               return (
                 <li key={t.t} data-k={k} className={cx(t.done && "did", t.fresh && "arrive", t.sunk && "sunk", s.hover === k && "hov")}>
@@ -473,7 +474,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
                   {t.due && <span key={t.due} className={cx("wd-due", t.flash && "flash")}>{t.due}</span>}
                 </li>
               );
-            })}</ul>
+            }}</TaskLists>
             </WidgetSection>
           </div>
           <div className="wv-spacer" />
@@ -488,7 +489,9 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
         <MiniWidget plans={s.plans} clock={s.clock} day="2026-12-07" habitDone={hDone} habitTotal={hAll} />
       </div>
       {s.menu && <div ref={menu} key={s.menu.id} className={cx("wd-menu", s.menu.kind === "repeat" && "wd-rp")}>
-        {s.menu.kind === "repeat" ? <RepeatBox m={s.menu} hit={s.hit} /> : s.menu.items.map((it, i) => it === "hr" ? <hr key={i} />
+        {s.menu.kind === "repeat" ? <RepeatBox m={s.menu} hit={s.hit} />
+          : s.menu.kind === "taskGroup" ? <TaskAppearance group={s.menu.draft} />
+          : s.menu.items.map((it, i) => it === "hr" ? <hr key={i} />
           : <div key={i} className={cx("mi", it.k && s.hit === `menu:${it.k}` && "hit")} data-k={it.k ? `menu:${it.k}` : undefined}>{it.text}{it.tail && <span>{it.tail}</span>}</div>)}
       </div>}
       {s.xp.fly && <i ref={fly} key={s.xp.fly.n} className="wd-xpfly">{s.xp.fly.text}</i>}

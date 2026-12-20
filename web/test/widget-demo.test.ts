@@ -9,11 +9,13 @@ import { applyStep, baseState, finalState, play, script, typeMs, type DemoState 
 import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
 import { GroupRow, HabitTime, MiniWidget, PlanRows } from "../src/widgetdemo/parts.tsx";
 import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
+import { TaskLists } from "../src/widgetdemo/TaskLists.tsx";
+import { exampleTaskGroups } from "../src/widgetdemo/taskGroups.ts";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 41 сценарий играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 42 сценария играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
-const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6",
+const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10",
   "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
   "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0", "channels1"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
@@ -21,9 +23,9 @@ const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 41, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 42, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 41);
+  assert.equal(Object.keys(DEMOS).length, 42);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -368,6 +370,48 @@ test("по ходу сценария: меню правой кнопки, окн
 
 // Решение 80: щелчок по ⏰ открывает панель дел слева (desktop/renderer/alarmside.js), а не облачко со списком.
 // Решение 82: панель открывается с раскрытым первым рядом, после «сделано» раскрыт следующий — как alFocusFrom в программе.
+test("tasks10: два правых щелчка, перенос, оформление и сворачивание без изменения отметок", () => {
+  const { start, steps } = script("tasks10");
+  assert.doesNotMatch(html(baseState()), /wv-task-group/);
+  assert.match(html(start), /Без группы<span[^>]*>0\/2.*Дом<span[^>]*>1\/2/);
+  const clicks: string[] = [], right: string[] = [];
+  let state = start;
+  for (const step of steps) {
+    const prev = state;
+    state = applyStep(state, step);
+    if (state.cur && state.cur.n !== prev.cur?.n) {
+      clicks.push(state.cur.k);
+      for (const solo of [false, true]) assert.ok(html(state, solo).includes(`data-k="${state.cur.k}"`), state.cur.k);
+    }
+    if (state.click?.rc && state.click.n !== prev.click?.n) right.push(state.cur!.k);
+    if (state.menu?.kind === "taskGroup") {
+      assert.deepEqual(state.taskGroups![1], start.taskGroups![1], "черновик до сохранения");
+      assert.match(html(state), /Заливка.*Рамка.*Просто.*Сохранить/);
+    }
+  }
+  assert.deepEqual(clicks, ["task:Купить хлеб", "menu:group", "menu:home", "tg:1", "tg:color:2", "tg:style:outline", "tg:save", "tg:0"]);
+  assert.deepEqual(right, ["task:Купить хлеб", "tg:1"]);
+  assert.equal(task(state, "Купить хлеб")?.group_id, 1);
+  assert.deepEqual(state.tasks.map(t => [t.t, t.done]), start.tasks.map(t => [t.t, t.done]));
+  assert.equal(state.taskGroups![0].folded, true);
+  assert.equal(state.taskGroups![1].style, "outline");
+  assert.equal(state.taskGroups![1].color, 2);
+  assert.match(html(finalState("tasks10")), /Без группы<span[^>]*>0\/1.*Дом<span[^>]*>1\/3.*Купить хлеб.*Оплатить свет.*Помыть окна/);
+});
+
+test("настройки виджета: группа сворачивается отдельно, скрытые строки входят в счётчик", () => {
+  const groups = exampleTaskGroups();
+  groups[0].folded = true;
+  const preview = renderToStaticMarkup(createElement(TaskLists, {
+    tasks: [{ t: "Хлеб" }, { t: "Свет", group_id: 1 }, { t: "Вода", group_id: 1, hidden: true, done: true },
+      { t: "Окна", group_id: 1, hidden: true }],
+    groups, interactive: true, children: (t, props) => createElement("li", { ...props, key: t.t }, t.t),
+  }));
+  assert.match(preview, /aria-expanded="false".*Без группы.*aria-expanded="true".*Дом<span[^>]*>1\/3/);
+  assert.match(preview, /draggable="true">Свет.*Показать ещё 1/);
+  assert.doesNotMatch(preview, /Вода|Окна/);
+});
+
 test("tasks6: ⏰ открывает панель дел слева — вкладки, первый ряд раскрыт, после «сделано ↩» раскрыт второй; облачка и реплик нет", () => {
   const sc = script("tasks6");
   let s = sc.start, opened = false;

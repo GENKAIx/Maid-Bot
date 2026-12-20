@@ -13,6 +13,7 @@ import {
 import { weekHint } from "../weekview";
 import { PlanEditSheet } from "./PlanEdit";
 import { TaskMenu } from "./TaskMenu";
+import { useTaskGroups } from "./TaskGroups";
 
 // «Планы → Неделя» шкалой времени (решение 76, 06.12.2026; макет `parts/d-plans.html`, вариант А без плиток, Рины и колонки
 // «Без времени»). Часы 0–24 в своей прокрутке, планы — блоками по началу и концу, наложившиеся — рядом с рамкой и «!», линия
@@ -76,6 +77,7 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
 
   // Отметка задачи — та же, что на «Сегодня» (taskdone.tsx): плашка «Отменить» на 8 секунд, при сбое отметка снимается.
   const { closing, note, say, close, undo } = useTaskDone(tasks, onChanged);
+  const groups = useTaskGroups({ say, onChanged });
   // Щелчок по плашке срока — меню задачи, как в виджете (TaskMenu.tsx), а не отметка сразу (06.12.2026, владелец).
   const [menu, setMenu] = useState<{ task: TaskRow; at: DOMRect } | null>(null);
   // Задачу убрали или отметили где-то ещё, пока меню открыто, — меню закрывается.
@@ -256,6 +258,7 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
                       return (
                         <button type="button" key={t.id} className="wg-due" aria-pressed={done} disabled={done} title={t.title}
                           aria-haspopup="menu" aria-expanded={menu?.task.id === t.id}
+                          onContextMenu={ev => { ev.preventDefault(); setMenu({ task: t, at: ev.currentTarget.getBoundingClientRect() }); }}
                           aria-label={done ? `Срок: ${t.title}, сделано` : `Срок: ${t.title}. Действия`}
                           onClick={(ev) => setMenu(menu?.task.id === t.id ? null : { task: t, at: ev.currentTarget.getBoundingClientRect() })}>
                           <Icon name={done ? "check" : "flag"} size={13} /><span>{t.title}</span>
@@ -335,8 +338,10 @@ export function WeekGrid({ version, onChanged }: { version: number; onChanged: (
       )}
       {planNote && <NoteBar note={planNote} onUndo={(id) => void undoNote(id, sayPlan, onChanged)} onClose={() => sayPlan(null)} />}
       {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
+      {groups.overlay}
       {menu && (
         <TaskMenu task={menu.task} at={menu.at} today={today} onClose={() => setMenu(null)} onDone={(t) => void close(t)}
+          onGroup={() => groups.choose([menu.task])}
           onPlan={(plan) => setSheet({ plan, day: plan.date_iso })} say={say} onChanged={onChanged} />
       )}
       {sheet && (

@@ -48,7 +48,7 @@ export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       const open = t.status === "open";
       return {
         id: t.id, title: t.title, category: t.category, priority: t.priority, due_date: t.due_date, notes: t.notes, status: t.status,
-        pos: t.pos ?? null, created_at: t.created_at, done_at: t.done_at, closed_at: t.closed_at ?? null,
+        pos: t.pos ?? null, group_id: t.group_id ?? null, created_at: t.created_at, done_at: t.done_at, closed_at: t.closed_at ?? null,
         added_day: added, ...addedLabel(added, today),
         done_day: localDay(t.done_at, u.tz), closed_day: localDay(t.closed_at ?? null, u.tz),
         due_text: open && t.due_date ? dueLabel(t.due_date, today) : null,
@@ -58,6 +58,7 @@ export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     return {
       status, today, tasks, more: rows.length > TASK_LIST_MAX, limit: TASK_LIST_MAX,
       counts: await store.taskCounts(u.id), categories: await store.taskCategories(u.id),
+      ...await store.taskGroupViews(u.id),
     };
   }
   // Уборка списка (решение 87): давние открытые задачи в порядке колоды (taskstale.ts staleOf), limit — сколько за заход

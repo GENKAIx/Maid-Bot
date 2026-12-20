@@ -94,6 +94,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     // Открытые задачи с готовым местом в списке (rank) и подписями (due_text «вчера»/«пт»/«12 нояб», wake_text «через 7 дней»),
     // посчитанными по дню человека (taskorder.ts, К-05 шаг 2): сайт и виджет ставят их так; свои правила — только без этих полей.
     tasks: rankTasks(open, today),
+    ...await store.taskGroupViews(u.id),
     // Сколько давних задач ждёт уборки списка (решение 87, taskstale.ts — то же правило, что GET /api/tasks/stale): кнопка
     // «Разобрать · N» над задачами виджета и предложение Рины. Поля нет (старый сервер) — кнопки нет.
     stale_n: staleOf(open, today, u.tz, now).length,
@@ -112,7 +113,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     notes: noteCounts(await store.notesOf(u.id)),
     // Сделанные сегодня (где угодно: виджет, телефон, Telegram) — виджет показывает их внизу и считает в настроение дня.
     done_today: (await store.doneTasksBetween(u.id, zonedToUtc(today, "00:00", u.tz), zonedToUtc(addDays(today, 1), "00:00", u.tz)))
-      .map((t) => ({ id: t.id, title: t.title, done_at: t.done_at })),
+      .map((t) => ({ id: t.id, title: t.title, done_at: t.done_at, ...(t.group_id == null ? {} : { group_id: t.group_id }) })),
     dates: upcomingDates(await store.activeDates(u.id), today, 30).map((d) => ({ ...d.row, on: d.on, inDays: d.inDays, age: d.age })),
     // Опыт и уровень (profile.ts xpOf): полоса опыта в шапке виджета ПК — один запрос с тремя COUNT (по оглавлениям шага 54).
     xp: await xpOf(store, u.id),

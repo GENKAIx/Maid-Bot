@@ -11,6 +11,8 @@ import { markTip } from "../habitview";
 import { navigate } from "../router";
 import type { EventRow, HabitGroup, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
 import { PlanEditSheet } from "./PlanEdit";
+import { useTaskGroups } from "./TaskGroups";
+import { taskGroupColor } from "../taskgroups";
 
 // Шапка и шкала используют один расчёт, в том числе для пересекающихся и ночных планов.
 
@@ -135,6 +137,7 @@ function dueTag(t: TaskRow, day: string) {
 function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
   // Отметка задачи — общая с «Планами» (taskdone.tsx): плашка «Отменить», при сбое отметка снимается.
   const { closing, note, say, close, undo } = useTaskDone(d.tasks, onChanged);
+  const taskGroups = useTaskGroups({ groups: d.task_groups, say, onChanged });
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -174,11 +177,21 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
         <ul className="list task-list">
           {shown.map((t) => {
             const done = closing.has(t.id);
+            const group = d.task_groups?.find(g => g.id === t.group_id);
             return (
-              <li key={t.id} className={`task ${done ? "did" : ""}`}>
+              <li key={t.id} className={`task ${done ? "did" : ""}`}
+                onContextMenu={d.task_groups && !done ? e => taskGroups.menu(e, [t]) : undefined}>
                 <TaskBox task={t} done={done} onClose={close} />
-                <span className={`grow task-title ${t.priority === "high" ? "high" : ""}`}>{t.title}</span>
+                <span className={`grow task-title ${t.priority === "high" ? "high" : ""}`}>{t.title}
+                  {group && <button type="button" className="link tgroup-table" style={{ color: taskGroupColor(group.color) }}
+                    onClick={() => taskGroups.choose([t])}
+                    onContextMenu={e => { e.preventDefault(); e.stopPropagation(); taskGroups.appearance(group); }}>
+                    <Icon name="folder" size={14} />{group.title}
+                  </button>}
+                </span>
                 {t.due_date && dueTag(t, d.day)}
+                {d.task_groups && <button type="button" className="ghost tgroup-icon" aria-label={`Действия · ${t.title}`} disabled={done}
+                  onClick={e => taskGroups.menu(e, [t])}><Icon name="more" size={18} /></button>}
               </li>
             );
           })}
@@ -199,6 +212,7 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
       {!hidden && !all && finished.length < completed.length &&
         <button className="link task-more" onClick={() => setAll(true)}>Ещё выполнено · {completed.length - finished.length}</button>}
       {all && <button className="link task-more" onClick={() => setAll(false)}>Свернуть</button>}
+      {taskGroups.overlay}
 
       {adding ? (
         <form className="task-new" onSubmit={(e) => { e.preventDefault(); void add(); }}>

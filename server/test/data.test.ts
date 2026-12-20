@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { DROP_AFTER_61 } from "./schema-rollback.ts";
 import ExcelJS from "exceljs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -13,7 +14,8 @@ import { PgDriver } from "../src/driver.ts";
 import { habitsOfDay } from "../src/habits.ts";
 import { importWorkbook, parseGames, parsePc } from "../src/import.ts";
 import type { LlmCall } from "../src/llm.ts";
-import { Pipeline } from "../src/pipeline.ts";
+import { Pipeline, UNDO_STALE } from "../src/pipeline.ts";
+import { featureOfApi } from "../src/feature-list.ts";
 import { Scheduler, type Button } from "../src/scheduler.ts";
 import { syncOf } from "../src/sync.ts";
 import { zonedToUtc } from "../src/time.ts";
@@ -420,7 +422,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       " ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
     await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at; ALTER TABLE habits DROP COLUMN group_id; ALTER TABLE habits DROP COLUMN group_pos; ALTER TABLE habits DROP COLUMN own_days; ALTER TABLE habits DROP COLUMN own_remind;");
-    await store.driver.exec("ALTER TABLE notices DROP COLUMN event_id; ALTER TABLE notices DROP COLUMN event_date;");
+    await store.driver.exec(DROP_AFTER_61);
     await store.kvSet("schema_version", "18");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -436,7 +438,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await store.driver.exec("ALTER TABLE users DROP COLUMN address; ALTER TABLE users DROP COLUMN city; ALTER TABLE users DROP COLUMN wake; ALTER TABLE users DROP COLUMN bed; ALTER TABLE users DROP COLUMN ask; ALTER TABLE users DROP COLUMN weather_rain;" + STEP24_DROP);
     // Шаг 39 (habits.finished_at) — миграция добавит снова.
     await store.driver.exec("ALTER TABLE habits DROP COLUMN finished_at; ALTER TABLE users DROP COLUMN is_test; ALTER TABLE users DROP COLUMN quiet_hours; ALTER TABLE users DROP COLUMN steps_goal; ALTER TABLE users DROP COLUMN weight_goal; ALTER TABLE users DROP COLUMN app_kinds; ALTER TABLE activity DROP COLUMN hours_json; ALTER TABLE users DROP COLUMN tour_seen; ALTER TABLE tasks DROP COLUMN pos; ALTER TABLE habits DROP COLUMN per_day; ALTER TABLE habit_marks DROP COLUMN count; ALTER TABLE habit_marks DROP COLUMN stamps; ALTER TABLE habits DROP COLUMN every; ALTER TABLE habits DROP COLUMN every_from; ALTER TABLE diary DROP COLUMN deleted_at; ALTER TABLE users DROP COLUMN backup_every; ALTER TABLE users DROP COLUMN delete_at; ALTER TABLE drawings DROP COLUMN file; ALTER TABLE users DROP COLUMN letters; ALTER TABLE users DROP COLUMN weather_morning; ALTER TABLE events DROP COLUMN remind; ALTER TABLE habits DROP COLUMN deleted_at; ALTER TABLE tasks DROP COLUMN kept_at; ALTER TABLE habits DROP COLUMN group_id; ALTER TABLE habits DROP COLUMN group_pos; ALTER TABLE habits DROP COLUMN own_days; ALTER TABLE habits DROP COLUMN own_remind;");
-    await store.driver.exec("ALTER TABLE notices DROP COLUMN event_id; ALTER TABLE notices DROP COLUMN event_date;");
+    await store.driver.exec(DROP_AFTER_61);
     await store.kvSet("schema_version", "19");
     const again = await Store.over(store.driver);
     const old = (await again.user(u.id))!;
@@ -694,6 +696,147 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     await again.orderTasks(u.id, [b, c]);
     assert.deepEqual([await pos(b), await pos(c), await pos(a)], [0, 1, 1], "второй раз — только переданные");
     await again.close();
+  });
+}
+
+test("Переносы, создание, правки и порядок групп задач в счётчиках функций", () => {
+  for (const [part, action] of [["", "add"], ["/12", "edit"], ["/move", "move"], ["/order", "order"]]) {
+    assert.equal(featureOfApi("POST", "/api/task-groups" + part), "tgroup." + action);
+  }
+});
+
+for (const [kind, open] of Object.entries(BACKENDS)) {
+  test(`${kind}: группы задач — перенос, оформление, порядок и отмена на сайте и в виджете`, async () => {
+    const { store, u, pipe } = await setup(open);
+    const token = await issueToken(store, u.id, "web");
+    const server = createApi({ store, pipeline: pipe }).listen(0);
+    type J = Record<string, any>;
+    const call = async (path: string, body?: unknown, expected = 200) => {
+      const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json() as J;
+      assert.equal(res.status, expected, JSON.stringify(json));
+      return json;
+    };
+    const undo = async ({ undo: messageId }: J) => {
+      assert.ok(messageId > 0);
+      return (await call("undo", { messageId })).text;
+    };
+    const board = "task-groups";
+    const move = board + "/move";
+    const groupOf = async (id: number) => (await store.task(id))!.group_id;
+    const list = async (gid: number | null) => ((await call("today")).tasks as J[])
+      .filter((t) => t.group_id === gid).sort((a, b) => a.rank - b.rank).map((t) => t.id);
+    try {
+      const a = (await call("tasks", { title: "Бумага", category: "дом" })).id;
+      const b = (await call("tasks", { title: "Краски" })).id;
+      const c = (await call("tasks", { title: "Кисть" })).id;
+      const d = (await call("tasks", { title: "Хлеб" })).id;
+      const start = syncOf(u.id);
+      const draft = await call(board, { title: " Эскиз ", color: 2, style: "outline", ids: [a, b] });
+      const g = draft.id;
+      assert.notEqual(syncOf(u.id), start);
+      const empty = await call(board, { title: "Дом" });
+      const h = empty.id;
+      const first = { id: g, title: "Эскиз", color: 2, style: "outline", pos: 0, open: 2, done: 0 };
+      for (const path of [board, "today", "tasks/all"]) {
+        const view = await call(path);
+        assert.deepEqual(view.task_groups, [first, { id: h, title: "Дом", color: 0, style: "tint", pos: 1, open: 0, done: 0 }]);
+        assert.deepEqual(view.ungrouped_tasks, { open: 2, done: 0 });
+        if (view.tasks) assert.equal(view.tasks.find((t: J) => t.id === a).group_id, g);
+      }
+      assert.deepEqual(await list(g), [a, b]);
+      assert.deepEqual(await list(null), [d, c]);
+      await call(board, { title: "  БЕЗ  группы " }, 400);
+      await call(board, { title: "дом" }, 409);
+      await call(board, { title: "Группа", ids: [a, a] }, 400);
+      await call(board + "/" + g, { color: 6 }, 400);
+      await call(board + "/" + g, { style: "custom" }, 400);
+
+      const order = await call(board + "/order", { ids: [h, g], if_ids: [g, h] });
+      assert.equal((await call(board)).task_groups[0].id, h);
+      await call(board + "/order", { ids: [g, h], if_ids: [g, h] }, 409);
+      await call(board + "/order", { ids: [g] }, 409);
+      await undo(order);
+      const updated = await call(board + "/" + g, { title: "Пейзаж", color: 4, style: "plain", if_group: first });
+      assert.deepEqual((await call(board)).task_groups[0], { ...first, title: "Пейзаж", color: 4, style: "plain" });
+      await call(board + "/" + g, { dissolve: true, if_group: first }, 409);
+      await undo(updated);
+      assert.deepEqual((await call(board)).task_groups[0], first);
+
+      await call(move, { ids: [c], group_id: g, before_id: d }, 409);
+      const drop = await call(move, { ids: [c], group_id: g, before_id: b, if_groups: [{ id: c, group_id: null }] });
+      assert.deepEqual(await list(g), [a, c, b]);
+      await call(move, { ids: [c], group_id: h, if_groups: [{ id: c, group_id: null }] }, 409);
+      await call("tasks/" + c, { title: "Кисточка" });
+      await undo(drop);
+      assert.deepEqual(await list(g), [a, b]);
+      assert.deepEqual(await list(null), [d, c]);
+      assert.equal((await store.task(c))!.title, "Кисточка");
+      assert.equal((await store.task(c))!.pos, null);
+      const again = await call(move, { ids: [b], group_id: g, before_id: a });
+      assert.deepEqual(await list(g), [b, a]);
+      await undo(again);
+      const out = await call(move, { ids: [a, b], group_id: null });
+      assert.deepEqual(await list(null), [d, c, a, b]);
+      await undo(out);
+      await undo(empty);
+      await undo(draft);
+      assert.deepEqual(await list(null), [d, c, b, a]);
+      assert.deepEqual((await call(board)).task_groups, []);
+
+      // Перенос в чужую группу, перенос чужой задачи, уже закрытая задача в выборе: без частичной записи.
+      const other = await store.ensureUser("200", "Другой", TZ);
+      const theirs = await store.addTaskGroup(other.id, { title: "Их группа", color: 3, style: "tint", pos: 0 });
+      const foreign = await store.addTask({ user_id: other.id, title: "Их задача", priority: "normal", category: "", due_date: null, notes: "", message_id: null });
+      await call(move, { ids: [a], group_id: theirs }, 404);
+      await call(board + "/" + theirs, { dissolve: true }, 404);
+      await call("tasks", { title: "Лишняя", group_id: theirs }, 404);
+      await call(board, { title: "Группа", ids: [a, foreign] }, 409);
+      assert.deepEqual(await list(null), [d, c, b, a]);
+      assert.deepEqual((await call(board)).task_groups, []);
+      assert.equal(await groupOf(foreign), null);
+      const group = await call(board, { title: "Эскиз", ids: [a] });
+      const id = group.id;
+      const added = await call("tasks", { title: "Ластик", group_id: id });
+      assert.equal(added.group_id, id);
+      assert.equal(await undo(group), UNDO_STALE, "после добавления другой задачи группа не должна исчезнуть");
+      const taken = await call(move, { ids: [added.id], group_id: null });
+      assert.equal(await undo(added), UNDO_STALE, "отмена добавления не удаляет перенесённую задачу");
+      await undo(taken);
+      assert.equal(await groupOf(added.id), id);
+      const sent = await call(move, { ids: [b], group_id: id });
+      await call("tasks/" + b, { status: "done" });
+      assert.equal(await undo(sent), UNDO_STALE, "нельзя затронуть последующую отметку");
+      await call(move, { ids: [c, b], group_id: id }, 409);
+      assert.equal(await groupOf(c), null);
+      assert.equal((await call("today")).done_today.find((t: J) => t.id === b).group_id, id);
+      const copy = await call("tasks/" + a + "/copy", { date: "2027-01-03" });
+      assert.equal(copy.group_id, id);
+      await call("tasks/" + copy.id, { status: "deleted" });
+      const show = await call("tasks/all?status=open");
+      assert.deepEqual(show.task_groups.map((x: J) => [x.id, x.open, x.done]), [[id, 2, 1]]);
+      const remove = await call(board + "/" + id, { dissolve: true });
+      assert.deepEqual((await call(board)).ungrouped_tasks, { open: 4, done: 1 });
+      assert.equal(await groupOf(copy.id), null);
+      await call(move, { ids: [a], group_id: id }, 404);
+      await undo(remove);
+      assert.equal(await groupOf(copy.id), id);
+      assert.equal(await groupOf(b), id);
+      assert.equal((await store.task(b))!.status, "done");
+      assert.equal((await store.task(a))!.category, "дом");
+      await call("tasks/order", { ids: [added.id, c, a, d] });
+      assert.deepEqual(await list(id), [added.id, a]);
+      const backup = await call("backup");
+      assert.deepEqual(backup.task_groups.map((x: J) => x.id), [id]);
+      assert.equal(backup.tasks.find((t: J) => t.id === a).group_id, id);
+      await store.deleteAccount(u.id);
+      assert.equal((await store.taskGroups(u.id)).length, 0);
+      assert.equal((await store.taskGroups(other.id))[0].id, theirs);
+    } finally { server.close(); await store.close(); }
   });
 }
 

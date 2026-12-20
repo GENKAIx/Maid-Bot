@@ -41,6 +41,13 @@ const ubListBig = (d) => (d?.tasks ?? []).length > UB_LIST_MIN;
 // Данные группы сверяем при обновлении панели. Обработчик подключает groupask.js.
 /** Данные дня обновились: облачко письма группы перерисовать на месте или закрыть (группа отвечена). */
 let hgBubbleSync = () => {};
+// Общие меню, переход по ссылке и перетаскивание грузятся раньше taskgroup.js.
+const widgetTaskGroups = {
+  picker: (_task, _account, _x, _y) => {},
+  reveal: (_group) => {},
+  rows: (_options) => [],
+  drop: (_drag) => {},
+};
 /** Идёт экскурсия (tour.js): облачко — её, прочие реплики молчат. */
 let touring = false;
 let state = "idle"; // idle | think | sleep

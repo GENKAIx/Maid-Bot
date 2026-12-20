@@ -9,6 +9,7 @@ import { buildPrompt, normalize, type Parsed, type Section } from "./parse.ts";
 import { depMarks, dropStrayMinuses, fitMark, markKey, everyOf, finishPatch, habitBefore, habitFinished, habitsDue, habitsOfDay, isAutoMinus, markClosed, markRefusal, ownOf, perDayOf, rawHabit, reopenPatch, scheduleText } from "./habits.ts";
 import { GROUP_LINKED, GROUP_MAX, GROUP_MAX_HABITS, fullGroupOf, groupFullLine, groupMembers, groupViewOf, liveIn, marksByHabit, afterNow, ownKey, pauseKey, syncGroupPauses, syncPause, ungroupLeft, ungroupPatch, type GroupView } from "./habitgroups.ts";
 import { groupButtons, groupClosedSay, groupLetter, groupLetterText, groupShutText } from "./groupletter.ts";
+import { undoTaskBoard } from "./taskgroups.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
 import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
@@ -1483,8 +1484,16 @@ export class Pipeline {
             const ev = await s.event(a.row_id);
             if (ev?.status === "active") await planEventReminders(s, u, ev, new Date());
           }
+        } else if (a.tbl === "task_groups") {
+          counted = Boolean(before) && await undoTaskBoard(s, u.id, before);
         } else if (a.tbl === "tasks") {
           if (a.kind === "add") await s.updateTask(a.row_id, { status: "deleted" });
+          // Отмена новой задачи из списка не удаляет её после переноса в другую группу или отметки на другом устройстве.
+          else if (before && "if_group" in before) {
+            const t = (await s.lockTaskPlacements(u.id, [a.row_id])).get(a.row_id);
+            if (t?.status === "open" && t.group_id === before.if_group) await s.updateTask(t.id, { status: "deleted" });
+            else counted = false;
+          }
           // Общий срок. Чужой перенос, отметку или удаление оставляем, остальные задачи возвращаем по одной.
           else if (before && "if_due" in before) counted = await s.setOpenTaskDue(u.id, a.row_id, before.if_due, before.due_date);
           else if (before) await s.updateTask(a.row_id, before);

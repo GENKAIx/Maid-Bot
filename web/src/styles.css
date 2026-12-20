@@ -1958,7 +1958,8 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-win { position: absolute; left: 0; top: 0; width: 620px; height: 600px; transform-origin: 0 0; font-family: "Onest", "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: normal;
   --text: #f1eef8; color: var(--text); --muted: #a8a1bd; --later-link: #b4adcb75; --peek: 26px; --ink: #1d1830; transition: opacity .3s;
   /* Виджет всегда тёмный: цвета групп привычек — тёмной пары, какая бы тема ни стояла на сайте. */
-  --hgrp-1: #e0b34a; --hgrp-2: #4fb7c9; --hgrp-3: #8f8cf0; --hgrp-4: #d98bc8; --hgrp-5: #7fc46b; }
+  --hgrp-1: #e0b34a; --hgrp-2: #4fb7c9; --hgrp-3: #8f8cf0; --hgrp-4: #d98bc8; --hgrp-5: #7fc46b;
+  --task-color-0: #aea9c6; --task-color-1: #b296ff; --task-color-2: #5ed6c6; --task-color-3: #ffb377; --task-color-4: #f295bf; --task-color-5: #79b7ff; }
 .wv-win.off { opacity: 0; }
 .wv-col { position: absolute; right: 8px; bottom: 8px; width: 324px; }
 .wv-perch { position: absolute; z-index: 1; right: -8px; bottom: calc(100% - var(--peek)); width: 612px; display: flex; justify-content: flex-end; align-items: flex-end;
@@ -2108,6 +2109,34 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-list li.did { opacity: .5; }
 .wv-list li.did .t { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .35); }
 .wv-list li.did .wv-check { animation: none; }
+/* «Группы задач» в двух копиях. Цвет и шеврон относятся к группе, квадрат — к задаче. */
+.wv-task-groups { display: grid; gap: 5px; padding-right: 6px; font-size: 13px; }
+.wv-task-group { min-width: 0; margin-inline: -4px; border: 1px solid color-mix(in srgb, var(--gc) 32%, transparent); border-radius: 9px;
+  background: color-mix(in srgb, var(--gc) 4%, transparent); }
+.wv-task-group[data-target] { outline: 2px solid var(--gc); }
+.wv-task-group.plain { border-color: transparent; background: none; }
+.wv-task-group .wv-tg-head { display: flex; align-items: center; width: 100%; min-height: 28px; padding: 4px 3px; border: 0; border-radius: 8px;
+  text-align: left; font: inherit; font-weight: 670; color: var(--text); overflow-wrap: anywhere; background: transparent; }
+.wv-task-group.tint .wv-tg-head { background: color-mix(in srgb, var(--gc) 12%, transparent); }
+.wv-task-group .wv-tg-head span { margin-left: auto; padding-left: 6px; font-size: 12px; color: var(--gc); font-variant-numeric: tabular-nums; }
+.wv-task-group .wv-tg-head span[data-full="true"] { color: var(--accent-2); }
+.wv-task-group .wv-section-chevron { color: var(--gc); }
+.wv-task-group[data-folded="true"] .wv-section-chevron { transform: rotate(-90deg); }
+.wv-task-group .wv-section-body[aria-hidden="true"] { margin-top: 0; opacity: 0; }
+.wv-task-group .wv-list { padding: 3px 3px 5px; }
+.wv-task-group button.wv-tg-head:hover { background: color-mix(in srgb, var(--gc) 19%, transparent); }
+.wv-task-group .wv-tg-head:focus-visible { outline: 2px solid var(--gc); outline-offset: -2px; }
+.wv-tg-dialog { padding: 8px; border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+  color: var(--text); background: #262238; border-radius: 12px; font-size: 14px; }
+.wv-tg-dialog::backdrop { background: rgba(15, 11, 30, .45); }
+.wv-tg-edit { display: grid; gap: 10px; padding: 6px; min-width: 254px; }
+.wv-tg-colors, .wv-tg-styles { display: flex; justify-content: space-between; gap: 4px; }
+.wv-tg-edit :is(button, span), .wv-tg-dialog > button { border: 0; border-radius: 7px; padding: 7px 9px; background: rgba(255,255,255,.07); color: inherit; font: inherit; text-align: center; }
+.wv-tg-dialog > button { width: 100%; background: none; color: var(--muted); }
+.wv-tg-edit .wv-tg-colors > * { width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--gc); display: grid; place-items: center; }
+.wv-tg-colors :is([aria-pressed="true"], [data-active="true"])::after { content: "✓"; font-size: 16px; font-weight: bold; color: var(--ink); }
+.wv-tg-styles :is([aria-pressed="true"], [data-active="true"]), .wv-tg-edit [data-k="tg:save"], .wv-tg-edit > button:only-of-type { background: color-mix(in srgb, var(--accent) 45%, var(--ink)); }
+.wv-tg-dialog button:hover { filter: brightness(1.25); }
 /* Отметка привычки — 16×16, как квадратик задачи (.w .check, .w .mark программы); svg 18×18 выступает на 1 px, круг r 8 — на месте рамки. */
 .wv-mark { position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; }
 .wv-mark svg { position: absolute; inset: -1px; width: 18px; height: 18px; overflow: visible; }

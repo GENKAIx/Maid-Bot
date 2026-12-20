@@ -1,0 +1,95 @@
+import { useMemo, useState } from "react";
+import { readFold, saveFold, toggleFold } from "../habitgroup";
+import { Icon } from "../icons";
+import { TaskBox } from "../taskdone";
+import { buckets, LOOSE } from "../taskgroups";
+import { canEdit, canReopen, statusChips, type TaskItem } from "../tasksview";
+import type { TaskGroup, TaskRow } from "../types";
+import { colorVars, type GroupControls } from "./TaskGroups";
+import { useGroupDrag } from "./useGroupDrag";
+
+const FOLD = "maid.taskBoardFold";
+// В хранилище допустимы только положительные номера. 1 отведена колонке «Без группы».
+const foldId = (id: number) => id + 1;
+
+export function TaskBoard({ groups, rows, ungrouped, api, today, closing, selected, batch, busy, filtered,
+  onPick, onEdit, onClose, onReopen, onAdd }: {
+  groups: TaskGroup[]; rows: TaskItem[]; ungrouped?: { done: number; open: number }; api: GroupControls;
+  today: string; closing: Set<number>; selected: ReadonlyMap<number, unknown> | null; batch: TaskItem[];
+  busy: boolean; filtered: boolean; onPick: (t: TaskItem) => void; onEdit: (t: TaskItem) => void;
+  onClose: (t: TaskRow) => void; onReopen: (t: TaskItem) => void; onAdd: (id: number) => void;
+}) {
+  const [fold, setFold] = useState(() => readFold(FOLD));
+  const lists = useMemo(() => buckets(groups, rows), [groups, rows]);
+  const { begin, taken } = useGroupDrag(groups, lists, api);
+  function updateFold(next: Set<number>) { setFold(next); saveFold(next, FOLD); }
+  const expanded = [...lists.keys()].some(id => !fold.has(foldId(id)));
+  const idsFor = (t: TaskItem) => selected?.has(t.id) ? batch : [t];
+
+  function task(t: TaskItem) {
+    const open = t.status === "open", done = closing.has(t.id), checked = !!selected?.has(t.id);
+    const canMove = open && !done && !busy;
+    const metadata = statusChips(t, today).filter(c => c.icon !== "flag");
+    return <div key={t.id} data-tid={t.id} className={`tgroup-row${checked ? " picked" : ""}${!open || done ? " did" : ""}${canMove ? " movable" : ""}`}
+      onPointerDown={e => { if (canMove) begin(e, { tasks: idsFor(t) }); }}
+      onContextMenu={e => {
+        if (taken.current) e.preventDefault();
+        else if (canMove) api.menu(e, idsFor(t), selected ? undefined : () => onEdit(t));
+      }}>
+      {selected ? <button type="button" className="box tk-select" aria-label={`Выбрать · ${t.title}`} aria-pressed={checked} disabled={busy} onClick={() => onPick(t)}>
+        <Icon name="check" size={14} /></button> :
+        open ? <TaskBox task={t} done={done} onClose={onClose} /> :
+          canReopen(t) ? <button type="button" className={`box ${t.status === "done" ? "on" : ""}`} aria-label={`Вернуть в открытые: ${t.title}`} title="Вернуть в открытые" onClick={() => onReopen(t)}>
+            <Icon name={t.status === "done" ? "check" : "undo"} size={14} /></button> : <span className="box tk-nobox" />}
+      <button type="button" className="tgroup-name" disabled={!canEdit(t) || done || busy}
+        onClick={() => selected ? onPick(t) : onEdit(t)}>
+        {open && t.priority === "high" && <span className="high" aria-label="Важная"><Icon name="flag" size={15} /></span>}
+        {t.title}
+      </button>
+      {metadata.map(c => <span key={c.text} className={`tgroup-due ${c.tone}`}>{c.text}</span>)}
+      {open && <button type="button" className="ghost tgroup-icon" aria-label={`Действия · ${t.title}`} disabled={!canMove}
+        onClick={e => api.menu(e, idsFor(t), selected ? undefined : () => onEdit(t))}><Icon name="more" size={19} /></button>}
+    </div>;
+  }
+
+  function card(g?: TaskGroup) {
+    const id = g?.id ?? 0, items = lists.get(id)!, title = g?.title ?? LOOSE;
+    const closed = fold.has(foldId(id));
+    const total = g ?? ungrouped;
+    const count = total ? `${total.done}/${total.done + total.open}` : String(items.length);
+    return <section key={id} data-gid={id} className={`tgroup-card is-${g?.style ?? "tint"}`} style={colorVars(g?.color ?? 0)}>
+      <div className="tgroup-top" onContextMenu={e => {
+        e.preventDefault();
+        if (g && !taken.current && !busy) api.appearance(g);
+      }}>
+        <button type="button" className="tgroup-heading" aria-expanded={!closed}
+          onClick={() => updateFold(toggleFold(fold, foldId(id)))}
+          onPointerDown={e => { if (g && !busy && groups.length > 1) begin(e, { group: g }); }}>
+          <Icon name="chevron-right" size={16} /><Icon name={g ? "folder" : "inbox"} size={18} />
+          <span className="grow">{title}</span>
+          <small title="Выполнено из всех открытых и выполненных задач группы">{count}</small>
+        </button>
+        {!selected && <button type="button" className="ghost tgroup-icon" aria-label={`Добавить задачу · ${title}`} title="Добавить задачу"
+          onClick={() => { if (closed) updateFold(toggleFold(fold, foldId(id))); onAdd(id); }}><Icon name="add" size={17} /></button>}
+        {g && <button type="button" className="ghost tgroup-icon" disabled={busy} title="Цвет и стиль группы"
+          aria-label={`Цвет и стиль группы · ${title}`} onClick={() => api.appearance(g)}><Icon name="more" size={19} /></button>}
+      </div>
+      <div className="tgroup-body" aria-hidden={closed} ref={el => { if (el) el.inert = closed; }}>
+        <div>
+          {items.map(task)}
+          {!items.length && <div className="tgroup-empty">{filtered ? "Нет задач по этому фильтру" :
+            total?.open ? "Задачи за пределами списка" : total?.done ? "Все задачи выполнены" : "Перетащите сюда задачу"}</div>}
+        </div>
+      </div>
+    </section>;
+  }
+  return <>
+    <div className="tgroup-hint">
+      <span>{groups.length ? "Перетащите задачу в группу. Правый клик по заголовку меняет цвет и стиль." : "Перетащите одну задачу на середину другой, чтобы объединить их."}</span>
+      <button type="button" className="link" onClick={() => updateFold(expanded ? new Set([...lists.keys()].map(foldId)) : new Set())}>
+        <Icon name={expanded ? "fold" : "unfold"} size={15} />{expanded ? "Свернуть все" : "Развернуть все"}
+      </button>
+    </div>
+    <div className="tgroup-board">{card()}{groups.map(card)}</div>
+  </>;
+}

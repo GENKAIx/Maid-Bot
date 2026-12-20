@@ -50,7 +50,7 @@ test("каждая настройка виджета из DEFAULTS сохран�
 test("«Так это выглядит»: живая копия виджета со сценами, без больших превью у настроек", () => {
   const aside = src.slice(src.indexOf('<aside className={`wp-aside'), src.indexOf("</aside>"));
   assert.match(aside, /<WidgetPreview p=\{shown\} opacity=\{peek \? shown\.opacity : opacity\} scene=\{scene\} big=\{pvBig\} \/>/);
-  assert.match(src, /const SCENES: \[SceneName, string\]\[\] = \[\["say", "Ещё реплику"\], \["tick", "Отметить задачу"\], \["add", "Вопрос «добавить\?»"\], \["nap", "Вздремнуть"\], \["mini", "Мини-вид"\], \["plans", "Планы дня"\], \["sameTime", "Одно время"\]\];/);
+  assert.match(src, /const SCENES: \[SceneName, string\]\[\] = \[\["say", "Ещё реплику"\], \["tick", "Отметить задачу"\], \["add", "Вопрос «добавить\?»"\], \["nap", "Вздремнуть"\], \["mini", "Мини-вид"\], \["plans", "Планы дня"\], \["sameTime", "Одно время"\], \["taskGroups", "Группы задач"\]\];/);
   for (const gone of ["function Cards", "function Perch", "function Choices", "<Cards ", "<Choices ", "dm-mini", "wm-stage"]) assert.ok(!src.includes(gone), `осталось «${gone}»`);
   assert.ok(!src.includes("Всё сохраняется само"), "подпись над настройками убрана (просьба владельца 01.12.2026)");
   // Подписей под переключателями нет, у цвета — только название (владелец, 01.12.2026); полные названия — в подсказке и над копией.

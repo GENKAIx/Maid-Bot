@@ -1029,6 +1029,22 @@ CREATE TABLE IF NOT EXISTS desktop_updates (
 ALTER TABLE notices ADD COLUMN event_id INTEGER;
 ALTER TABLE notices ADD COLUMN event_date TEXT;
 `,
+  // Шаг 63: доска задач. У старых задач нет группы. После расформирования сохраняем пустую строку
+  // с номером группы: SQLite не выдаст её номер новой группе, «Отменить» вернёт исходный номер.
+  `
+CREATE TABLE IF NOT EXISTS task_groups (
+  id {pk},
+  user_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  color INTEGER NOT NULL,
+  style TEXT NOT NULL,
+  pos INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS task_groups_user ON task_groups (user_id, active, pos);
+ALTER TABLE tasks ADD COLUMN group_id INTEGER;
+CREATE INDEX IF NOT EXISTS tasks_by_group ON tasks (user_id, group_id, status);
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1272,6 +1288,14 @@ export interface EventRow {
 /** Закрытые задачи не в корзине: сделана (done), стала планом (planned), «не буду делать» (failed), сбежал (dodged).
  *  Корзина — deleted и cancelled, стёртые — purged. «Закрытые» таблицы «Все задачи» (GET /api/tasks/all). */
 export const TASK_CLOSED = ["done", "planned", "failed", "dodged"];
+export interface TaskGroup {
+  id: number;
+  title: string;
+  color: number;
+  style: "tint" | "outline" | "plain";
+  pos: number;
+}
+export type TaskPlacement = { id: number; status: string; group_id: number | null; pos: number | null };
 export interface TaskRow {
   id: number;
   user_id: number;
@@ -1288,6 +1312,8 @@ export interface TaskRow {
   closed_at?: string | null;
   /** Место в своём порядке (перетащили в виджете), меньше — выше; null — не расставляли (новая — над расставленными). */
   pos?: number | null;
+  /** Одна группа задач или «Без группы». Категория, важность и срок от неё не зависят. */
+  group_id?: number | null;
   /** «Оставить» в уборке списка (шаг 59, решение 87): когда оставили; null — не оставляли. */
   kept_at?: string | null;
 }
@@ -1571,9 +1597,9 @@ export type AnalyticsRange = { fromDay: string; toDay: string } | { fromIso: str
 const rangeSql = (r: AnalyticsRange): [string, string, string] =>
   "fromDay" in r ? ["m.day_key >= ? AND m.day_key <= ?", r.fromDay, r.toDay] : ["m.received_at >= ? AND m.received_at < ?", r.fromIso, r.toIso];
 
-export type Table = "diary" | "events" | "tasks" | "dates" | "memory" | "metrics" | "habits" | "habit_marks" | "money" | "traits" | "notes" | "habit_groups";
+export type Table = "diary" | "events" | "tasks" | "dates" | "memory" | "metrics" | "habits" | "habit_marks" | "money" | "traits" | "notes" | "habit_groups" | "task_groups";
 /** Таблицы, строку которых берёт lockRow (у всех есть user_id; у отметок привычек его нет). */
-const LOCKABLE = ["messages", "diary", "events", "tasks", "dates", "memory", "metrics", "habits", "money", "traits", "notes", "habit_groups"];
+const LOCKABLE = ["messages", "diary", "events", "tasks", "dates", "memory", "metrics", "habits", "money", "traits", "notes", "habit_groups", "task_groups"];
 const TRASH_TIME = {
   tasks: "closed_at", events: "updated_at", notes: "closed_at", dates: "closed_at", habits: "deleted_at", habit_groups: "deleted_at",
 } as const;
@@ -1587,7 +1613,7 @@ export const ACCOUNT_TABLES = [
   "push_subs", "notices", "app_icons", "proposals", "clash_kept", "traits", "drawings", "notes", "presence", "feature_events", "ai_quota",
   "desktop_days", "promo_uses", "support_tickets", "announcement_seen", "request_keys",
   // Группы привычек (шаг 60): группы, периоды паузы привычек и итоги дней групп.
-  "habit_groups", "habit_pauses", "habit_group_days",
+  "habit_groups", "habit_pauses", "habit_group_days", "task_groups",
 ] as const;
 /** Деньги остаются, но отвязываются от человека — суммы и счёт людей в отчётах не меняются: оплаты и журнал подписки — на номер −id
  *  (отрицательных у живых нет; разные удалённые — разные плательщики), Telegram id плательщика в payments стирается; расход модели
@@ -2430,7 +2456,7 @@ export class Store {
   }
 
   // --- задачи ---
-  addTask(t: Omit<TaskRow, "id" | "status" | "created_at" | "done_at"> & { status?: string; created_at?: string; done_at?: string | null }): Promise<number> {
+  addTask(t: Omit<TaskRow, "id" | "status" | "created_at" | "done_at" | "group_id"> & { status?: string; created_at?: string; done_at?: string | null }): Promise<number> {
     return this.insert(
       "INSERT INTO tasks (user_id, title, priority, category, due_date, notes, status, message_id, created_at, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       t.user_id, t.title, t.priority, t.category, t.due_date, t.notes, t.status ?? "open", t.message_id, t.created_at ?? now(), t.done_at ?? null,
@@ -2438,6 +2464,63 @@ export class Store {
   }
   task(id: number): Promise<TaskRow | undefined> {
     return this.get<TaskRow>("SELECT * FROM tasks WHERE id = ?", id);
+  }
+  /** Перенос, создание, расформирование и отмена берут одну блокировку на доску в начале транзакции.
+   *  В Postgres так защищены и две одновременные попытки завести первую группу под одним названием. */
+  async lockTaskBoard(userId: number) {
+    await this.run("UPDATE users SET tz = tz WHERE id = ?", userId);
+  }
+  taskGroups(userId: number): Promise<TaskGroup[]> {
+    return this.all("SELECT id, title, color, style, pos FROM task_groups WHERE user_id = ? AND active = 1 ORDER BY pos, id", userId);
+  }
+  async taskGroupViews(userId: number) {
+    // Счётчик всей группы, даже когда открыт фильтр или таблица обрезана. Пустая группа тоже доступна для переноса.
+    const groups = await this.taskGroups(userId);
+    const rows = await this.all<{ group_id: number | null; status: "done" | "open"; n: number }>(
+      "SELECT group_id, status, COUNT(*) AS n FROM tasks WHERE user_id = ? AND status IN ('open','done') GROUP BY group_id, status", userId);
+    const counts = new Map<number | null, { open: number; done: number }>();
+    for (const r of rows) {
+      const count = counts.get(r.group_id) ?? { open: 0, done: 0 };
+      count[r.status] = Number(r.n);
+      counts.set(r.group_id, count);
+    }
+    return {
+      task_groups: groups.map((g) => ({ ...g, ...(counts.get(g.id) ?? { open: 0, done: 0 }) })),
+      ungrouped_tasks: counts.get(null) ?? { open: 0, done: 0 },
+    };
+  }
+  addTaskGroup(userId: number, group: Omit<TaskGroup, "id">): Promise<number> {
+    return this.insert("INSERT INTO task_groups (user_id, title, color, style, pos) VALUES (?, ?, ?, ?, ?)",
+      userId, group.title, group.color, group.style, group.pos);
+  }
+  /** null — расформирование. Состав меняется той же транзакцией, включая задачи в корзине. */
+  async writeTaskGroup(userId: number, id: number, group: Omit<TaskGroup, "id"> | null) {
+    const n = await this.run(
+      "UPDATE task_groups SET title = ?, color = ?, style = ?, pos = ?, active = ? WHERE user_id = ? AND id = ?",
+      group?.title ?? "", group?.color ?? 0, group?.style ?? "tint", group?.pos ?? 0, group ? 1 : 0, userId, id);
+    if (n !== 1) throw new Error("нет группы задач");
+  }
+  taskGroupMembers(userId: number, id: number): Promise<TaskPlacement[]> {
+    return this.all("SELECT id, status, group_id, pos FROM tasks WHERE user_id = ? AND group_id = ? ORDER BY id", userId, id);
+  }
+  /** Для отмены: проверяем точное состояние всего переноса до его отката. */
+  async lockTaskPlacements(userId: number, ids: number[]) {
+    const rows = new Map<number, TaskPlacement>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const batch = ids.slice(i, i + 500);
+      for (const t of await this.all<TaskPlacement>(
+        `UPDATE tasks SET pos = pos WHERE user_id = ? AND id IN (${batch.map(() => "?").join(",")}) RETURNING id, status, group_id, pos`,
+        userId, ...batch)) rows.set(t.id, t);
+    }
+    return rows;
+  }
+  /** Только место и членство. Условие защищает отметку и перемещение, пришедшие из другой копии. */
+  async setTaskPlacement(userId: number, from: TaskPlacement, to: Pick<TaskPlacement, "group_id" | "pos">) {
+    return (await this.run(
+      `UPDATE tasks SET group_id = ?, pos = ? WHERE user_id = ? AND id = ? AND status = ?
+       AND group_id IS NOT DISTINCT FROM ? AND pos IS NOT DISTINCT FROM ?
+       AND (CAST(? AS INTEGER) IS NULL OR EXISTS (SELECT 1 FROM task_groups WHERE user_id = ? AND id = ? AND active = 1))`,
+      to.group_id, to.pos, userId, from.id, from.status, from.group_id, from.pos, to.group_id, userId, to.group_id)) === 1;
   }
   /** Общий срок и его отмена. Проверка и смена — одной командой, включая переходы с / на «без срока». */
   async setOpenTaskDue(userId: number, id: number, expected: string | null, due: string | null): Promise<boolean> {
@@ -2558,7 +2641,7 @@ export class Store {
     }[tbl];
     const gone = tbl === "diary" ? "deleted = 1 AND text = ''" : "status = 'purged'";
     const set = {
-      tasks: "status = 'purged', title = '', notes = '', category = ''",
+      tasks: "status = 'purged', title = '', notes = '', category = '', group_id = NULL",
       events: "status = 'purged', title = '', details = ''",
       notes: "status = 'purged', title = '', note = ''",
       dates: "status = 'purged', title = '', person = '', notes = ''",
@@ -2637,6 +2720,7 @@ export class Store {
   async orderTasks(userId: number, ids: number[]): Promise<number> {
     let n = 0;
     await this.transaction(async () => {
+      await this.lockTaskBoard(userId);
       for (const [i, id] of ids.entries()) n += await this.run("UPDATE tasks SET pos = ? WHERE id = ? AND user_id = ? AND status = 'open'", i, id, userId);
     });
     return n;
@@ -2650,7 +2734,7 @@ export class Store {
   tasksTable(userId: number, which: "open" | "closed" | "all", limit: number): Promise<TaskRow[]> {
     const st = which === "open" ? ["open"] : which === "closed" ? TASK_CLOSED : ["open", ...TASK_CLOSED];
     return this.all<TaskRow>(
-      `SELECT id, user_id, title, priority, category, due_date, notes, status, message_id, created_at, done_at, closed_at, pos FROM tasks
+      `SELECT id, user_id, title, priority, category, due_date, notes, status, message_id, created_at, done_at, closed_at, pos, group_id FROM tasks
        WHERE user_id = ? AND status IN (${st.map(() => "?").join(", ")}) ORDER BY created_at DESC, id DESC LIMIT ?`,
       userId, ...st, limit,
     );

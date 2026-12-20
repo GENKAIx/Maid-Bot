@@ -3,7 +3,7 @@ import { addDays, humanDay } from "./format";
 // Меню задачи на сайте (Планы → Неделя, щелчок по плашке срока; 06.12.2026, владелец: «дай выбор, как в виджете»). Пункты и их
 // порядок — как ПКМ по задаче в виджете (desktop/renderer/clock.js openTaskMenu). Логика без React — тут, вид — TaskMenu.tsx.
 
-export type TaskAct = "repeat" | "time" | "move" | "copy" | "rename" | "done" | "delete";
+export type TaskAct = "repeat" | "time" | "move" | "group" | "copy" | "rename" | "done" | "delete";
 
 /** Пункты меню по порядку; null — черта между группами (как <hr> в виджете). «Сделано» — не в списке, а крупной кнопкой
  *  в самом верху меню (07.12.2026, владелец: отметить выполнение — первым делом). */
@@ -12,6 +12,7 @@ export const TASK_MENU: ({ act: TaskAct; text: string } | null)[] = [
   null,
   { act: "time", text: "🕒 Задать время" },
   { act: "move", text: "↪ Перенести…" },
+  { act: "group", text: "Перенести в группу" },
   { act: "copy", text: "⧉ Копия на завтра" },
   { act: "rename", text: "✎ Переименовать" },
   { act: "delete", text: "× Удалить задачу" },

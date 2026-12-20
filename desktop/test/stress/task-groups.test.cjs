@@ -1,0 +1,152 @@
+// Проверка «Доски» мышью на настоящем widget.html. Тестовые ответы остаются в памяти стенда.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { serve } = require("./serve.cjs");
+
+test("Группы задач на ПК — ПКМ, создание, перенос в свёрнутую группу и обратно, порядок и расформирование", {
+  skip: !process.env.WIDGET_CHROME && "Для браузерного прогона укажите WIDGET_CHROME",
+}, async (t) => {
+  const { chromium } = require("playwright");
+  const rig = await serve();
+  t.after(() => rig.close());
+  const { srv } = rig;
+  const now = new Date();
+  now.setHours(15, 20, 0, 0);
+  srv.shiftMs = now.getTime() - Date.now();
+  srv.reset("empty");
+  const state = srv.state;
+  const tasks = [
+    { id: 11, title: "Забрать посылку" },
+    { id: 12, title: "Скачать карту метро" },
+    { id: 13, title: "Купить новый светильник" },
+  ];
+  Object.assign(state, { tasks, account: 98, tour_seen: true, wake_at: "07:00", bed: "23:00" });
+  const browser = await chromium.launch({ executablePath: process.env.WIDGET_CHROME, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 720, height: 980 }, locale: "ru-RU", reducedMotion: "reduce" });
+  page.setDefaultTimeout(7500);
+  const origin = new URL(rig.url).origin;
+  const writes = [], errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/__ipc/invoke") {
+      const { channel, args: [method, endpoint, body] } = req.postDataJSON();
+      if (channel === "api" && method === "POST" && endpoint === "/api/tasks") {
+        writes.push({ endpoint, body });
+        tasks.push({ id: 14, ...body });
+        return route.fulfill({ json: { value: { id: 14, ...body, undo: writes.length } } });
+      }
+      if (channel === "api" && method === "POST" && endpoint.startsWith("/api/task-groups")) {
+        writes.push({ endpoint, body });
+        let id;
+        const { title, color, style } = body;
+        if (endpoint === "/api/task-groups") {
+          id = 21 + state.task_groups.length;
+          state.task_groups.push({ id, title, color, style });
+        } else if (endpoint.endsWith("/order")) {
+          state.task_groups = body.ids.map((id) => state.task_groups.find((g) => g.id === id));
+        } else if (!endpoint.endsWith("/move")) {
+          const g = state.task_groups.find((g) => endpoint.endsWith("/" + g.id));
+          if (body.dissolve) {
+            state.task_groups = state.task_groups.filter((x) => x !== g);
+            for (const row of tasks) if (row.group_id === g.id) row.group_id = null;
+          } else Object.assign(g, { title, color, style });
+        }
+        if (id || endpoint.endsWith("/move")) {
+          for (const row of tasks) if (body.ids.includes(row.id)) row.group_id = id ?? body.group_id;
+        }
+        return route.fulfill({ json: { value: { id, undo: writes.length } } });
+      }
+    }
+    return route.continue();
+  });
+  const row = (id) => page.locator(`li[data-tid="${id}"] .t`);
+  const head = (id) => page.locator(`[data-tg-toggle="${id}"]`);
+  const menu = page.locator('[data-act="group"]');
+  const drag = async (from, to, at = .5) => {
+    const a = await from.boundingBox(), b = await to.boundingBox();
+    await page.mouse.move(a.x + 5, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 6, b.y + b.height * at, { steps: 8 });
+    await page.mouse.up();
+  };
+  const capture = async (name) => {
+    if (process.env.WIDGET_GROUP_SHOTS) {
+      await page.screenshot({ path: path.join(process.env.WIDGET_GROUP_SHOTS, name + ".png"), animations: "disabled" });
+    }
+  };
+  const right = { button: "right" };
+  await page.goto(rig.url + "?shift=" + srv.shiftMs, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => data?.account === 98);
+  await page.evaluate(() => setCollapsed(false));
+  await row(11).click(right);
+  await page.locator(".pl-menu").waitFor();
+  assert.equal(await menu.count(), 0, "старый сервер — обычное меню");
+  await page.keyboard.press("Escape");
+  state.task_groups = [];
+  await page.evaluate(() => load());
+  await row(11).click(right);
+  await menu.click();
+  await page.locator("[data-create]").click();
+  const name = page.locator(".tg-editor input");
+  await name.fill(" Дом ");
+  await page.locator('.tg-editor [data-color="2"]').click();
+  await page.locator(".tg-editor button[type=submit]").click();
+  await head(21).waitFor();
+  assert.deepEqual(writes.at(-1), { endpoint: "/api/task-groups", body: { title: "Дом", color: 2, style: "tint",
+    ids: [11], if_groups: [{ id: 11, group_id: null }] } });
+  await head(21).click();
+  await page.evaluate(() => render());
+  assert.equal(await head(21).getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("#tg-rows-21").evaluate((e) => e.inert), true);
+  await drag(row(13), head(21));
+  await page.waitForFunction(() => data.tasks.find((t) => t.id === 13)?.group_id === 21);
+  assert.deepEqual(writes.at(-1), { endpoint: "/api/task-groups/move", body: { ids: [13], group_id: 21, before_id: null,
+    if_groups: [{ id: 13, group_id: null }] } });
+  assert.equal(await head(21).getAttribute("aria-expanded"), "false", "при переносе закрытая группа не раскрывается");
+  await head(21).click();
+  await drag(row(11), head(0));
+  await page.waitForFunction(() => data.tasks.find((t) => t.id === 11)?.group_id === null);
+  await drag(row(11), row(12));
+  await name.fill("Поездка");
+  await name.press("Enter");
+  await head(22).waitFor();
+  assert.deepEqual(writes.at(-1).body.ids, [12, 11], "объединение двух задач перетаскиванием");
+  await capture("taskgroups");
+  await head(21).click(right);
+  await name.fill("Дом и сад");
+  await page.locator('.tg-editor [data-color="3"]').click();
+  await page.locator('.tg-editor [data-style="outline"]').click();
+  await capture("taskgroup-editor");
+  await page.locator(".tg-editor button[type=submit]").click();
+  await page.locator(".task-group.tg-c3.tg-outline").waitFor();
+  assert.deepEqual(writes.at(-1).body, { title: "Дом и сад", color: 3, style: "outline", if_group: { title: "Дом", color: 2, style: "tint" } });
+  await drag(head(22), head(21), .2);
+  await page.waitForFunction(() => data.task_groups[0].id === 22);
+  assert.deepEqual(writes.at(-1).body, { ids: [22, 21], if_ids: [21, 22] });
+  await row(13).click(right);
+  await menu.click();
+  await page.locator('.tg-picker [data-target="22"]').click();
+  await page.waitForFunction(() => data.tasks.find((t) => t.id === 13)?.group_id === 22);
+  assert.deepEqual(writes.at(-1).body.if_groups, [{ id: 13, group_id: 21 }]);
+  await head(22).click(right);
+  await page.locator(".tg-editor [data-secondary]").click();
+  await head(22).waitFor({ state: "detached" });
+  assert.equal(await page.locator('[data-tg="0"] li[data-tid]').count(), 3);
+  assert.deepEqual(writes.at(-1).body, { dissolve: true, if_group: { title: "Поездка", color: 2, style: "tint" } });
+  await page.locator('[data-tg-add="21"]').click();
+  await name.fill("Купить цветы");
+  await name.press("Enter");
+  await row(14).waitFor();
+  assert.deepEqual(writes.at(-1), { endpoint: "/api/tasks", body: { title: "Купить цветы", group_id: 21 } });
+  await head(21).click();
+  await page.locator('[data-fold-btn="tasks"]').click();
+  await page.evaluate(() => taskRefShow(14));
+  await head(21).waitFor();
+  assert.equal(await head(21).getAttribute("aria-expanded"), "true", "по ссылке раскрываются и список, и группа");
+  assert.equal(await page.locator('[data-fold-btn="tasks"]').getAttribute("aria-expanded"), "true");
+  assert.deepEqual(errors, []);
+});

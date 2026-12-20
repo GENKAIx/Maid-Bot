@@ -21,7 +21,12 @@ function noteGoneTasks() {
 }
 function flyTasksToBin() {
   if (taskBinBusy) return;
-  const rows = [...$("#body").querySelectorAll("li.bin-out")];
+  const rows = [...$("#body").querySelectorAll("li.bin-out")].filter((li) => {
+    if (!li.closest("[inert]")) return true;
+    binTasks.delete(Number(li.dataset.bin));
+    li.remove();
+    return false;
+  });
   if (!rows.length) return binTasks.clear();
   taskBinBusy = true;
   const ids = rows.map((li) => Number(li.dataset.bin));

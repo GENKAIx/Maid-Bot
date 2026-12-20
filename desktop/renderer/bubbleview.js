@@ -74,6 +74,7 @@ function scrollToArrival() {
   for (const li of $("#body").querySelectorAll("li.arrive")) {
     if (arriveScrolled.has(li.dataset.arrive)) continue;
     arriveScrolled.add(li.dataset.arrive);
+    if (li.closest?.("[inert]")) continue;
     li.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 }

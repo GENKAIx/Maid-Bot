@@ -739,6 +739,8 @@ async function moveTask(t, day, li) {
 // done — как отметить задачу сделанной там, откуда открыли меню (по умолчанию — галочка карточки в панели планов).
 function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
   closePlanMenu();
+  const task = data.tasks?.find((row) => row.id === t.id);
+  const account = data.account;
   const item = (act, text) => `<button type="button" data-act="${act}">${text}</button>`;
   const menu = document.createElement("div");
   menu.className = "pl-menu";
@@ -748,6 +750,7 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
     + `<hr>`
     + item("time", "🕒 Задать время")
     + item("move", "↪ Перенести…")
+    + (task && Array.isArray(data.task_groups) ? item("group", "Перенести в группу") : "")
     + item("copy", "⧉ Копия на завтра")
     + item("rename", "✎ Переименовать")
     + item("done", "✓ Сделано") + item("delete", "× Удалить задачу");
@@ -759,6 +762,7 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
     if (act === "repeat") return openRepeat(t);
     if (act === "time") return openTime(t, x, y);
     if (act === "move") return openMovePick(t.title, dayAfter(next, -1), x, y, (day) => moveTask(t, day, li));
+    if (act === "group") return widgetTaskGroups.picker(task, account, x, y);
     if (act === "copy") return copyTask(t, next);
     if (act === "rename") return openRename(t, li);
     if (act === "done") return done();

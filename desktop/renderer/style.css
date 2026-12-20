@@ -950,6 +950,47 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Слева поле 4 px с таким же отрицательным отступом: рамка фокуса у кружка, квадратика и заголовка (outline 2 + offset 2) видна
    со всех сторон, а не срезана прокруткой; строки стоят там же. */
 .w .scroll { padding-left: 4px; margin-left: -4px; }
+
+/* «Доска» в одну колонку. Рамка помещается в поля прокрутки, галочки, сроки и шевроны остаются на своих осях. */
+.tg-c0 { --tg: #aea9c6; }
+.tg-c1 { --tg: #b296ff; }
+.tg-c2 { --tg: #5ed6c6; }
+.tg-c3 { --tg: #ffb377; }
+.tg-c4 { --tg: #f295bf; }
+.tg-c5 { --tg: #79b7ff; }
+.w .list li.task-group { display: block; position: relative; border: 1px solid color-mix(in srgb, var(--tg) 32%, transparent);
+  border-radius: 9px; margin: 1px -4px; background: color-mix(in srgb, var(--tg) 4%, transparent); }
+.w .list li.task-group.tg-plain { border-color: transparent; background: none; }
+.w .tg-head { display: flex; width: 100%; gap: 10px; align-items: center; min-height: 28px; text-align: left;
+  background: none; color: var(--text); border: none; padding: 4px 3px; border-radius: 8px; font: inherit; font-weight: 670; cursor: pointer; }
+.w .tg-tint .tg-head { background: color-mix(in srgb, var(--tg) 12%, transparent); }
+.w .task-group .tg-head:hover { background: color-mix(in srgb, var(--tg) 19%, transparent); }
+.w .tg-head:focus-visible { outline: 2px solid var(--tg); outline-offset: -2px; }
+.w .tg-count, .w .tg-head .fold-icon { color: var(--tg); }
+.w .tg-count { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.w .tg-count.full { color: var(--accent-2); }
+.w .tg-head .fold-icon { transition: transform .26s ease; }
+.w .tg-head[aria-expanded="false"] .fold-icon { transform: rotate(-90deg); }
+.w .tg-slide { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .26s ease, opacity .22s ease; }
+.w .tg-slide[inert] { grid-template-rows: 0fr; opacity: 0; }
+.w .tg-slide > div { min-height: 0; overflow: hidden; }
+.w .tg-slide .list { padding: 3px 3px 5px; }
+.w .tg-empty { color: var(--muted); font-size: 12px; padding: 1px 0 1px 26px; }
+.w .tg-add { background: none; border: 0; padding: 2px 0; color: inherit; font: inherit; cursor: pointer; }
+.w .tg-add:hover { color: var(--text); }
+.w .tg-instant .tg-slide, .w .tg-instant .fold-icon { transition: none; }
+@media (prefers-reduced-motion: reduce) { .w .tg-slide, .w .tg-head .fold-icon { transition: none; } }
+.w .tg-origin { opacity: .46; }
+.tg-ghost { position: fixed; z-index: 1002; pointer-events: none; background: #373051; color: #f3efff; border: 1px solid #b296ff;
+  border-radius: 8px; padding: 6px 9px; box-shadow: 0 5px 16px #0e0a1c80; max-width: 230px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 13px; }
+.w .list li:is(.tg-before, .tg-after, .tg-join) { position: relative; }
+.w .list li:is(.tg-before, .tg-after)::after { content: ""; height: 2px; background: var(--accent); position: absolute;
+  left: 0; right: 0; border-radius: 2px; pointer-events: none; }
+.w .list li.tg-before::after { top: -1px; }
+.w .list li.tg-after::after { bottom: -1px; }
+.w .list li:is(.tg-target, .tg-join) { outline: 2px solid var(--tg, var(--accent)); outline-offset: -1px; border-radius: 7px; }
+.w .list li.tg-join::after { content: "+ Группа"; position: absolute; right: 0; pointer-events: none; font-size: 12px; font-weight: 600;
+  border-radius: 6px; background: #6c5ce7; color: #fff; padding: 1px 5px; }
 /* Ручка высоты панели (ревью Д-02): полоска 36×4 внизу по центру, зона захвата 72×24 (окно растёт в main.js, высота панели —
    за окном). Под строкой ввода для неё 18 px (.w > .chat, margin-bottom), с полем ввода зона перекрывается на 6 px. */
 .w .grip { position: absolute; left: 50%; bottom: 0; width: 72px; height: 24px; margin-left: -36px; cursor: ns-resize; z-index: 3;
@@ -1670,6 +1711,29 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .pl-menu.pl-rename { min-width: 0; padding: 4px; }
 .pl-rename input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #6c5ce7; border-radius: 8px; background: #1c1930; color: #f1edff; font: inherit; font-size: 13px; outline: none; }
 .pl-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid rgba(255, 255, 255, .1); }
+.pl-menu.tg-picker, .pl-menu.tg-editor { width: 268px; max-width: calc(100vw - 8px); max-height: calc(100vh - 8px); overflow: auto; }
+.tg-choices { max-height: min(300px, 55vh); overflow: auto; }
+.tg-choices button { align-items: center; gap: 9px; }
+.tg-choices button[aria-current] { color: #aba3c0; cursor: default; }
+.tg-choices b { font-weight: 500; flex: 1; overflow-wrap: anywhere; }
+.tg-choices i { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--tg); }
+.pl-menu.tg-editor { display: grid; gap: 10px; padding: 12px; }
+.tg-editor label { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.tg-editor input { display: block; width: 100%; margin-top: 7px; border: 1px solid var(--tg); font: inherit; font-size: 13px; padding: 7px;
+  color: #f1edff; background: #1c1930; border-radius: 7px; min-width: 0; }
+.tg-editor input.tg-tint { background: color-mix(in srgb, var(--tg) 16%, #1c1930); }
+.tg-editor input.tg-plain { color: var(--tg); border-color: #49445f; }
+.tg-editor input:focus-visible { outline: 1px solid var(--tg); outline-offset: 1px; }
+.tg-colors, .tg-styles, .tg-actions { display: flex; gap: 4px; justify-content: space-between; }
+.tg-editor button { justify-content: center; font-weight: 550; font-size: 12px; padding: 7px 5px; }
+.tg-editor .tg-colors button { width: 28px; height: 28px; border-radius: 50%; background: var(--tg); color: #211d33; padding: 0; align-items: center; }
+.tg-editor .tg-colors button:hover { outline: 1px solid #eee8ff; outline-offset: 1px; }
+.tg-editor .tg-colors button[aria-pressed=true]::after { content: "✓"; font-size: 16px; font-weight: bold; }
+.tg-styles { background: #19162a; border-radius: 9px; padding: 2px; }
+.tg-styles button[aria-pressed=true] { background: #484063; }
+.tg-actions button { width: auto; min-width: 100px; }
+.tg-actions button[title] { color: #ffb3c0; }
+.tg-actions button:disabled { opacity: .5; cursor: default; }
 .pl-rep { font-style: normal; font-size: 11px; opacity: .75; }
 
 /* Окно повтора плана (ПКМ → «Повторять…»). */

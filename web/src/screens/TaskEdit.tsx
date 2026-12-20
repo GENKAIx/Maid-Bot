@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { post } from "../api";
+import type { TaskGroup } from "../types";
 import type { Note } from "../notice";
 import { shortText } from "../notice";
 import {
@@ -17,7 +18,9 @@ import {
 /** Сколько своих категорий показать чипами (остальные — словом в поле). */
 const CHIPS_MAX = 12;
 
-export function TaskEditSheet({ task, live, init, categories, onDone, onClose }: {
+export function TaskEditSheet({ task, live, init, categories, onDone, onClose, groups, groupId }: {
+  groups?: TaskGroup[];
+  groupId?: number;
   /** Нет — новая задача. */
   task?: TaskItem;
   /** Эта же задача в свежем списке экрана (перечитан после правки где-то ещё); undefined — в показанном списке её больше нет. */
@@ -29,6 +32,7 @@ export function TaskEditSheet({ task, live, init, categories, onDone, onClose }:
   onDone: (note: Note, category?: string) => void; onClose: () => void;
 }) {
   const [f, setF] = useState<TaskForm>(() => taskFormOf(task, task ? {} : init));
+  const [destination, setDestination] = useState(groupId ?? 0);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState("");
   const box = useRef<HTMLElement>(null);
@@ -36,7 +40,7 @@ export function TaskEditSheet({ task, live, init, categories, onDone, onClose }:
   const problem = taskProblem(f);
   const body = taskBody(f, task);
   const nothing = task !== undefined && Object.keys(body).length === 0;
-  const stale = task ? staleTask(task, live) : null;
+  const stale = task ? staleTask(task, live) : destination && !groups?.some(g => g.id === destination) ? "группа уже расформирована" : null;
   const name = shortText(f.title.trim() || task?.title || "");
   const chips = categories.filter(Boolean).slice(0, CHIPS_MAX);
   const cat = f.category.trim();
@@ -49,7 +53,7 @@ export function TaskEditSheet({ task, live, init, categories, onDone, onClose }:
   const keys = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
     if (e.key !== "Tab" || !box.current) return;
-    const all = [...box.current.querySelectorAll<HTMLElement>("input:not([disabled]), textarea:not([disabled]), button:not([disabled])")];
+    const all = [...box.current.querySelectorAll<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])")];
     if (!all.length) return;
     const [first, last] = [all[0], all[all.length - 1]];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -68,8 +72,8 @@ export function TaskEditSheet({ task, live, init, categories, onDone, onClose }:
     }
   }
   const save = () => {
-    if (problem || nothing || busy) return;
-    if (!task) return void send("/api/tasks", body, `Задача «${name}» добавлена`, "Не сохранилось");
+    if (problem || nothing || busy || stale) return;
+    if (!task) return void send("/api/tasks", { ...body, ...(destination ? { group_id: destination } : {}) }, `Задача «${name}» добавлена`, "Не сохранилось");
     void send(`/api/tasks/${task.id}`, { ...body, if_status: task.status }, `Задача «${name}» изменена`, "Не сохранилось");
   };
   const remove = () => {
@@ -87,6 +91,14 @@ export function TaskEditSheet({ task, live, init, categories, onDone, onClose }:
             <input value={f.title} maxLength={TITLE_MAX} onChange={(e) => set({ title: e.target.value })} placeholder="Например, «Купить корм»" />
           </label>
 
+          {!task && (!!groups?.length || !!destination) && <label className="he-field">
+            <span className="he-l">Группа</span>
+            <select className="tgroup-select" value={destination} onChange={e => setDestination(Number(e.target.value))}>
+              <option value={0}>Без группы</option>
+              {!!destination && stale && <option value={destination} disabled>Группа расформирована</option>}
+              {groups?.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
+            </select>
+          </label>}
           <div className="he-field">
             <span className="he-l" id="te-cat">Категория</span>
             <span className="he-days" role="group" aria-labelledby="te-cat">

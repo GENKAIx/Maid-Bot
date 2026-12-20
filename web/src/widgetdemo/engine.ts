@@ -3,11 +3,12 @@
 // Курсор, меню и нажатия здесь — имена целей (data-k в разметке), место на экране считает отрисовка (DemoView.tsx).
 import { EX_NAP, EX_PLANS, EX_SAME_TIME, reminderExample, typeTimes } from "./look";
 import { changeGroup, type DemoGroup, exampleGroup, GROUP_HOLD_MS } from "./group";
+import { type DemoTaskGroup, exampleTaskGroups } from "./taskGroups";
 import { DEMOS, type Card, type Demo, type Fx, type HabitMore, type LpKind } from "./demos";
 
 export interface Plan { time: string; endTime?: string; title: string; color: string; fresh?: boolean; done?: boolean }
 export interface Habit extends HabitMore { t: string; done?: boolean; fresh?: boolean; n?: number; streak?: number }
-export interface Task { t: string; due?: string; done?: boolean; fresh?: boolean; sunk?: boolean; flash?: boolean }
+export interface Task { t: string; due?: string; done?: boolean; fresh?: boolean; sunk?: boolean; flash?: boolean; group_id?: number }
 
 /** Содержимое облачка под текстом: утреннее письмо, итог повтора. */
 export type Extra =
@@ -40,6 +41,7 @@ export interface Bubble {
 export type MenuItem = "hr" | { k?: string; text: string; tail?: string };
 export type Menu =
   | { kind: "list"; id: number; at: "cursor" | "same"; items: MenuItem[] }
+  | { kind: "taskGroup"; id: number; at: "cursor"; draft: DemoTaskGroup }
   | { kind: "repeat"; id: number; name: string; time: string; days: string[]; sum: string; next: string };
 
 /** Ряд панели дел под ⏰ (desktop/renderer/alarmside.js): задача-хвост — название, срок, итог после щелчка по значку. */
@@ -60,6 +62,7 @@ export interface DemoState {
   /** Группа привычек под списком привычек; null — групп нет (все сценарии, кроме hgroup). */
   group: DemoGroup | null;
   tasks: Task[];
+  taskGroups?: DemoTaskGroup[];
   pose: string;
   folded: boolean;
   input: string;
@@ -193,6 +196,16 @@ export function script(key: string | null): Script {
   };
   const lpOpen = (d: DemoState, kind: LpKind, more: Partial<Lp> = {}) => { d.lp = { kind, n: ++d.seq, ...more }; };
   const menusOff = (d: DemoState) => { d.menu = null; d.hover = null; d.hit = null; };
+  // Пункты и знаки — как в программе (desktop/renderer/clock.js, openTaskMenu).
+  const taskMenu = (name: string) => {
+    const k = `task:${name}`;
+    go(k, 600, 0.4);
+    hit((d) => {
+      d.hover = k;
+      d.menu = { kind: "list", id: ++d.seq, at: "cursor", items: [{ text: "🔁 Повторять…" }, "hr", { text: "🕒 Задать время" }, { k: "mv", text: "↪ Перенести…" },
+        { k: "group", text: "Перенести в группу" }, { text: "⧉ Копия на завтра" }, { text: "✎ Переименовать" }, { text: "✓ Сделано" }, { text: "× Удалить задачу" }] };
+    }, true);
+  };
   const said = (o: Demo) => {
     send();
     reply({ pose: o.pose, text: o.rep ?? "", cards: o.cards, undo: !!o.cards, close: !o.cards });
@@ -246,14 +259,8 @@ export function script(key: string | null): Script {
     press("bub:undo", 800);
     at(350, (d) => { applyFx(d, [["untask", "Купить хлеб"]]); d.pose = "gasp"; say(d, { text: "Убрала, как будто и не было.", close: true }); }); // PERSONAS.strict.undone (server/src/personas.ts)
   } else if (sc === "tmenu") {
-    const name = "Записаться к стоматологу", T = `task:${name}`;
-    go(T, 600, 0.4);
-    hit((d) => {
-      d.hover = T;
-      // Пункты и знаки — как в программе (desktop/renderer/clock.js, openTaskMenu).
-      d.menu = { kind: "list", id: ++d.seq, at: "cursor", items: [{ text: "🔁 Повторять…" }, "hr", { text: "🕒 Задать время" }, { k: "mv", text: "↪ Перенести…" },
-        { text: "⧉ Копия на завтра" }, { text: "✎ Переименовать" }, { text: "✓ Сделано" }, { text: "× Удалить задачу" }] };
-    }, true);
+    const name = "Записаться к стоматологу";
+    taskMenu(name);
     go("menu:mv", 900, 0.35);
     hit((d) => {
       d.menu = { kind: "list", id: ++d.seq, at: "same", items: [{ k: "tm", text: "На завтра", tail: "8 дек" }, { text: "Через неделю", tail: "14 дек" }, { text: "📅 Выбрать дату…" }] };
@@ -261,6 +268,39 @@ export function script(key: string | null): Script {
     go("menu:tm", 800, 0.35);
     hit((d) => { d.hit = "menu:tm"; });
     at(320, (d) => { menusOff(d); applyFx(d, [["due", name, "завтра"]]); d.pose = "neutral"; say(d, { text: `Перенесла задачу «${name}» на 8 декабря, Вт`, undo: true }); });
+  } else if (sc === "taskGroups") {
+    start.plans = start.plans.slice(0, 1);
+    start.habits = start.habits.slice(0, 1);
+    start.taskGroups = exampleTaskGroups();
+    const name = "Купить хлеб";
+    start.tasks = [{ t: name }, { t: "Записаться к стоматологу" }, { t: "Оплатить свет", due: "завтра", group_id: 1 }, { t: "Помыть окна", group_id: 1, done: true }];
+    taskMenu(name);
+    go("menu:group", 750);
+    hit((d) => {
+      d.menu = { kind: "list", id: ++d.seq, at: "same", items: [{ text: "Перенести в группу" }, { text: "Без группы", tail: "✓" },
+        { k: "home", text: "Дом" }, "hr", { text: "+ Новая группа" }] };
+    });
+    press("menu:home");
+    at(300, (d) => {
+      menusOff(d);
+      d.tasks[0].group_id = 1;
+      d.tasks[0].fresh = true;
+    });
+    go("tg:1", 900, 0.3);
+    hit((d) => {
+      d.menu = { kind: "taskGroup", id: ++d.seq, at: "cursor", draft: { ...d.taskGroups![1] } };
+    }, true);
+    go("tg:color:2");
+    hit((d) => { if (d.menu?.kind === "taskGroup") d.menu.draft.color = 2; });
+    go("tg:style:outline");
+    hit((d) => { if (d.menu?.kind === "taskGroup") d.menu.draft.style = "outline"; });
+    press("tg:save");
+    at(300, (d) => {
+      if (d.menu?.kind === "taskGroup") d.taskGroups![1] = d.menu.draft;
+      menusOff(d);
+    });
+    go("tg:0", 700, 0.2);
+    hit((d) => { d.taskGroups![0].folded = true; });
   } else if (sc === "tails") {
     // Панель дел под ⏰ (решение 80, desktop/renderer/alarmside.js): щелчок по ⏰ открывает слева панель «Вчера N · Сегодня N».
     // Хвосты лежат во «Вчера», старый срок выше. Панель открывается с раскрытым первым рядом — [Перенести] [Пропустить] [✕]

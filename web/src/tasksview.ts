@@ -1,5 +1,6 @@
 import { MONTHS, MONTHS_GEN, addDays, plural, shortDay } from "./format";
 import { rangeText } from "./habitpanel";
+import type { TaskGroupsData } from "./types";
 
 // Страница «Планы → Задачи» и её «Подробная статистика» (решения владельца 06.12.2026, ревью страницы задач, вариант Б; решение 77
 // в docs/ДИЗАЙН.md): расчёты без React — подписи таблицы, сортировка и отбор, модели графиков и выводы словами, форма листа задачи.
@@ -8,6 +9,7 @@ import { rangeText } from "./habitpanel";
 
 /** Строка таблицы «Все задачи» (GET /api/tasks/all). */
 export interface TaskItem {
+  group_id?: number | null;
   id: number;
   title: string;
   category: string;
@@ -32,7 +34,7 @@ export interface TaskItem {
   overdue: boolean;
 }
 export type TaskFilter = "open" | "closed" | "all";
-export interface TasksAll {
+export interface TasksAll extends TaskGroupsData {
   status: TaskFilter;
   today: string;
   more: boolean;

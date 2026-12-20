@@ -13,16 +13,19 @@ import {
 } from "../tasksview";
 import { MonthChart, WeekdayBars } from "./TaskCharts";
 import { TaskEditSheet } from "./TaskEdit";
+import { TaskBoard } from "./TaskBoard";
+import { useTaskGroups } from "./TaskGroups";
+import { boardOrder, taskGroupColor } from "../taskgroups";
 import "./tasks.css";
 
 // «Планы → Задачи» (/plans/tasks): под сводкой месяца открываются «Добавлено и сделано по месяцам» и «Когда закрываете».
-// В таблице «Все задачи» выбор нескольких открытых строк меняет только их срок (одна отмена). Справа сверху —
+// Выбор нескольких открытых строк меняет общий срок или группу (одна отмена). Справа сверху —
 // «Подробная статистика» (/plans/tasks/stats, screens/TaskStats.tsx). Задача руками — без горничной: строка «＋ Новая задача»
 // пишет название как есть (POST /api/tasks), «Параметры» и щелчок по названию — лист TaskEdit.tsx. Отметка — общий квадрат
 // (taskdone.tsx, «Отменить» 8 секунд). Данные — GET /api/tasks/all и /api/tasks/stats; перечитываются при смене версии
 // синхронизации: отмеченная или убранная где-то ещё задача меняется и уходит здесь. Логика без React — tasksview.ts.
 
-type SheetState = { task?: TaskItem; init?: { title?: string; category?: string } };
+type SheetState = { task?: TaskItem; init?: { title?: string; category?: string }; groupId?: number };
 const FILTERS: { id: TaskFilter; title: string }[] = [{ id: "open", title: "Открытые" }, { id: "closed", title: "Закрытые" }, { id: "all", title: "Все" }];
 const COLS: { key: SortKey; title: string }[] = [{ key: "title", title: "Задача" }, { key: "cat", title: "Категория" }, { key: "added", title: "Добавлена" }, { key: "due", title: "Срок и статус" }];
 /** Порядок на телефоне: шапки таблицы там нет — тот же sort выбирается сегментом над списком (ДИЗАЙН 5.6). */
@@ -47,8 +50,9 @@ function TaskSummary({ bars, expanded, toggle }: { bars: MonthBar[]; expanded: b
   );
 }
 
-function DueBar({ today, selection, total, busy, onSelectAll, onMove }: {
+function DueBar({ today, selection, total, busy, onSelectAll, onMove, onGroup }: {
   today: string; selection: DueSelection; total: number; busy: boolean;
+  onGroup?: () => void;
   onSelectAll: () => void; onMove: (date: string | null) => void;
 }) {
   const [custom, setCustom] = useState("");
@@ -56,7 +60,10 @@ function DueBar({ today, selection, total, busy, onSelectAll, onMove }: {
   return (
     <div className="tk-due-bar">
       <div className="tk-ch">
-        <b role="status">{busy ? "Меняем срок…" : `Выбрано · ${selection.size} из ${total}`}</b>
+        <b role="status">{busy ? "Сохраняем…" : `Выбрано · ${selection.size} из ${total}`}</b>
+        {onGroup && <button type="button" className="btn tgroup-to" onClick={onGroup} disabled={!selection.size || busy}>
+          <Icon name="folder" size={16} />Перенести в группу
+        </button>}
         <button type="button" className="link" onClick={onSelectAll} disabled={busy || !total}>
           {selection.size && selection.size === total ? "Снять все" : "Выбрать все"}
         </button>
@@ -91,6 +98,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [board, setBoard] = useState<boolean | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -116,22 +124,34 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const open = useMemo(() => (rows ?? []).filter((t) => t.status === "open"), [rows]);
   // Отметка — та же, что на «Сегодня» и в «Неделе»: квадрат, плашка «Отменить» 8 секунд, при сбое отметка снимается.
   const { closing, note, say, close, undo } = useTaskDone(open, onChanged);
+  const groups = list?.task_groups;
+  const groupById = useMemo(() => new Map(groups?.map(g => [g.id, g])), [groups]);
+  const asBoard = !!groups && (board ?? groups.length > 0);
+  const groupApi = useTaskGroups({ groups, say, onChanged, onSuccess: created => {
+    setSelection(null);
+    if (created) setBoard(true);
+  } });
+  const locked = moving || groupApi.busy;
   const today = list?.today ?? stats?.today ?? "";
-  const shown = useMemo(() => (rows ? sortTasks(rows.filter((t) => matchTask(t, cat, q)), sort) : []), [rows, cat, q, sort]);
+  const shown = useMemo(() => {
+    const matches = (rows ?? []).filter(t => matchTask(t, cat, q));
+    return asBoard ? boardOrder(matches, today) : sortTasks(matches, sort);
+  }, [rows, cat, q, sort, asBoard, today]);
   const selectable = useMemo(() => shown.filter((t) => t.status === "open" && !closing.has(t.id)), [shown, closing]);
   const picked = useMemo(() => selection && liveSelection(selection, selectable), [selection, selectable]);
+  const batch = selectable.filter(t => picked?.has(t.id));
   useEffect(() => {
-    if (moving || picked === selection) return;
+    if (locked || picked === selection) return;
     setSelection(picked);
     say({ text: "Изменённые в другом месте задачи убраны из выбора." });
-  }, [moving, picked, selection, say]);
+  }, [locked, picked, selection, say]);
   const chips = useMemo(() => catChips(rows ?? [], list?.categories ?? []), [rows, list]);
   const catNames = useMemo(() => (list?.categories ?? []).map((c) => c.name), [list]);
   // Категорию, которой больше нет ни у одной задачи, отбор не держит.
   useEffect(() => { if (cat !== null && list && !chips.some((c) => c.name === cat)) setCat(null); }, [chips, cat, list]);
 
   function toggleRow(t: TaskItem) {
-    if (moving || !picked) return;
+    if (locked || !picked) return;
     const next = new Map(picked);
     if (next.has(t.id)) next.delete(t.id);
     else next.set(t.id, t.due_date);
@@ -198,7 +218,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
         <h2 className="tk-h">Задачи</h2>
         <a className="btn tk-go" href="/plans/tasks/stats" onClick={go("/plans/tasks/stats")}><Icon name="stats" size={18} />Подробная статистика</a>
         {(picked || selectable.length > 0) && (
-          <button type="button" className="btn tk-choose" aria-pressed={!!picked} disabled={moving || adding}
+          <button type="button" className="btn tk-choose" aria-pressed={!!picked} disabled={locked || adding}
             onClick={() => { if (!picked) setExpanded(false); setSelection(picked ? null : new Map()); }}>
             <Icon name={picked ? "close" : "habits"} size={18} />{picked ? "Отменить выбор" : "Выбрать"}
           </button>
@@ -249,12 +269,24 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
         {(note || picked) && (
           <div className="tk-controls">
             {note && <NoteBar note={note} onUndo={undo} onClose={() => say(null)} />}
-            {picked && <DueBar today={today} selection={picked} total={selectable.length} busy={moving} onMove={moveDue}
+            {picked && <DueBar today={today} selection={picked} total={selectable.length} busy={locked} onMove={moveDue}
+              onGroup={groups ? () => groupApi.choose(batch) : undefined}
               onSelectAll={() => setSelection(picked.size === selectable.length ? new Map() : new Map(selectable.map((t) => [t.id, t.due_date])))} />}
           </div>
         )}
         {!picked && <>
-        <header className="card-head"><h3>Все задачи</h3></header>
+        <header className="card-head tgroup-toolbar">
+          <h3>Все задачи</h3>
+          {groups && <>
+            <div className="segment" role="group" aria-label="Вид задач">
+              <button type="button" className={!asBoard ? "on" : ""} aria-pressed={!asBoard} onClick={() => setBoard(false)}>Таблица</button>
+              <button type="button" className={asBoard ? "on" : ""} aria-pressed={asBoard} onClick={() => setBoard(true)}><Icon name="board" size={15} />Доска</button>
+            </div>
+            <button type="button" className="primary" data-new-group="" onClick={() => groupApi.create()} disabled={locked}>
+              <Icon name="add" size={16} />Новая группа
+            </button>
+          </>}
+        </header>
         <form className="tk-add" onSubmit={add} autoComplete="off">
           <Icon name="add" size={18} />
           <input value={text} maxLength={TITLE_MAX} onChange={(e) => setText(e.target.value)} placeholder="Новая задача: купить корм" aria-label="Новая задача" />
@@ -292,6 +324,11 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
         {listError && <LoadError error={listError} onRetry={() => setRetry((n) => n + 1)} />}
         {!rows ? (!listError && <Spinner />) : picked && !visible.length ? (
           <Empty>В этом списке больше нет открытых задач.</Empty>
+        ) : asBoard && groups ? (
+          <TaskBoard groups={groups} rows={visible} ungrouped={list?.ungrouped_tasks} api={groupApi} today={today}
+            closing={closing} selected={picked} batch={batch} busy={locked} filtered={!!q.trim() || cat !== null || filter === "closed"}
+            onPick={toggleRow} onEdit={task => setSheet({ task })} onClose={close} onReopen={reopen}
+            onAdd={groupId => setSheet({ groupId, init: { category: cat || "" } })} />
         ) : empty ? (
           <div className="tk-empty">
             <Empty>Здесь будут все дела без времени: когда добавили, что уже сделано и сколько за месяц. Напишите задачу в строке выше, например:</Empty>
@@ -328,10 +365,13 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
             <tbody>
               {visible.map((t) => {
                 const isOpen = t.status === "open", did = closing.has(t.id);
+                const group = groupById.get(t.group_id ?? 0);
                 const checked = picked?.has(t.id) ?? false;
                 const cls = `${isOpen ? "" : t.status === "done" ? "done" : "closed"} ${did ? "did" : ""} ${t.priority === "high" && isOpen ? "imp" : ""}`;
                 return (
                   <tr key={t.id} className={cls + (picked ? " tk-selectable" : "") + (checked ? " tk-selected" : "")}
+                    onContextMenu={groups && isOpen && !did && !locked ? e =>
+                      groupApi.menu(e, checked ? batch : [t], picked ? undefined : () => setSheet({ task: t })) : undefined}
                     onClick={picked && !moving ? () => toggleRow(t) : undefined}>
                     <td className="tk-w">
                       {picked ? (
@@ -350,6 +390,14 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
                         ? <button type="button" className="tk-name" onClick={() => setSheet({ task: t })} aria-label={`Изменить: ${t.title}`}>{t.title}</button>
                         : <span className="tk-name">{t.title}</span>}
                       {t.notes && <span className="tk-notes">{t.notes}</span>}
+                      {groups && isOpen && !picked && (
+                        <button type="button" className="link tgroup-table" disabled={did || locked}
+                          style={group && { color: taskGroupColor(group.color) }}
+                          onContextMenu={group ? e => { e.preventDefault(); e.stopPropagation(); groupApi.appearance(group); } : undefined}
+                          aria-label={`Перенести в группу · ${t.title}`} onClick={() => groupApi.choose([t])}>
+                          <Icon name="folder" size={14} />{group?.title ?? "В группу"}
+                        </button>
+                      )}
                     </td>
                     <td className="tk-c tk-cat">{t.category.trim() && <span className="tk-catn" style={{ "--cc": catColor(t.category) } as CSSProperties}><i className="tk-dot" />{t.category.trim()}</span>}</td>
                     <td className="tk-c tk-added" title={`Добавлена ${t.added_date_text}`}>
@@ -371,9 +419,10 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
         {list?.more && <p className="muted small">Показаны {list.limit} последних по записи. Остальные найдутся в «Поиске».</p>}
       </section>
 
+      {groupApi.overlay}
       {sheet && (
         <TaskEditSheet
-          task={sheet.task} init={sheet.init} categories={catNames}
+          task={sheet.task} init={sheet.init} categories={catNames} groups={groups} groupId={sheet.groupId}
           live={sheet.task ? (rows ?? []).find((x) => x.id === sheet.task!.id) ?? (rows ? undefined : sheet.task) : undefined}
           onClose={() => setSheet(null)}
           onDone={(n, category) => {

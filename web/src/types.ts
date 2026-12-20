@@ -12,7 +12,21 @@ export interface EventRow {
   repeat?: string | null;
   series?: number | null;
 }
+export interface TaskGroup {
+  id: number;
+  title: string;
+  color: number;
+  style: "tint" | "outline" | "plain";
+  pos: number;
+  open: number;
+  done: number;
+}
+export interface TaskGroupsData {
+  task_groups?: TaskGroup[];
+  ungrouped_tasks?: { open: number; done: number };
+}
 export interface TaskRow {
+  group_id?: number | null;
   id: number;
   title: string;
   priority: string;
@@ -214,7 +228,7 @@ export interface DayData {
   money: MoneyRow[];
   activity: ActivityRow[];
 }
-export interface TodayData extends DayData {
+export interface TodayData extends DayData, TaskGroupsData {
   persona: string;
   tz?: string;
   overnight?: EventRow[];

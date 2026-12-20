@@ -28,7 +28,7 @@ export type Fx =
 export type LpKind = "spend" | "sleep7" | "sleep8" | "weight" | "games" | "hmark" | "hside" | "tod" | "sat" | "sun" | "alarm";
 /** Сценарий со своим ходом (без «фраза → ответ»): голос, поправка, отмена, меню задачи, хвосты в панели дел ⏰, повтор, пересечение, «Пора»,
  *  напоминание о привычке, привычка слева, утро, дневная дремота, отметка щелчком. */
-export type Scene = "mic" | "amend" | "manual" | "undo" | "tmenu" | "tails" | "repeat" | "clash" | "remind" | "reschedule" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick" | "sameTime";
+export type Scene = "mic" | "amend" | "manual" | "undo" | "tmenu" | "taskGroups" | "tails" | "repeat" | "clash" | "remind" | "reschedule" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick" | "sameTime";
 
 export interface Demo {
   /** Фраза, которую «печатают» в строке ввода (или в строке поправки — у words4). */
@@ -68,6 +68,7 @@ export const DEMOS: Record<string, Demo> = {
   tasks3: { say: "перенеси отчёт на понедельник", pre: [["task", "Сдать отчёт", "пт"]], rep: "Перенесла.", cards: [{ kind: "edit", title: "Сдать отчёт", detail: "срок в понедельник" }], fx: [["due", "Сдать отчёт", "пн"]] },
   tasks5: { sc: "tmenu" },
   tasks6: { sc: "tails" },
+  tasks10: { sc: "taskGroups" },
   // Планы и даты
   plans0: { say: "в субботу с 12 до 14 тренировка", pose: "salute", rep: "Записала.", cards: [{ kind: "event", title: "Тренировка", detail: "суббота, 12:00–14:00" }], lp: "sat" },
   plans1: { say: "перенеси тренировку на воскресенье", rep: "Перенесла.", cards: [{ kind: "edit", title: "Тренировка", detail: "воскресенье, 12:00–14:00" }], lp: "sun" },
