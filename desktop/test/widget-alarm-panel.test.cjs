@@ -6,11 +6,11 @@
 // Решение 82 (блок 18): какой ряд раскрыт — при открытии, после действия, при смене вкладки, после свёртки щелчком, при сверке
 // (отметили в другом месте), новых письмах, полуночи, «↩» и выборе дня переноса (и когда выбор дня остался на другой вкладке);
 // неудавшаяся «↩» раскрытие не двигает; на вкладке было нечего разбирать и появился ряд — раскрыт первый, после свёртки — нет.
-// Решения 83 и 97 (блок 19): «Прочитать все» — когда видна, что убирает (ничего не отмечая), число у ⏰, «Прочитано: N · ↩ Вернуть» 5 с,
-// порядок и раскрытие после «Вернуть», сверка и новые письма убранное не возвращают, отметили в другом месте за 5 с — ряд
+// Решения 83 и 97 (блок 19): «Прочитать все» — когда видна, что убирает (ничего не отмечая), число у ⏰, «Прочитано: N · ↩ Вернуть» 3 с,
+// порядок и раскрытие после «Вернуть», сверка и новые письма убранное не возвращают, отметили в другом месте за 3 с — ряд
 // возвращается с итогом, итог при закрытии, полночь, вторая вкладка, занятый ряд, повторное открытие;
 // перенос не прячет завтрашний хвост и не входит в «Вернуть» другой вкладки; убранное, отмеченное в
-// другом месте после 5 с, — разобрано (сверка и закрытие); свёртка щелчком и смена вкладки за 5 с до «Вернуть».
+// другом месте после 3 с, — разобрано (сверка и закрытие); свёртка щелчком и смена вкладки за 3 с до «Вернуть».
 // Блок 20: всё разобрано — панель закрывается сама (AL_DONE_MS) с итогом; «↩» за это время отменяет закрытие.
 const fs = require("fs");
 const path = require("path");
@@ -59,12 +59,14 @@ const button = () => {
   return b;
 };
 let bubbleHidden = true; // облачко выбора дня: false — ещё открыто (блок 18)
+let ringDuration = null;
 const bubble = { dataset: {}, classList: { contains: () => bubbleHidden } };
 const s = {
   console, Math, JSON, Map, Set, Number, String, Date, Promise, Object, Array, Boolean, RegExp, Error,
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   document: { createElement: () => button() },
-  $: (q) => (q === "#inbox" ? box : q === "#bubble" ? bubble : q === "#modePanel" ? { addEventListener: (_e, fn) => { click = fn; } } : null),
+  $: (q) => q === ".al-countdown circle" ? { animate(_frames, timing) { ringDuration = timing.duration; } }
+    : (q === "#inbox" ? box : q === "#bubble" ? bubble : q === "#modePanel" ? { addEventListener: (_e, fn) => { click = fn; } } : null),
   setInterval: (fn) => { tick = fn; return 1; }, setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
   matchMedia: () => ({ matches: false }),
   cfg: { clock: "on" }, rinaHush: false, ubOn: () => false, napping: false, collapsed: false, lpKeep: false, autoOpened: false, lpFoldBack: false,
@@ -713,7 +715,7 @@ async function sim() {
   check(/<div class="al-foot" role="status"><span class="al-gone">Прочитано: 3<\/span>/.test(page) && /data-alback[^>]*>↩ Вернуть</.test(page) && !hasAll(), "нет «Прочитано: 3 · ↩ Вернуть» на месте кнопки");
   check(/Здесь пусто/.test(page) && !/Здесь всё разобрано/.test(page), "после «Прочитать все» вкладка говорит «всё разобрано»");
   check(A.al.focus === null && onRow() === null, "после «Прочитать все» что-то раскрыто");
-  check(live().length === 1 && live()[0].ms === 5000, "«Вернуть» живёт не 5 секунд");
+  check(live().length === 1 && live()[0].ms === 3000, "«Вернуть» живёт не 3 секунды");
   check(A.al.ses.gone.size === 3 && A.al.ses.ids.length === 6, "убранное не записано в сессию как неразобранное");
   // Сверка, отметка с телефона на другой вкладке и смена вкладки убранное не возвращают; на другой вкладке «Прочитано» нет.
   await sync("s1");
@@ -729,15 +731,15 @@ async function sim() {
   check(A.al.ses.gone.size === 0 && live().length === 0 && cnt.say === say0 && calls.length === calls0, "«Вернуть»: убранное осталось в сессии, таймер жив или ушёл запрос");
   check(JSON.parse(store["maid.tailsHidden"]).length === 0 && JSON.parse(store["maid.inbox"]).length === 6, "возвращённое не сохранено");
   check(!/Здесь пусто/.test(page), "после «Вернуть» осталось «Здесь пусто»");
-  // Переключение вкладок отменяет закрытие. Через 5 с «Прочитано» уходит, старая «Вернуть» ничего не делает.
+  // Переключение вкладок отменяет закрытие. Через 3 с «Прочитано» уходит, старая «Вернуть» ничего не делает.
   sweep();
   check(/al-countdown/.test(head), "во время «Вернуть» нет кольца у крестика");
   tab("t"); tab("y");
   check(!/al-countdown/.test(head), "переход к другим делам не остановил закрытие");
   fire();
-  check(!A.al.swept && !hasBack() && !hasAll() && /Здесь пусто/.test(page), "через 5 с «Прочитано · Вернуть» не ушла");
+  check(!A.al.swept && !hasBack() && !hasAll() && /Здесь пусто/.test(page), "через 3 с «Прочитано · Вернуть» не ушла");
   back();
-  check(keysOf("y") === H1 && A.alarmN() === 4, "«Вернуть» сработала после 5 секунд");
+  check(keysOf("y") === H1 && A.alarmN() === 4, "«Вернуть» сработала после 3 секунд");
   s.yPlans.push({ id: 22, title: "Обед", time: "15:00", end_time: null, date_iso: Y, status: "active" });
   addN({ id: 7, text: "⏰ Пора: 15:00 — Обед", buttons: [], kind: "plan" }, at(Y, 15));
   s.farPlans.clear();
@@ -777,7 +779,7 @@ async function sim() {
   check(readLine(A.alSummary(sesG(["a", "b"], 1, ["b"]), [{ key: "a", res: { s: "done" } }])), "убранное: сказано «всё разобрано»");
   check(readLine(A.alSummary(sesG(["a", "b"], 0, ["a", "b"]), [])), "не подтвердила прочтение");
   check(readLine(A.alSummary(sesG(["a", "b"], 0, ["b"]), [{ key: "a" }]), true), "не упомянула другие напоминания");
-  // Одна запись — много копий: за 5 секунд привычку и задачу отметили в другом месте — возвращаются с итогом «с телефона».
+  // Одна запись — много копий: за 3 секунды привычку и задачу отметили в другом месте — возвращаются с итогом «с телефона».
   setup();
   A.open(); await flush();
   sweep();
@@ -792,7 +794,7 @@ async function sim() {
   check(A.hidden.length === 0, "хвост, которого уже нет, остался скрытым");
   s.lpClose({ quiet: true });
   check(!A.inbox.some((x) => x.id === 3), "письмо привычки, отмеченной в другом месте, вернулось в ящик насовсем");
-  // За 5 секунд пришло новое письмо о той же привычке — после «Вернуть» ряд один.
+  // За 3 секунды пришло новое письмо о той же привычке — после «Вернуть» ряд один.
   setup();
   A.open(); await flush();
   sweep();
@@ -817,7 +819,7 @@ async function sim() {
   back();
   check(keysOf("y").split(" ").length === 4 && tabN("y") === 3, "«Вернуть» после ответа запроса вернула не всё");
   s.lpClose({ quiet: true });
-  // Полночь за 5 секунд: «Вернуть» уходит (вкладки сменились), убранное со старого «Вчера» — из итога, сегодняшнее — остаётся.
+  // Полночь за 3 секунды: «Вернуть» уходит (вкладки сменились), убранное со старого «Вчера» — из итога, сегодняшнее — остаётся.
   setup();
   A.open(); await flush();
   sweep(); tab("t"); sweep();
@@ -894,7 +896,7 @@ async function sim() {
   check(row("p:21")?.res?.ext && tabN("y") === 3, "вчерашний план не сверился после отметки с другого устройства");
   s.lpClose({ quiet: true });
 
-  // Одна запись — много копий после 5 с: убранное отметили, удалили, перенесли в другом месте — в итоге оно разобрано.
+  // Одна запись — много копий после 3 с: убранное отметили, удалили, перенесли в другом месте — в итоге оно разобрано.
   setup();
   A.open(); await flush();
   s.reply = (_m, url) => (/habits\/1\/mark/.test(url) ? { status: "done", count: 1, need: 1, undo: 901 } : /habits\/2/.test(url) ? { status: "skipped", count: 0, need: 3, undo: 905 } : { undo: 902 });
@@ -925,7 +927,7 @@ async function sim() {
   s.lpClose({ user: true });
   check(readLine(said[0]?.[0], true), `закрытие не сверило убранное: ${said[0]?.[0]}`);
 
-  // Свёртка щелчком и «Вернуть» (решение 82): за 5 с сменили вкладку — свёртка снята, раскрыт первый неразобранный.
+  // Свёртка щелчком и «Вернуть» (решение 82): за 3 с сменили вкладку — свёртка снята, раскрыт первый неразобранный.
   setup();
   A.open(); await flush();
   const firstY = keysOf("y").split(" ")[0];
@@ -933,7 +935,7 @@ async function sim() {
   check(A.al.shut === true, "ряд не свернулся");
   sweep(); tab("t"); tab("y"); back();
   check(A.al.shut === false && A.al.focus === firstY && onRow() === firstY, `«Вернуть» после смены вкладки вернула свёртку: ${A.al.focus}`);
-  // За 5 с пришёл ряд, его свернули щелчком — «Вернуть» его не раскрывает; раскрыли руками другой — он и остаётся.
+  // За 3 с пришёл ряд, его свернули щелчком — «Вернуть» его не раскрывает; раскрыли руками другой — он и остаётся.
   sweep();
   addN(q(8, Y, 3), at(Y, 23));
   await sync("s12");
@@ -941,7 +943,7 @@ async function sim() {
   tap(H3);
   check(A.al.focus === null && A.al.shut === true, "пришедший ряд не свернулся");
   back();
-  check(A.al.focus === null && A.al.shut === true && onRow() === null, `«Вернуть» раскрыла свёрнутое за 5 с щелчком: ${A.al.focus}`);
+  check(A.al.focus === null && A.al.shut === true && onRow() === null, `«Вернуть» раскрыла свёрнутое за 3 с щелчком: ${A.al.focus}`);
   tap("t:10");
   sweep();
   addN(q(9, Y, 3), at(Y, 23));
@@ -968,9 +970,11 @@ async function sim() {
   vm.runInContext("tickDue()", s);
   check(mood() === "angry", "просрочка ещё не прочитана, а Рина уже спокойна");
   A.open(); await flush();
+  ringDuration = null;
   sweep();
   const oldSweep = live()[0];
-  check(oldSweep.ms === 5000 && mood() === "" && A.al.swept.close && !cnt.say, "чтение не убрало злость сразу или не оставило 5 секунд на отмену");
+  check(ringDuration === oldSweep.ms, "круг у крестика не совпал с таймером «Вернуть»");
+  check(oldSweep.ms === 3000 && mood() === "" && A.al.swept.close && !cnt.say, "чтение не убрало злость сразу или не оставило 3 секунды на отмену");
   back(); oldSweep.fn();
   check(mood() === "angry" && s.lp && !cnt.say && !live().length, "после возврата просрочки поза или таймер не восстановились");
   sweep(); fire();

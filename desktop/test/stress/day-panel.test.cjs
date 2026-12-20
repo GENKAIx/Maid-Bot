@@ -51,6 +51,13 @@ test("Облачко задач, контур текущего плана и о�
   assert.deepEqual(await marks.allTextContents(), titles.slice(0, 3));
   assert.equal(await marks.first().getAttribute("data-fx"), "mark");
   await page.waitForFunction(() => document.querySelectorAll("#bubbleText .task-mark.fx.go").length === 3 && !typing);
+  // Жёлтая заливка охватывает текст, в том числе при переносе на следующую строку.
+  const fills = await marks.evaluateAll(nodes => nodes.map(node => {
+    const style = getComputedStyle(node);
+    return 100 - parseFloat(style.getPropertyValue("--top")) - parseFloat(style.getPropertyValue("--bot"));
+  }));
+  assert.ok(fills.every(coverage => coverage >= 80));
+  assert.ok(await marks.nth(1).evaluate(node => node.getClientRects().length > 1));
   assert.equal(await page.locator("#bubbleText").evaluate(e => e.scrollWidth <= e.clientWidth + 1), true);
   await page.locator("#mini.live .mini-outline").waitFor();
   await shot("task-note-21");
