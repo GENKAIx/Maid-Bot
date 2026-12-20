@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { addDays } from "../src/format.ts";
+import type { EventRow } from "../src/types.ts";
 import { dueChange, dueChoices, liveSelection } from "../src/tasksdue.ts";
 import {
   CAT_TOKENS, DEFAULT_SORT, type TaskItem, type TaskStatsData, agoText, ariaSort, canEdit, canReopen, catChips, catColor, catRows, catText, countScale, dayBins,
   binTip, dayChartText, doneText, heatText, heatTip, heatWeeks, kpiTiles, matchTask, monthBars, monthsText, nextSort, overviewPath, soleMax, sortTasks, staleTask, statusChips,
-  taskBody, taskFormOf, taskProblem, whenView,
+  boardPlans, planWhen, type TasksAll, taskBody, taskFormOf, taskProblem, whenView,
 } from "../src/tasksview.ts";
 
 // «Планы → Задачи» и «Подробная статистика» задач (решение 77, 06.12.2026; web/src/tasksview.ts): подписи таблицы, сортировка
@@ -22,6 +23,30 @@ function task(p: Partial<TaskItem> = {}): TaskItem {
     added_day: "2026-12-01", age_days: 5, added_text: "", added_date_text: "1 дек", done_day: null, closed_day: null, due_text: null, overdue: false, ...p,
   };
 }
+
+test("Планы в группах живут отдельно от одноимённых задач с тем же номером и подчиняются фильтрам доски", () => {
+  const event: EventRow = { id: 8, title: "Бассейн", group_id: 3, date_iso: TODAY, time: "14:00", end_time: "14:45", status: "active", details: "Утёнок" };
+  const done = { ...event, id: 9, title: "Массаж", status: "done", date_iso: "2026-12-03" };
+  const list: TasksAll = { status: "open", today: TODAY, counts: { open: 1, closed: 0 }, more: false, limit: 5000, categories: [],
+    tasks: [task({ id: 8, title: event.title, group_id: 3 })],
+    task_groups: [{ id: 3, title: "Спорт", color: 2, pos: 0, style: "tint", done: 1, open: 2 }],
+    grouped_events: [event, done, { ...event, id: 10, date_iso: "2026-12-05" }, { ...event, id: 11, group_id: null },
+      { ...event, id: 12, group_id: 18 }, { ...event, id: 13, status: "cancelled" }] };
+  const open = boardPlans(list, null, "УТЕНОК басс");
+  assert.deepEqual(open.counts, { open: 1, closed: 1 });
+  assert.deepEqual(open.cards.get(3), { active: [event], done: [] });
+  assert.deepEqual(boardPlans({ ...list, status: "closed" }, null, "").cards.get(3), { active: [], done: [done] });
+  assert.deepEqual(boardPlans({ ...list, status: "all" }, null, "").cards.get(3), { active: [event], done: [done] });
+  assert.equal(boardPlans(list, "Дом", "").cards.size, 0);
+  assert.equal(boardPlans(list, null, "иной текст").cards.size, 0);
+  // Отметили в другом месте — с доски открытых план исчез, задача с тем же id по-прежнему открыта.
+  list.grouped_events = [{ ...event, status: "done" }];
+  assert.equal(boardPlans(list, null, "").cards.size, 0);
+  assert.equal(list.tasks[0].status, "open");
+  assert.deepEqual(planWhen(event, TODAY), { day: "сегодня", time: "14:00–14:45" });
+  assert.deepEqual(planWhen({ ...event, date_iso: "2026-12-07", end_time: null }, TODAY), { day: "завтра", time: "14:00" });
+  assert.deepEqual(planWhen({ ...event, date_iso: "2027-01-03", time: null, end_time: null }, TODAY), { day: "3 янв 2027", time: "" });
+});
 
 test("«Добавлена»: сколько дней прошло — с правильным склонением", () => {
   assert.equal(agoText(0), "сегодня");

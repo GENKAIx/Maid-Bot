@@ -12,9 +12,11 @@ function tgList() {
   return list;
 }
 
-widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, taskItem, doneItem }) => {
+widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, taskItem, doneItem,
+  plans = [], planItem, donePlans = [], donePlanItem, showDonePlans }) => {
   const groups = new Map(tgList().map((g) => [g.id, { g, open: [], done: [], more: 0, pending: 0, finished: 0 }]));
   const of = (t) => groups.get(t.group_id) ?? groups.get(0);
+  for (const e of plans) of(e).open.push(planItem(e));
   for (const [i, t] of openTasks.entries()) {
     const group = of(t);
     if (i < shownTasks.length) group.open.push(taskItem(t));
@@ -22,6 +24,11 @@ widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, ta
     if (leavingRows.get(`t${t.id}`)?.gone) group.pending++;
   }
   for (const t of visibleDone) of(t).done.push(doneItem(t));
+  for (const e of donePlans) {
+    const bucket = of(e);
+    bucket.finished++;
+    if (showDonePlans) bucket.done.push(donePlanItem(e));
+  }
   // Как в заголовке «Задачи» в panel.js. Сделанное сегодня учитываем даже при скрытых строках.
   // Пока доступно «Вернуть», задача ещё в openTasks. После keepDone она только в finishedTasks.
   for (const t of finishedTasks) of(t).finished++;
@@ -106,7 +113,16 @@ function tgMove(account, source, id, before = null) {
   return tgRequest(account, "/api/task-groups/move", { ids: [source.id], group_id: id || null, before_id: before, if_groups: [source] }, text);
 }
 
-widgetTaskGroups.picker = (task, account, x, y) => {
+function tgMovePlan(account, source, id) {
+  if (!tgCurrent(account) || !data.event_groups || (id || null) === source.group_id) return;
+  const target = tgList().find(g => g.id === id);
+  if (!target) return;
+  farPlans.clear();
+  return tgRequest(account, `/api/events/${source.id}/group`, { group_id: id || null, if_group: source.group_id },
+    id ? `Перенесла в «${target.title}».` : "Убрала план из группы.");
+}
+
+function tgPicker(task, account, x, y, isPlan) {
   if (!tgCurrent(account)) return;
   const source = tgTaskSnapshot(task);
   const menu = document.createElement("div");
@@ -117,20 +133,24 @@ widgetTaskGroups.picker = (task, account, x, y) => {
       return `<button type="button" class="${tgClass(g)}" data-target="${g.id}"${current ? ' disabled aria-current="true"' : ""}>`
         + `<i></i><b>${esc(g.title)}</b>${current ? "✓" : ""}</button>`;
     }).join("")
-    + `</div><hr><button type="button" data-create>+ Новая группа</button>`;
+    + `</div>` + (isPlan ? "" : `<hr><button type="button" data-create>+ Новая группа</button>`);
   showPlanMenu(menu, x, y);
   menu.addEventListener("click", (ev) => {
     const btn = ev.target.closest("button");
     if (!btn || btn.disabled) return;
     closePlanMenu();
     if ("create" in btn.dataset) tgEditor(null, x, y, [source], account);
+    else if (isPlan) tgMovePlan(account, source, Number(btn.dataset.target));
     else tgMove(account, source, Number(btn.dataset.target));
   });
-};
+}
+widgetTaskGroups.picker = (task, account, x, y) => tgPicker(task, account, x, y, false);
+widgetTaskGroups.eventPicker = (plan, account, x, y) => tgPicker(plan, account, x, y, true);
 
 widgetTaskGroups.drop = (d) => {
   if (!tgCurrent(d.account)) return;
   const { group, before, other } = d.dest;
+  if (d.plan) return tgMovePlan(d.account, d.plan, group);
   if (d.isGroup) {
     const ids = taskDropOrder(d.groups, d.id, before);
     return tgRequest(d.account, "/api/task-groups/order", { ids, if_ids: d.groups }, "Порядок групп изменён.");
@@ -202,7 +222,7 @@ function tgEditor(group, x, y, sources = [], account = data.account) {
     if (!btn) return;
     if ("secondary" in btn.dataset) {
       closePlanMenu();
-      if (group) tgRequest(account, `/api/task-groups/${group.id}`, { dissolve: true, if_group: prev }, "Группа расформирована. Задачи сохранены.");
+      if (group) tgRequest(account, `/api/task-groups/${group.id}`, { dissolve: true, if_group: prev }, "Группа расформирована. Все дела сохранены.");
       return;
     }
     if ("color" in btn.dataset) color = Number(btn.dataset.color);

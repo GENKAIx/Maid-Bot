@@ -22,7 +22,7 @@ test("список: девять разделов по порядку, в каж
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
     assert.ok(s.rows.length >= 4 && s.rows.length <= (s.id === "tasks" ? 11 : 10), `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 85);
+  assert.equal(FEATURE_ROWS.length, 86);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);

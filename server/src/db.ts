@@ -1045,6 +1045,11 @@ CREATE INDEX IF NOT EXISTS task_groups_user ON task_groups (user_id, active, pos
 ALTER TABLE tasks ADD COLUMN group_id INTEGER;
 CREATE INDEX IF NOT EXISTS tasks_by_group ON tasks (user_id, group_id, status);
 `,
+  // Шаг 64: план может лежать в группе задач. У старых планов группы нет. Время, серия и напоминания остаются у самого плана.
+  `
+ALTER TABLE events ADD COLUMN group_id INTEGER;
+CREATE INDEX IF NOT EXISTS events_by_group ON events (user_id, group_id, status, date_iso);
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1284,7 +1289,10 @@ export interface EventRow {
   series?: number | null;
   /** Своё напоминание (шаг 57): как users.event_reminders; '' — по общей настройке. */
   remind?: string;
+  /** Номер группы задач. Не связан с повтором (series). */
+  group_id?: number | null;
 }
+export type EventPlacement = { id: number; status: string; group_id: number | null };
 /** Закрытые задачи не в корзине: сделана (done), стала планом (planned), «не буду делать» (failed), сбежал (dodged).
  *  Корзина — deleted и cancelled, стёртые — purged. «Закрытые» таблицы «Все задачи» (GET /api/tasks/all). */
 export const TASK_CLOSED = ["done", "planned", "failed", "dodged"];
@@ -2398,10 +2406,12 @@ export class Store {
   // --- планы ---
   addEvent(e: Omit<EventRow, "id" | "status"> & { status?: string }): Promise<number> {
     const t = now();
+    const grouped = e.group_id != null;
     return this.insert(
-      `INSERT INTO events (user_id, title, date_iso, time, end_time, details, domain, status, message_id, created_at, updated_at, repeat, series, remind)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO events (user_id, title, date_iso, time, end_time, details, domain, status, message_id, created_at, updated_at, repeat, series, remind${grouped ? ", group_id" : ""})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${grouped ? ", ?" : ""})`,
       e.user_id, e.title, e.date_iso, e.time, e.end_time, e.details, e.domain, e.status ?? "active", e.message_id, t, t, e.repeat ?? "", e.series ?? null, e.remind ?? "",
+      ...(grouped ? [e.group_id] : []),
     );
   }
   event(id: number): Promise<EventRow | undefined> {
@@ -2473,18 +2483,31 @@ export class Store {
   taskGroups(userId: number): Promise<TaskGroup[]> {
     return this.all("SELECT id, title, color, style, pos FROM task_groups WHERE user_id = ? AND active = 1 ORDER BY pos, id", userId);
   }
-  async taskGroupViews(userId: number) {
+  /** Планы на доске. При тех же условиях считаем всю группу в taskGroupViews. */
+  groupedEvents(userId: number, today: string, done: boolean, limit: number): Promise<EventRow[]> {
+    const dir = done ? "DESC" : "ASC";
+    return this.all(
+      `SELECT * FROM events WHERE user_id = ? AND group_id IS NOT NULL AND status = ?${done ? "" : " AND date_iso >= ?"}
+       ORDER BY date_iso ${dir}, COALESCE(time, '99:99') ${dir}, id ${dir} LIMIT ?`,
+      userId, done ? "done" : "active", ...(done ? [] : [today]), limit);
+  }
+  async taskGroupViews(userId: number, today: string) {
     // Счётчик всей группы, даже когда открыт фильтр или таблица обрезана. Пустая группа тоже доступна для переноса.
     const groups = await this.taskGroups(userId);
     const rows = await this.all<{ group_id: number | null; status: "done" | "open"; n: number }>(
-      "SELECT group_id, status, COUNT(*) AS n FROM tasks WHERE user_id = ? AND status IN ('open','done') GROUP BY group_id, status", userId);
+      `SELECT group_id, status, COUNT(*) AS n FROM tasks WHERE user_id = ? AND status IN ('open','done') GROUP BY group_id, status
+       UNION ALL
+       SELECT group_id, CASE WHEN status = 'active' THEN 'open' ELSE 'done' END, COUNT(*) FROM events
+       WHERE user_id = ? AND group_id IS NOT NULL AND (status = 'done' OR (status = 'active' AND date_iso >= ?))
+       GROUP BY group_id, status`, userId, userId, today);
     const counts = new Map<number | null, { open: number; done: number }>();
     for (const r of rows) {
       const count = counts.get(r.group_id) ?? { open: 0, done: 0 };
-      count[r.status] = Number(r.n);
+      count[r.status] += Number(r.n);
       counts.set(r.group_id, count);
     }
     return {
+      event_groups: true,
       task_groups: groups.map((g) => ({ ...g, ...(counts.get(g.id) ?? { open: 0, done: 0 }) })),
       ungrouped_tasks: counts.get(null) ?? { open: 0, done: 0 },
     };
@@ -2502,6 +2525,29 @@ export class Store {
   }
   taskGroupMembers(userId: number, id: number): Promise<TaskPlacement[]> {
     return this.all("SELECT id, status, group_id, pos FROM tasks WHERE user_id = ? AND group_id = ? ORDER BY id", userId, id);
+  }
+  eventGroupMembers(userId: number, id: number): Promise<EventPlacement[]> {
+    return this.all("SELECT id, status, group_id FROM events WHERE user_id = ? AND group_id = ? ORDER BY id", userId, id);
+  }
+  /** Проверка перед отменой переноса или расформирования. Под блокировкой доски берём и записи,
+   *  чтобы параллельная отметка плана не попала между проверкой и возвратом в группу. */
+  async lockEventPlacements(userId: number, ids: number[]) {
+    const rows = new Map<number, EventPlacement>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const batch = ids.slice(i, i + 500);
+      for (const e of await this.all<EventPlacement>(
+        `UPDATE events SET group_id = group_id WHERE user_id = ? AND id IN (${batch.map(() => "?").join(",")}) RETURNING id, status, group_id`,
+        userId, ...batch)) rows.set(e.id, e);
+    }
+    return rows;
+  }
+  /** Меняется только принадлежность к группе. Не трогаем время, напоминания и updated_at
+   *  (иначе при перестановке далёкий план заново всплывёт в виджете). */
+  async setEventGroup(userId: number, from: EventPlacement, groupId: number | null) {
+    return (await this.run(
+      `UPDATE events SET group_id = ? WHERE user_id = ? AND id = ? AND status = ? AND group_id IS NOT DISTINCT FROM ?
+       AND (CAST(? AS INTEGER) IS NULL OR EXISTS (SELECT 1 FROM task_groups WHERE user_id = ? AND id = ? AND active = 1))`,
+      groupId, userId, from.id, from.status, from.group_id, groupId, userId, groupId)) === 1;
   }
   /** Для отмены: проверяем точное состояние всего переноса до его отката. */
   async lockTaskPlacements(userId: number, ids: number[]) {
@@ -2740,14 +2786,15 @@ export class Store {
     );
   }
   /** Сколько задач открыто и сколько закрыто (TASK_CLOSED) — числа в «Открытые N · Закрытые N». */
-  async taskCounts(userId: number): Promise<{ open: number; closed: number }> {
-    const r = await this.get<{ open: unknown; closed: unknown }>(
+  async taskCounts(userId: number): Promise<{ open: number; closed: number; planned: number }> {
+    const r = await this.get<{ open: unknown; closed: unknown; planned: unknown }>(
       `SELECT SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open,
+              SUM(CASE WHEN status = 'planned' THEN 1 ELSE 0 END) AS planned,
               SUM(CASE WHEN status IN (${TASK_CLOSED.map(() => "?").join(", ")}) THEN 1 ELSE 0 END) AS closed
        FROM tasks WHERE user_id = ?`,
       ...TASK_CLOSED, userId,
     );
-    return { open: Number(r?.open ?? 0), closed: Number(r?.closed ?? 0) };
+    return { open: Number(r?.open ?? 0), closed: Number(r?.closed ?? 0), planned: Number(r?.planned ?? 0) };
   }
   /** Категории задач человека (свободный текст: её ставит горничная при разборе или человек в листе задачи) — у открытых и
    *  закрытых, без корзины; частые первыми, n — сколько задач. Пустая категория не в списке. */

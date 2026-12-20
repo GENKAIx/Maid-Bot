@@ -2,6 +2,7 @@
 
 export interface EventRow {
   id: number;
+  group_id?: number | null;
   title: string;
   date_iso: string;
   time: string | null;
@@ -23,6 +24,7 @@ export interface TaskGroup {
 }
 export interface TaskGroupsData {
   task_groups?: TaskGroup[];
+  event_groups?: boolean;
   ungrouped_tasks?: { open: number; done: number };
 }
 export interface TaskRow {

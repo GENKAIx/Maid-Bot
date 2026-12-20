@@ -64,11 +64,11 @@ function dueTag(t) {
 // больше суток. Сюда же — планы суток, не влезшие в ленту («Сколько планов»): иначе их не было бы видно нигде.
 // plans — сегодняшние со временем (ещё не прошедшие) и upcoming; только активные с сервера: отмеченное или удалённое
 // где-то ещё при следующем опросе уходит само.
-function soonPlans(plans, day, inFeed, near = (_e) => false) {
+function soonPlans(plans, day, inFeed, near = (_e) => false, grouped = (_e) => false) {
   return (plans ?? []).filter((e) => {
     const n = daysFrom(day, e.date_iso);
-    return n >= 0 && n <= TASK_WAKE && (!e.status || e.status === "active") && !inFeed(e)
-      && (near(e) || (n >= 1 && !e.repeat && e.series == null));
+    return n >= 0 && n <= TASK_WAKE && (!e.status || e.status === "active")
+      && (grouped(e) || (!inFeed(e) && (near(e) || (n >= 1 && !e.repeat && e.series == null))));
   });
 }
 function planTag(e) {
@@ -594,6 +594,12 @@ $("#body").addEventListener("click", async (e) => {
   }
   // План недели в «Задачах» (решение 57): квадратик — «✓ Состоялось» (setPlanStatus из clock.js, строка уходит сразу),
   // щелчок по строке — его день в панели планов, карточка вспыхивает.
+  const restore = e.target.closest("[data-reopen-plan]");
+  if (restore) {
+    const plan = data?.grouped_events_done?.find(x => x.id === Number(restore.dataset.reopenPlan));
+    if (plan) await setPlanStatus(plan.id, "active", plan);
+    return;
+  }
   const soonLi = e.target.closest("li.soon-plan");
   if (soonLi) {
     const e2 = [...(data?.events ?? []), ...(data?.upcoming ?? [])].find((x) => x.id === Number(soonLi.dataset.pid));

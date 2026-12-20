@@ -1,4 +1,4 @@
-import type { Store, TaskGroup, TaskPlacement, TaskRow } from "./db.ts";
+import type { EventPlacement, Store, TaskGroup, TaskPlacement, TaskRow } from "./db.ts";
 
 // Доска задач. В журнале одна правка на весь жест. Не записываем текст, категории и сроки задач:
 // при отмене меняются только места и состав, даже если за это время задачу переименовали.
@@ -9,6 +9,7 @@ type Change<T> = { before: T; after: T };
 export type TaskBoardEdit = {
   groups: Change<TaskGroup | null>[];
   tasks: Change<TaskPlacement>[];
+  events?: Change<EventPlacement>[]; // у правок до шага 64 этого поля нет
 };
 
 export function sameGroup(a: TaskGroup | null, b: TaskGroup | null): boolean {
@@ -57,6 +58,7 @@ export async function undoTaskBoard(store: Store, uid: number, edit: TaskBoardEd
     if (before) current.set(id, before);
     else {
       if ((await store.taskGroupMembers(uid, id)).some((t) => !members.has(t.id))) return false;
+      if ((await store.eventGroupMembers(uid, id)).length) return false;
       current.delete(id);
     }
   }
@@ -67,9 +69,18 @@ export async function undoTaskBoard(store: Store, uid: number, edit: TaskBoardEd
     if (!t || t.status !== after.status || t.pos !== after.pos || t.group_id !== after.group_id) return false;
     if (before.group_id != null && !current.has(before.group_id)) return false;
   }
+  const events = await store.lockEventPlacements(uid, (edit.events ?? []).map(({ after }) => after.id));
+  for (const { before, after } of edit.events ?? []) {
+    const e = events.get(after.id);
+    if (!e || e.status !== after.status || e.group_id !== after.group_id) return false;
+    if (before.group_id != null && !current.has(before.group_id)) return false;
+  }
   for (const { before } of edit.groups) if (before) await store.writeTaskGroup(uid, before.id, before);
   for (const { before, after } of edit.tasks) {
     if (!await store.setTaskPlacement(uid, after, before)) throw new Error("не удалось вернуть задачи на прежние места");
+  }
+  for (const { before, after } of edit.events ?? []) {
+    if (!await store.setEventGroup(uid, after, before.group_id)) throw new Error("не удалось вернуть планы в прежние группы");
   }
   for (const { before, after } of edit.groups) if (!before) await store.writeTaskGroup(uid, after!.id, null);
   return true;

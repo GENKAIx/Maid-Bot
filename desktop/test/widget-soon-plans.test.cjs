@@ -23,6 +23,10 @@ try {
   vm.runInContext(`const TASK_WAKE = 7;\n${helpers}\n${src ?? ""}\nthis.f = soonPlans;`, ctx);
   const day = "2026-12-03";
   const ev = (id, date_iso, time = null, more = {}) => ({ id, title: `п${id}`, date_iso, time, status: "active", ...more });
+  const assigned = [ev(11, day, "12:00", { group_id: 2 }), ev(12, day, "13:00"),
+    ev(13, day, "14:00", { group_id: 2, status: "done" }), ev(14, "2026-12-11", "15:00", { group_id: 2 })];
+  const grouped = ctx.f(assigned, day, () => true, () => true, e => e.group_id === 2);
+  check(grouped.length === 1 && grouped[0].id === 11, "в группе остаётся ближайший активный план даже при показе в расписании");
   const up = [
     ev(1, "2026-12-04", null), // завтра без часа — в «Задачах»
     ev(2, "2026-12-04", "09:00"), // завтра в 9 — в ленте (inFeed)
@@ -48,12 +52,12 @@ try {
 
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
 check(/const inFeed = new Set\(sec\.next \? \[\.\.\.shown, \.\.\.loose\.plans, \.\.\.\(missed \? \[missed\] : \[\]\)\]/.test(render)
-  && /soonPlans\(\[\.\.\.today, \.\.\.data\.upcoming\], data\.day, \(e\) => inFeed\.has\(e\.id\), near\)/.test(render),
+  && render.includes("soonPlans([...data.events, ...data.upcoming], data.day, (e) => inFeed.has(e.id), near, grouped)"),
   "в «Задачи» идёт не всё, чего нет в ленте сверху");
 // Проснулся план (был дальше недели) — блик и горничная говорит.
 check(/function notePlanWakes\(soon, upcoming\)[^]*?maid\.planSleeping[^]*?Уже скоро «/.test(widget) && /notePlanWakes\(soon, data\.upcoming\)/.test(render), "проснувшийся план приходит молча");
 check(/\.filter\(\(e\) => !planDone\.has\(e\.id\)\)/.test(render), "отмеченный здесь план не уходит из «Задач» сразу");
-check(/\.\.\.soon\.map\(\(e\) => `<li class="soon-plan/.test(render) && render.indexOf("...soon.map") < render.indexOf("...(sec.tasks ? shownTasks"), "планы недели не первыми строками «Задач»");
+check(render.includes("soon.filter(e => !grouped(e)).map(planItem)") && render.includes("plans: soon.filter(grouped)") && render.indexOf("const items = soon") < render.indexOf("...(sec.tasks ? shownTasks"), "план недели должен быть либо в группе, либо перед списком задач");
 check(!/data-done="\$\{e\.id\}"/.test(render) && /data-plan="\$\{e\.id\}"/.test(render), "у плана галочка задачи (уйдёт в /api/tasks)");
 check(render.includes("openTasks.length + finishedTasks.length + soon.length") && render.includes("sectionCount(tasksDone, taskTotal)"), "числовой прогресс «Задач» учитывает планы недели в этом разделе");
 check(!/laterHtml|nx-later/.test(widget) && !/nx-later/.test(css), "строка «Дальше: …» осталась");

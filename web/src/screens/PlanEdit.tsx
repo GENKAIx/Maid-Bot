@@ -3,6 +3,8 @@ import { get, post } from "../api";
 import { plural } from "../format";
 import type { Note } from "../notice";
 import { shortText } from "../notice";
+import { withLoose } from "../taskgroups";
+import type { TaskGroupsData } from "../types";
 import { type PlanForm, type PlanSource, blankPlan, planBody, planOf, planProblem, repeatChanged, scopeOf, seriesBody } from "../planform";
 import {
   REMIND_CHOICES, type RepeatForm, type RepeatSpec, WD_SHORT, WEEK_ORDER, howOften, remindFlip, remindName, remindTokens, repeatSummary, specFrom, specOfForm,
@@ -18,18 +20,19 @@ import {
 // остаётся в листе, ничего не переписывается. Не записалось — так и говорим, введённое остаётся.
 
 /** Что лист узнаёт о плане с сервера (GET /api/events/:id): повтор серии и сколько её занятий впереди. */
-type PlanInfo = { remind?: string; spec: RepeatSpec | null; ahead: number; head?: { start?: string; date_iso: string } | null };
+type PlanInfo = { remind?: string; group_id?: number | null; spec: RepeatSpec | null; ahead: number; head?: { start?: string; date_iso: string } | null };
 
 const KINDS: [RepeatForm["kind"], string][] = [["none", "Нет"], ["day", "Дни"], ["week", "Неделя"], ["month", "Месяц"]];
 const ENDS: [RepeatForm["end"], string][] = [["never", "Без конца"], ["count", "Раз"], ["until", "До даты"]];
 const unitOf = (r: RepeatForm) => r.kind === "day" ? plural(r.every, "день", "дня", "дней") : r.kind === "week" ? plural(r.every, "неделю", "недели", "недель") : plural(r.every, "месяц", "месяца", "месяцев");
 const times = (n: number) => `${n} ${plural(n, "занятие", "занятия", "занятий")}`;
 
-export function PlanEditSheet({ plan, day, time, onDone, onClose }: {
+export function PlanEditSheet({ plan, day, time, groupData, onDone, onClose }: {
   /** Нет — новый план на день day. */
   plan?: PlanSource & { id: number }; day: string;
   /** Новый план: начало, если его выбрали щелчком по часу на шкале недели («ЧЧ:ММ»). Конец не подставляется. */
   time?: string;
+  groupData?: TaskGroupsData;
   onDone: (note: Note) => void; onClose: () => void;
 }) {
   const start = useRef<PlanForm>(plan ? planOf(plan) : { ...blankPlan(day), time: time ?? "" });
@@ -37,18 +40,32 @@ export function PlanEditSheet({ plan, day, time, onDone, onClose }: {
   // Повтор и своё напоминание плана — с сервера (у копии серии повтор хранится в первом плане). Пока не пришло — их не правим.
   const [info, setInfo] = useState<PlanInfo | null>(plan ? null : { spec: null, ahead: 0 });
   const [infoFail, setInfoFail] = useState("");
+  const [loadedGroups, setLoadedGroups] = useState<TaskGroupsData>();
+  const [groupFail, setGroupFail] = useState(false);
+  const board = groupData ?? loadedGroups;
+  const groups = board?.event_groups ? board.task_groups : undefined;
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState("");
   const [ask, setAsk] = useState<{ what: "save" | "delete"; seriesOk: boolean } | null>(null);
   const box = useRef<HTMLElement>(null);
   const set = (patch: Partial<PlanForm>) => { setF((x) => ({ ...x, ...patch })); setAsk(null); };
   const setRep = (patch: Partial<RepeatForm>) => set({ rep: { ...f.rep, ...patch } });
-  const problem = planProblem(f, plan ? start.current : undefined);
+  const missingGroup = groups && f.groupId != null && !groups.some(g => g.id === f.groupId);
+  const problem = missingGroup ? "Группа расформирована. Выберите другую группу или «Без группы»." : planProblem(f, plan ? start.current : undefined);
   const body = plan ? planBody(f, start.current) : planBody(f);
   const repMoved = plan !== undefined && repeatChanged(f, start.current);
   const nothing = plan !== undefined && Object.keys(body).length === 0 && !repMoved;
   const name = shortText(f.title.trim() || plan?.title || "");
   const inSeries = Boolean(info?.spec);
+
+  // На «Сегодня» и доске список уже загружен. На шкале недели он нужен только при открытии листа.
+  useEffect(() => {
+    if (groupData) return;
+    let active = true;
+    get<TaskGroupsData>("/api/task-groups").then(d => { if (active) setLoadedGroups(d); })
+      .catch(() => { if (active) setGroupFail(true); });
+    return () => { active = false; };
+  }, [groupData]);
 
   useEffect(() => {
     if (!plan) return;
@@ -56,9 +73,10 @@ export function PlanEditSheet({ plan, day, time, onDone, onClose }: {
     get<PlanInfo>(`/api/events/${plan.id}`).then((x) => {
       if (!alive) return;
       // У копии серии с «N раз» — остаток с этого занятия (specFrom), а не число всей серии.
-      const was = planOf({ ...plan, remind: x.remind ?? "" }, x.head ? specFrom(x.spec, x.head.start ?? x.head.date_iso, plan.date_iso) : x.spec);
+      const was = planOf({ ...plan, remind: x.remind ?? "", group_id: x.group_id === undefined ? plan.group_id : x.group_id },
+        x.head ? specFrom(x.spec, x.head.start ?? x.head.date_iso, plan.date_iso) : x.spec);
       start.current = was;
-      setF((cur) => ({ ...cur, remind: was.remind, rep: was.rep }));
+      setF((cur) => ({ ...cur, remind: was.remind, rep: was.rep, groupId: was.groupId }));
       setInfo(x);
     }).catch((e) => alive && setInfoFail((e as Error).message || "нет связи с сервером"));
     return () => { alive = false; };
@@ -74,7 +92,7 @@ export function PlanEditSheet({ plan, day, time, onDone, onClose }: {
   const keys = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); if (ask) setAsk(null); else onClose(); return; }
     if (e.key !== "Tab" || !box.current) return;
-    const all = [...box.current.querySelectorAll<HTMLElement>("input:not([disabled]), button:not([disabled])")];
+    const all = [...box.current.querySelectorAll<HTMLElement>("input:not([disabled]), select:not([disabled]), button:not([disabled])")];
     if (!all.length) return;
     const [first, last] = [all[0], all[all.length - 1]];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -177,6 +195,17 @@ export function PlanEditSheet({ plan, day, time, onDone, onClose }: {
             {f.time && <button type="button" className="ghost he-x" onClick={() => set({ time: "", end: "" })} title="План на весь день, без часа">× без времени</button>}
           </div>
           {!f.time && <p className="he-msg small">Без времени — план на весь день</p>}
+
+          {info && groups && (groups.length > 0 || f.groupId != null) && <label className="he-field">
+            <span className="he-l">Группа</span>
+            <select className="tgroup-select" value={f.groupId ?? 0} onChange={e => set({ groupId: Number(e.target.value) || null })}>
+              {missingGroup && <option value={f.groupId!} disabled>Группа расформирована</option>}
+              {withLoose(groups).map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
+            </select>
+            {inSeries && f.groupId !== start.current.groupId && !repMoved &&
+              <span className="muted small">Изменения коснутся только этого занятия.</span>}
+          </label>}
+          {groupFail && <p className="he-msg small" role="status">Не удалось загрузить группы. Можно сохранить план без изменения группы.</p>}
 
           <div className="he-field">
             <span className="he-l" id="pe-rp">Повтор</span>

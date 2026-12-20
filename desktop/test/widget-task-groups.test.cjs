@@ -28,6 +28,21 @@ function setup() {
   return { ctx, data, groups: ctx.widgetTaskGroups, calls };
 }
 
+test("Один номер у плана и задачи, разные группы, выполненный план остаётся в счёте", () => {
+  const { groups } = setup();
+  const options = { openTasks: [{ id: 8, group_id: 23 }], shownTasks: [{}], finishedTasks: [], visibleDone: [],
+    taskItem: t => "task-" + t.id, plans: [{ id: 8, group_id: 24 }], planItem: e => "plan-" + e.id,
+    donePlans: [{ id: 9, group_id: 24 }], donePlanItem: e => "done-" + e.id, showDonePlans: true };
+  const [, first, second] = groups.rows(options);
+  assert.match(first, /0\/1.*task-8/);
+  assert.doesNotMatch(first, /plan-8/);
+  assert.match(second, /1\/2.*plan-8.*done-9/);
+  assert.doesNotMatch(second, /task-8/);
+  const hidden = groups.rows({ ...options, showDonePlans: false })[2];
+  assert.match(hidden, /1\/2.*plan-8/);
+  assert.doesNotMatch(hidden, /done-9/);
+});
+
 test("Счёт по списку дня, включая скрытые отметки и «Показать ещё», даже в свёрнутой группе", () => {
   const { ctx, data, groups } = setup();
   const finishedTasks = [{ id: 9, group_id: 23 }, { id: 8 }];

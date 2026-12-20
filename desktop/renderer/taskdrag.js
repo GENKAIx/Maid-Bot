@@ -39,6 +39,12 @@ $("#body").addEventListener("pointerdown", (ev) => {
     if (grouped && data.task_groups.length) taskDrag = { ...start, id, li: head, isGroup: true, pointerId: ev.pointerId };
     return;
   }
+  const eventRow = ev.target.closest("li.soon-plan");
+  if (eventRow && data?.event_groups && data.task_groups?.length && !ev.target.closest("button")) {
+    const plan = [...data.events, ...data.upcoming].find(e => e.id === Number(eventRow.dataset.pid));
+    if (plan) taskDrag = { ...start, plan: { id: plan.id, group_id: plan.group_id ?? null }, li: eventRow };
+    return;
+  }
   const li = ev.target.closest("ul.list li[data-tid]");
   if (!li || ev.target.closest(".check, button, input, a") || li.matches(".leaving, .undo-row, .bin-out")) return;
   taskDrag = { ...start, id: Number(li.dataset.tid), li };
@@ -117,6 +123,11 @@ function taskCardAt(d) {
     d.marker = node;
     node.classList.add(cls);
   };
+  // Планы упорядочены по дате и времени, перетаскивание меняет только группу.
+  if (d.plan) {
+    if (card && group !== (d.plan.group_id ?? 0)) mark(card, "tg-target", { group });
+    return;
+  }
   // Заголовок / пустое место в группе — в конец, в том числе в закрытую группу.
   if (!row) {
     if (card && group !== (d.owners.get(d.id) ?? 0)) mark(card, "tg-target", { group, before: null });

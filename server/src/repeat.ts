@@ -46,9 +46,10 @@ export function specOf(repeat: string | undefined, start: string): RepeatSpec | 
  *  название, время, напоминание и день — начало сетки дат). Первое занятие правят отдельно («Только это занятие», перенос мышью) —
  *  прежние поля сначала замораживаются в repeat (ключ tpl рядом с настройкой; RepeatSpec его не видит), и копии, разложенные
  *  позже, остаются как были. «Вся серия» правит шаблон, а прошедшее отмеченное первое занятие не трогает. */
-export interface SeriesTpl { from: string; title: string; time: string | null; end_time: string | null; remind: string }
+export interface SeriesTpl { from: string; title: string; time: string | null; end_time: string | null; remind: string; group_id?: number | null }
 const Tpl = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), title: z.string(), time: z.string().nullable(), end_time: z.string().nullable(), remind: z.string(),
+  group_id: z.number().int().positive().nullable().optional(),
 });
 function tplOf(repeat: string | undefined): SeriesTpl | null {
   if (!repeat || !repeat.startsWith("{")) return null;
@@ -61,7 +62,8 @@ function tplOf(repeat: string | undefined): SeriesTpl | null {
 }
 /** Шаблон серии с первого плана: замороженный (tpl) или поля самого плана. */
 export function seriesTemplate(head: EventRow): SeriesTpl {
-  return tplOf(head.repeat) ?? { from: head.date_iso, title: head.title, time: head.time, end_time: head.end_time, remind: head.remind ?? "" };
+  return tplOf(head.repeat) ?? { from: head.date_iso, title: head.title, time: head.time, end_time: head.end_time,
+    remind: head.remind ?? "", ...(head.group_id != null ? { group_id: head.group_id } : {}) };
 }
 /** Настройка повтора первого плана (сетка дат — от начала шаблона, а не от нынешнего дня первого занятия). */
 export const headSpec = (head: EventRow) => specOf(head.repeat, seriesTemplate(head).from);
@@ -75,7 +77,7 @@ export function withTemplate(head: EventRow, patch: Partial<Omit<SeriesTpl, "fro
 }
 /** Статусы, которыми одно занятие убирают (в корзину, задачей): у первого плана серии — тоже правка только этого занятия. */
 const ONE_GONE = ["cancelled", "deleted", "tasked"];
-type OnePatch = Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time" | "remind" | "status" | "details">>;
+type OnePatch = Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time" | "remind" | "status" | "details" | "group_id">>;
 /** Правка одного занятия (решения 66 и 68, «только занятие»): лист плана и перенос мышью на сайте и в виджете, разбор в чате
  *  (переименовать, перенести, отменить), поправка к ответу, кнопки «Сдвинуть» и «Перенести на завтра». Вызывать ДО правки:
  *  у первого плана серии без шаблона прежние поля замораживаются в шаблон (repeat.tpl), и копии, разложенные позже, и сетка
@@ -83,7 +85,7 @@ type OnePatch = Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time
  *  «Отменить» возвращает поля занятия, а шаблон и так прежний. */
 export async function freezeTemplate(store: Store, e: EventRow, patch: OnePatch): Promise<void> {
   if (!e.repeat || e.series != null || hasTemplate(e)) return;
-  const touches = (["title", "date_iso", "time", "end_time", "remind"] as const).some((k) => patch[k] !== undefined)
+  const touches = (["title", "date_iso", "time", "end_time", "remind", "group_id"] as const).some((k) => patch[k] !== undefined)
     || (patch.status !== undefined && ONE_GONE.includes(patch.status));
   if (!touches) return;
   const frozen = withTemplate(e);
@@ -142,9 +144,15 @@ export async function extendSeries(store: Store, u: User, head: EventRow, today:
     // Копия, её напоминания и отметка «разложено до» — одной транзакцией: сбой посреди раскладки — следующий раз продолжит с этого
     // дня, а не положит те же дни второй раз (Н-06).
     await store.transaction(async () => {
+      // Замороженный шаблон может пережить расформирование группы. В таком случае план остаётся самостоятельным.
+      let group = t.group_id;
+      if (group != null) {
+        await store.lockTaskBoard(u.id);
+        if (!(await store.taskGroups(u.id)).some(g => g.id === group)) group = null;
+      }
       const id = await store.addEvent({
         user_id: u.id, title: t.title, date_iso: day, time: t.time, end_time: t.time ? t.end_time : null, details: head.details,
-        domain: head.domain, message_id: null, series: head.id, remind: t.remind,
+        domain: head.domain, message_id: null, series: head.id, remind: t.remind, group_id: group,
       });
       await planEventReminders(store, u, (await store.event(id))!, now);
       await store.kvSet(laidKey(head.id), day);

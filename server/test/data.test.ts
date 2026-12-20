@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { DROP_AFTER_61 } from "./schema-rollback.ts";
+import { DROP_AFTER_61, DROP_AFTER_63 } from "./schema-rollback.ts";
 import ExcelJS from "exceljs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,9 +16,10 @@ import { importWorkbook, parseGames, parsePc } from "../src/import.ts";
 import type { LlmCall } from "../src/llm.ts";
 import { Pipeline, UNDO_STALE } from "../src/pipeline.ts";
 import { featureOfApi } from "../src/feature-list.ts";
+import { extendSeries } from "../src/repeat.ts";
 import { Scheduler, type Button } from "../src/scheduler.ts";
 import { syncOf } from "../src/sync.ts";
-import { zonedToUtc } from "../src/time.ts";
+import { addDays, dayKey, zonedToUtc } from "../src/time.ts";
 
 // Разделы этапа «Данные» — на SQLite и на Postgres (PGlite в памяти, тот же SQL, что на Render).
 
@@ -700,17 +701,18 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
 }
 
 test("Переносы, создание, правки и порядок групп задач в счётчиках функций", () => {
+  assert.equal(featureOfApi("POST", "/api/events/12/group"), "event.group");
   for (const [part, action] of [["", "add"], ["/12", "edit"], ["/move", "move"], ["/order", "order"]]) {
     assert.equal(featureOfApi("POST", "/api/task-groups" + part), "tgroup." + action);
   }
 });
 
 for (const [kind, open] of Object.entries(BACKENDS)) {
-  test(`${kind}: группы задач — перенос, оформление, порядок и отмена на сайте и в виджете`, async () => {
+  type J = Record<string, any>;
+  async function groupApi() {
     const { store, u, pipe } = await setup(open);
     const token = await issueToken(store, u.id, "web");
     const server = createApi({ store, pipeline: pipe }).listen(0);
-    type J = Record<string, any>;
     const call = async (path: string, body?: unknown, expected = 200) => {
       const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/${path}`, {
         method: body ? "POST" : "GET",
@@ -725,6 +727,11 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.ok(messageId > 0);
       return (await call("undo", { messageId })).text;
     };
+    return { store, u, server, call, undo };
+  }
+
+  test(`${kind}: группы задач — перенос, оформление, порядок и отмена на сайте и в виджете`, async () => {
+    const { store, u, server, call, undo } = await groupApi();
     const board = "task-groups";
     const move = board + "/move";
     const groupOf = async (id: number) => (await store.task(id))!.group_id;
@@ -873,6 +880,167 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal((await store.taskGroups(other.id))[0].id, theirs);
     } finally { server.close(); await store.close(); }
   });
+
+  test(`${kind}: группы дел — переход со схемы 63 не приписывает старые планы к группам`, async () => {
+    const { store, u } = await setup(open);
+    try {
+      const id = await store.addEvent({ user_id: u.id, title: "Звонок", date_iso: "2027-01-03", time: "15:00",
+        end_time: "15:45", details: "", domain: "life", message_id: null, remind: "15,0" });
+      const group = await store.addTaskGroup(u.id, { title: "Работа", color: 2, pos: 0, style: "plain" });
+      await store.driver.exec(DROP_AFTER_63);
+      await store.kvSet("schema_version", "63");
+      const upgraded = await Store.over(store.driver);
+      assert.equal(await upgraded.kvGet("schema_version"), String(SCHEMA_VERSION));
+      const e = (await upgraded.event(id))!;
+      assert.deepEqual([e.title, e.time, e.end_time, e.remind, e.group_id], ["Звонок", "15:00", "15:45", "15,0", null]);
+      assert.equal((await upgraded.taskGroups(u.id))[0].id, group);
+    } finally { await store.close(); }
+  });
+
+  test(`${kind}: группы дел — добавление из виджета, общий счёт на доске и превращение задачи в план и обратно`, async () => {
+    const { store, u, server, call, undo } = await groupApi();
+    try {
+      const today = dayKey(new Date(), TZ), tomorrow = addDays(today, 1), yesterday = addDays(today, -1);
+      const group_id = (await call("task-groups", { title: "Поездка" })).id;
+      const loose = await call("tasks", { title: "Зайти за книгой" });
+      const dated = await call("tasks", { title: "Вернуть книгу", due_date: tomorrow });
+      const bag = await call("tasks", { title: "Собрать вещи", group_id });
+      const ticket = await call("tasks", { title: "Купить билет", due_date: tomorrow, group_id });
+      assert.deepEqual([loose, dated, bag, ticket].map(t => [t.group_id, t.due_date]),
+        [[null, null], [null, tomorrow], [group_id, null], [group_id, tomorrow]]);
+      const train = await call("events", { title: "Поезд", date: today, time: "09:30", group_id });
+      const plain = await call("events", { title: "Плавание", date: tomorrow, time: "19:00" });
+      assert.equal(plain.group_id, null);
+      const done = await call("events", { title: "Съездить в кассу", date: yesterday, time: "16:00", group_id });
+      await call(`events/${done.id}`, { status: "done" });
+      await call("events", { title: "Вчерашний", date: yesterday, time: "17:00", group_id });
+      const gone = await call("events", { title: "Экскурсия", date: tomorrow, group_id });
+      await call(`events/${gone.id}`, { status: "cancelled" });
+      const counts = async (path: string) => {
+        const view = await call(path);
+        assert.deepEqual(view.ungrouped_tasks, { open: 2, done: 0 }, "план без группы не участвует в счёте задач");
+        assert.deepEqual(view.task_groups.map((g: J) => [g.id, g.open, g.done]), [[group_id, 3, 1]], path);
+        return view;
+      };
+      await counts("task-groups");
+      const widget = await counts("today");
+      assert.equal(widget.event_groups, true);
+      assert.equal(widget.events.find((e: J) => e.id === train.id).group_id, group_id);
+      const board = await counts("tasks/all");
+      assert.equal(board.event_groups, true);
+      assert.equal(board.grouped_events_more, false);
+      assert.deepEqual(board.grouped_events.map((e: J) => [e.id, e.group_id, e.status, e.time]),
+        [[train.id, group_id, "active", "09:30"], [done.id, group_id, "done", "16:00"]]);
+      assert.deepEqual((await call("tasks/all?status=closed")).grouped_events, board.grouped_events);
+      await call(`events/${train.id}`, { status: "done", if_active: true });
+      assert.deepEqual((await call("today")).grouped_events_done.map((e: J) => e.id), [train.id]);
+      await call(`events/${train.id}`, { status: "active", if_done: true });
+      await call(`events/${train.id}`, { status: "active", if_done: true }, 409);
+      assert.deepEqual((await call("today")).grouped_events_done, []);
+      const planned = await call(`tasks/${ticket.id}/plan`, { time: "16:00", end_time: "16:45" });
+      assert.deepEqual([planned.group_id, planned.date_iso, planned.time], [group_id, tomorrow, "16:00"]);
+      assert.equal((await store.task(ticket.id))!.status, "planned");
+      const withPlan = await counts("tasks/all");
+      assert.ok(withPlan.grouped_events.some((e: J) => e.id === planned.id));
+      assert.equal(withPlan.planned_count, 1);
+      const back = await call(`events/${planned.id}/task`, {});
+      assert.deepEqual([back.group_id, back.due_date, back.status], [group_id, tomorrow, "open"]);
+      assert.deepEqual((await counts("tasks/all")).grouped_events.map((e: J) => e.id), [train.id, done.id]);
+      assert.deepEqual(await store.pendingReminders("event", planned.id), []);
+      await undo(back);
+      const restored = (await store.event(planned.id))!;
+      assert.deepEqual([restored.status, restored.group_id, restored.time, restored.end_time], ["active", group_id, "16:00", "16:45"]);
+      await counts("task-groups");
+    } finally { server.close(); await store.close(); }
+  });
+
+  test(`${kind}: группы дел — перенос плана и отмена берегут время и напоминания, проверки владельца и старого меню`, async () => {
+    const { store, u, server, call, undo } = await groupApi();
+    try {
+      const date = addDays(dayKey(new Date(), TZ), 2);
+      const g = (await call("task-groups", { title: "Работа" })).id;
+      const second = await call("task-groups", { title: "Уроки" }), h = second.id;
+      const other = await store.ensureUser("200", "Другой", TZ);
+      const theirs = await store.addTaskGroup(other.id, { title: "Своя", color: 3, pos: 0, style: "tint" });
+      const foreign = await store.addEvent({ user_id: other.id, title: "Встреча", date_iso: date, time: "12:00",
+        end_time: null, details: "", domain: "life", message_id: null, group_id: theirs });
+      const params = { title: "Созвон", date, time: "14:30", end_time: "15:00", remind: "15,0" };
+      await call("events", { ...params, group_id: theirs }, 404);
+      await call(`events/${foreign}/group`, { group_id: g, if_group: theirs }, 404);
+      assert.equal((await store.event(foreign))!.group_id, theirs);
+      assert.deepEqual(await store.allEvents(u.id), []);
+      const plan = await call("events", { ...params, group_id: g });
+      const path = `events/${plan.id}`, move = path + "/group";
+      const pending = async () => (await store.pendingReminders("event", plan.id)).map(r => r.due_at).sort();
+      const times = ["14:15", "14:30"].map(t => zonedToUtc(date, t, TZ).toISOString());
+      const unchanged = async (group: number | null) => {
+        const e = (await store.event(plan.id))!;
+        assert.deepEqual([e.group_id, e.status, e.date_iso, e.time, e.end_time, e.remind], [group, "active", date, "14:30", "15:00", "15,0"]);
+        assert.deepEqual(await pending(), times);
+      };
+      await unchanged(g);
+      await call(move, { group_id: theirs, if_group: g }, 404);
+      const revision = syncOf(u.id);
+      const moved = await call(move, { group_id: h, if_group: g });
+      assert.notEqual(syncOf(u.id), revision);
+      assert.deepEqual([moved.id, moved.group_id], [plan.id, h]);
+      await call(move, { group_id: null, if_group: g }, 409);
+      await call(path, { time: "13:45", group_id: null, if_group: g }, 409);
+      assert.equal(await undo(second), UNDO_STALE, "после добавления плана группа остаётся");
+      assert.equal(await undo(plan), UNDO_STALE, "старая отмена создания не удаляет перенесённый план");
+      await unchanged(h);
+      await undo(moved);
+      await unchanged(g);
+      const snooze = zonedToUtc(date, "14:25", TZ);
+      await store.addReminder(u.id, "event", plan.id, snooze, "Повторить через 10 минут");
+      const withSnooze = [...times, snooze.toISOString()].sort();
+      const detached = await call(move, { group_id: null, if_group: g });
+      assert.equal((await store.event(plan.id))!.group_id, null);
+      assert.deepEqual(await pending(), withSnooze, "перенос не сбросил отложенный сигнал");
+      assert.deepEqual((await call("tasks/all")).grouped_events, []);
+      await undo(detached);
+      assert.deepEqual(await pending(), withSnooze, "отмена переноса не сбросила отложенный сигнал");
+      const edited = await call(path, { time: "12:00", group_id: h, if_group: g, remind: "5" });
+      assert.deepEqual(await pending(), [zonedToUtc(date, "11:55", TZ).toISOString()]);
+      assert.equal((await store.event(plan.id))!.group_id, h);
+      await undo(edited);
+      await unchanged(g);
+      const copy = await call(path + "/copy", { date: addDays(date, 1) });
+      assert.deepEqual([copy.group_id, copy.time, copy.end_time, copy.remind], [g, "14:30", "15:00", "15,0"]);
+      await call(`events/${copy.id}`, { status: "done" });
+      await call(`events/${copy.id}/group`, { group_id: h, if_group: g }, 409);
+      const dissolved = await call(`task-groups/${g}`, { dissolve: true });
+      await unchanged(null);
+      assert.equal((await store.event(copy.id))!.group_id, null);
+      await undo(dissolved);
+      await unchanged(g);
+      assert.equal((await store.event(copy.id))!.group_id, g);
+      const backup = await call("backup");
+      assert.equal(backup.events.find((e: J) => e.id === plan.id).group_id, g);
+    } finally { server.close(); await store.close(); }
+  });
+
+  test(`${kind}: группы дел — перенос первого занятия не меняет группу остальных повторов`, async () => {
+    const { store, u, server, call } = await groupApi();
+    try {
+      const date = addDays(dayKey(new Date(), TZ), 2);
+      const a = (await call("task-groups", { title: "Спорт" })).id;
+      const b = (await call("task-groups", { title: "Выходные" })).id;
+      const head = await call("events", { title: "Бассейн", date, time: "16:00", group_id: a, remind: "15",
+        repeat: { kind: "week", every: 4 } });
+      const copies = async () => (await store.allEvents(u.id)).filter(e => e.series === head.id).map(e => e.group_id);
+      assert.deepEqual(await copies(), [a]);
+      await call(`events/${head.id}/group`, { group_id: b, if_group: a });
+      const moved = (await store.event(head.id))!;
+      assert.equal(moved.group_id, b);
+      await extendSeries(store, u, moved, date);
+      assert.deepEqual(await copies(), [a, a], "новые копии следуют шаблону серии");
+      await call(`task-groups/${a}`, { dissolve: true });
+      await extendSeries(store, u, moved, addDays(date, 28));
+      assert.deepEqual(await copies(), [null, null, null], "новая копия не возвращает расформированную группу");
+      assert.equal((await store.event(head.id))!.group_id, b);
+    } finally { server.close(); await store.close(); }
+  });
 }
 
 // Страница «Задачи» сайта (06.12.2026): таблица «Все задачи» (tasksTable, taskCounts, taskCategories), строки итогов
@@ -904,7 +1072,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.deepEqual(await ids("all", 2), [b, d], "не больше limit");
     const row = (await store.tasksTable(u.id, "open", 10)).find((t) => t.id === a)!;
     assert.deepEqual([row.title, row.category, row.status, row.pos, row.created_at], ["Открытая", "Дом", "open", 0, "2026-11-01T10:00:00Z"]);
-    assert.deepEqual(await store.taskCounts(u.id), { open: 2, closed: 4 });
+    assert.deepEqual(await store.taskCounts(u.id), { open: 2, closed: 4, planned: 1 });
     assert.deepEqual(await store.taskCategories(u.id), [{ name: "Дом", n: 2 }, { name: "Покупки", n: 1 }, { name: "Работа", n: 1 }]);
     const stat = await store.taskStatRows(u.id);
     assert.deepEqual(stat.map((r) => r.id), [a, b, c, d, f, g, e, x, p], "итоги видят всё записанное — и корзину, и стёртые");

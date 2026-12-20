@@ -9,6 +9,7 @@ import { HttpError, readJson, parseBody, Day, norm } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 import { trashGroup } from "./habitgroups.ts";
 import { restoreTrash } from "./trash.ts";
+import type { TaskBoardEdit } from "../taskgroups.ts";
 
 // Планы и задачи: открытые задачи, корзина, поиск, новые и правка, превращения, копии, повтор.
 
@@ -113,6 +114,20 @@ async function addOpenTask(store: Store, task: Parameters<Store["addTask"]>[0], 
   return id;
 }
 
+const GroupId = z.number().int().positive().max(2147483647).nullable();
+
+/** После lockTaskBoard. Нельзя создать план в чужой или уже расформированной группе. */
+async function checkEventGroup(store: Store, uid: number, id: number | null) {
+  if (id !== null && !(await store.taskGroups(uid)).some(g => g.id === id)) throw new HttpError(404, "нет группы задач");
+}
+
+/** Сначала блокировка доски (если операция затрагивает группу), затем самой записи. */
+async function lockedEvent(store: Store, uid: number, id: number, board: boolean) {
+  if (board) await store.lockTaskBoard(uid);
+  if (!(await store.lockEventPlacements(uid, [id])).size) throw new HttpError(404, "нет плана");
+  return (await store.event(id))!;
+}
+
 /** Планы и задачи: список, новые, порядок, правка, превращения, копии, повтор, «Сделать привычкой». */
 export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
@@ -130,7 +145,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const b = parseBody(z.object({
       title: z.string().trim().min(1).max(200), due_date: Day.nullable().optional(),
       category: TaskCategory.optional(), priority: TaskPriority.optional(), notes: z.string().trim().max(TASK_NOTES_MAX).optional(),
-      group_id: z.number().int().positive().max(2147483647).nullable().optional(),
+      group_id: GroupId.optional(),
     }), await readJson(req));
     let id = 0;
     const undo = await store.transaction(() => pipeline.manual(u, `＋ ${b.title}`, async (log) => {
@@ -149,23 +164,27 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const Time = z.string().refine(isTime, "время ЧЧ:ММ");
     const b = parseBody(z.object({
       title: z.string().trim().min(1).max(200), date: Day.optional(), time: Time.nullable().optional(), end_time: Time.nullable().optional(),
-      repeat: RepeatSpec.nullable().optional(), remind: Remind.optional(),
+      repeat: RepeatSpec.nullable().optional(), remind: Remind.optional(), group_id: GroupId.optional(),
     }), await readJson(req));
     if (b.end_time && !b.time) throw new HttpError(400, "end_time — только вместе с time");
     if (b.time && b.end_time && b.end_time <= b.time) throw new HttpError(400, "конец раньше начала");
     let id = 0;
-    const undo = await pipeline.manual(u, `＋ ${b.title}`, async (log) => {
+    const undo = await store.transaction(() => pipeline.manual(u, `＋ ${b.title}`, async (log) => {
+      if (b.group_id != null) {
+        await store.lockTaskBoard(u.id);
+        await checkEventGroup(store, u.id, b.group_id);
+      }
       id = await store.addEvent({
         user_id: u.id, title: b.title, date_iso: b.date ?? today, time: b.time ?? null, end_time: b.time ? b.end_time ?? null : null,
-        details: "", domain: "life", message_id: null, remind: b.remind ?? "",
+        details: "", domain: "life", message_id: null, remind: b.remind ?? "", group_id: b.group_id,
       });
-      await log("events", id, { status: "deleted" });
+      await log("events", id, { status: "deleted", if_group: b.group_id ?? null });
       await planEventReminders(store, u, (await store.event(id))!, new Date());
       if (b.repeat) {
         await setRepeat(store, u, (await store.event(id))!, b.repeat, today);
-        for (const x of await store.allEvents(u.id)) if (x.series === id) await log("events", x.id, { status: "deleted" });
+        for (const x of await store.allEvents(u.id)) if (x.series === id) await log("events", x.id, { status: "deleted", if_group: x.group_id ?? null });
       }
-    });
+    }));
     return { ...(await store.event(id))!, undo };
   }
   // Свой порядок задач: перетащили строку в списке «Задачи» виджета — ids открытых задач сверху вниз (pos 0, 1, 2…).
@@ -228,17 +247,22 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const { date, time, end_time } = parseBody(z.object({ date: Day.optional(), time: Time.optional(), end_time: Time.nullable().optional() }), await readJson(req));
     if (end_time && !time) throw new HttpError(400, "end_time — только вместе с time");
     if (time && end_time && end_time <= time) throw new HttpError(400, "конец раньше начала");
-    const t = await store.task(Number(taskPlan[1]));
-    if (!t || t.user_id !== u.id) throw new HttpError(404, "нет задачи");
-    if (t.status !== "open") throw new HttpError(409, "задача уже закрыта");
-    const id = await store.addEvent({
-      user_id: u.id, title: t.title, date_iso: date ?? t.due_date ?? today, time: time ?? null, end_time: time ? end_time ?? null : null, details: t.notes,
-      domain: "life", message_id: t.message_id,
+    const made = await store.transaction(async () => {
+      await store.lockTaskBoard(u.id);
+      const taskId = Number(taskPlan[1]);
+      if (!(await store.lockTaskPlacements(u.id, [taskId])).size) throw new HttpError(404, "нет задачи");
+      const t = (await store.task(taskId))!;
+      if (t.status !== "open") throw new HttpError(409, "задача уже закрыта");
+      const id = await store.addEvent({
+        user_id: u.id, title: t.title, date_iso: date ?? t.due_date ?? today, time: time ?? null, end_time: time ? end_time ?? null : null, details: t.notes,
+        domain: "life", message_id: t.message_id, group_id: t.group_id,
+      });
+      await store.updateTask(t.id, { status: "planned" });
+      await store.cancelReminders("task", t.id);
+      const event = (await store.event(id))!;
+      await planEventReminders(store, u, event, new Date());
+      return event;
     });
-    await store.updateTask(t.id, { status: "planned" });
-    await store.cancelReminders("task", t.id);
-    const made = (await store.event(id))!;
-    await planEventReminders(store, u, made, new Date());
     pipeline.changed(u);
     return made;
   }
@@ -247,22 +271,23 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // статусом tasked — не «отменён» и не в корзине. Ответ — новая задача.
   const evTask = p.match(/^\/api\/events\/(\d+)\/task$/);
   if (m === "POST" && evTask) {
-    const e = await store.event(Number(evTask[1]));
-    if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
-    if (e.status !== "active") throw new HttpError(409, "план уже закрыт");
-    let id = 0;
-    // «↩ Вернуть» откатывает: план снова в планах со своим временем, задача — в удалённые.
-    const undo = await pipeline.manual(u, `↪ ${e.title}`, async (log) => {
-      id = await store.addTask({
-        user_id: u.id, title: e.title, priority: "normal", category: "", due_date: e.date_iso, notes: e.details ?? "", message_id: e.message_id,
+    return store.transaction(async () => {
+      const e = await lockedEvent(store, u.id, Number(evTask[1]), true);
+      if (e.status !== "active") throw new HttpError(409, "план уже закрыт");
+      let id = 0;
+      // «↩ Вернуть» откатывает: план снова в планах со своим временем, задача — в удалённые.
+      const undo = await pipeline.manual(u, `↪ ${e.title}`, async (log) => {
+        id = await addOpenTask(store, {
+          user_id: u.id, title: e.title, priority: "normal", category: "", due_date: e.date_iso, notes: e.details ?? "", message_id: e.message_id,
+        }, e.group_id);
+        await log("tasks", id, { status: "deleted", if_group: e.group_id ?? null });
+        await log("events", e.id, { status: e.status, if_status: "tasked", if_task: id, if_group: e.group_id ?? null });
+        await freezeTemplate(store, e, { status: "tasked" });
+        await store.updateEvent(e.id, { status: "tasked" });
+        await store.cancelReminders("event", e.id);
       });
-      await log("tasks", id, { status: "deleted" });
-      await log("events", e.id, { status: e.status });
-      await freezeTemplate(store, e, { status: "tasked" });
-      await store.updateEvent(e.id, { status: "tasked" });
-      await store.cancelReminders("event", e.id);
+      return { ...(await store.task(id)), undo };
     });
-    return { ...(await store.task(id)), undo };
   }
 
   // Копия задачи на другой день (ПКМ → «Копия на завтра» или перетащили с Ctrl): такая же открытая задача со сроком date.
@@ -300,8 +325,12 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       ahead: s ? s.all.filter((x) => x.status === "active" && x.date_iso >= today).length : 0,
     };
   }
-  if (m === "POST" && ev) {
+  const evGroup = p.match(/^\/api\/events\/(\d+)\/group$/);
+  if (m === "POST" && (ev || evGroup)) {
+    const id = Number((evGroup ?? ev)![1]);
     const Time = z.string().refine(isTime, "время ЧЧ:ММ");
+    const body = await readJson(req);
+    if (evGroup) parseBody(z.object({ group_id: GroupId, if_group: GroupId }).strict(), body);
     const b = parseBody(z.object({
       status: z.enum(["active", "done", "cancelled"]).optional(),
       date: Day.optional(),
@@ -313,47 +342,70 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       // Лист плана на сайте (Д-15): правит только то, что ещё в планах. Убрали или отметили где-то ещё, пока лист был открыт, —
       // 409, старая копия не переписывает отметку и не правит план в корзине.
       if_active: z.literal(true).optional(),
+      // Обратная отметка с доски и из виджета не должна вернуть удалённое в другом месте.
+      if_done: z.literal(true).optional(),
       // Галочка свёрнутого виджета относится к дате и времени, которые человек видел на карточке.
       if_slot: z.object({ date_iso: Day, time: Time, end_time: Time.nullable() }).optional(),
-    }), await readJson(req));
-    if (!b.status && !b.date && b.time === undefined && !b.title && b.remind === undefined) throw new HttpError(400, "нужно status, date, time, title или remind");
+      group_id: GroupId.optional(), if_group: GroupId.optional(),
+    }), body);
+    const fields = Boolean(b.status || b.date || b.time !== undefined || b.title || b.remind !== undefined);
+    if (b.if_done && (b.status !== "active" || b.if_active)) throw new HttpError(400, "if_done только для снятия отметки");
+    if (!fields && b.group_id === undefined) throw new HttpError(400, "нужно status, date, time, title, remind или group_id");
+    if ((b.group_id === undefined) !== (b.if_group === undefined) || (b.group_id !== undefined && b.status)) {
+      throw new HttpError(400, "перенос требует group_id и if_group без смены статуса");
+    }
     if (b.end_time !== undefined && !b.time) throw new HttpError(400, "end_time — только вместе с time");
     if (b.time && b.end_time && b.end_time <= b.time) throw new HttpError(400, "конец раньше начала");
-    const e = await store.event(Number(ev[1]));
-    if (!e || e.user_id !== u.id || e.status === "purged") throw new HttpError(404, "нет плана");
-    // План уже стал задачей или удалён где-то ещё — старая кнопка не отмечает его и не возвращает вторым экземпляром.
-    if (e.status === "tasked") throw new HttpError(409, "план уже стал задачей");
-    if (e.status === "deleted" && b.status === "done") throw new HttpError(409, "план уже удалён — вернуть его можно в «Корзине»");
-    if (b.if_active && e.status !== "active") {
-      throw new HttpError(409, e.status === "done" ? "план уже отмечен: состоялся" : "план уже убран — вернуть его можно в «Корзине»");
-    }
-    const slot = b.if_slot;
-    if (slot && (slot.date_iso !== e.date_iso || slot.time !== e.time || slot.end_time !== e.end_time)) {
-      throw new HttpError(409, "дата или время плана уже изменились");
-    }
-    const what = b.status === "done" ? "✓" : b.status === "cancelled" ? "✕" : b.status || b.title ? "✎" : "↪";
-    const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
-      // if_status — какой статус поставила эта правка: «Отменить» вернёт прежний, только если план всё ещё в нём (pipeline undoOne).
-      await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, remind: e.remind ?? "", if_status: b.status ?? e.status });
-      // Первый план серии правят как одно занятие (repeat.ts freezeTemplate — та же, что у разбора в чате): прежние поля
-      // замораживаются шаблоном серии, и копии, разложенные позже, остаются как были.
-      await freezeTemplate(store, e, {
-        ...(b.title ? { title: b.title } : {}), ...(b.date ? { date_iso: b.date } : {}), ...(b.time !== undefined ? { time: b.time } : {}),
-        ...(b.remind !== undefined ? { remind: b.remind } : {}), ...(b.status ? { status: b.status } : {}),
+    return store.transaction(async () => {
+      const e = await lockedEvent(store, u.id, id, b.group_id !== undefined);
+      if (e.status === "purged") throw new HttpError(404, "нет плана");
+      if (b.if_done && e.status !== "done") throw new HttpError(409, "план уже изменился в другом месте");
+      if (b.group_id !== undefined) {
+        if (e.status !== "active" || e.group_id !== b.if_group) throw new HttpError(409, "план уже изменился в другом месте");
+        await checkEventGroup(store, u.id, b.group_id);
+        if (!fields && b.group_id === b.if_group) return { ...e, undo: null };
+      }
+      // План уже стал задачей или удалён где-то ещё — старая кнопка не отмечает его и не возвращает вторым экземпляром.
+      if (e.status === "tasked") throw new HttpError(409, "план уже стал задачей");
+      if (e.status === "deleted" && b.status === "done") throw new HttpError(409, "план уже удалён — вернуть его можно в «Корзине»");
+      if (b.if_active && e.status !== "active") {
+        throw new HttpError(409, e.status === "done" ? "план уже отмечен: состоялся" : "план уже убран — вернуть его можно в «Корзине»");
+      }
+      const slot = b.if_slot;
+      if (slot && (slot.date_iso !== e.date_iso || slot.time !== e.time || slot.end_time !== e.end_time)) {
+        throw new HttpError(409, "дата или время плана уже изменились");
+      }
+      const what = b.status === "done" ? "✓" : b.status === "cancelled" ? "✕" : b.status || b.title ? "✎" : "↪";
+      const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
+        // Журнал читается в обратном порядке. Сначала отменяем перенос с блокировкой доски,
+        // потом время и напоминания. if_status защищает от снятия чужой отметки.
+        if (fields) await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, remind: e.remind ?? "", if_status: b.status ?? e.status });
+        // Одна правка не меняет шаблон серии, даже если передвинули первое занятие.
+        await freezeTemplate(store, e, { title: b.title, date_iso: b.date, time: b.time, remind: b.remind, status: b.status,
+          group_id: b.group_id !== e.group_id ? b.group_id : undefined });
+        if (b.group_id !== undefined && b.group_id !== e.group_id) {
+          const before = { id: e.id, status: e.status, group_id: e.group_id ?? null };
+          const after = { ...before, group_id: b.group_id };
+          if (!await store.setEventGroup(u.id, before, b.group_id)) throw new HttpError(409, "план уже изменился в другом месте");
+          const edit: TaskBoardEdit = { groups: [], tasks: [], events: [{ before, after }] };
+          await log("task_groups", b.group_id ?? before.group_id!, edit);
+        }
+        // Перенос в группу сам по себе не должен менять даже отложенный сигнал.
+        if (!fields) return;
+        await store.updateEvent(e.id, {
+          ...(b.title ? { title: b.title } : {}),
+          ...(b.remind !== undefined ? { remind: b.remind } : {}),
+          ...(b.status ? { status: b.status } : {}),
+          ...(b.date ? { date_iso: b.date } : {}),
+          ...(b.time ? { time: b.time, end_time: b.end_time ?? null } : {}),
+          ...(b.time === null ? { time: null, end_time: null } : {}),
+        });
+        await store.cancelReminders("event", e.id);
+        const now = (await store.event(e.id))!;
+        if (now.status === "active") await planEventReminders(store, u, now, new Date());
       });
-      await store.updateEvent(e.id, {
-        ...(b.title ? { title: b.title } : {}),
-        ...(b.remind !== undefined ? { remind: b.remind } : {}),
-        ...(b.status ? { status: b.status } : {}),
-        ...(b.date ? { date_iso: b.date } : {}),
-        ...(b.time ? { time: b.time, end_time: b.end_time ?? null } : {}),
-        ...(b.time === null ? { time: null, end_time: null } : {}),
-      });
-      await store.cancelReminders("event", e.id);
-      const now = (await store.event(e.id))!;
-      if (now.status === "active") await planEventReminders(store, u, now, new Date());
+      return { ...(await store.event(e.id))!, undo };
     });
-    return { ...(await store.event(e.id))!, undo };
   }
 
   // Повтор плана (ПКМ по плану в виджете → окно настройки): repeat — настройка (repeat.ts) или null — перестать повторять.
@@ -465,14 +517,18 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const evCopy = p.match(/^\/api\/events\/(\d+)\/copy$/);
   if (m === "POST" && evCopy) {
     const { date } = parseBody(z.object({ date: Day }), await readJson(req));
-    const e = await store.event(Number(evCopy[1]));
-    if (!e || e.user_id !== u.id) throw new HttpError(404, "нет плана");
-    const same = (await store.eventsBetween(u.id, date, date)).find((x) => x.title === e.title && x.time === e.time);
-    if (same) return { ...same, duplicate: true };
-    const id = await store.addEvent({ user_id: u.id, title: e.title, date_iso: date, time: e.time, end_time: e.end_time, details: e.details, domain: e.domain, message_id: null, remind: e.remind ?? "" });
-    const made = (await store.event(id))!;
-    await planEventReminders(store, u, made, new Date());
-    pipeline.changed(u);
+    const made = await store.transaction(async () => {
+      const e = await lockedEvent(store, u.id, Number(evCopy[1]), true);
+      if (["deleted", "cancelled", "purged", "tasked"].includes(e.status)) throw new HttpError(409, "план уже убран");
+      const same = (await store.eventsBetween(u.id, date, date)).find((x) => x.title === e.title && x.time === e.time);
+      if (same) return { ...same, duplicate: true };
+      const id = await store.addEvent({ user_id: u.id, title: e.title, date_iso: date, time: e.time, end_time: e.end_time,
+        details: e.details, domain: e.domain, message_id: null, remind: e.remind ?? "", group_id: e.group_id });
+      const event = (await store.event(id))!;
+      await planEventReminders(store, u, event, new Date());
+      return event;
+    });
+    if (!("duplicate" in made)) pipeline.changed(u);
     return made;
   }
   return NEXT;

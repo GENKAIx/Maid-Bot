@@ -42,8 +42,13 @@ const ubListBig = (d) => (d?.tasks ?? []).length > UB_LIST_MIN;
 /** Данные дня обновились: облачко письма группы перерисовать на месте или закрыть (группа отвечена). */
 let hgBubbleSync = () => {};
 // Общие меню, переход по ссылке и перетаскивание грузятся раньше taskgroup.js.
+const itemForm = {
+  open: (_anchor, _slot) => {},
+  sync: () => {},
+};
 const widgetTaskGroups = {
   picker: (_task, _account, _x, _y) => {},
+  eventPicker: (_plan, _account, _x, _y) => {},
   reveal: (_group) => {},
   rows: (_options) => [],
   drop: (_drag) => {},

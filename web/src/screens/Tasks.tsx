@@ -6,11 +6,13 @@ import { Icon } from "../icons";
 import { failNote, shortText } from "../notice";
 import { navigate } from "../router";
 import { TaskBox, useTaskDone } from "../taskdone";
+import type { EventRow } from "../types";
 import { dueChange, dueChoices, liveSelection, type DueSelection } from "../tasksdue";
 import {
   DAYPARTS, DEFAULT_SORT, type MonthBar, type Sort, type SortKey, type TaskFilter, type TaskItem, type TaskStatsData, type TasksAll, TITLE_MAX,
-  agoText, ariaSort, canEdit, canReopen, catChips, catColor, matchTask, monthBars, monthsText, monthTip, nextSort, sortHint, sortTasks, statusChips, whenView,
+  agoText, ariaSort, boardPlans, canEdit, canReopen, catChips, catColor, matchTask, monthBars, monthsText, monthTip, nextSort, sortHint, sortTasks, statusChips, whenView,
 } from "../tasksview";
+import { PlanEditSheet } from "./PlanEdit";
 import { MonthChart, WeekdayBars } from "./TaskCharts";
 import { TaskEditSheet } from "./TaskEdit";
 import { TaskBoard } from "./TaskBoard";
@@ -98,6 +100,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [plan, setPlan] = useState<EventRow | null>(null);
   const [board, setBoard] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -127,6 +130,13 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const groups = list?.task_groups;
   const groupById = useMemo(() => new Map(groups?.map(g => [g.id, g])), [groups]);
   const asBoard = !!groups && (board ?? groups.length > 0);
+  const plans = useMemo(() => boardPlans(asBoard ? list : null, cat, q), [asBoard, list, cat, q]);
+  // После преобразования в план строка «стала планом» остаётся в истории таблицы, но не дублирует дело на доске.
+  const mixed = asBoard && list?.grouped_events !== undefined;
+  const counts = mixed && list ? {
+    open: list.counts.open + plans.counts.open,
+    closed: list.counts.closed - (list.planned_count ?? 0) + plans.counts.closed,
+  } : list?.counts;
   const groupApi = useTaskGroups({ groups, say, onChanged, onSuccess: created => {
     setSelection(null);
     if (created) setBoard(true);
@@ -134,9 +144,9 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const locked = moving || groupApi.busy;
   const today = list?.today ?? stats?.today ?? "";
   const shown = useMemo(() => {
-    const matches = (rows ?? []).filter(t => matchTask(t, cat, q));
+    const matches = (rows ?? []).filter(t => (!mixed || t.status !== "planned") && matchTask(t, cat, q));
     return asBoard ? boardOrder(matches, today) : sortTasks(matches, sort);
-  }, [rows, cat, q, sort, asBoard, today]);
+  }, [rows, cat, q, sort, asBoard, mixed, today]);
   const selectable = useMemo(() => shown.filter((t) => t.status === "open" && !closing.has(t.id)), [shown, closing]);
   const picked = useMemo(() => selection && liveSelection(selection, selectable), [selection, selectable]);
   const batch = selectable.filter(t => picked?.has(t.id));
@@ -296,7 +306,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
         <div className="tk-bar">
           <span className="segment tk-seg" role="group" aria-label="Какие задачи">
             {FILTERS.map((x) => {
-              const n = x.id === "open" ? list?.counts.open : x.id === "closed" ? list?.counts.closed : undefined;
+              const n = x.id === "all" || (mixed && list?.grouped_events_more) ? undefined : counts?.[x.id];
               return (
                 <button key={x.id} type="button" className={filter === x.id ? "on" : ""} aria-pressed={filter === x.id} onClick={() => setFilter(x.id)}>
                   {x.title}{n !== undefined && <small>{n}</small>}
@@ -325,7 +335,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
         {!rows ? (!listError && <Spinner />) : picked && !visible.length ? (
           <Empty>В этом списке больше нет открытых задач.</Empty>
         ) : asBoard && groups ? (
-          <TaskBoard groups={groups} rows={visible} ungrouped={list?.ungrouped_tasks} api={groupApi} today={today}
+          <TaskBoard groups={groups} rows={visible} plans={plans.cards} onPlan={setPlan} ungrouped={list?.ungrouped_tasks} api={groupApi} today={today}
             closing={closing} selected={picked} batch={batch} busy={locked} filtered={!!q.trim() || cat !== null || filter === "closed"}
             onPick={toggleRow} onEdit={task => setSheet({ task })} onClose={close} onReopen={reopen}
             onAdd={groupId => setSheet({ groupId, init: { category: cat || "" } })} />
@@ -417,9 +427,12 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
           </>
         )}
         {list?.more && <p className="muted small">Показаны {list.limit} последних по записи. Остальные найдутся в «Поиске».</p>}
+        {asBoard && list?.grouped_events_more && !picked && <p className="muted small">Показаны ближайшие планы и последние отметки. Остальные планы можно открыть в календаре.</p>}
       </section>
 
       {groupApi.overlay}
+      {plan && <PlanEditSheet plan={plan} day={plan.date_iso} groupData={list ?? undefined}
+        onClose={() => setPlan(null)} onDone={n => { setPlan(null); say(n); onChanged(); }} />}
       {sheet && (
         <TaskEditSheet
           task={sheet.task} init={sheet.init} categories={catNames} groups={groups} groupId={sheet.groupId}

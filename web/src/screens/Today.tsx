@@ -290,7 +290,7 @@ function DayPlan({ d, nowMin, line, onChanged }: DayView & { onChanged: () => vo
         </div>
       )}
       {note && <NoteBar note={note} onUndo={(id) => void undoNote(id, say, onChanged)} onClose={() => say(null)} />}
-      {sheet && <PlanEditSheet plan={sheet.plan} day={sheet.day} onClose={() => setSheet(null)} onDone={(n) => { setSheet(null); say(n); onChanged(); }} />}
+      {sheet && <PlanEditSheet plan={sheet.plan} day={sheet.day} groupData={d} onClose={() => setSheet(null)} onDone={(n) => { setSheet(null); say(n); onChanged(); }} />}
     </Card>
   );
 }

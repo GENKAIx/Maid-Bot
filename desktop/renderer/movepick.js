@@ -43,12 +43,12 @@ function moveDraw(st) {
 }
 
 // Один выбор дня для переноса в облачке и в его меню. Поле времени в меню при смене дня остаётся на месте.
-function moveCalendar(box, st, redraw) {
+function moveCalendar(box, st, redraw, onPick = redraw) {
   const wknd = (d) => { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); return w === 0 || w === 6; };
   let head;
   if (st.view === "week") {
     const days = Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => dayAfter(data.day, i));
-    const far = !days.includes(st.day);
+    const far = st.day && !days.includes(st.day);
     head = `<div class="mv-week">${days.map((d) => {
       const x = new Date(`${d}T12:00:00Z`);
       const n = plansOf(d).length;
@@ -78,7 +78,7 @@ function moveCalendar(box, st, redraw) {
       ev.stopPropagation();
       popTone(1);
       st.day = b.dataset.day;
-      redraw();
+      onPick();
     };
   });
   box.querySelectorAll("[data-mv]").forEach((b) => {
@@ -86,7 +86,7 @@ function moveCalendar(box, st, redraw) {
       ev.stopPropagation();
       const k = b.dataset.mv;
       if (k === "week") st.view = "week";
-      if (k === "month") { st.view = "month"; st.month = st.day.slice(0, 7); }
+      if (k === "month") { st.view = "month"; st.month = (st.day || data.day).slice(0, 7); }
       if (k === "prev" || k === "next") {
         const [y, m] = st.month.split("-").map(Number);
         const x = new Date(Date.UTC(y, m - 1 + (k === "next" ? 1 : -1), 1));

@@ -42,7 +42,7 @@ export async function taskGroupRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { p, m, u, today } = r;
   const { store, pipeline } = c;
   const root = "/api/task-groups";
-  if (p === root && m === "GET") return store.taskGroupViews(u.id);
+  if (p === root && m === "GET") return store.taskGroupViews(u.id, today);
   if (m !== "POST" || !/^\/api\/task-groups(?:\/(?:move|order|\d+))?$/.test(p)) return NEXT;
   const body = await readJson(r.req);
   return store.transaction(async () => {
@@ -113,6 +113,7 @@ export async function taskGroupRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       if ("dissolve" in patch) {
         edit.groups.push({ before: g, after: null });
         edit.tasks = (await store.taskGroupMembers(u.id, id)).map((before) => ({ before, after: { ...before, group_id: null } }));
+        edit.events = (await store.eventGroupMembers(u.id, id)).map((before) => ({ before, after: { ...before, group_id: null } }));
         label = `Группа задач расформирована · ${g.title}`;
       } else {
         if (!Object.keys(patch).length) throw new HttpError(400, "укажите название, цвет или оформление группы");
@@ -122,11 +123,14 @@ export async function taskGroupRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
         label = `Группа задач · ${after.title}`;
       }
     }
-    const changed = edit.groups.length + edit.tasks.length;
+    const changed = edit.groups.length + edit.tasks.length + (edit.events?.length ?? 0);
     if (!changed) return { id, changed };
     const undo = await pipeline.manual(u, label, async (log) => {
       for (const { before, after } of edit.tasks.sort((a, b) => a.before.id - b.before.id)) {
         if (!await store.setTaskPlacement(u.id, before, after)) throw stale();
+      }
+      for (const { before, after } of edit.events ?? []) {
+        if (!await store.setEventGroup(u.id, before, after.group_id)) throw stale();
       }
       for (const { before, after } of edit.groups) if (before) await store.writeTaskGroup(u.id, before.id, after);
       await log("task_groups", id, edit);

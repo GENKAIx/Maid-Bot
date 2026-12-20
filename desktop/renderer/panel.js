@@ -556,10 +556,10 @@ function render() {
   const missed = missedPlan(data.events, planAcks);
   if (missed) rows.unshift(row(missed, "nx-missed"));
   let nextHtml = "";
-  // Планов на сутки нет — «+ План»: панель дня на сегодня с формой нового плана (clock.js, addPlanToday). Строки «Дальше: …»
+  // Планов на сутки нет — «+ Дело»: панель дня на сегодня с общей формой (clock.js, addPlanToday). Строки «Дальше: …»
   // больше нет (решение 57): план ближайшей недели стоит в «Задачах» с меткой дня.
   if (rows.length) nextHtml = `<div class="nx-rows">${rows.join("")}</div>`;
-  else nextHtml = `<div class="nx-none"><span class="muted">Планов нет</span><button type="button" class="next-add" data-addplan title="Добавить план на сегодня">+ План</button></div>`;
+  else nextHtml = `<div class="nx-none"><span class="muted">Планов нет</span><button type="button" class="next-add" data-addplan title="Добавить дело">+ Дело</button></div>`;
   // Важные даты в ленте больше не стоят (решение 52): впереди — значок 🎂 в шапке (holChip), в сам день — плашка над планами.
   const hol = holChip(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
   drawHolChip(hol);
@@ -634,15 +634,19 @@ function render() {
   noteWakes(awake, later);
   // Задача со сроком «сегодня» стоит в ленте планов (dayLoose), а не в списке — пока лента видна. Свёрнутая карточка и счёт
   // «Всё на сегодня» её по-прежнему считают.
-  const inPlans = (t) => sec.next && t.due_date === data.day && !binTasks.has(t.id) && !leavingRows.has(`t${t.id}`);
+  const groupIds = new Set((data.task_groups ?? []).map(g => g.id));
+  const grouped = (row) => groupIds.has(row.group_id);
+  const inPlans = (t) => sec.next && t.due_date === data.day && !grouped(t) && !binTasks.has(t.id) && !leavingRows.has(`t${t.id}`);
   const listed = awake.filter((t) => !inPlans(t));
   const tasks = taskSort(listed);
   // Планы недели, которых нет в ленте сверху, — первыми строками «Задач» (решение 57). Отмеченный здесь уходит сразу (planDone).
   // В ленте — то, что в неё попало (ближайшие до «Сколько планов», дела дня без часа, прошедший); не влезшее — сюда.
   const inFeed = new Set(sec.next ? [...shown, ...loose.plans, ...(missed ? [missed] : [])].map((e) => e.id) : []);
-  const near = (e) => Boolean(e.time) && minutesUntil(e) <= NEXT_WINDOW * 60;
-  const soon = sec.tasks ? soonPlans([...today, ...data.upcoming], data.day, (e) => inFeed.has(e.id), near)
+  // У дела в группе два представления одной записи: расписание и строка внутри группы.
+  const near = (e) => Boolean(e.time) && minutesUntil(e) <= NEXT_WINDOW * 60 && (e.date_iso !== data.day || planInWindow(e));
+  const soon = sec.tasks ? soonPlans([...data.events, ...data.upcoming], data.day, (e) => inFeed.has(e.id), near, grouped)
     .filter((e) => !planDone.has(e.id)) : [];
+  const donePlans = sec.tasks ? (data.grouped_events_done ?? []).filter(grouped) : [];
   if (sec.tasks) notePlanWakes(soon, data.upcoming);
   noteArrivals(allTasks);
   const habitsGone = noteHabitArrivals(data.habits ?? []);
@@ -687,16 +691,15 @@ function render() {
     ...(sec.habits ? data.habits_later ?? [] : []).map((h) => habitLaterHtml(h)),
   ];
   // В знаменатель попадают и задачи за «Ещё», и планы недели, стоящие строками в «Задачах» (решение 57).
-  const taskTotal = sec.tasks ? openTasks.length + finishedTasks.length + soon.length : 0;
-  const tasksDone = sec.tasks ? finishedTasks.length + openTasks.filter((t) => leavingRows.get(`t${t.id}`)?.gone).length : 0;
+  const taskTotal = sec.tasks ? openTasks.length + finishedTasks.length + soon.length + donePlans.length : 0;
+  const tasksDone = sec.tasks ? finishedTasks.length + donePlans.length + openTasks.filter((t) => leavingRows.get(`t${t.id}`)?.gone).length : 0;
   // Строка «Вернуть» ещё доступна до отправки. Отсчёт начинается после её удаления.
-  watchSection("tasks", finishedTasks.length, taskTotal, soon.length > 0, 1170);
+  watchSection("tasks", finishedTasks.length + donePlans.length, taskTotal, soon.length > 0, 1170);
   const showFinished = (!sectionClosed("tasks") || sectionFolds.get("tasks")?.pending) && (showingDone() || sectionFolds.get("tasks")?.peek);
-  const items = [
-    // План в «Задачах»: квадратик — «✓ Состоялось» (как в панели планов), ПКМ — меню плана, щелчок — его день в панели.
-    ...soon.map((e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}">${tickBtn("check", `data-plan="${e.id}"`, `Состоялось: ${e.title}`, "", "Состоялось")}`
-      + `<span class="t">${esc(e.title)}</span>${planWokeFresh(e) ? `<span class="wake-tag">⏰ ${esc(dueWhen(e.date_iso))}</span>` : planTag(e)}</li>`),
-  ];
+  // План всегда использует id события, даже если у задачи в той же группе такой же номер.
+  const planItem = (e) => `<li class="soon-plan${planWokeFresh(e) ? " woke" : ""}" data-pid="${e.id}" data-day="${esc(e.date_iso)}">${tickBtn("check", `data-plan="${e.id}"`, `Состоялось: ${e.title}`, "", "Состоялось")}`
+    + `<span class="t">${esc(e.title)}</span>${planWokeFresh(e) && !grouped(e) ? `<span class="wake-tag">⏰ ${esc(dueWhen(e.date_iso))}</span>` : planTag(e)}</li>`;
+  const items = soon.filter(e => !grouped(e)).map(planItem);
   const taskItem = (t) => {
     if (binTasks.has(t.id)) return `<li class="bin-out" data-bin="${t.id}"><span class="check"></span><span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span></li>`;
     const go = leavingRows.get(`t${t.id}`);
@@ -709,9 +712,11 @@ function render() {
   };
   // Сделанное: в режиме «прятать» — только пока открыт счётчик.
   const doneItem = (t) => `<li class="did">${tickBtn("check done", `data-reopen="${t.id}"`, `Снять галочку: ${t.title}`, "<i>✓</i><b>↶</b>", "Снять галочку")}<span>${esc(t.title)}</span></li>`;
+  const donePlanItem = (e) => `<li class="did">${tickBtn("check done", `data-reopen-plan="${e.id}"`, `Снять отметку: ${e.title}`, "<i>✓</i><b>↶</b>", "Снять отметку")}<span>${esc(e.title)}</span>${planTag(e)}</li>`;
   const visibleDone = hiding && !showFinished ? [] : finishedTasks;
   if (sec.tasks && data.task_groups?.length) {
-    items.push(...widgetTaskGroups.rows({ openTasks, shownTasks, finishedTasks, visibleDone, taskItem, doneItem }));
+    items.push(...widgetTaskGroups.rows({ openTasks, shownTasks, finishedTasks, visibleDone, taskItem, doneItem,
+      plans: soon.filter(grouped), planItem, donePlans, donePlanItem, showDonePlans: !hiding || showFinished }));
   } else {
     items.push(...(sec.tasks ? shownTasks : []).map(taskItem),
       ...(moreTasks > 0 ? [`<li class="more-tasks"><button type="button" id="moreTasks">Ещё ${Math.min(TASKS_STEP, moreTasks)}</button></li>`] : []),
@@ -720,7 +725,7 @@ function render() {
   // Улетевшие, но ещё не отправленные (идёт «Вернуть») уже считаются сделанными.
   const gone = [...leavingRows.values()].filter((x) => x.gone).length;
   const left = todo.length + (sec.tasks ? awake.filter((t) => !doneNow.has(t.id)).length : 0) + soon.length - gone;
-  const doneCount = daily.filter((h) => h.status).length + finishedTasks.length + gone;
+  const doneCount = daily.filter((h) => h.status).length + finishedTasks.length + donePlans.length + gone;
   const allDone = hiding && !left && doneCount > 0;
   // Пока открыта панель дел ⏰, список пустеет от нажатий в ней — без позы и звука (решение 80: Рина молчит до закрытия).
   if (allDone && lastLeft > 0 && !rinaHush) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }

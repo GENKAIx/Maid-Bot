@@ -476,7 +476,7 @@ function drawPlanList(box) {
     return `<ul class="pl-list">${shownPins.map(pinCard).join("")}${timed.map((e, i) => card(e, i === boundary)).join("")}`
       + (!timed.length && !rest.length && !shownPins.length ? `<li class="pl-empty">Свободный день.</li>` : "")
       + rest.join("")
-      + (past ? "" : `<li class="pl-add-row"><button type="button" class="pl-add" data-add title="Добавить план" aria-label="Добавить план"></button></li>`) + "</ul>";
+      + (past ? "" : `<li class="pl-add-row"><button type="button" class="pl-add" data-add title="Добавить дело" aria-label="Добавить дело"></button></li>`) + "</ul>";
   };
   box.innerHTML = `
     ${headHtml(dayName, count)}
@@ -565,7 +565,9 @@ async function setPlanStatus(id, status, known, ifSlot = null) {
   planClockDraw();
   let result;
   try {
-    const body = ifSlot ? { status, if_active: true, if_slot: ifSlot } : { status };
+    const body = ifSlot ? { status, if_active: true, if_slot: ifSlot }
+      : status === "active" && known?.status === "done" ? { status, if_done: true }
+      : status === "done" && known?.group_id ? { status, if_active: true } : { status };
     result = await maid.api("POST", `/api/events/${id}`, body);
   } catch (err) {
     planDone.delete(id);
@@ -853,7 +855,7 @@ function hideClockLater(ms = CLOCK_SHOWN) {
   // Под свёрнутой карточкой с корзиной — спрятать ровно тогда, когда последняя карточка в ней (а не до 1,2 с позже).
   const binWait = () => (collapsed && bin && !$("#planClock").classList.contains("flying") ? Math.max(40, dropUntil - performance.now()) : Math.min(ms, 1200));
   clockHideTimer = setTimeout(() => {
-    if (clockHover) {
+    if (clockHover || planMenu?.classList.contains("pl-newplan")) {
       // Курсор держит панель — корзина уезжает сама, чтобы не висеть.
       if (collapsed && bin && !bin.classList.contains("out") && performance.now() > dropUntil) hideBinLater(0);
       return hideClockLater();
@@ -863,17 +865,19 @@ function hideClockLater(ms = CLOCK_SHOWN) {
 }
 
 // После каждой загрузки данных: что из планов появилось, поменялось или пропало (неважно, где — здесь, в Telegram, с телефона).
-const quietPlans = new Set(); // id планов, которые появились от своего действия здесь (копия перетаскиванием) — не переключать на их день
+const quietPlans = new Set(); // номер плана или t + номер задачи, добавленных здесь — не переключать на их день
 function watchPlans() {
   if (!data) return;
   const all = [...(data.events ?? []), ...(data.upcoming ?? [])];
   const due = (data.tasks ?? []).filter((t) => t.due_date);
-  const now = new Map([...all.map((e) => [e.id, JSON.stringify(e)]), ...due.map((t) => [`t${t.id}`, JSON.stringify(t)])]);
+  // Перекладывание между группами не меняет расписание и не должно открывать панель дня.
+  const planStamp = ({ group_id, ...event }) => JSON.stringify(event);
+  const now = new Map([...all.map((e) => [e.id, planStamp(e)]), ...due.map((t) => [`t${t.id}`, JSON.stringify(t)])]);
   const prev = lastPlans;
   lastPlans = now;
   // Далёкие планы (дальше 14 дней) сервер отдаёт, только пока они свежие (15 мин): новый или изменённый — к его дню.
   const farRows = data.far_fresh ?? [];
-  const farNow = new Map(farRows.map((e) => [e.id, JSON.stringify(e)]));
+  const farNow = new Map(farRows.map((e) => [e.id, planStamp(e)]));
   const prevFar = lastFar;
   lastFar = farNow;
   const goneRows = data.gone_fresh;
@@ -894,7 +898,10 @@ function watchPlans() {
   // В ручном ящике обновляем открытый день на месте, не уезжая к чужой записи или перенесённому плану.
   if (miniPlanId !== null) return planRedraw();
   // Задача — новая или поменялся срок (изменение названия не в счёт).
-  const freshTasks = due.filter((t) => { const was = prev.get(`t${t.id}`); return !was || JSON.parse(was).due_date !== t.due_date; });
+  const freshTasks = due.filter((t) => {
+    const key = `t${t.id}`, was = prev.get(key);
+    return (!was || JSON.parse(was).due_date !== t.due_date) && !quietPlans.delete(key);
+  });
   // Поправили время или название (день тот же): на карточке старое зачёркивается, новое впечатывается поверх (stampEdits).
   const edited = new Map();
   for (const e of fresh) {
@@ -1006,7 +1013,7 @@ $("#planClock").addEventListener("click", (e) => {
   }
   const add = e.target.closest("[data-add]");
   const gap = e.target.closest(".pl-gap");
-  if (add || gap) return openNewPlan(add ?? gap, gap ? { from: Number(gap.dataset.from), to: Number(gap.dataset.to) } : null);
+  if (add || gap) return itemForm.open(add ?? gap, gap ? { from: Number(gap.dataset.from), to: Number(gap.dataset.to) } : null);
   if (!e.target.closest(".plan-arc, .pl-list, .pl-empty, .pc-strip, .pc-head")) hideClock();
 });
 // Листание дат: колесо над полосой — день вперёд/назад (Shift — неделя), полосу можно тянуть мышью, стрелки — неделя,
@@ -1756,16 +1763,16 @@ $("#planClock").addEventListener("wheel", () => { if ($("#planClock").classList.
 // Посмотреть планы — щелчок по строке «ближайший план»: ещё раз — спрятать.
 // Щелчок по ближайшему плану или важной дате — панель планов на их день (ещё раз на тот же день — спрятать).
 // spot — селектор карточки, по которой открыли (план или задача): она вспыхивает, чтобы её сразу найти глазами.
-// «+ План» в пустом «Дальше»: панель дня на сегодня и сразу форма нового плана (как «+» в самой панели).
+// «+ Дело» в пустой ленте открывает ту же форму, что «+» в панели дня.
 function addPlanToday() {
   if ($("#planClock").classList.contains("hidden") || clockDay !== data?.day) togglePlansOn(data?.day);
   setTimeout(() => {
     const add = $("#planClock .pl-add");
-    if (add) openNewPlan(add, null);
+    if (add) itemForm.open(add, null);
   }, 260);
 }
 // byHand — открыли щелчком по «Дальше» или значку дня: только это и в счёт «Часов планов» (панель после галочки задачи
-// и после «+ План» открывается сама — не в счёт).
+// и после «+ Дело» открывается сама — не в счёт).
 function togglePlansOn(day, spot, byHand = false) {
   if (!$("#planClock").classList.contains("hidden") && clockDay === day) return hideClock();
   // Полоса дней — та неделя, где этот день.
@@ -2149,6 +2156,7 @@ async function sayUnlessClash(e, day, ok) {
 let planMenu = null;
 function closePlanMenu() {
   if (!planMenu) return;
+  if (planMenu.classList.contains("pl-newplan")) itemForm.sync = () => {};
   planMenu.remove();
   planMenu = null;
   clockHover = false;
@@ -2225,6 +2233,7 @@ function howLong(spec) {
 
 function openPlanMenu(e, li, x, y) {
   closePlanMenu();
+  const account = data.account;
   const head = headOf(e);
   const spec = head && specOf(head);
   const item = (act, text) => `<button type="button" data-act="${act}">${text}</button>`;
@@ -2235,6 +2244,7 @@ function openPlanMenu(e, li, x, y) {
     + (e.status === "active" || !e.status ? item("time", e.time ? "🕒 Изменить время" : "🕒 Задать время") : "")
     + ((e.status === "active" || !e.status) && e.time ? item("notime", "⌀ Убрать время") : "")
     + item("move", "↪ Перенести…")
+    + (data.event_groups && data.task_groups?.length && e.status === "active" ? item("group", "Перенести в группу") : "")
     + item("copy", "⧉ Копия на завтра")
     + item("rename", "✎ Переименовать")
     + (e.status === "active" || !e.status ? item("done", "✓ Состоялось") + item("cancelled", "× Убрать из планов") : "");
@@ -2247,6 +2257,7 @@ function openPlanMenu(e, li, x, y) {
     if (act === "repeat") return openRepeat(e);
     if (act === "time") return openTime(e, x, y);
     if (act === "notime") return clearPlanTime(e);
+    if (act === "group") return widgetTaskGroups.eventPicker(e, account, x, y);
     if (act === "move") return openMovePick(e.title, e.date_iso, x, y, (day) => movePlan(e, day, li));
     if (act === "copy") return copyPlan(e, dayAfter(e.date_iso, 1));
     if (act === "rename") return openRename(e, li);
@@ -2559,8 +2570,7 @@ function openRename(e, li) {
   });
   input.addEventListener("blur", () => finish(true));
 }
-// «+ план на день» и щелчок по свободному окну: окошко поверх панели (как переименование) — что и когда. Время можно не писать;
-// «15», «15:30», «15.30», «15-16», «15:00–16:30». Из окна шкалы время уже стоит (его начало, на час). Enter — записать, Esc — отмена.
+// Время в форме дела. «15», «15:30», «15.30», «15-16», «15:00–16:30».
 function parseClock(s) {
   const one = (x) => {
     const m = x.trim().match(/^(\d{1,2})(?:[:.](\d{2}))?$/) ?? x.trim().match(/^(\d{2})(\d{2})$/);
@@ -2571,68 +2581,13 @@ function parseClock(s) {
   };
   const t = s.trim();
   if (!t) return {};
-  const [a, b] = t.split(/\s*[-–—]\s*/);
+  const parts = t.split(/\s*[-–—]\s*/);
+  if (parts.length > 2) return null;
+  const [a, b] = parts;
   const start = one(a);
   const end = b === undefined ? null : one(b);
   if (start === null || (b !== undefined && (end === null || end <= start))) return null;
   return { time: clockHm(start), end_time: end === null ? null : clockHm(end) };
-}
-function openNewPlan(anchor, slot) {
-  closePlanMenu();
-  const day = clockDay;
-  const r = anchor.getBoundingClientRect();
-  const box = document.createElement("div");
-  box.className = "pl-menu pl-rename pl-newplan";
-  box.innerHTML = `<input type="text" class="np-title" maxlength="200" spellcheck="true" placeholder="Что запланировать?">
-    <button type="button" class="np-time-add" title="Добавить время — можно и без него">+ время</button>
-    <input type="text" class="np-time" maxlength="13" placeholder="15:30" title="«15», «15:30», «15-16»" hidden>`;
-  const [title, when] = box.querySelectorAll("input");
-  // Время не обязательно: сначала плюсик, поле — по щелчку (или сразу, если план ставят в свободное окно).
-  const addTime = box.querySelector(".np-time-add");
-  const showTime = () => { addTime.hidden = true; when.hidden = false; };
-  addTime.addEventListener("click", () => { showTime(); when.focus(); });
-  if (slot) {
-    when.value = `${clockHm(slot.from)}–${clockHm(Math.min(slot.from + 60, slot.to))}`;
-    showTime();
-  }
-  showPlanMenu(box, r.left, r.top);
-  box.style.width = `${Math.max(200, r.width)}px`;
-  title.focus();
-  let done = false;
-  const finish = async (save) => {
-    if (done) return;
-    const name = title.value.trim();
-    const at = parseClock(when.value);
-    if (save && name && !at) {
-      when.classList.add("bad");
-      return when.focus();
-    }
-    done = true;
-    closePlanMenu();
-    if (!save || !name) return;
-    try {
-      const made = await maid.api("POST", "/api/events", { title: name, date: day, ...at });
-      quietPlans.add(made.id); // панель остаётся на этом дне
-      popTone(2);
-      const where = day === data.day ? "сегодня" : humanDay(day);
-      sayUnlessClash(made, day, `Записала «${name}» на ${where}${at.time ? ` в ${at.time}` : ""} ✓`);
-      farPlans.clear();
-      maid.changed();
-    } catch (err) {
-      const msg = String(err?.message ?? err);
-      say(/нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет создавать планы отсюда — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", emotion: "worried", ms: 6000 });
-    }
-  };
-  for (const input of [title, when]) {
-    input.addEventListener("keydown", (ev) => {
-      ev.stopPropagation();
-      if (ev.key === "Enter") finish(true);
-      else if (ev.key === "Escape") finish(false);
-      else if (input === when) when.classList.remove("bad");
-    });
-  }
-  // Ушли из окошка совсем (не на второе поле) — записать, если есть название.
-  box.addEventListener("focusout", (ev) => { if (!box.contains(/** @type {Node} */ (ev.relatedTarget))) setTimeout(() => !box.contains(document.activeElement) && finish(true)); });
 }
 $("#planClock").addEventListener("dblclick", (ev) => {
   const text = ev.target.closest(".pl-text");

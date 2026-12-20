@@ -8,6 +8,16 @@ import { type RepeatSpec, howOften, remindFlip, remindName, remindTokens, repeat
 
 const E = { title: "Врач", date_iso: "2026-12-05", time: "15:00", end_time: "16:00" };
 
+test("группа плана на доске сохраняет часы, напоминание и не переезжает вместе с чужой правкой", () => {
+  const f = planOf({ ...E, group_id: 8, remind: "60,0" });
+  assert.deepEqual(planBody(f), { title: E.title, date: E.date_iso, time: E.time, end_time: E.end_time, group_id: 8, remind: "60,0" });
+  assert.deepEqual(planBody({ ...f, groupId: 3 }, f), { group_id: 3, if_group: 8, if_active: true });
+  assert.deepEqual(planBody({ ...f, groupId: null, end: "" }, f), { time: E.time, end_time: null, group_id: null, if_group: 8, if_active: true });
+  assert.deepEqual(planBody({ ...f, title: "Врач в центре" }, f), { title: "Врач в центре", if_active: true });
+  assert.deepEqual(planBody(f, { ...f, groupId: null }), { group_id: 8, if_group: null, if_active: true });
+  assert.deepEqual(scopeOf({ ...f, groupId: 4 }, f, true), { kind: "one" });
+});
+
 test("правка: без изменений — пустое тело; изменённое — с if_active", () => {
   const f = planOf(E);
   assert.deepEqual(planBody(f, f), {});

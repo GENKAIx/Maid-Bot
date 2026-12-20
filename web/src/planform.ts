@@ -6,11 +6,12 @@
 
 import { type RepeatForm, type RepeatSpec, repeatFormOf, repeatProblem, sameSpec, specOfForm } from "./planrepeat";
 
-export type PlanForm = { title: string; date: string; time: string; end: string; remind: string; rep: RepeatForm };
-export type PlanSource = { title: string; date_iso: string; time: string | null; end_time: string | null; remind?: string };
+export type PlanForm = { title: string; date: string; time: string; end: string; remind: string; rep: RepeatForm; groupId: number | null };
+export type PlanSource = { title: string; date_iso: string; time: string | null; end_time: string | null; remind?: string; group_id?: number | null };
 
-export const blankPlan = (date: string): PlanForm => ({ title: "", date, time: "", end: "", remind: "", rep: repeatFormOf(null, date) });
+export const blankPlan = (date: string): PlanForm => ({ title: "", date, time: "", end: "", remind: "", rep: repeatFormOf(null, date), groupId: null });
 export const planOf = (e: PlanSource, spec: RepeatSpec | null = null): PlanForm => ({
+  groupId: e.group_id ?? null,
   title: e.title, date: e.date_iso, time: e.time ?? "", end: e.time ? e.end_time ?? "" : "", remind: e.remind ?? "", rep: repeatFormOf(spec, e.date_iso),
 });
 
@@ -31,7 +32,8 @@ export function planBody(f: PlanForm, was?: PlanForm): Record<string, unknown> {
   const title = f.title.trim();
   if (!was) {
     const repeat = specOfForm(f.rep);
-    return { title, date: f.date, ...(f.time ? { time: f.time, end_time: f.end || null } : {}), ...(f.remind ? { remind: f.remind } : {}), ...(repeat ? { repeat } : {}) };
+    return { title, date: f.date, ...(f.time ? { time: f.time, end_time: f.end || null } : {}), ...(f.remind ? { remind: f.remind } : {}),
+      ...(repeat ? { repeat } : {}), ...(f.groupId ? { group_id: f.groupId } : {}) };
   }
   const b: Record<string, unknown> = {};
   if (title !== was.title.trim()) b.title = title;
@@ -40,6 +42,7 @@ export function planBody(f: PlanForm, was?: PlanForm): Record<string, unknown> {
     if (f.time) { b.time = f.time; b.end_time = f.end || null; } else b.time = null;
   }
   if (f.remind !== was.remind) b.remind = f.remind;
+  if (f.groupId !== was.groupId) { b.group_id = f.groupId; b.if_group = was.groupId; }
   return Object.keys(b).length ? { ...b, if_active: true } : {};
 }
 
@@ -50,7 +53,8 @@ export const repeatChanged = (f: PlanForm, was: PlanForm) => !sameSpec(specOfFor
  *  (seriesOk: «Вся серия» можно — день не меняли, дни серии задаёт повтор); repeat — с повтором (поля, затем повтор). */
 export function scopeOf(f: PlanForm, was: PlanForm, inSeries: boolean): { kind: "one" | "repeat" } | { kind: "ask"; seriesOk: boolean } {
   if (repeatChanged(f, was)) return { kind: "repeat" };
-  if (!inSeries) return { kind: "one" };
+  // Группа принадлежит занятию. Изменение его группы не распространяем на всю серию.
+  if (!inSeries || f.groupId !== was.groupId) return { kind: "one" };
   return { kind: "ask", seriesOk: f.date === was.date };
 }
 

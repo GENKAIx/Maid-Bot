@@ -196,6 +196,7 @@ export const FEATURES: FeatureDef[] = [
   common("task.copy", "Копия задачи", "POST /api/tasks/:id/copy"),
   common("event.add", "План вручную", "POST /api/events"),
   common("event.edit", "Правка плана мышью", "POST /api/events/:id"),
+  common("event.group", "Перенос плана в группу", "POST /api/events/:id/group"),
   common("event.task", "План — в задачи", "POST /api/events/:id/task"),
   common("event.repeat", "Повтор плана", "POST /api/events/:id/repeat"),
   common("event.copy", "Копия плана", "POST /api/events/:id/copy"),

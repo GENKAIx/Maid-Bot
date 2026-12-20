@@ -1,6 +1,6 @@
 import { MONTHS, MONTHS_GEN, addDays, plural, shortDay } from "./format";
 import { rangeText } from "./habitpanel";
-import type { TaskGroupsData } from "./types";
+import type { EventRow, TaskGroupsData } from "./types";
 
 // Страница «Планы → Задачи» и её «Подробная статистика» (решения владельца 06.12.2026, ревью страницы задач, вариант Б; решение 77
 // в docs/ДИЗАЙН.md): расчёты без React — подписи таблицы, сортировка и отбор, модели графиков и выводы словами, форма листа задачи.
@@ -35,6 +35,9 @@ export interface TaskItem {
 }
 export type TaskFilter = "open" | "closed" | "all";
 export interface TasksAll extends TaskGroupsData {
+  grouped_events?: EventRow[];
+  grouped_events_more?: boolean;
+  planned_count?: number;
   status: TaskFilter;
   today: string;
   more: boolean;
@@ -126,12 +129,38 @@ export function sortTasks(rows: TaskItem[], s: Sort): TaskItem[] {
 
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
 /** Отбор: категория (null — все) и поиск — все слова запроса в названии или заметке, без учёта регистра и «ё». */
-export function matchTask(t: TaskItem, cat: string | null, q: string): boolean {
+export function matchTask(t: Pick<TaskItem, "category" | "title" | "notes">, cat: string | null, q: string): boolean {
   if (cat !== null && t.category.trim() !== cat) return false;
   const words = norm(q).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const hay = norm(`${t.title} ${t.notes}`);
   return words.every((w) => hay.includes(w));
+}
+
+/** У планов свои номера, расписание и отметки. Их нет среди задач, доступных для массовой смены срока. */
+export function boardPlans(data: TasksAll | null, cat: string | null, q: string) {
+  const cards = new Map<number, { active: EventRow[]; done: EventRow[] }>();
+  const counts = { open: 0, closed: 0 };
+  if (!data?.grouped_events) return { cards, counts };
+  const groups = new Set(data.task_groups?.map(g => g.id));
+  for (const e of data.grouped_events) {
+    if (!e.group_id || !groups.has(e.group_id)) continue;
+    const done = e.status === "done";
+    if (!done && (e.status !== "active" || e.date_iso < data.today)) continue;
+    const key = done ? "closed" : "open";
+    counts[key]++;
+    if (data.status !== "all" && data.status !== key) continue;
+    if (!matchTask({ category: "", title: e.title, notes: e.details ?? "" }, cat, q)) continue;
+    let card = cards.get(e.group_id);
+    if (!card) { card = { active: [], done: [] }; cards.set(e.group_id, card); }
+    (done ? card.done : card.active).push(e);
+  }
+  return { cards, counts };
+}
+
+export function planWhen(e: EventRow, today: string) {
+  const day = e.date_iso === today ? "сегодня" : e.date_iso === addDays(today, 1) ? "завтра" : dayText(e.date_iso, today);
+  return { day, time: e.time ? e.time + (e.end_time ? "–" + e.end_time : "") : "" };
 }
 
 /** Чипы категорий: порядок — как у сервера (частые первыми), число — сколько таких в показанном списке (открытых, закрытых

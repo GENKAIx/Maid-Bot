@@ -4,7 +4,7 @@ import { ApiError, get, post } from "../api";
 import { Icon } from "../icons";
 import { errorText, type Note, shortText } from "../notice";
 import { groupFields, groupProblem, LOOSE, taskGroupColor, taskIds, TASK_COLORS, TASK_STYLES, withLoose } from "../taskgroups";
-import type { TaskGroup, TaskGroupsData, TaskRow } from "../types";
+import type { EventRow, TaskGroup, TaskGroupsData, TaskRow } from "../types";
 import "./taskgroups.css";
 
 type Popup =
@@ -45,15 +45,18 @@ export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
   }, [sheet, groups]);
 
   async function save(suffix: string, body: object, text: string) {
+    return submit(path + suffix, body, text);
+  }
+  async function submit(url: string, body: object, text: string) {
     if (loading.current) return;
     loading.current = true;
     setBusy(true);
     setError("");
     try {
-      const result = await post<{ id?: number; undo?: number }>(path + suffix, body);
+      const result = await post<{ id?: number; undo?: number }>(url, body);
       setSheet(null);
       say({ text, undo: result.undo });
-      onSuccess?.(suffix === "" ? result.id : undefined);
+      onSuccess?.(url === path ? result.id : undefined);
       onChanged();
     } catch (e) {
       const message = `Не удалось сохранить изменения. ${errorText(e)}`;
@@ -75,6 +78,20 @@ export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
     const same = tasks.every(t => (t.group_id ?? 0) === id);
     const text = same ? "Порядок задач изменён" : `${tasks.length === 1 ? "Задача перенесена" : "Перенесено задач · " + tasks.length} в «${shortText(target?.title ?? LOOSE)}»`;
     void save("/move", { ...taskIds(tasks), group_id: id || null, before_id: before }, text);
+  }
+  function movePlan(plan: EventRow, id: number) {
+    const target = current.find(g => g.id === id);
+    if (plan.status !== "active" || (id && !target) || (plan.group_id ?? 0) === id) return;
+    void submit(`/api/events/${plan.id}/group`, { group_id: id || null, if_group: plan.group_id ?? null },
+      target ? `План перенесён в «${shortText(target.title)}»` : "План убран из группы и остался в расписании");
+  }
+  function markPlan(plan: EventRow) {
+    const done = plan.status === "done";
+    if (!done && plan.status !== "active") return;
+    const status = done ? { status: "active", if_done: true } : { status: "done", if_active: true };
+    const slot = plan.time ? { if_slot: { date_iso: plan.date_iso, time: plan.time, end_time: plan.end_time } } : {};
+    void submit(`/api/events/${plan.id}`, { ...status, ...slot },
+      done ? `«${shortText(plan.title)}» — отметка снята` : `«${shortText(plan.title)}» — состоялось`);
   }
   function menu(e: MouseEvent, tasks: TaskRow[], edit?: () => void) {
     if (busy || !tasks.length) return;
@@ -105,7 +122,7 @@ export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
       {error && <p className="bad small" role="alert">{error}</p>}
     </GroupDialog>
   ));
-  return { busy, menu, choose, create, appearance, move, reorder, overlay };
+  return { busy, menu, choose, create, appearance, move, movePlan, markPlan, reorder, overlay };
 }
 
 export type GroupControls = ReturnType<typeof useTaskGroups>;
@@ -196,10 +213,10 @@ function GroupForm({ groups, group, tasks, busy, save }: {
     </div>
     {title && problem && <p role="alert" className="bad small">{problem}</p>}
     {stale && <p role="alert" className="bad small">Группа уже изменилась. Откройте её заново.</p>}
-    {group && <p className="small muted">При расформировании задачи останутся в разделе «Без группы».</p>}
+    {group && <p className="small muted">При расформировании задачи останутся в разделе «Без группы», а планы в расписании.</p>}
     <div className="tgroup-buttons">
       {group && <button type="button" className="ghost danger" disabled={busy || stale}
-        onClick={() => change({ dissolve: true }, "Группа расформирована. Задачи сохранены.")}>Расформировать</button>}
+        onClick={() => change({ dissolve: true }, "Группа расформирована. Все дела сохранены.")}>Расформировать</button>}
       <button type="submit" className="primary" disabled={busy || !!problem || stale}>{group ? "Сохранить" : "Создать группу"}</button>
     </div>
   </form>;

@@ -3,8 +3,8 @@ import { readFold, saveFold, toggleFold } from "../habitgroup";
 import { Icon } from "../icons";
 import { TaskBox } from "../taskdone";
 import { buckets, type LOOSE_GROUP, withLoose } from "../taskgroups";
-import { canEdit, canReopen, statusChips, type TaskItem } from "../tasksview";
-import type { TaskGroup, TaskRow } from "../types";
+import { type boardPlans, canEdit, canReopen, planWhen, statusChips, type TaskItem } from "../tasksview";
+import type { EventRow, TaskGroup, TaskRow } from "../types";
 import { colorVars, type GroupControls } from "./TaskGroups";
 import { useGroupDrag } from "./useGroupDrag";
 
@@ -12,9 +12,10 @@ const FOLD = "maid.taskBoardFold";
 // В хранилище допустимы только положительные номера. 1 отведена колонке «Без группы».
 const foldId = (id: number) => id + 1;
 
-export function TaskBoard({ groups, rows, ungrouped, api, today, closing, selected, batch, busy, filtered,
-  onPick, onEdit, onClose, onReopen, onAdd }: {
+export function TaskBoard({ groups, rows, plans, ungrouped, api, today, closing, selected, batch, busy, filtered,
+  onPick, onEdit, onClose, onReopen, onAdd, onPlan }: {
   groups: TaskGroup[]; rows: TaskItem[]; ungrouped?: { done: number; open: number }; api: GroupControls;
+  plans: ReturnType<typeof boardPlans>["cards"]; onPlan: (e: EventRow) => void;
   today: string; closing: Set<number>; selected: ReadonlyMap<number, unknown> | null; batch: TaskItem[];
   busy: boolean; filtered: boolean; onPick: (t: TaskItem) => void; onEdit: (t: TaskItem) => void;
   onClose: (t: TaskRow) => void; onReopen: (t: TaskItem) => void; onAdd: (id: number) => void;
@@ -52,8 +53,29 @@ export function TaskBoard({ groups, rows, ungrouped, api, today, closing, select
     </div>;
   }
 
+  function plan(e: EventRow) {
+    const done = e.status === "done", movable = !done && !busy;
+    const { day, time } = planWhen(e, today);
+    const action = done ? "Снять отметку" : "Состоялось";
+    return <div key={`plan-${e.id}`} data-plan-id={e.id} className={`tgroup-row${done ? " did" : movable ? " movable" : ""}`}
+      onPointerDown={ev => { if (movable) begin(ev, { plan: e }); }}
+      onContextMenu={ev => { ev.preventDefault(); if (!taken.current && movable) onPlan(e); }}>
+      <button type="button" className={`box${done ? " on" : ""}`} disabled={busy}
+        aria-label={`${action} · ${e.title}`} title={action} aria-pressed={done} onClick={() => api.markPlan(e)}>
+        <Icon name="check" size={14} />
+      </button>
+      <button type="button" className="tgroup-name" disabled={!movable} onClick={() => onPlan(e)} aria-label={`План · ${e.title} · ${day} ${time}`}>
+        <span className="tgroup-plan"><Icon name="plans" size={15} /></span>{e.title}
+      </button>
+      <span className={`tgroup-due${!done && e.date_iso === today ? " accent" : ""}`}>{day}{time && <> <span className="tgroup-time">{time}</span></>}</span>
+      {!done && <button type="button" className="ghost tgroup-icon" disabled={busy} title="Изменить план и группу"
+        aria-label={`Изменить план и группу · ${e.title}`} onClick={() => onPlan(e)}><Icon name="edit" size={16} /></button>}
+    </div>;
+  }
+
   function card(group: TaskGroup | typeof LOOSE_GROUP) {
     const { id, title, color } = group, items = lists.get(id)!;
+    const events = selected ? undefined : plans.get(id);
     const g = "style" in group ? group : undefined;
     const movable = !busy && groups.length > 0;
     const closed = fold.has(foldId(id));
@@ -69,7 +91,7 @@ export function TaskBoard({ groups, rows, ungrouped, api, today, closing, select
           onPointerDown={e => { if (movable) begin(e, { group }); }}>
           <Icon name="chevron-right" size={16} /><Icon name={g ? "folder" : "inbox"} size={18} />
           <span className="grow">{title}</span>
-          <small title="Выполнено из всех открытых и выполненных задач группы">{count}</small>
+          <small title="Выполнено дел в группе из общего числа">{count}</small>
         </button>
         {!selected && <button type="button" className="ghost tgroup-icon" aria-label={`Добавить задачу · ${title}`} title="Добавить задачу"
           onClick={() => { if (closed) updateFold(toggleFold(fold, foldId(id))); onAdd(id); }}><Icon name="add" size={17} /></button>}
@@ -78,9 +100,11 @@ export function TaskBoard({ groups, rows, ungrouped, api, today, closing, select
       </div>
       <div className="tgroup-body" aria-hidden={closed} ref={el => { if (el) el.inert = closed; }}>
         <div>
+          {events?.active.map(plan)}
           {items.map(task)}
-          {!items.length && <div className="tgroup-empty">{filtered ? "Нет задач по этому фильтру" :
-            total?.open ? "Задачи за пределами списка" : total?.done ? "Все задачи выполнены" : "Перетащите сюда задачу"}</div>}
+          {events?.done.map(plan)}
+          {!items.length && !events && <div className="tgroup-empty">{selected ? "Нет задач для выбора" : filtered ? "Нет дел по этому фильтру" :
+            total?.open ? "Дела за пределами списка" : total?.done ? "Все дела выполнены" : "Перетащите сюда задачу"}</div>}
         </div>
       </div>
     </section>;

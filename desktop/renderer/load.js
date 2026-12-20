@@ -190,6 +190,7 @@ async function load(failed = null) {
     void loadLegacyPlanProgress(fresh, seq);
     // Опрос (dayCheck): перерисовывать только когда что-то изменилось, иначе сбивается прокрутка списка.
     if (json === lastJson) return true;
+    itemForm.sync();
     lastJson = json;
   } catch (err) {
     if (seq < loadApplied) return true; // свежий ответ уже пришёл — сбой старого запроса не в счёт

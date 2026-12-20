@@ -1,11 +1,11 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 import { beforeTask, reorderCards, withLoose } from "../taskgroups";
-import type { TaskGroup } from "../types";
+import type { EventRow, TaskGroup } from "../types";
 import type { TaskItem } from "../tasksview";
 import type { GroupControls } from "./TaskGroups";
 
-type Source = { tasks: TaskItem[] } | { group: Pick<TaskGroup, "id" | "title"> };
-type Drop = { kind: "move"; id: number; before: number | null } | { kind: "create"; tasks: TaskItem[] } | { kind: "order"; ids: number[] };
+type Source = { tasks: TaskItem[] } | { group: Pick<TaskGroup, "id" | "title"> } | { plan: EventRow };
+type Drop = { kind: "move"; id: number; before: number | null } | { kind: "create"; tasks: TaskItem[] } | { kind: "order"; ids: number[] } | { kind: "plan"; id: number };
 
 /** Сначала измеряем перемещение, затем захватываем указатель. До порога обычный щелчок редактирует задачу
  * или сворачивает группу. На сенсорном экране до удержания остаётся доступна обычная прокрутка. */
@@ -23,7 +23,8 @@ export function useGroupDrag(groups: TaskGroup[], lists: Map<number, TaskItem[]>
     let target: HTMLElement | null = null, dest: Drop | null = null;
     const ghost = document.createElement("div");
     ghost.className = "tgroup-ghost";
-    ghost.textContent = "group" in source ? source.group.title : source.tasks.length > 1 ? `Задач · ${source.tasks.length}` : source.tasks[0].title;
+    ghost.textContent = "group" in source ? source.group.title : "plan" in source ? source.plan.title
+      : source.tasks.length > 1 ? `Задач · ${source.tasks.length}` : source.tasks[0].title;
     ghost.setAttribute("aria-hidden", "true");
     const touch = e.pointerType !== "mouse";
     const hint = (node: HTMLElement, cls: string, value: Drop) => {
@@ -44,6 +45,10 @@ export function useGroupDrag(groups: TaskGroup[], lists: Map<number, TaskItem[]>
       const column = hit.closest<HTMLElement>("[data-gid]");
       if (!column) return;
       const gid = Number(column.dataset.gid);
+      if ("plan" in source) {
+        if (gid !== source.plan.group_id) hint(column, "tg-target", { kind: "plan", id: gid });
+        return;
+      }
       if ("group" in source) {
         const order = reorderCards(withLoose(groups), source.group.id, gid);
         if (order) hint(column, order.after ? "tg-after" : "tg-before", { kind: "order", ids: order.ids });
@@ -102,6 +107,7 @@ export function useGroupDrag(groups: TaskGroup[], lists: Map<number, TaskItem[]>
       end();
       if (drop?.kind === "create") api.create(drop.tasks);
       if (drop?.kind === "order") api.reorder(drop.ids);
+      if (drop?.kind === "plan" && "plan" in source) api.movePlan(source.plan, drop.id);
       if (drop?.kind === "move" && "tasks" in source) api.move(source.tasks, drop.id, drop.before);
     }
     function keyboard(ev: KeyboardEvent) {

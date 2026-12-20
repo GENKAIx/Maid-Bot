@@ -60,6 +60,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     tz: u.tz,
     overnight: range.filter((e) => e.date_iso !== today && e.status === "active" && e.time && e.end_time && e.end_time <= e.time && e.end_time !== "00:00"),
     plan_progress: { done: plans.length - events.length, total: plans.length },
+    grouped_events_done: plans.filter(e => e.status === "done" && e.group_id != null),
     persona: u.persona,
     // Номер аккаунта: очередь виджета ПК помнит, чей текст ждёт отправки, и после входа в другой аккаунт сама его не шлёт
     // (desktop/renderer/widget.js obAcct, ревью 03.12.2026).
@@ -94,7 +95,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     // Открытые задачи с готовым местом в списке (rank) и подписями (due_text «вчера»/«пт»/«12 нояб», wake_text «через 7 дней»),
     // посчитанными по дню человека (taskorder.ts, К-05 шаг 2): сайт и виджет ставят их так; свои правила — только без этих полей.
     tasks: rankTasks(open, today),
-    ...await store.taskGroupViews(u.id),
+    ...await store.taskGroupViews(u.id, today),
     // Сколько давних задач ждёт уборки списка (решение 87, taskstale.ts — то же правило, что GET /api/tasks/stale): кнопка
     // «Разобрать · N» над задачами виджета и предложение Рины. Поля нет (старый сервер) — кнопки нет.
     stale_n: staleOf(open, today, u.tz, now).length,

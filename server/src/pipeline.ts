@@ -1457,6 +1457,21 @@ export class Pipeline {
         const unremove = restore && "deleted" in before;
         if (a.tbl === "diary") await (unremove ? s.setDiaryDeleted(a.row_id, false) : restore ? s.updateDiary(a.row_id, before) : s.setDiaryDeleted(a.row_id, true));
         else if (a.tbl === "events") {
+          // Созданный план уже отметили или перенесли в другую группу — старая кнопка не должна
+          // его удалить. При обратном превращении задача тоже должна остаться открытой в той же группе.
+          if (before && "if_group" in before) {
+            await s.lockTaskBoard(u.id);
+            const task = before.if_task && (await s.lockTaskPlacements(u.id, [before.if_task])).get(before.if_task);
+            const cur = (await s.lockEventPlacements(u.id, [a.row_id])).get(a.row_id);
+            if (!cur || cur.group_id !== before.if_group || cur.status !== (before.if_status ?? "active") ||
+                (before.if_task && (task?.status !== "open" || task.group_id !== before.if_group))) {
+              await s.markUndone(a.id);
+              unchanged++;
+              continue;
+            }
+            delete before.if_group;
+            delete before.if_task;
+          }
           // Отмена из напоминания относится к одному снимку. Чужую отметку, перенос и новое имя не трогаем.
           if (before?.if_edit) {
             await s.lockRow("events", a.row_id);

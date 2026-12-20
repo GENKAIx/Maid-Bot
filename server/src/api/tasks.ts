@@ -55,10 +55,17 @@ export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
         overdue: open && t.due_date !== null && t.due_date < today,
       };
     });
+    // У состояния задач и планов разные имена. Доска фильтрует планы сама, по каждому списку
+    // отдаём не больше лимита таблицы. История не вытесняет будущие встречи и наоборот.
+    const active = await store.groupedEvents(u.id, today, false, TASK_LIST_MAX + 1);
+    const done = await store.groupedEvents(u.id, today, true, TASK_LIST_MAX + 1);
+    const { planned, ...counts } = await store.taskCounts(u.id);
     return {
       status, today, tasks, more: rows.length > TASK_LIST_MAX, limit: TASK_LIST_MAX,
-      counts: await store.taskCounts(u.id), categories: await store.taskCategories(u.id),
-      ...await store.taskGroupViews(u.id),
+      grouped_events: [...active.slice(0, TASK_LIST_MAX), ...done.slice(0, TASK_LIST_MAX)],
+      grouped_events_more: active.length > TASK_LIST_MAX || done.length > TASK_LIST_MAX,
+      counts, planned_count: planned, categories: await store.taskCategories(u.id),
+      ...await store.taskGroupViews(u.id, today),
     };
   }
   // Уборка списка (решение 87): давние открытые задачи в порядке колоды (taskstale.ts staleOf), limit — сколько за заход

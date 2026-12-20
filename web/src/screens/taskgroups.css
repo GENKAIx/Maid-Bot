@@ -55,6 +55,8 @@ button.tgroup-name { display: block; text-align: left; flex: 1; font-size: 14px;
 button.tgroup-name:enabled:hover { color: var(--accent-ink); }
 button.tgroup-name:active, button.tgroup-heading:active { transform: none; }
 .tgroup-name .high { display: inline-flex; vertical-align: text-bottom; margin-right: 5px; color: var(--high); }
+.tgroup-name .tgroup-plan { display: inline-flex; vertical-align: text-bottom; margin-right: 5px; color: var(--tg-color); }
+.tgroup-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tgroup-row.did .tgroup-name { color: var(--muted); text-decoration: line-through; opacity: 1; }
 .tgroup-due { flex: none; max-width: 34%; text-align: right; font-size: 12px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
 .tgroup-due.accent { color: var(--accent-ink); }

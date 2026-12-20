@@ -358,6 +358,7 @@ export const REGISTRY: Registry = {
       {"id":"task.copy","title":"Копия задачи","group":"common","by":"server"},
       {"id":"event.add","title":"План вручную","group":"common","by":"server"},
       {"id":"event.edit","title":"Правка плана мышью","group":"common","by":"server"},
+      {"id":"event.group","title":"Перенос плана в группу","group":"common","by":"server"},
       {"id":"event.task","title":"План — в задачи","group":"common","by":"server"},
       {"id":"event.repeat","title":"Повтор плана","group":"common","by":"server"},
       {"id":"event.copy","title":"Копия плана","group":"common","by":"server"},
