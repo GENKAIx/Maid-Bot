@@ -2252,6 +2252,10 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
   .wv-mem.hdone + .wd-habit::before { transition: background-size .26s ease-out .17s; }
 }
 .wv-list li.wv-other { min-height: 20px; font-size: .92em; color: var(--muted); }
+/* Зазор включён в высоту раскрываемого списка, чтобы при сворачивании не оставалось пустой строки. */
+.wv-list li.wv-free-days { display: grid; min-height: 0; gap: 0; margin-top: -3px; align-items: stretch; }
+.wv-free-days .wv-list { padding: 3px 0 0; }
+.wv-free-days .wv-later:first-child::before { content: ""; position: absolute; top: -3px; bottom: calc(50% + var(--node)); left: 7.5px; border-left: 1px solid var(--later-link); }
 .wv-switch { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px currentColor; }
 .wv-switch svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .wv-list li.wv-later { --node: 2.5px; color: var(--muted); }

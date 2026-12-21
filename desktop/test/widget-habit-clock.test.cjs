@@ -52,7 +52,7 @@ try {
 
 const render = pick(/\nfunction render\(\) \{[^]*?\n\}\n/);
 check(/const todo = daily\.filter\(\(h\) => !h\.status\)\.sort\(habitTimeOrder\)/.test(render), "неотмеченные не по часу");
-check(/\.\.\.\(sec\.habits \? data\.habits_later \?\? \[\] : \[\]\)\.map\(\(h\) => habitLaterHtml\(h\)\)/.test(render), "нет привычек не своего дня внизу");
+check(render.includes("hgLayout(daily, groups, {") && render.includes("later: sec.habits ? data.habits_later ?? [] : []"), "только включённый раздел получает привычки на другие дни");
 check(render.includes("sectionCount(habitsDone, daily.length)") && render.includes('daily.filter((h) => h.status === "done").length'), "счёт «Привычки N/M» только из привычек сегодняшнего дня");
 // С 04.12.2026 (ревью Д-08) кружок — кнопка tickBtn с подписью «Сделано: …».
 check(/tickBtn\(\x60mark \$\{habitMarkClass\(h\)\}.*?tip\)\}\$\{name\}.*?\$\{habitTmHtml\(h\)\}<\/li>/.test(render), "час не справа от названия");

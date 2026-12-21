@@ -1,6 +1,6 @@
 // Общие части двух копий виджета на сайте (screens/Widget.tsx и widgetdemo/WidgetDemo.tsx): значки шапки и строки ввода,
 // строки планов, отметка привычки, прогресс курса и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
-import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DemoGroup, GroupAction } from "./group";
 import { plural } from "../format";
 import { toMin } from "../timechart";
@@ -210,6 +210,38 @@ export function HabitRing({ n, need }: { n: number; need: number }) {
   );
 }
 
+/** Вне группы одну дату показываем сразу. В группе даже один будущий шаг остаётся за плюсом. */
+export function LaterHabits({ items, open, onToggle, group, disabled }: {
+  items: DemoGroup["later"]; open: boolean; onToggle?: () => void; group?: string; disabled?: boolean;
+}) {
+  const panelId = useId();
+  if (!items.length) return null;
+  const rows = items.map((h) => (
+    <li key={h.t} className="wv-mem wv-later">
+      <i className="wv-dot" aria-hidden="true" />
+      <span className="t">{h.t}</span>
+      <span className="wv-when">{[h.when, h.at].filter(Boolean).join(" ")}</span>
+    </li>
+  ));
+  if (!group && items.length === 1) return rows;
+  const label = open ? "Скрыть другие дни" : `Ещё ${items.length} в другие дни`;
+  return <>
+    <li className="wv-mem wv-other">
+      <span className="wv-switch" data-k={group ? "group:later" : "habits:later"} aria-hidden="true">
+        {open ? <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg> : ICON_PLUS}
+      </span>
+      <span className="t">{label}</span>
+      {onToggle && <button type="button" className="wv-group-action" disabled={disabled}
+        aria-label={`${label} · ${group ?? "Без группы"}`} aria-expanded={open} aria-controls={group ? undefined : panelId} onClick={onToggle} />}
+    </li>
+    {group ? open && rows : (
+      <li id={panelId} className="wv-section-body wv-free-days" aria-hidden={!open}>
+        <div><ul className="wv-list">{rows}</ul></div>
+      </li>
+    )}
+  </>;
+}
+
 /** Группа привычек в примере (шаг 60): цвет 0..5 (токены --hgrp-N), сделано из скольких, порог, серия, раскрыта ли. */
 export interface GroupLook extends DemoGroup { done: number; total: number; need?: number }
 /** Цвет группы для строк примера — переменная --gc. */
@@ -233,7 +265,6 @@ export function GroupRow({ g, k, cls = "", clock, pressed, sparks, onAction, tog
     }
     previous.current = top;
   }, [g.open, next?.t]);
-  const laterLabel = g.laterOpen ? "Скрыть другие дни" : `Ещё ${g.later.length} в другие дни`;
   return (<>
     <li className={`wv-grow${g.open ? " open" : ""}${g.celebrating ? " celebrate" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)}
       title={`${g.t}: сделано ${g.done} из ${g.total}${need < g.total ? `, достаточно ${need}` : ""}`}>
@@ -263,23 +294,8 @@ export function GroupRow({ g, k, cls = "", clock, pressed, sparks, onAction, tog
             </li>
           );
         })}
-        {g.later.length > 0 && (
-          <li className="wv-mem wv-other">
-            <span className="wv-switch" data-k="group:later" aria-hidden="true">
-              {g.laterOpen ? <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg> : ICON_PLUS}
-            </span>
-            <span className="t">{laterLabel}</span>
-            {onAction && <button type="button" className="wv-group-action" disabled={!g.open} aria-label={laterLabel}
-              aria-expanded={g.laterOpen} onClick={() => onAction("later")} />}
-          </li>
-        )}
-        {g.laterOpen && g.later.map((h) => (
-          <li key={h.t} className="wv-mem wv-later">
-            <i className="wv-dot" aria-hidden="true" />
-            <span className="t">{h.t}</span>
-            <span className="wv-when">{[h.when, h.at].filter(Boolean).join(" ")}</span>
-          </li>
-        ))}
+        <LaterHabits items={g.later} open={g.laterOpen} group={g.t} disabled={!g.open}
+          onToggle={onAction && (() => onAction("later"))} />
       </ul>
     </li>
   </>);

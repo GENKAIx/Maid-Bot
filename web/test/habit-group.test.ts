@@ -507,9 +507,10 @@ test("корзина: группа привычек — свой вид; «Ве�
   assert.match(tsx, /trash\.habit_groups \?\? \[\]/, "старый сервер — поля нет");
 });
 
-test("«Возможности»: строка о группах в «Привычках», с примером в копии виджета; раздел не длиннее 10 строк", () => {
+test("«Возможности»: у групп и привычек без группы есть отдельные примеры в копии виджета", () => {
   const habits = SECTIONS.find((s) => s.id === "habits")!;
-  assert.ok(habits.rows.length <= 10);
+  assert.ok(habits.rows.length <= 11);
+  assert.equal(habits.rows.find((r) => r.id === "habit-other-days")?.demo, "habits10");
   const row = habits.rows.find((r) => r.id === "habit-groups")!;
   assert.equal(row.go, "/habits");
   assert.equal(row.demo, "habits7");

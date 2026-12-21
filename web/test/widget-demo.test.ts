@@ -7,25 +7,25 @@ import { DemoView, STAGE } from "../src/widgetdemo/DemoView.tsx";
 import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
 import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
-import { GroupRow, HabitTime, MiniWidget, PlanRows } from "../src/widgetdemo/parts.tsx";
+import { GroupRow, HabitTime, LaterHabits, MiniWidget, PlanRows } from "../src/widgetdemo/parts.tsx";
 import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
 import { TaskLists } from "../src/widgetdemo/TaskLists.tsx";
 import { exampleTaskGroups } from "../src/widgetdemo/taskGroups.ts";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 44 сценария играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 45 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
 const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "words10", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10", "tasks11",
-  "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
+  "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8", "habits10",
   "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0", "channels1"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
 const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 44, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 45, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 44);
+  assert.equal(Object.keys(DEMOS).length, 45);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -109,6 +109,23 @@ test("вариант В: плюс на линии открывает други�
     assert.doesNotMatch(later.join(""), /wv-mark|data-next|:mark/);
   }
   assert.deepEqual([...seen], ["1/false", "1/true", "2/true", "3/true"]);
+});
+
+test("без группы одна привычка на другой день видна сразу, две открываются отдельным плюсом", () => {
+  const rows = exampleGroup().later;
+  const preview = (n: number, group?: string) => renderToStaticMarkup(createElement(LaterHabits, {
+    items: rows.slice(0, n), open: false, group, onToggle: () => {},
+  }));
+  assert.equal(preview(0), "");
+  assert.match(preview(1), /Маска для лица.*Завтра 21:45/);
+  assert.doesNotMatch(preview(1), /button|wv-switch|wv-mark|wv-free-days/);
+  assert.match(preview(1, "Вечер"), /group:later.*Ещё 1 в другие дни · Вечер/);
+  assert.match(preview(2), /habits:later.*Ещё 2 в другие дни · Без группы.*aria-expanded="false"/);
+  const { start } = script("habits10");
+  const end = finalState("habits10");
+  assert.match(html(start), /Ещё 2 в другие дни.*wv-free-days" aria-hidden="true"/);
+  assert.match(html(end), /Скрыть другие дни.*wv-free-days" aria-hidden="false".*Плавание.*Завтра 20:00.*Пылесосить.*Ср, 9 дек/);
+  for (const state of [start, end]) assert.match(html(state), /Привычки<span[^>]*>1\/2<\/span>/);
 });
 
 test("предпросмотр сверяет часы привычки со временем самого виджета", () => {
@@ -1018,6 +1035,6 @@ test("отметок «Уже пробовали» в копии нет; сти�
   for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.wd(?:[ .]|$)/, `правило без .wd: ${one.trim()}`);
   // Экран «Виджет» берёт общие части из widgetdemo, а не держит свою копию.
   const widget = readFileSync(new URL("../src/screens/Widget.tsx", import.meta.url), "utf8");
-  assert.match(widget, /import \{ CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame \} from "\.\.\/widgetdemo\/parts";/);
+  assert.match(widget, /import \{ CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, LaterHabits, MiniWidget, PlanRows, WidgetFlame \} from "\.\.\/widgetdemo\/parts";/);
   assert.ok(!widget.includes("const HABIT_TICK ="));
 });

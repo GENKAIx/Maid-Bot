@@ -7,7 +7,8 @@ import { Icon } from "../icons";
 import { CARD_KIND, type Card, type LpKind } from "./demos";
 import { planCount, type AlRow, type Bubble, type DemoState, type Habit, type Lp, type Menu, type Plan } from "./engine";
 import { MAID_W, typeTimes, WIDGET_ACCENT } from "./look";
-import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, MiniWidget, PlanRows, WidgetFlame } from "./parts";
+import { otherHabits } from "./group";
+import { CourseMeter, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, ICON_SEND, LaterHabits, MiniWidget, PlanRows, WidgetFlame } from "./parts";
 import { WidgetSection } from "./WidgetSection";
 import { TaskAppearance, TaskLists } from "./TaskLists";
 
@@ -504,6 +505,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
               {s.habits.map((h) => <HabitRow key={h.t} h={h} s={s} />)}
               {s.group && <GroupRow g={{ ...s.group, done: gDone, total: gRows.length }} k="group:row" cls={s.hover === "group:row" ? "hov" : ""}
                 clock={s.clock} pressed={s.pressed} sparks={s.burst && <Sparks key={s.burst.n} />} />}
+              {s.laterOpen !== undefined && <LaterHabits items={otherHabits()} open={s.laterOpen} />}
             </ul>
             </WidgetSection>}
             <WidgetSection kind="tasks" done={s.tasks.length - open.length} total={s.tasks.length} still={still}

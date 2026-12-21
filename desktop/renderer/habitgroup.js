@@ -136,6 +136,7 @@ function hgFoldTidy(fold, d = data) {
  *  с сервера); без часа — ниже, среди равных — как пришли (привычки раньше групп). Ниже — отвеченные группы и отмеченные
  *  привычки (только что отмеченная — первой, doneAt). Под раскрытой группой — её привычки в порядке группы (сервера).
  *  "l" — будущая привычка с датой, "gl" — группа без занятий сегодня. "more" раскрывает другие дни в смешанной группе.
+ *  Вне групп одна дата видна сразу. Две и больше раскрываются вместе (ключ 0, у групп положительные id).
  *  В habits_later нет group_id, поэтому
  *  принадлежность берём из members. При hideDone остаются и неотмеченные после порога, и будущие занятия. */
 function hgLayout(daily, groups, { later = [], hideDone = false, fold = {}, otherDays = new Set(), finishing = new Map(), now = new Date(), timeOf = (_h) => null, doneAt = (_id) => 0 } = {}) {
@@ -170,7 +171,7 @@ function hgLayout(daily, groups, { later = [], hideDone = false, fold = {}, othe
   ].sort(byTime);
   const overSlots = slots.filter((s) => answered(s) && (finishing.has(s.g.id) || !hideDone || s.future.length || s.rows.some((h) => !h.status)));
   const doneFree = hideDone ? [] : free.filter((h) => h.status).sort((a, b) => doneAt(b.id) - doneAt(a.id));
-  /** @type {{ k: string, h?: any, g?: any, open?: boolean, expandable?: boolean, nextUp?: boolean, count?: number }[]} */
+  /** @type {{ k: string, h?: any, g?: any, open?: boolean, expandable?: boolean, nextUp?: boolean, count?: number, future?: any[] }[]} */
   const out = [];
   const group = (s) => {
     const pending = finishing.get(s.g.id);
@@ -188,7 +189,8 @@ function hgLayout(daily, groups, { later = [], hideDone = false, fold = {}, othe
   for (const x of top) if (x.s) group(x.s); else out.push({ k: "h", h: x.h });
   overSlots.forEach(group);
   for (const h of doneFree) out.push({ k: "h", h });
-  for (const h of freeLater) out.push({ k: "l", h });
+  if (freeLater.length === 1) out.push({ k: "l", h: freeLater[0] });
+  if (freeLater.length > 1) out.push({ k: "more", future: freeLater, count: freeLater.length, open: otherDays.has(0) });
   for (const { g, future } of all.values()) {
     if (hgDue(g) || !g.members?.length) continue;
     const expandable = !g.paused && future.length > 0;

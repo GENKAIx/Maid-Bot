@@ -200,7 +200,9 @@ function focusKeyBack(box, was) {
   if (!was || (document.activeElement && document.activeElement !== document.body && !box.contains(document.activeElement))) return;
   const all = [...box.querySelectorAll("button, [tabindex]")];
   const el = (was.sel && box.querySelector(was.sel)) || all[Math.min(Math.max(was.at, 0), all.length - 1)];
-  el?.focus({ preventScroll: true });
+  // При синхронизации у единственной будущей привычки могла появиться соседка.
+  const hidden = el?.closest(".free-days-slide[inert]");
+  (hidden ? hidden.previousElementSibling : el)?.focus({ preventScroll: true });
 }
 function saveFolded() {
   try { localStorage.setItem("maid.folded", JSON.stringify(folded)); } catch {}
@@ -476,6 +478,16 @@ function toggleGroupFold(id) {
 const hgShownDays = new Set();
 let hgShownDay = "";
 function toggleGroupDays(id) {
+  if (id === 0) {
+    // Без группы меняем только высоту списка. Кнопка остаётся в фокусе и при быстром повторном нажатии.
+    const slide = $("#free-days-list");
+    if (!slide) return;
+    const open = slide.inert;
+    if (open) hgShownDays.add(0); else hgShownDays.delete(0);
+    slide.previousElementSibling.setAttribute("aria-expanded", String(open));
+    slide.inert = !open;
+    return;
+  }
   if (!hgOf(id)) return;
   hgKeepOpen(id);
   if (!hgShownDays.delete(id)) hgShownDays.add(id);
@@ -497,6 +509,7 @@ function render() {
   netDraw();
   if (!data || /^вход устарел/.test(loadFail)) {
     hgReset();
+    hgShownDays.clear();
     planJoinFrame = null;
     resetSectionFolds();
   }
@@ -656,6 +669,13 @@ function render() {
       + `<button type="button" class="g-more" data-other-days="${g.id}" aria-expanded="${open}" aria-label="${text} · ${esc(g.title)}">`
       + `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5"/><path d="M4.5 8h7${open ? "" : "M8 4.5v7"}"/></svg>${text}</button></li>`;
   };
+  const freeDaysItem = (future, open) =>
+    `<li class="free-days" data-other-group="0">`
+    + `<button type="button" class="g-more" data-other-days="0" aria-expanded="${open}" aria-controls="free-days-list" aria-description="Привычки без группы">`
+    + `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5"/><path d="M4.5 8h7"/><path class="when-closed" d="M8 4.5v7"/></svg>`
+    + `<span class="when-closed">Ещё ${future.length} в другие дни</span><span class="when-open">Скрыть другие дни</span></button>`
+    + `<div class="free-days-slide" id="free-days-list"${open ? "" : " inert"}><div><ul class="list">`
+    + future.map((h) => habitLaterHtml(h)).join("") + "</ul></div></div></li>";
   // В выходной можно раскрыть список дат. Пауза и группа без ближайших занятий остаются статичными.
   const groupLaterItem = (g, open, toggle) => {
     const when = hgLaterWhen(g, data.day, WD_SHORT, LP_MON_SHORT);
@@ -707,23 +727,19 @@ function render() {
   const pendingGroup = groups.some((g) => hgDue(g) && g.total > 0 && !hgComplete(g));
   watchSection("habits", habitsDone, daily.length, pendingGroup, hgFinishing.size ? 1320 : 880);
   const hideHabits = cfg.doneHabits === "hide" && !sectionFolds.get("habits")?.peek;
-  const habitItems = groups.length ? hgLayout(daily, groups, {
+  const layout = hgLayout(daily, groups, {
     finishing: hgFinishing,
-    later: data.habits_later ?? [], hideDone: hideHabits, fold: folded, otherDays: hgShownDays, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0,
-  }).map((x) => {
+    later: sec.habits ? data.habits_later ?? [] : [], hideDone: hideHabits, fold: folded, otherDays: hgShownDays, now, timeOf: habitTime, doneAt: (id) => habitDoneAt.get(id) ?? 0,
+  });
+  if (!layout.some((x) => x.future)) hgShownDays.delete(0);
+  const habitItems = layout.map((x) => {
     if (x.k === "g") return groupItem(x.g, x.open);
     if (x.k === "gl") return groupLaterItem(x.g, x.open, x.expandable);
     if (x.k === "m") return memItem(x.h, x.g, x.nextUp);
-    if (x.k === "more") return otherDaysItem(x.g, x.count, x.open);
+    if (x.k === "more") return x.future ? freeDaysItem(x.future, x.open) : otherDaysItem(x.g, x.count, x.open);
     if (x.k === "l") return habitLaterHtml(x.h, x.g);
     return dayItem(x.h);
-  }) : [
-    ...todo.map(dayItem),
-    // Отмеченные: только что отмеченная здесь — первой среди них, сразу под неотмеченными, чтобы строка сдвигалась как можно меньше.
-    ...(hideHabits ? [] : daily.filter((h) => h.status).sort((a, b) => (habitDoneAt.get(b.id) ?? 0) - (habitDoneAt.get(a.id) ?? 0)).map(dayItem)),
-    // Не свой день — в самом низу бледно, с днём справа (решение 58). В счёте раздела «Привычки» их нет.
-    ...(sec.habits ? data.habits_later ?? [] : []).map((h) => habitLaterHtml(h)),
-  ];
+  });
   // В знаменатель попадают и задачи за «Ещё», и планы недели, стоящие строками в «Задачах» (решение 57).
   const taskTotal = sec.tasks ? openTasks.length + finishedTasks.length + soon.length + donePlans.length : 0;
   const tasksDone = sec.tasks ? finishedTasks.length + donePlans.length + openTasks.filter((t) => leavingRows.get(`t${t.id}`)?.gone).length : 0;
@@ -792,7 +808,7 @@ function render() {
   const habitWas = habitRects();
   const habitSnap = snapRows($("#body"), ".habit-list li", habitFlipKey, "habits");
   let focusWas = focusKeyIn($("#body")); // фокус с клавиатуры — на ту же кнопку после пересборки (ревью Д-08)
-  const focusedList = document.activeElement?.closest?.("#body ul.list");
+  const focusedList = document.activeElement?.closest?.("#body .fold-body > ul.list");
   if (focusedList) {
     const key = focusedList.classList.contains("habit-list") ? "habits" : "tasks";
     if (sectionClosed(key)) focusWas = { sel: `[data-fold-btn="${key}"]`, at: 0 };

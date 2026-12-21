@@ -5,8 +5,8 @@ import { todayKey } from "../format";
 import { navigate } from "../router";
 import { refusedPrefs, shownChip } from "../widgetprefs";
 import { EX_NAP, EX_PLANS, EX_SAME_TIME, MAID_W, reminderExample, TEXT_ZOOM, TYPE_CPS, WIDGET_ACCENT } from "../widgetdemo/look";
-import { changeGroup, exampleGroup, GROUP_HOLD_MS } from "../widgetdemo/group";
-import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
+import { changeGroup, exampleGroup, GROUP_HOLD_MS, otherHabits } from "../widgetdemo/group";
+import { CourseMeter, type GroupLook, GroupRow, HABIT_TICK, HEAD_GEARS, HabitRing, HabitTime, ICON_HISTORY, ICON_MIC, ICON_PLUS, LaterHabits, MiniWidget, PlanRows, WidgetFlame } from "../widgetdemo/parts";
 import { WidgetSection } from "../widgetdemo/WidgetSection";
 import { TaskLists } from "../widgetdemo/TaskLists";
 import { exampleTaskGroups } from "../widgetdemo/taskGroups";
@@ -476,9 +476,10 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   const { sameTime } = st;
   const plans = sameTime ? EX_SAME_TIME : EX_PLANS;
   const clock = sameTime ? plans[0].time : EX_CLOCK;
-  const [example, setExample] = useState(exampleGroup);
+  const [example, setExample] = useState(() => exampleGroup(todayKey()));
   // Отметки в копии виджета остаются в текущей сцене. Настройки и данные пользователя не меняются.
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [laterOpen, setLaterOpen] = useState(false);
   const [checkedTasks, setCheckedTasks] = useState<Record<string, boolean>>({});
   const group: GroupLook = { ...example, done: example.rows.filter((h) => h.done).length, total: example.rows.length };
   const groupToggle = useRef<HTMLButtonElement>(null);
@@ -524,7 +525,8 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
     timers.current = [];
     setBub((prev) => prev?.kind === "say" && prev.pose ? null : prev);
     setSt(ST0);
-    setExample(exampleGroup());
+    setExample(exampleGroup(todayKey()));
+    setLaterOpen(false);
     setCounts({});
     setCheckedTasks({});
     const loud = scene.loud;
@@ -703,7 +705,9 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                     </li>
                   );
                 })}<GroupRow g={group} toggleRef={groupToggle} clock={clock}
-                  onAction={interactive ? (action) => setExample((g) => changeGroup(g, action)) : undefined} /></ul>}
+                  onAction={interactive ? (action) => setExample((g) => changeGroup(g, action)) : undefined} />
+                  <LaterHabits items={otherHabits(todayKey(now))} open={laterOpen} onToggle={interactive ? () => setLaterOpen((open) => !open) : undefined} />
+                </ul>}
               </WidgetSection>}
               {s.tasks !== false && <WidgetSection key={`tasks-${scene.id}`} kind="tasks" interactive={p.show && !st.folded}
                 done={done.length} total={tasks.length}>

@@ -497,6 +497,18 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.deepEqual(off.habits_later.map((h: J) => h.id), [a, b, c, d]);
       const offGrid = (await call("GET", `/api/habits?from=${today}&to=${today}`)).json;
       assert.deepEqual(offGrid.groups[0].cells, [{ day: today, state: "rest", done: 0, total: 0 }]);
+
+      // Для общего плюса виджет исключает участников даже у группы, у которой сегодня выходной.
+      const walk = await habit("Прогулка", { days: notToday(today) });
+      const swim = await habit("Плавание", { days: notToday(today) });
+      const ungroupedLater = async () => {
+        const view = (await call("GET", "/api/today")).json;
+        const members = new Set(view.habit_groups.flatMap((group: J) => group.members));
+        return view.habits_later.map((h: J) => h.id).filter((id: number) => !members.has(id));
+      };
+      assert.deepEqual(await ungroupedLater(), [walk, swim]);
+      await call("POST", `/api/habits/${walk}`, { finish: true });
+      assert.deepEqual(await ungroupedLater(), [swim]);
     } finally {
       await close();
       await store.close();

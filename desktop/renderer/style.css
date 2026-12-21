@@ -1002,9 +1002,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .tg-count.full { color: var(--accent-2); }
 .w .tg-head .fold-icon { transition: transform .26s ease; }
 .w .tg-head[aria-expanded="false"] .fold-icon { transform: rotate(-90deg); }
-.w .tg-slide { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .26s ease, opacity .22s ease; }
-.w .tg-slide[inert] { grid-template-rows: 0fr; opacity: 0; }
-.w .tg-slide > div { min-height: 0; overflow: hidden; }
+.w :is(.tg-slide, .free-days-slide) { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .26s ease, opacity .22s ease; }
+.w :is(.tg-slide, .free-days-slide)[inert] { grid-template-rows: 0fr; opacity: 0; }
+.w :is(.tg-slide, .free-days-slide) > div { min-height: 0; overflow: hidden; }
 /* Пока дело едет между группами, его обрезает только прокрутка раздела. */
 .w .tg-slide:not([inert]) > div:has(.tg-flight) { overflow: visible; }
 .w .list li.tg-flight { position: relative; z-index: 2; border-radius: 6px; background: var(--panel); }
@@ -1013,7 +1013,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .tg-add { background: none; border: 0; padding: 2px 0; color: inherit; font: inherit; cursor: pointer; }
 .w .tg-add:hover { color: var(--text); }
 .w .tg-instant .tg-slide, .w .tg-instant .fold-icon { transition: none; }
-@media (prefers-reduced-motion: reduce) { .w .tg-slide, .w .tg-head .fold-icon { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .w .tg-slide, .w .free-days-slide, .w .tg-head .fold-icon { transition: none; } }
 .w .tg-origin { opacity: .46; }
 .tg-ghost { position: fixed; z-index: 1002; pointer-events: none; background: #373051; color: #f3efff; border: 1px solid #b296ff;
   border-radius: 8px; padding: 6px 9px; box-shadow: 0 5px 16px #0e0a1c80; max-width: 230px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 13px; }
@@ -1332,7 +1332,7 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 }
 @keyframes hmFill { from { width: var(--hm-from); } }
 @keyframes hmGloss { from { transform: translateX(-90%); } to { transform: translateX(90%); } }
-.w .list li.mem:is(.other-days, .habit.later) { --link: #b4adcb75; }
+.w .free-days-slide, .w .list li.mem:is(.other-days, .habit.later) { --link: #b4adcb75; }
 .w .list li.mem.habit.later { --node: 2.5px; }
 .w .list li.habit.later:hover { color: var(--text); }
 .w .list .future-dot { flex: none; width: 16px; display: grid; place-items: center; }
@@ -1344,6 +1344,19 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 }
 .w .list .g-more svg { flex: none; width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-linecap: round; }
 .w .list .g-more:hover, .w .list .g-more:focus-visible { color: var(--text); background: rgba(255, 255, 255, .03); }
+/* Вне групп плюс появляется только при двух и более будущих привычках. */
+.w .list li.free-days { display: block; }
+.w .free-days [aria-expanded="true"] .when-closed,
+.w .free-days [aria-expanded="false"] .when-open { display: none; }
+.w .free-days-slide[inert] > div { visibility: hidden; transition: visibility 0s .26s; }
+@media (prefers-reduced-motion: reduce) { .w .free-days-slide[inert] > div { transition: none; } }
+.w .free-days-slide .list { padding-top: 3px; }
+.w .free-days-slide .habit.later::before {
+  content: ""; position: absolute; left: 7.5px; top: -3px; bottom: 0; border-left: 1px solid var(--link); pointer-events: none;
+}
+.w .free-days-slide .habit.later:last-child::before { bottom: 50%; }
+.w .free-days-slide .future-dot::before { position: relative; width: 5px; height: 5px; }
+.w .free-days-slide li.habit.later:focus-visible { outline-offset: -2px; }
 /* Название открытой задачи — щелчок открывает панель планов на её день. */
 .w .list li:has(> .check[data-done]:not(.done)) > span:not(.check) { cursor: pointer; }
 /* Полоска и «9/30» — ровной колонкой у всех привычек: полоска одной длины, счёт в колонке под «30/30», прижат вправо. */

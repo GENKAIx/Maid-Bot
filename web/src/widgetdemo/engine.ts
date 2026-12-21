@@ -60,6 +60,8 @@ export interface DemoState {
   plans: Plan[];
   joinPlans?: boolean;
   habits: Habit[];
+  /** Только для примера «Привычки на другие дни». У каждой группы свой переключатель. */
+  laterOpen?: boolean;
   /** Группа привычек под списком привычек; null — групп нет (все сценарии, кроме hgroup). */
   group: DemoGroup | null;
   tasks: Task[];
@@ -452,6 +454,11 @@ export function script(key: string | null): Script {
     });
     at(500, (d) => { d.pose = "done"; say(d, line); });
     hold(typeMs(line));
+  } else if (sc === "hlater") {
+    start.laterOpen = false;
+    go("habits:later", 700);
+    hit((d) => { d.laterOpen = true; });
+    at(450, (d) => { d.cur = null; });
   } else if (sc === "hside") {
     go("habit:Чтение:t", 600, 0.2);
     hit((d) => lpOpen(d, "hside"));
