@@ -35,7 +35,6 @@ function stand(storage = new Map()) {
   });
   const js = read("bubble.js");
   vm.runInContext([reminderSrc, read("inbox.js"),
-    read("common.js").match(/const plural = .*/)[0], read("fun.js").match(/const tasksCount = .*/)[0],
     js.slice(js.indexOf("let taskNote ="), js.indexOf("function bubbleAsk(")),
     js.match(/function askSettled\([^]*?\n\}/)[0], read("nap.js").match(/function bedtime\([^]*?\n\}/)[0],
     read("widget.js").match(/const taskReminderDays = [^]*?\n\}/)[0]].join("\n"), ctx);
@@ -121,16 +120,20 @@ test("одно облачко о задачах на сегодня, измен�
   tick();
   assert.equal(calls[0].opt.label, "Задачи");
   const marked = ctx.taskNoteHtml(calls[0].text, calls[0].opt.buttons[0].taskMark, true);
-  assert.equal((marked.match(/data-fx="mark"/g) ?? []).length, 3);
+  assert.equal((marked.match(/data-fx="mark"/g) ?? []).length, 4);
   assert.match(marked, /^На сегодня\n<span.*?>Смета<\/span>/);
-  assert.match(marked, /<\/span>\nЕщё 1 задача$/);
-  assert.equal(body.textContent, "На сегодня\nСмета\nЗабрать заказ\nКупить чай\nЕщё 1 задача");
+  assert.match(marked, /<\/span>\n<span.*?>Книга<\/span>$/);
+  assert.equal(body.textContent, "На сегодня\nСмета\nЗабрать заказ\nКупить чай\nКнига");
+  ctx.data.tasks[2].title = "Вернуть книгу";
+  ctx.askSettled();
+  assert.equal((body.html.match(/task-mark go/g) ?? []).length, 4);
+  assert.match(body.html, />Вернуть книгу<\/span>$/);
   let resumed = 0;
   ctx.typing = { then: () => { resumed++; } };
   ctx.data.tasks[0].due_date = "2026-12-18";
   ctx.data.tasks[3].status = "done";
   ctx.askSettled();
-  assert.equal(body.textContent, "На сегодня\nКупить чай\nКнига");
+  assert.equal(body.textContent, "На сегодня\nКупить чай\nВернуть книгу");
   assert.equal((body.html.match(/task-mark go/g) ?? []).length, 2);
   assert.equal(resumed, 1);
   assert.equal(calls.length, 1);

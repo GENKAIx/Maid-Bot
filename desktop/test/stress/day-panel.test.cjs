@@ -36,21 +36,21 @@ test("Облачко задач, контур текущего плана и о�
   };
   await page.goto(rig.url + "?shift=" + srv.shiftMs, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => data?.account === 98);
-  await page.evaluate((titles) => {
+  await page.evaluate(() => {
     hideBubble();
     setCollapsed(true);
     cfg.fx = "festive";
     cfg.typing = "silent";
     cfg.typeSpeed = "fast";
     rinaApply({ phrases: { softTasks: [{ t: "Оставлю тут список на сегодня. Вдруг пригодится." }] } });
-    showSoftReminder({ key: "softTasks", text: taskNoteBody(data.tasks), titles: titles.slice(0, 3), label: "Задачи", ask: "today" },
+    showSoftReminder({ key: "softTasks", ...taskNoteList(data.tasks), label: "Задачи", ask: "today" },
       { ms: 0, stay: true, mood: "bell" });
-  }, titles);
+  });
   const marks = page.locator("#bubbleText .task-mark");
-  await marks.nth(2).waitFor();
-  assert.deepEqual(await marks.allTextContents(), titles.slice(0, 3));
+  await marks.last().waitFor();
+  assert.deepEqual(await marks.allTextContents(), titles);
   assert.equal(await marks.first().getAttribute("data-fx"), "mark");
-  await page.waitForFunction(() => document.querySelectorAll("#bubbleText .task-mark.fx.go").length === 3 && !typing);
+  await page.waitForFunction(n => document.querySelectorAll("#bubbleText .task-mark.fx.go").length === n && !typing, titles.length);
   // Жёлтая заливка охватывает текст, в том числе при переносе на следующую строку.
   const fills = await marks.evaluateAll(nodes => nodes.map(node => {
     const style = getComputedStyle(node);
@@ -61,6 +61,24 @@ test("Облачко задач, контур текущего плана и о�
   assert.equal(await page.locator("#bubbleText").evaluate(e => e.scrollWidth <= e.clientWidth + 1), true);
   await page.locator("#mini.live .mini-outline").waitFor();
   await shot("task-note-21");
+  // В длинном списке можно сразу дойти до последнего названия, кнопка не уезжает.
+  const many = [...titles, ...Array.from({ length: 20 }, (_, i) => "Отправить макет №" + (i + 1)), "Разобрать почту"];
+  await page.evaluate(titles => {
+    hideBubble();
+    showSoftReminder({ key: "softTasks", ...taskNoteList(titles.map(title => ({ title }))), label: "Задачи", ask: "today" },
+      { ms: 0, stay: true, mood: "bell" });
+  }, many);
+  assert.deepEqual(await marks.allTextContents(), many);
+  assert.equal(await page.evaluate(() => typing === null), true);
+  const text = page.locator("#bubbleText");
+  assert.equal(await text.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollTop === 0), true);
+  const ack = page.locator("#bubbleActions .reminder-ok");
+  const top = (await ack.boundingBox()).y;
+  await text.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  assert.equal(await marks.last().evaluate(el => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom + 1), true);
+  assert.equal((await ack.boundingBox()).y, top);
+  await shot("task-note-long-21");
+  await ack.click();
   await page.evaluate(() => hideBubble());
   await shot("live-mini-21");
   await page.locator("#mini.live .mini-top").click({ position: { x: 10, y: 8 } });

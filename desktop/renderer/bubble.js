@@ -171,7 +171,9 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   // В личном названии даже <b> — часть текста. HTML Telegram сюда не попадает.
   const format = buttons[0]?.ack ? esc : (s) => planRows(tgHtml(s));
   const mark = buttons[0]?.taskMark;
-  const movingMark = mark && fxAllow && !still && cfg.typing !== "off";
+  // Длинный список сразу можно листать. Не заставляем ждать печати всех строк и не создаём узел на каждую букву.
+  const longTaskList = mark?.titles.length > 1 && plain.length - mark.start > WORDFX_LONG;
+  const movingMark = mark && !longTaskList && fxAllow && !still && cfg.typing !== "off";
   $("#bubbleText").innerHTML = mark ? taskNoteHtml(plain, mark, movingMark) : (heard ? `<div class="heard">🎙 ${esc(heard)}</div>` : "") + (fxOn ? wordfxHtml(format(shownOf(marked))) : format(plain));
   // fxb (текст не обрезается: слову с эффектом нужно место вокруг) ставит fitBubble — только пока облачку хватает высоты.
   $("#bubbleText").dataset.fx = (fxOn || movingMark) && $("#bubbleText .fx") ? "1" : "";
@@ -181,7 +183,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   stopType();
   // «Пора» (ревью облачков, макет 10): крупное время и название рядом, строка о плане ниже — вместо текста, без печати.
   if (hero) $("#bubbleText").innerHTML = `<div class="b-hero"><b class="b-time">${esc(hero.time)}</b><span class="b-what">${tgHtml(hero.title)}</span></div>${hero.sub ? `<div class="b-sub">${esc(hero.sub)}</div>` : ""}`;
-  const typed = cfg.typing !== "off" && text !== "…" && !proposal && !buttons.some((x) => x.auto) && !still && !hero;
+  const typed = cfg.typing !== "off" && text !== "…" && !proposal && !buttons.some((x) => x.auto) && !still && !hero && !longTaskList;
   // Походка букв по эмоции: радостные впрыгивают, строгие впечатываются, грустные оседают… (style.css, «походка букв»).
   $("#bubbleText").dataset.gait = typed && cfg.fx !== "quiet" ? TYPE_GAIT[emotion] ?? "neutral" : "";
   const tw = typed ? planType($("#bubbleText"), plain.length > 140 ? 2.5 : 1, !!$("#bubbleText").dataset.gait) : null;
@@ -338,6 +340,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   // мигала полоса прокрутки и текст дёргался (20.11.2026). Весь текст помещается — обрезку снимает fitBubble (fxb), как у слов
   // с характером. Мерить сейчас: буквы ещё не двигаются.
   const tx = $("#bubbleText");
+  if (mark) tx.scrollTop = 0;
   tx.dataset.fits = tx.dataset.gait && tx.scrollHeight <= tx.clientHeight + 1 ? "1" : "";
   $("#stage").classList.remove("bubble-side"); // новая реплика — место облачку выбирается заново (placeBubble)
   placeBubble();
@@ -599,10 +602,9 @@ function dueForNote(t) {
   return t.due_date === data.day && t.title && (!t.status || t.status === "open")
     && !doneNow.has(t.id) && !taskDone.has(t.id) && !binTasks.has(t.id) && !leavingRows.has("t" + t.id);
 }
-function taskNoteBody(tasks) {
-  const rows = tasks.slice(0, 3).map((t) => t.title);
-  if (tasks.length > rows.length) rows.push("Ещё " + tasksCount(tasks.length - rows.length));
-  return rows.join("\n");
+function taskNoteList(tasks) {
+  const titles = tasks.map(t => t.title);
+  return { text: titles.join("\n"), titles };
 }
 // Маркер идёт только по названиям. Разметку из самих задач не разбираем, длинные строки переносятся.
 function taskNoteHtml(text, { start, titles }, animate = false) {
@@ -633,11 +635,11 @@ function syncTaskNote() {
   const open = new Map(data.tasks.filter(dueForNote).map((t) => [t.id, t]));
   const tasks = ids.map((id) => open.get(id)).filter(Boolean);
   if (!tasks.length) return hideBubble();
-  const next = taskNoteBody(tasks);
-  if (next === body) return;
+  const next = taskNoteList(tasks);
+  if (next.text === body) return;
   if (ids.length === 1) return hideBubble(); // изменилось название внутри фразы
-  taskNote.body = next;
-  refreshSoftList(intro, next, tasks.slice(0, 3).map(t => t.title));
+  taskNote.body = next.text;
+  refreshSoftList(intro, next.text, next.titles);
 }
 
 // Если дело отметили в списке, в Telegram или на сайте, закрываем напоминание и коротко реагируем.

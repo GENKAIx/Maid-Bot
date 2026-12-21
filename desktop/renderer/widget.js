@@ -744,14 +744,13 @@ function taskReminderTick(now = new Date()) {
     || document.activeElement?.matches("input,textarea,[contenteditable]")) return;
   // Несколько сроков не создают очередь облачков. Важные первыми, дальше в порядке списка.
   const due = taskSort(data.tasks.filter(dueForNote)).sort((a, b) => +(b.priority === "high") - +(a.priority === "high"));
-  const body = taskNoteBody(due);
+  const list = taskNoteList(due);
   const group = due.length > 1;
-  const intro = showSoftReminder({ key: group ? "softTasks" : "softTask", text: body, label: group ? "Задачи" : "Задача", ask: "today",
-    titles: due.slice(0, 3).map(t => t.title) },
+  const intro = showSoftReminder({ ...list, key: group ? "softTasks" : "softTask", label: group ? "Задачи" : "Задача", ask: "today" },
     { ms: 14000, mood: rinaMood("notice_buttons"), stay: collapsed });
   const b = $("#bubble");
   if (b.dataset.ask !== "today" || b.classList.contains("hidden")) return;
-  taskNote = { account, day, ids: due.map((t) => t.id), body, intro };
+  taskNote = { account, day, ids: due.map((t) => t.id), body: list.text, intro };
   taskReminderDays.set(account, day);
   try { localStorage.setItem(key, day); } catch {}
 }
