@@ -24,6 +24,8 @@ test("напоминания в Chrome: три точки, Ок, повтор, �
   const ref = { tbl: "events", id: 31 };
   srv.shiftMs = now.getTime() - Date.now();
   srv.reset();
+  // Первая экскурсия может занять облачко сразу после короткого ответа на «Спасибо».
+  srv.state.tour_seen = true;
   srv.state.events = [
     { ...seen, id: ref.id, status: "active" },
     { ...seen, id: 32, time: "21:00", title: "Прогулка", status: "active" },
