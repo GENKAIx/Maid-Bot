@@ -1,0 +1,35 @@
+/* Сортировка. Копия лежит в самой панели, вне маски прокрутки. Она не участвует в раскладке и попаданиях мыши. */
+.w > .list.tg-lift {
+  position: absolute; z-index: 20; pointer-events: none; user-select: none;
+  left: 0; top: 0; margin: 0; padding: 0; overflow: hidden;
+  transform-origin: 50% 50%; will-change: transform;
+  background: linear-gradient(110deg, #47396d, var(--panel-2));
+  box-shadow: 0 0 0 4px var(--panel-2), 0 0 0 5px #cdb3ffbd, 0 14px 22px #09031e73;
+  border-radius: 6px;
+}
+.w > .tg-lift > li.task-group { margin: 0; }
+.w > .tg-lift > li { flex: none; }
+.w > .tg-lift *, .w > .tg-lift *::before { pointer-events: none; animation: none !important; }
+.w > .tg-lift > li > .tg-head { background: transparent; box-shadow: none; }
+.w .tg-sorting { position: relative; }
+.w .tg-sorting, .w .tg-sorting * { cursor: grabbing !important; user-select: none; }
+.w .tg-sorting .tg-origin { opacity: 0 !important; }
+.w .tg-sorting .tg-slide:not([inert]) > div { overflow: visible; }
+.w .tg-sorting .tg-shift { translate: 0 var(--tg-shift, 0px); }
+.w .tg-sorting:not(.tg-reduced) .tg-shift { transition: translate .22s cubic-bezier(.22,.74,.18,1); }
+.w .tg-sorting .list li:is(.tg-before,.tg-after)::after { content: none; }
+.w .tg-sorting .task-group:is(.tg-before,.tg-after) > .tg-head { background: transparent; }
+.w .tg-sorting .list li.task-group.tg-target { outline: none; }
+.w .tg-sorting .tg-target > .tg-head { background: #b79cff2b; box-shadow: inset 0 0 0 1px #bd9dff88; }
+.w .tg-gap {
+  position: absolute; pointer-events: none; border: 1px solid #c5a7ff86; border-radius: 7px;
+  background: linear-gradient(100deg, #c8afff42, #b69bff16);
+}
+.w .tg-gap::before {
+  content: ""; position: absolute; left: 5px; width: 3px; height: 55%; top: 22.5%;
+  border-radius: 5px; background: #d3bcff; box-shadow: 0 0 6px #b58aff66;
+}
+.w .tg-gap::after {
+  content: ""; position: absolute; left: 12px; top: calc(50% - 3px); width: 4px; height: 4px;
+  border: solid #d2bdff; border-width: 2px 2px 0 0; rotate: 45deg;
+}

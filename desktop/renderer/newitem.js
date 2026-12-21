@@ -72,7 +72,7 @@ itemForm.open = (anchor, slot) => {
     position();
   };
   const drawGroups = () => {
-    choices.innerHTML = (data.task_groups ?? []).map(g => `<button type="button" class="${tgClass(g)}" data-group="${g.id}" aria-pressed="${groupId === g.id}"><i></i><b>${esc(g.title)}</b>${groupId === g.id ? "✓" : ""}</button>`).join("");
+    choices.innerHTML = (data.task_groups ?? []).map(g => `<button type="button" class="${tgClass(g)}" data-group="${g.id}" aria-pressed="${groupId === g.id}">${groupIcon(g.icon)}<b>${esc(g.title)}</b>${groupId === g.id ? "✓" : ""}</button>`).join("");
     position();
   };
   function show(key) {

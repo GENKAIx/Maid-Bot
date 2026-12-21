@@ -1,5 +1,6 @@
 import { drawFileName, listDrawFiles, readDrawFile, removeDrawFiles, removeDrawTmp, writeDrawFile } from "./drawfiles.ts";
 import { openPostgres, schemaFor, SqliteDriver, type Driver } from "./driver.ts";
+import { customIcon, type GroupIcon } from "./groupicons.ts";
 
 // Главное хранилище. Каждая запись знает сообщение, из которого родилась (message_id),
 // а каждое действие пишется в actions — по ним работает «Отменить».
@@ -1050,6 +1051,12 @@ CREATE INDEX IF NOT EXISTS tasks_by_group ON tasks (user_id, group_id, status);
 ALTER TABLE events ADD COLUMN group_id INTEGER;
 CREATE INDEX IF NOT EXISTS events_by_group ON events (user_id, group_id, status, date_iso);
 `,
+  // Шаг 65: значки групп. «Без группы» — виртуальная колонка, поэтому её значок хранится у владельца.
+  `
+ALTER TABLE task_groups ADD COLUMN icon TEXT NOT NULL DEFAULT 'folder';
+ALTER TABLE habit_groups ADD COLUMN icon TEXT NOT NULL DEFAULT 'folder';
+ALTER TABLE users ADD COLUMN ungrouped_icon TEXT NOT NULL DEFAULT 'folder';
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1161,6 +1168,7 @@ export interface DrawingRow {
 
 export interface User {
   id: number;
+  ungrouped_icon?: GroupIcon;
   login: string | null;
   password_hash: string | null;
   chat_id: string | null;
@@ -1299,6 +1307,7 @@ export const TASK_CLOSED = ["done", "planned", "failed", "dodged"];
 export interface TaskGroup {
   id: number;
   title: string;
+  icon?: GroupIcon;
   color: number;
   style: "tint" | "outline" | "plain";
   pos: number;
@@ -1431,6 +1440,7 @@ export interface HabitGroupRow {
   id: number;
   user_id: number;
   title: string;
+  icon?: GroupIcon;
   /** 0 — без цвета, 1..5 — цвета групп. */
   color: number;
   /** Место в списке групп; null — после расставленных. */
@@ -1661,7 +1671,7 @@ export const USER_RESET = {
   name: "", persona: "strict", morning_time: "09:00", tomorrow_time: "20:00", evening_time: "22:00", event_lead_min: 60, game_alerts: 1,
   game_first_min: 120, game_every_min: 120, event_reminders: "", habit_first: "12:00", habit_last: "23:00", maid_hair: "red", maid_eyes: "violet",
   address: "master", city: "", wake: 7, bed: "auto", ask: "", weather_rain: 0, quiet_hours: 1, steps_goal: 10000, weight_goal: null, app_kinds: "",
-  tour_seen: 0, backup_every: "never", delete_at: null, letters: "", weather_morning: 1,
+  tour_seen: 0, backup_every: "never", delete_at: null, letters: "", weather_morning: 1, ungrouped_icon: "folder",
 } as const satisfies Partial<Record<keyof User, string | number | null>>;
 export const USER_KEEP = [
   "id", "login", "password_hash", "chat_id", "tz", "created_at", "plan", "access_until", "tg_user_id", "sub_charge_id", "sub_canceled",
@@ -1719,7 +1729,7 @@ const HABIT_FIELDS = [
   "group_id", "group_pos", "own_days", "own_remind",
 ];
 const GROUP_FIELDS = [
-  "title", "color", "pos", "show", "remind", "time", "win_from", "win_to", "late", "days", "need", "streak_on", "paused_from", "paused_until",
+  "title", "icon", "color", "pos", "show", "remind", "time", "win_from", "win_to", "late", "days", "need", "streak_on", "paused_from", "paused_until",
   "members", "status",
 ];
 /** Времена напоминаний (JSON) — одной строкой для сравнения: порядок и пробелы не в счёт. */
@@ -2481,7 +2491,7 @@ export class Store {
     await this.run("UPDATE users SET tz = tz WHERE id = ?", userId);
   }
   taskGroups(userId: number): Promise<TaskGroup[]> {
-    return this.all("SELECT id, title, color, style, pos FROM task_groups WHERE user_id = ? AND active = 1 ORDER BY pos, id", userId);
+    return this.all("SELECT id, title, icon, color, style, pos FROM task_groups WHERE user_id = ? AND active = 1 ORDER BY pos, id", userId);
   }
   /** Планы на доске. При тех же условиях считаем всю группу в taskGroupViews. */
   groupedEvents(userId: number, today: string, done: boolean, limit: number): Promise<EventRow[]> {
@@ -2491,7 +2501,8 @@ export class Store {
        ORDER BY date_iso ${dir}, COALESCE(time, '99:99') ${dir}, id ${dir} LIMIT ?`,
       userId, done ? "done" : "active", ...(done ? [] : [today]), limit);
   }
-  async taskGroupViews(userId: number, today: string) {
+  async taskGroupViews(user: Pick<User, "id" | "ungrouped_icon">, today: string) {
+    const userId = user.id;
     // Счётчик всей группы, даже когда открыт фильтр или таблица обрезана. Пустая группа тоже доступна для переноса.
     const groups = await this.taskGroups(userId);
     const rows = await this.all<{ group_id: number | null; status: "done" | "open"; n: number }>(
@@ -2508,19 +2519,20 @@ export class Store {
     }
     return {
       event_groups: true,
-      task_groups: groups.map((g) => ({ ...g, ...(counts.get(g.id) ?? { open: 0, done: 0 }) })),
-      ungrouped_tasks: counts.get(null) ?? { open: 0, done: 0 },
+      group_icons: true,
+      task_groups: groups.map(({ icon, ...g }) => ({ ...g, ...customIcon(icon), ...(counts.get(g.id) ?? { open: 0, done: 0 }) })),
+      ungrouped_tasks: { ...customIcon(user.ungrouped_icon), ...(counts.get(null) ?? { open: 0, done: 0 }) },
     };
   }
   addTaskGroup(userId: number, group: Omit<TaskGroup, "id">): Promise<number> {
-    return this.insert("INSERT INTO task_groups (user_id, title, color, style, pos) VALUES (?, ?, ?, ?, ?)",
-      userId, group.title, group.color, group.style, group.pos);
+    return this.insert("INSERT INTO task_groups (user_id, title, icon, color, style, pos) VALUES (?, ?, ?, ?, ?, ?)",
+      userId, group.title, group.icon ?? "folder", group.color, group.style, group.pos);
   }
   /** null — расформирование. Состав меняется той же транзакцией, включая задачи в корзине. */
   async writeTaskGroup(userId: number, id: number, group: Omit<TaskGroup, "id"> | null) {
     const n = await this.run(
-      "UPDATE task_groups SET title = ?, color = ?, style = ?, pos = ?, active = ? WHERE user_id = ? AND id = ?",
-      group?.title ?? "", group?.color ?? 0, group?.style ?? "tint", group?.pos ?? 0, group ? 1 : 0, userId, id);
+      "UPDATE task_groups SET title = ?, icon = ?, color = ?, style = ?, pos = ?, active = ? WHERE user_id = ? AND id = ?",
+      group?.title ?? "", group?.icon ?? "folder", group?.color ?? 0, group?.style ?? "tint", group?.pos ?? 0, group ? 1 : 0, userId, id);
     if (n !== 1) throw new Error("нет группы задач");
   }
   taskGroupMembers(userId: number, id: number): Promise<TaskPlacement[]> {
@@ -3084,12 +3096,12 @@ export class Store {
 
   // --- группы привычек (шаг 60; счёт, пауза и состав — habitgroups.ts) ---
   /** Новая группа — в конец списка (pos после всех живых). Остальное — по умолчанию схемы: «по отдельности», строкой, все дни. */
-  async addHabitGroup(g: { user_id: number } & Partial<Pick<HabitGroupRow, "color" | "pos" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on">> & { title: string }): Promise<number> {
+  async addHabitGroup(g: { user_id: number } & Partial<Pick<HabitGroupRow, "icon" | "color" | "pos" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on">> & { title: string }): Promise<number> {
     const last = await this.get<{ n: number | null }>("SELECT MAX(pos) AS n FROM habit_groups WHERE user_id = ? AND status = 'active'", g.user_id);
     return this.insert(
-      `INSERT INTO habit_groups (user_id, title, color, pos, show, remind, time, win_from, win_to, late, days, need, streak_on, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      g.user_id, g.title, g.color ?? 0, g.pos ?? (last?.n == null ? 0 : Number(last.n) + 1), g.show ?? "row", g.remind ?? "each", g.time ?? "", g.win_from ?? "", g.win_to ?? "",
+      `INSERT INTO habit_groups (user_id, title, icon, color, pos, show, remind, time, win_from, win_to, late, days, need, streak_on, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      g.user_id, g.title, g.icon ?? "folder", g.color ?? 0, g.pos ?? (last?.n == null ? 0 : Number(last.n) + 1), g.show ?? "row", g.remind ?? "each", g.time ?? "", g.win_from ?? "", g.win_to ?? "",
       g.late ?? 1, g.days ?? "1234567", g.need ?? 0, g.streak_on ?? 1, now(),
     );
   }
@@ -3112,7 +3124,7 @@ export class Store {
     );
   }
   /** Правка группы — только поля GROUP_FIELDS. Удалили (deleted) — в корзину с этого момента; вернули — из корзины. */
-  async updateHabitGroup(id: number, patch: Partial<Pick<HabitGroupRow, "title" | "color" | "pos" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on" | "paused_from" | "paused_until" | "members" | "status">>) {
+  async updateHabitGroup(id: number, patch: Partial<Pick<HabitGroupRow, "title" | "icon" | "color" | "pos" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on" | "paused_from" | "paused_until" | "members" | "status">>) {
     const p = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     await this.patchRow("habit_groups", id, p, GROUP_FIELDS);
     if (p.status === "deleted") await this.run("UPDATE habit_groups SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?", now(), id);

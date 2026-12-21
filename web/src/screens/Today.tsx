@@ -12,6 +12,7 @@ import { navigate } from "../router";
 import type { EventRow, HabitGroup, HabitMarkReply, HabitToday, TaskRow, TodayData } from "../types";
 import { PlanEditSheet } from "./PlanEdit";
 import { useTaskGroups } from "./TaskGroups";
+import { GroupIcon } from "../GroupIcon";
 import { taskGroupColor } from "../taskgroups";
 
 // Шапка и шкала используют один расчёт, в том числе для пересекающихся и ночных планов.
@@ -137,7 +138,7 @@ function dueTag(t: TaskRow, day: string) {
 function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
   // Отметка задачи — общая с «Планами» (taskdone.tsx): плашка «Отменить», при сбое отметка снимается.
   const { closing, note, say, close, undo } = useTaskDone(d.tasks, onChanged);
-  const taskGroups = useTaskGroups({ groups: d.task_groups, say, onChanged });
+  const taskGroups = useTaskGroups({ groups: d.task_groups, groupIcons: d.group_icons, looseIcon: d.ungrouped_tasks?.icon, say, onChanged });
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -186,7 +187,7 @@ function Tasks({ d, onChanged }: { d: TodayData; onChanged: () => void }) {
                   {group && <button type="button" className="link tgroup-table" style={{ color: taskGroupColor(group.color) }}
                     onClick={() => taskGroups.choose([t])}
                     onContextMenu={e => { e.preventDefault(); e.stopPropagation(); taskGroups.appearance(group); }}>
-                    <Icon name="folder" size={14} />{group.title}
+                    <GroupIcon icon={group.icon} size={14} />{group.title}
                   </button>}
                 </span>
                 {t.due_date && dueTag(t, d.day)}
@@ -355,7 +356,7 @@ function Daily({ habits, groups = [], day, onChanged }: { habits: HabitToday[]; 
               <button type="button" className="hgt-head" aria-expanded={open} onClick={() => flip(g.id)}
                 aria-label={`Группа «${g.title}»${count ? `: ${count}` : ""}. ${open ? "Свернуть" : "Развернуть"}`}>
                 <svg className="hgt-ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-                <i className="hg-gdot" /><b>{g.title}</b>{count && <span className="hgt-n">{count}</span>}
+                <GroupIcon icon={g.icon} open={open} /><b>{g.title}</b>{count && <span className="hgt-n">{count}</span>}
                 {g.streak_on && g.streak >= 2 && <span className="hgt-s" aria-label={`Серия ${g.streak}`}><Icon name="flame" size={15} />{g.streak}</span>}
               </button>
               {open && <ul className="list habit-list hgt-list">{rows.map(item)}</ul>}

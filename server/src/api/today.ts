@@ -96,7 +96,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     // Открытые задачи с готовым местом в списке (rank) и подписями (due_text «вчера»/«пт»/«12 нояб», wake_text «через 7 дней»),
     // посчитанными по дню человека (taskorder.ts, К-05 шаг 2): сайт и виджет ставят их так; свои правила — только без этих полей.
     tasks: rankTasks(open, today),
-    ...await store.taskGroupViews(u.id, today),
+    ...await store.taskGroupViews(u, today),
     // Сколько давних задач ждёт уборки списка (решение 87, taskstale.ts — то же правило, что GET /api/tasks/stale): кнопка
     // «Разобрать · N» над задачами виджета и предложение Рины. Поля нет (старый сервер) — кнопки нет.
     stale_n: staleOf(open, today, u.tz, now).length,

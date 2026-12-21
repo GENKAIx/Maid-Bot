@@ -14,6 +14,7 @@ export interface EventRow {
   series?: number | null;
 }
 export interface TaskGroup {
+  icon?: string;
   id: number;
   title: string;
   color: number;
@@ -23,9 +24,10 @@ export interface TaskGroup {
   done: number;
 }
 export interface TaskGroupsData {
+  group_icons?: boolean;
   task_groups?: TaskGroup[];
   event_groups?: boolean;
-  ungrouped_tasks?: { open: number; done: number };
+  ungrouped_tasks?: { open: number; done: number; icon?: string };
 }
 export interface TaskRow {
   group_id?: number | null;
@@ -129,6 +131,7 @@ export interface HabitToday {
  *  closed — группа засчитана; over — спрашивать больше не о чем; next — ближайший её день (когда не due); members — живые
  *  привычки по порядку человека; left — неотмеченные сегодня. */
 export interface HabitGroup {
+  icon?: string;
   id: number;
   title: string;
   color: number;
@@ -272,6 +275,7 @@ export interface HabitMonthRow {
   days_: never;
 }
 export interface HabitMonth {
+  group_icons?: boolean;
   month: string;
   today: { habit: { id: number; title: string }; status: "done" | "skipped" | null; count?: number; need?: number; streak: number; doneDays: number; plannedDays: number; at_time?: string | null; at_day?: string | null }[];
   /** amount — сколько сделано за день, если человек сам назвал число («прочитал 35 страниц»); unit — «стр.», «км».

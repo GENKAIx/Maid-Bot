@@ -950,8 +950,10 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .next .nx-missed:hover { opacity: 1; }
 .w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 /* Решение 110. Шеврон стоит на оси отметок, подпись — на оси названий. */
-.w h4.fold-h { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; min-height: 24px; margin: 0; border-radius: 5px;
+.w h4.fold-h { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; min-height: 26px; margin: 0 -4px 2px; padding: 0 4px; border-radius: 6px; background: #c1abff16;
   font-size: 13px; font-weight: 690; letter-spacing: -.006em; color: #ede8ff; }
+.w .next h4.fold-h { margin: 0 2px 0 -4px; }
+.w .next .fold-body { min-width: 0; }
 .w .fold-block { margin-top: 3px; }
 .w .fold-block + .fold-block { margin-top: 5px; }
 .w .fold-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1;
@@ -961,7 +963,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .fold-body { display: flow-root; }
 .w h4.folded + .fold-body:not(.moving) { display: none; }
 /* Кнопки внутри заголовка («Разобрать · N», счёт сделанных) подсвечиваются сами: наведение на них заголовок не трогает (решение 88). */
-.w h4.fold-h:hover:not(:has(.ub-entry:hover, .done-count:hover)) { color: var(--text); background: #c1abff0c; }
+.w h4.fold-h:hover:not(:has(.ub-entry:hover, .done-count:hover)) { color: var(--text); background: #c1abff25; }
 .w h4.fold-h:hover:not(:has(.ub-entry:hover, .done-count:hover)) .fold-icon { color: var(--text); }
 .w .list { gap: 3px; font-size: 13px; font-weight: 420; line-height: 17px; }
 /* Панель без данных и без связи (ревью Д-03, Д-04, Д-24, 04.12.2026): «Загружаю планы…» с кружком (глава 4.6); сбой — причина
@@ -994,14 +996,18 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .tg-head { display: flex; width: 100%; gap: 10px; align-items: center; min-height: 25px; text-align: left;
   background: none; color: #f2effb; border: none; padding: 2px 4px; border-radius: 6px; font: inherit; font-weight: 625; cursor: grab; }
 .w .tg-head:active { cursor: grabbing; }
-.w .tg-tint .tg-head { background: color-mix(in srgb, var(--tg) 7%, transparent); }
+.w .tg-tint .tg-head { background: color-mix(in srgb, var(--tg) 4%, transparent); }
+.w .tg-tint .tg-head[aria-expanded=true] { background: color-mix(in srgb, var(--tg) 11%, transparent); }
 .w .tg-outline .tg-head { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tg) 24%, transparent); }
 .w .task-group .tg-head:hover { background: color-mix(in srgb, var(--tg) 19%, transparent); }
 .w .tg-head:focus-visible { outline: 2px solid var(--tg); outline-offset: -2px; }
-.w .tg-count { color: color-mix(in srgb, var(--tg) 65%, var(--text)); font-size: 12px; font-weight: 670; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.w .tg-count { color: #c3bdd5; font-size: 12px; font-weight: 570; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .w .tg-count.full { color: var(--accent-2); }
-.w .tg-head .fold-icon { transition: transform .26s ease; }
-.w .tg-head[aria-expanded="false"] .fold-icon { transform: rotate(-90deg); }
+.w .tg-count svg { display: block; width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.group-icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.w .list .group-icon { color: var(--group-color); }
+.group-icon .group-open, [aria-expanded=true] > .group-icon:has(.group-open) > path:first-child { display: none; }
+[aria-expanded=true] > .group-icon .group-open { display: inline; }
 .w :is(.tg-slide, .free-days-slide) { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .26s ease, opacity .22s ease; }
 .w :is(.tg-slide, .free-days-slide)[inert] { grid-template-rows: 0fr; opacity: 0; }
 .w :is(.tg-slide, .free-days-slide) > div { min-height: 0; overflow: hidden; }
@@ -1012,11 +1018,8 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .w .tg-empty { color: var(--muted); font-size: 12px; padding: 1px 0 1px 26px; }
 .w .tg-add { background: none; border: 0; padding: 2px 0; color: inherit; font: inherit; cursor: pointer; }
 .w .tg-add:hover { color: var(--text); }
-.w .tg-instant .tg-slide, .w .tg-instant .fold-icon { transition: none; }
-@media (prefers-reduced-motion: reduce) { .w .tg-slide, .w .free-days-slide, .w .tg-head .fold-icon { transition: none; } }
-.w .tg-origin { opacity: .46; }
-.tg-ghost { position: fixed; z-index: 1002; pointer-events: none; background: #373051; color: #f3efff; border: 1px solid #b296ff;
-  border-radius: 8px; padding: 6px 9px; box-shadow: 0 5px 16px #0e0a1c80; max-width: 230px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 13px; }
+.w .tg-instant .tg-slide { transition: none; }
+@media (prefers-reduced-motion: reduce) { .w .tg-slide, .w .free-days-slide { transition: none; } }
 .w .list li:is(.tg-before, .tg-after, .tg-join) { position: relative; }
 .w .list li:is(.tg-before, .tg-after)::after { content: ""; height: 2px; background: var(--accent); position: absolute;
   left: 0; right: 0; border-radius: 2px; pointer-events: none; }
@@ -1212,23 +1215,12 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
   --group-ink: color-mix(in srgb, var(--group-color) 66%, var(--text));
 }
 .w .list li:is(.grow, .glater) { min-height: 24px; padding: 2px 0; border-radius: 5px; user-select: none; }
-/* Линия уступает место длинному названию, счёт остаётся у правого края. */
-.w .list li:is(.grow, .glater) .t, .w .list li .tg-head .t { flex: 0 1 auto; }
-.w .list li:is(.grow, .glater[aria-expanded])::after, .w .tg-head::after {
-  content: ""; order: 1; flex: 1; height: 1px; pointer-events: none;
-  background: linear-gradient(to right, color-mix(in srgb, var(--group-color) 37%, transparent), color-mix(in srgb, var(--group-color) 12%, transparent));
-}
-.w .list :is(.tg-count, .gmeta, .g-when) { order: 2; }
-.w .list li.glater:not([aria-expanded]) .t { flex: 1; }
-/* Полоска заменяет шеврон только у строк, которые нельзя раскрыть. */
-.w .list li.glater:not([aria-expanded])::after {
-  content: ""; order: -1; flex: none; margin-inline: 6.5px; width: 3px; height: 15px; border-radius: 4px; background: var(--group-color); opacity: .68;
-}
+.w .list li:is(.grow, .glater).open { background: color-mix(in srgb, var(--group-color) 8%, transparent); }
 .w .list li:is(.grow, .glater)[aria-expanded] { cursor: pointer; }
 .w .list li:is(.grow, .glater, .habit.later):focus-visible, .w .list .g-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .w .list li.grow { color: #f2effb; }
 .w .list li.glater { color: var(--muted); }
-.w .list li.glater .fold-icon { opacity: .83; }
+.w .list li.glater .group-icon { opacity: .83; }
 .w .list .g-when { flex: none; font-size: .86em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .w .list li:is(.grow, .glater)[aria-expanded]:hover { color: var(--text); background: rgba(255, 255, 255, .055); }
 .w .list li:is(.grow, .glater) .t > b { font-weight: 625; }
@@ -1238,12 +1230,12 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list .gmeta .mk { width: 16px; height: 16px; }
 .w .list .gmeta .mk-bg { fill: currentColor; opacity: .14; }
 .w .list .gmeta .mk-fg { stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.w .list .fold-icon { color: var(--group-color); stroke-width: 2.5; }
-.w .list [aria-expanded="false"] > .fold-icon { transform: rotate(-90deg); }
+.w .gsteps { display: flex; align-items: center; gap: 2px; max-width: 80px; }
+.w .gsteps i { width: 11px; height: 5px; border-radius: 2px; background: #aca2ca50; }
+.w .gsteps i.on { background: var(--accent-2); }
 
 /* Последняя отметка. Свет идёт от кружка к счётчику. Отрицательная задержка продолжает эффект после опроса. */
 @media (prefers-reduced-motion: no-preference) {
-  .w .list .fold-icon { transition: transform .15s; }
   .w .list .grow.hg-shine { --hg-hit: var(--hg-delay); animation: hgGlow .5s ease-out var(--hg-hit); }
   .w .list .hg-shine .gmeta { position: relative; z-index: 1; transform-origin: right center; animation: hgCount .25s ease-out calc(var(--hg-hit) + 70ms); }
   .w .list .hg-shine .mk { animation: hgPop .48s ease-out var(--hg-hit) backwards; }
@@ -1262,7 +1254,6 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
       radial-gradient(circle at 25% 85%, currentColor 1.3px, transparent 1.8px);
     opacity: 0; animation: hgSparks .5s ease-out var(--hg-hit);
   }
-  .w .list .hg-finish .fold-icon { animation: hgTurn .3s ease-out calc(var(--hg-delay) + .8s) forwards; }
   .w .habit-list li.mem.hg-fold { animation: hgFold var(--hg-fold-time) cubic-bezier(.25,.7,.25,1) var(--hg-fold-delay) forwards; }
 }
 @keyframes hgLight {
@@ -1276,7 +1267,6 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 @keyframes hgPop { 0% { transform: scale(.5); } 52% { transform: scale(1.3); } 78% { transform: scale(.94); } }
 @keyframes hgTick { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
 @keyframes hgSparks { 0% { transform: scale(.4); } 35% { opacity: 1; } 100% { transform: scale(1.16); opacity: 0; } }
-@keyframes hgTurn { to { transform: rotate(-90deg); } }
 @keyframes hgFold {
   from { min-height: 0; height: var(--hg-height); overflow: hidden; }
   to { min-height: 0; height: 0; margin-bottom: -3px; overflow: hidden; opacity: 0; }
@@ -1815,7 +1805,10 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .tg-choices button { align-items: center; gap: 9px; }
 .tg-choices button[aria-current] { color: #aba3c0; cursor: default; }
 .tg-choices b { font-weight: 500; flex: 1; overflow-wrap: anywhere; }
-.tg-choices i { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--tg); }
+.tg-choices .group-icon { color: var(--tg); }
+.tg-editor .group-icons { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+.tg-editor .group-icons button { padding: 0; height: 28px; color: #c7c1dc; align-items: center; }
+.tg-editor .group-icons button[aria-pressed=true] { color: white; background: #56427f; box-shadow: inset 0 0 0 1px #b89dfb; }
 .pl-menu.tg-editor { display: grid; gap: 10px; padding: 12px; }
 .tg-editor label { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .tg-editor input { display: block; width: 100%; margin-top: 7px; border: 1px solid var(--tg); font: inherit; font-size: 13px; padding: 7px;

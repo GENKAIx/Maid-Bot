@@ -2,6 +2,7 @@ import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, us
 import { createPortal } from "react-dom";
 import { ApiError, get, post } from "../api";
 import { Icon } from "../icons";
+import { GroupIcon, GroupIconPicker } from "../GroupIcon";
 import { errorText, type Note, shortText } from "../notice";
 import { groupFields, groupProblem, LOOSE, taskGroupColor, taskIds, TASK_COLORS, TASK_STYLES, withLoose } from "../taskgroups";
 import type { EventRow, TaskGroup, TaskGroupsData, TaskRow } from "../types";
@@ -10,10 +11,13 @@ import "./taskgroups.css";
 type Popup =
   | { kind: "menu"; x: number; y: number; edit?: () => void }
   | { kind: "move" }
+  | { kind: "loose"; icon: string }
   | { kind: "form"; group?: TaskGroup };
 type Sheet = Popup & { tasks: TaskRow[] };
 type Options = {
   groups?: TaskGroup[];
+  groupIcons?: boolean;
+  looseIcon?: string;
   say: (note: Note) => void;
   onChanged: () => void;
   onSuccess?: (created?: number) => void;
@@ -21,25 +25,28 @@ type Options = {
 const path = "/api/task-groups";
 
 /** Общее меню для таблицы, доски, «Сегодня» и «Недели». Передаём снимок привязки, не копируем сроки/категории. */
-export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
+export function useTaskGroups({ groups, groupIcons, looseIcon, say, onChanged, onSuccess }: Options) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [loaded, setLoaded] = useState<TaskGroup[] | null>(null);
+  const [loaded, setLoaded] = useState<TaskGroupsData | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const loading = useRef(false);
-  const current = groups ?? loaded ?? [];
+  const current = groups ?? loaded?.task_groups ?? [];
+  const icons = groups ? groupIcons : loaded?.group_icons;
+  const loose = (groups ? looseIcon : loaded?.ungrouped_tasks?.icon) ?? "folder";
   const close = () => { if (!loading.current) setSheet(null); };
   function show(next: Sheet) { setError(""); setSheet(next); }
   const create = (tasks: TaskRow[] = []) => show({ kind: "form", tasks });
   const appearance = (group: TaskGroup) => show({ kind: "form", group, tasks: [] });
+  const looseAppearance = icons ? () => show({ kind: "loose", icon: loose, tasks: [] }) : undefined;
   const choose = (tasks: TaskRow[]) => show({ kind: "move", tasks });
 
   // На неделе загружены только сами задачи. Список для выбора подгружаем при открытии меню.
   useEffect(() => {
-    if (sheet?.kind !== "move" || groups) return;
+    if (groups || (sheet?.kind !== "move" && sheet?.kind !== "form")) return;
     let live = true;
-    setLoaded(null);
-    get<TaskGroupsData>(path).then(d => { if (live) setLoaded(d.task_groups ?? []); })
+    if (sheet.kind === "move") setLoaded(null);
+    get<TaskGroupsData>(path).then(d => { if (live) setLoaded(d); })
       .catch(e => { if (live) setError(errorText(e)); });
     return () => { live = false; };
   }, [sheet, groups]);
@@ -104,7 +111,7 @@ export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
   const overlay = sheet && (sheet.kind === "menu" ? (
     <TaskActions sheet={sheet} close={close} choose={() => choose(sheet.tasks)} create={() => create(sheet.tasks)} />
   ) : (
-    <GroupDialog key={sheet.kind} title={sheet.kind === "move" ? "Перенести в группу" : sheet.group ? "Цвет и стиль группы" : "Новая группа"} close={close}>
+    <GroupDialog key={sheet.kind} title={sheet.kind === "move" ? "Перенести в группу" : sheet.kind === "loose" ? LOOSE : sheet.group ? "Оформление группы" : "Новая группа"} close={close}>
       {sheet.kind === "move" ? <>
         <p className="muted small">{sheet.tasks.length === 1 ? sheet.tasks[0].title : `Выбрано задач · ${sheet.tasks.length}`}</p>
         <div className="tgroup-options">
@@ -112,17 +119,19 @@ export function useTaskGroups({ groups, say, onChanged, onSuccess }: Options) {
             withLoose(current).map(g => {
               const here = sheet.tasks.every(t => (t.group_id ?? 0) === g.id);
               return <button type="button" key={g.id} disabled={busy || here} onClick={() => move(sheet.tasks, g.id)}>
-                <span style={{ color: taskGroupColor(g.color) }}><Icon name={g.id ? "folder" : "inbox"} size={18} /></span>
+                <GroupIcon icon={"style" in g ? g.icon : loose} color={taskGroupColor(g.color)} size={18} />
                 <span className="grow">{g.title}</span>{here && <Icon name="check" size={16} />}
               </button>;
             })}
           <button type="button" className="link" disabled={busy} onClick={() => create(sheet.tasks)}><Icon name="add" size={17} />Новая группа</button>
         </div>
-      </> : <GroupForm groups={current} group={sheet.group} tasks={sheet.tasks} busy={busy} save={save} />}
+      </> : sheet.kind === "loose" ? <LooseIconForm icon={sheet.icon} busy={busy} save={icon =>
+        void save("/0", { icon, if_icon: sheet.icon }, "Значок изменён")} /> :
+        <GroupForm groups={current} group={sheet.group} groupIcons={icons} tasks={sheet.tasks} busy={busy} save={save} />}
       {error && <p className="bad small" role="alert">{error}</p>}
     </GroupDialog>
   ));
-  return { busy, menu, choose, create, appearance, move, movePlan, markPlan, reorder, overlay };
+  return { busy, menu, choose, create, appearance, looseAppearance, move, movePlan, markPlan, reorder, overlay };
 }
 
 export type GroupControls = ReturnType<typeof useTaskGroups>;
@@ -178,22 +187,35 @@ function GroupDialog({ title, children, close }: { title: string; children: Reac
     </dialog>, document.body);
 }
 
-function GroupForm({ groups, group, tasks, busy, save }: {
+function LooseIconForm({ icon, busy, save }: { icon: string; busy: boolean; save: (next: string) => void }) {
+  const [next, setNext] = useState(icon);
+  return <>
+    <GroupIconPicker icon={next} onChange={setNext} disabled={busy} />
+    <div className="tgroup-buttons">
+      <button type="button" className="primary" disabled={busy || next === icon} onClick={() => save(next)}>Сохранить</button>
+    </div>
+  </>;
+}
+
+function GroupForm({ groups, group, groupIcons, tasks, busy, save }: {
+  groupIcons?: boolean;
   groups: TaskGroup[]; group?: TaskGroup; tasks: TaskRow[]; busy: boolean;
   save: (url: string, data: object, text: string) => Promise<void>;
 }) {
   const [title, setTitle] = useState(group?.title ?? "");
+  const initialIcon = group?.icon ?? "folder";
+  const [icon, setIcon] = useState(initialIcon);
   const [color, setColor] = useState(group?.color ?? ([1, 2, 3, 4, 5].find(n => !groups.some(g => g.color === n)) ?? 1));
   const [style, setStyle] = useState<TaskGroup["style"]>(group?.style ?? "tint");
   const problem = groupProblem(title, groups, group);
-  const stale = group && !groups.some(g => g.id === group.id && g.title === group.title && g.color === group.color && g.style === group.style);
+  const stale = group && !groups.some(g => g.id === group.id && g.title === group.title && g.color === group.color && g.style === group.style && g.icon === group.icon);
   const change = (params: object, text: string) => {
-    if (group && !stale) void save("/" + group.id, { ...params, if_group: groupFields(group) }, text);
+    if (group && !stale) void save("/" + group.id, { ...params, if_group: { ...groupFields(group), ...(groupIcons ? { icon: initialIcon } : {}) } }, text);
   };
   return <form onSubmit={e => {
     e.preventDefault();
     if (problem || stale || busy) return;
-    const fields = { title: title.trim(), color, style };
+    const fields = { title: title.trim(), color, style, ...(groupIcons && icon !== initialIcon ? { icon } : {}) };
     if (group) change(fields, "Группа изменена");
     else void save("", { ...fields, ...(tasks.length ? taskIds(tasks) : {}) }, `Создана группа «${shortText(fields.title)}»`);
   }}>
@@ -202,12 +224,13 @@ function GroupForm({ groups, group, tasks, busy, save }: {
       {TASK_COLORS.map((name, n) => <button type="button" key={name} title={name} aria-label={name} aria-pressed={color === n}
         onClick={() => setColor(n)} style={{ color: taskGroupColor(n) }}><span>{color === n && <Icon name="check" size={16} />}</span></button>)}
     </div>
+    {groupIcons && <GroupIconPicker icon={icon} color={taskGroupColor(color)} onChange={setIcon} disabled={busy} />}
     <div className="segment" role="group" aria-label="Стиль группы">
       {(Object.keys(TASK_STYLES) as TaskGroup["style"][]).map(k =>
         <button key={k} type="button" aria-pressed={style === k} className={style === k ? "on" : ""} onClick={() => setStyle(k)}>{TASK_STYLES[k]}</button>)}
     </div>
     <div className={`tgroup-card is-${style}`} style={colorVars(color)}>
-      <div className="tgroup-top tgroup-sample"><Icon name="folder" size={18} /><b className="grow">{title.trim() || "Название группы"}</b></div>
+      <div className="tgroup-top tgroup-sample"><GroupIcon icon={icon} size={18} /><b className="grow">{title.trim() || "Название группы"}</b></div>
       {tasks.slice(0, 4).map(t => <div key={t.id} className="tgroup-sample"><span className="box" />{t.title}</div>)}
       {tasks.length > 4 && <div className="tgroup-sample">Ещё {tasks.length - 4}</div>}
     </div>

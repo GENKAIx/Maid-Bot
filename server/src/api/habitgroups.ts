@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { HabitGroupRow, HabitRow, Store, User } from "../db.ts";
+import { customIcon, GROUP_ICONS, type GroupIcon } from "../groupicons.ts";
 import {
   GROUP_COLORS, GROUP_MAX, GROUP_MAX_HABITS, GROUP_REMIND, GROUP_SHOW, GROUP_TITLE_MAX, GroupError, createGroup, deleteGroup, editGroup, groupFields, groupPaused,
   groupFullLine, groupViewOf, joinGroup, pauseGroup, restoreGroup, resumeGroup, type GroupFields,
@@ -18,6 +19,7 @@ import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 const TimeOrEmpty = z.string().refine((v) => v === "" || isTime(v), "время ЧЧ:ММ или пусто");
 /** Поля группы в теле запроса (создание и правка). late и streak_on — логические, как в GroupView. */
 const Fields = {
+  icon: z.enum(GROUP_ICONS).optional(),
   color: z.number().int().min(0).max(GROUP_COLORS).optional(),
   show: z.enum(GROUP_SHOW).optional(),
   remind: z.enum(GROUP_REMIND).optional(),
@@ -30,13 +32,13 @@ const Fields = {
   need: z.number().int().min(0).max(GROUP_MAX_HABITS).optional(),
 };
 const Title = z.string().trim().min(1).max(GROUP_TITLE_MAX);
-type Body = { title?: string; color?: number; show?: "row" | "open"; remind?: "together" | "each" | "off"; time?: string; win_from?: string; win_to?: string;
+type Body = { title?: string; icon?: GroupIcon; color?: number; show?: "row" | "open"; remind?: "together" | "each" | "off"; time?: string; win_from?: string; win_to?: string;
   late?: boolean; streak_on?: boolean; days?: string; need?: number };
 
 /** Поля тела → поля базы (только присланные; логические — 1 / 0). */
 function toFields(b: Body): GroupFields {
   const out: Record<string, unknown> = {};
-  for (const k of ["title", "color", "show", "remind", "time", "win_from", "win_to", "days", "need"] as const) if (b[k] !== undefined) out[k] = b[k];
+  for (const k of ["title", "icon", "color", "show", "remind", "time", "win_from", "win_to", "days", "need"] as const) if (b[k] !== undefined) out[k] = b[k];
   if (b.late !== undefined) out.late = b.late ? 1 : 0;
   if (b.streak_on !== undefined) out.streak_on = b.streak_on ? 1 : 0;
   return out as GroupFields;
@@ -80,7 +82,7 @@ const membersCount = (g: HabitGroupRow) => {
   }
 };
 /** Группа в корзине: строка для GET /api/trash (habit_groups) и ответа на удаление. habits — сколько привычек в ней было. */
-export const trashGroup = (g: HabitGroupRow) => ({ id: Number(g.id), title: g.title, color: Number(g.color ?? 0), habits: membersCount(g), deleted_at: g.deleted_at ?? null });
+export const trashGroup = (g: HabitGroupRow) => ({ id: Number(g.id), title: g.title, ...customIcon(g.icon), color: Number(g.color ?? 0), habits: membersCount(g), deleted_at: g.deleted_at ?? null });
 
 /** Новый порядок: присланные (только свои, по порядку тела) сверху, остальные — следом, как стояли. */
 const reorder = (ids: number[], all: number[]) => [...ids.filter((id) => all.includes(id)), ...all.filter((id) => !ids.includes(id))];
@@ -210,16 +212,17 @@ export async function habitGroupsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> 
   const edit = p.match(/^\/api\/habit-groups\/(\d+)$/);
   if (edit) {
     const b = parseBody(z.object({
-      ...Fields, title: Title.optional(), status: z.enum(["active", "deleted"]).optional(),
+      ...Fields, title: Title.optional(), status: z.enum(["active", "deleted"]).optional(), if_icon: Fields.icon,
       pause: z.union([z.literal(false), z.object({ until: Day.nullable() })]).optional(), if_status: z.string().max(20).optional(),
     }), await readJson(req));
-    const { status, pause, if_status: ifStatus, ...raw } = b;
+    const { status, pause, if_status: ifStatus, if_icon: ifIcon, ...raw } = b;
     const g = await store.habitGroup(Number(edit[1]));
     if (!g || g.user_id !== u.id || g.status === "purged") throw new HttpError(404, "нет группы");
     const patch = toFields(raw);
     const asked = Object.keys(patch).length > 0;
     if (!asked && status === undefined && pause === undefined) throw new HttpError(400, "нужно поле группы, pause или status");
     if (ifStatus !== undefined && ifStatus !== g.status) throw new HttpError(409, GROUP_STALE_TEXT);
+    if (ifIcon !== undefined && ifIcon !== g.icon) throw new HttpError(409, GROUP_STALE_TEXT);
     if (status === "deleted") {
       if (asked || pause !== undefined) throw new HttpError(400, "удаление — отдельным запросом, без других полей");
       // Уже в корзине — ничего не делать (повтор срок корзины не сдвигает).
@@ -240,13 +243,20 @@ export async function habitGroupsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> 
     if (!restore && !changes && !pauseOn && !pauseOff) return answer(g.id, null);
     const what = restore ? "↺" : pauseOn ? "⏸" : pauseOff ? "▶" : "✎";
     let left: Pick<HabitRow, "id" | "title">[] = [];
-    const undo = await groupHttp(() => pipeline.manual(u, `${what} Группа «${g.title}»`, async (log) => {
+    const save = () => groupHttp(() => pipeline.manual(u, `${what} Группа «${g.title}»`, async (log) => {
       const cur = async () => (await store.habitGroup(g.id))!;
       if (restore) left = (await restoreGroup(store, u, g, today, log)).ungrouped;
       if (changes) await editGroup(store, u, await cur(), fields, today, log);
       if (pauseOn) await pauseGroup(store, u, await cur(), until, today, log);
       else if (pauseOff) await resumeGroup(store, u, await cur(), today, log);
     }));
+    // Устаревший выбор значка из меню не должен затереть новую правку или попасть в журнал.
+    const undo = fields.icon === undefined ? await save() : await store.transaction(async () => {
+      await store.lockRow("habit_groups", g.id);
+      const fresh = await store.habitGroup(g.id);
+      if (!fresh || fresh.status !== g.status || (ifIcon !== undefined && ifIcon !== fresh.icon)) throw new HttpError(409, GROUP_STALE_TEXT);
+      return save();
+    });
     const ungrouped = left.map((h) => ({ id: Number(h.id), title: h.title, text: groupFullLine(h.title, g.title) }));
     return { ...(await answer(g.id, undo)), ...(ungrouped.length ? { ungrouped } : {}) };
   }

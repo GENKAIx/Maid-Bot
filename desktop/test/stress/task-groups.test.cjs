@@ -39,6 +39,11 @@ test("Группы задач на ПК — ПКМ, создание, перен
         tasks.push({ id: 14, ...body });
         return route.fulfill({ json: { value: { id: 14, ...body, undo: writes.length } } });
       }
+      if (channel === "api" && method === "POST" && endpoint === "/api/habit-groups/7") {
+        writes.push({ endpoint, body });
+        state.habit_groups[0].icon = body.icon;
+        return route.fulfill({ json: { value: { id: 7 } } });
+      }
       if (channel === "api" && method === "POST" && endpoint.startsWith("/api/task-groups")) {
         writes.push({ endpoint, body });
         let id;
@@ -46,6 +51,8 @@ test("Группы задач на ПК — ПКМ, создание, перен
         if (endpoint === "/api/task-groups") {
           id = 21 + state.task_groups.length;
           state.task_groups.push({ id, title, color, style, pos: state.task_groups.length });
+        } else if (endpoint === "/api/task-groups/0") {
+          state.ungrouped_tasks = { icon: body.icon };
         } else if (endpoint.endsWith("/order")) {
           const loose = body.ids.indexOf(0);
           state.task_groups = body.ids.filter(id => id !== 0).map((id, i) =>
@@ -55,7 +62,7 @@ test("Группы задач на ПК — ПКМ, создание, перен
           if (body.dissolve) {
             state.task_groups = state.task_groups.filter((x) => x !== g);
             for (const row of tasks) if (row.group_id === g.id) row.group_id = null;
-          } else Object.assign(g, { title, color, style });
+          } else Object.assign(g, { title, color, style, icon: body.icon });
         }
         if (id || endpoint.endsWith("/move")) {
           for (const row of tasks) if (body.ids.includes(row.id)) row.group_id = id ?? body.group_id;
@@ -198,7 +205,7 @@ test("Группы задач на ПК — ПКМ, создание, перен
         applyCfg();
         return {
           size,
-          marks: spread([".grow .fold-icon", ".habit .mark", group + " .fold-icon", row + " .check"].map(s => rect(s).left)),
+          marks: spread([".grow .group-icon", ".habit .mark", group + " .group-icon", row + " .check"].map(s => rect(s).left)),
           titles: spread([".grow .t", ".habit .t", group + " .tg-head .t", row + " .t"].map(s => rect(s).left)),
           right: spread([".gmeta", group + " .tg-count", ".section-count"].map(s => rect(s).right)),
           inset: rect(group + " .tg-head").right - rect(group + " .tg-count").right,
@@ -214,8 +221,47 @@ test("Группы задач на ПК — ПКМ, создание, перен
       assert.ok(m.marks < 1 && m.titles < 1 && m.right < 1, JSON.stringify(m));
       assert.ok(m.inset >= 3 && m.wrap && Math.abs(m.first) < 2 && m.overflow < 2, JSON.stringify(m));
       assert.equal(m.frame, "0px");
-      assert.match(m.rule, /linear-gradient/);
+      assert.equal(m.rule, "none");
     }
+  });
+  await t.test("Плашки, шаги и выбор значков для трёх видов групп", async () => {
+    state.group_icons = true;
+    state.habits = [51, 52, 53].map((id, i) => ({ id, title: ["Зарядка", "Пить воду", "Прогулка"][i], group_id: 7,
+      ...(i === 0 ? { status: "done" } : {}) }));
+    state.habit_groups = [{ id: 7, title: "Утро", due: true, show: "open", members: [51, 52, 53], left: [52, 53],
+      color: 5, total: 3, done: 1, need_today: 3 }];
+    await page.evaluate(() => { cfg.textSize = "normal"; applyCfg(); return load(); });
+    const plans = page.locator('[data-fold-btn="plans"]');
+    await plans.click();
+    assert.equal(await plans.getAttribute("aria-expanded"), "false");
+    assert.equal(await page.locator("#section-plans").isVisible(), false);
+    await plans.click();
+    assert.ok(await page.locator("#section-plans").isVisible());
+    assert.equal(await page.locator("h4.fold-h").count(), 3);
+    assert.equal(await page.locator(".gsteps i").count(), 3);
+    assert.equal(await page.locator(".gsteps .on").count(), 1);
+    assert.match(await page.locator('[data-fold="tasks"]').innerText(), /Осталось 4/);
+    const pick = async (target, key) => {
+      await target.click(right);
+      if (key === "heart") await page.locator('[data-act="icon"]').click();
+      assert.equal(await page.locator("[data-group-icon]").count(), 16);
+      assert.equal(await page.locator('[data-group-icon="folder"]').getAttribute("aria-pressed"), "true");
+      await capture("choose-" + key);
+      await page.locator(`[data-group-icon="${key}"]`).click();
+      if (key === "gift") await page.locator('.tg-editor [type="submit"]').click();
+      await target.locator(".group-open").waitFor({ state: "detached" });
+      const expected = await page.evaluate(k => MAID_GROUP_ICONS[k].path, key);
+      assert.equal(await target.locator(".group-icon path").getAttribute("d"), expected);
+    };
+    await pick(head(21), "gift");
+    assert.equal(writes.at(-1).body.if_group.icon, "folder");
+    await pick(head(0), "home");
+    assert.deepEqual(writes.at(-1), { endpoint: "/api/task-groups/0", body: { icon: "home", if_icon: "folder" } });
+    await pick(page.locator("li.grow"), "heart");
+    assert.deepEqual(writes.at(-1), { endpoint: "/api/habit-groups/7", body: { icon: "heart", if_icon: "folder", if_status: "active" } });
+    await page.evaluate(() => load());
+    assert.equal(await page.locator(".group-icon .group-open").count(), 0);
+    await capture("chosen-icons");
   });
   assert.deepEqual(errors, []);
 });

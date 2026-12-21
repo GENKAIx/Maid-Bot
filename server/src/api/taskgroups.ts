@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { TaskGroup } from "../db.ts";
+import { GROUP_ICONS } from "../groupicons.ts";
 import { sameGroup, taskDrop, taskGroupKey, TASK_GROUP_MAX, TASK_GROUP_TITLE_MAX, type TaskBoardEdit } from "../taskgroups.ts";
 import { taskOrder } from "../taskorder.ts";
 import { TASK_LIST_MAX } from "../taskstats.ts";
@@ -10,8 +11,10 @@ const Id = z.number().int().positive().max(2147483647);
 const Ids = z.array(Id).max(TASK_LIST_MAX);
 const Look = z.object({
   title: z.string().trim().min(1).max(TASK_GROUP_TITLE_MAX),
+  icon: z.enum(GROUP_ICONS).optional(),
   color: z.number().int().min(0).max(5), style: z.enum(["tint", "outline", "plain"]),
 });
+const Loose = z.object({ icon: z.enum(GROUP_ICONS), if_icon: z.enum(GROUP_ICONS).optional() }).strict();
 const Seen = z.array(z.object({ id: Id, group_id: Id.nullable() })).max(TASK_LIST_MAX).optional();
 const NewGroup = Look.extend({
   color: Look.shape.color.default(0), style: Look.shape.style.default("tint"),
@@ -22,7 +25,7 @@ const EditGroup = z.union([
   Look.partial().extend({ if_group: Look.optional() }).strict(),
 ]);
 const Move = z.object({ ids: Ids.min(1), group_id: Id.nullable(), before_id: Id.nullable().optional(), if_groups: Seen }).strict();
-// Только в порядке колонок 0 обозначает «Без группы». Хотя бы одна настоящая группа обязательна.
+// В порядке колонок 0 обозначает «Без группы». Хотя бы одна настоящая группа обязательна.
 const GroupIds = z.array(z.union([Id, z.literal(0)])).min(1).max(TASK_GROUP_MAX + 1).refine(ids => ids.some(id => id > 0));
 const Order = z.object({ ids: GroupIds, if_ids: GroupIds.optional() }).strict();
 const stale = () => new HttpError(409, "список уже изменился в другом месте. Проверьте задачи и повторите");
@@ -42,11 +45,24 @@ export async function taskGroupRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { p, m, u, today } = r;
   const { store, pipeline } = c;
   const root = "/api/task-groups";
-  if (p === root && m === "GET") return store.taskGroupViews(u.id, today);
+  if (p === root && m === "GET") return store.taskGroupViews(u, today);
   if (m !== "POST" || !/^\/api\/task-groups(?:\/(?:move|order|\d+))?$/.test(p)) return NEXT;
   const body = await readJson(r.req);
   return store.transaction(async () => {
     await store.lockTaskBoard(u.id);
+    // У «Без группы» можно сменить только значок. Нулевой номер не создаёт строку в task_groups.
+    if (p === root + "/0") {
+      const { icon, if_icon } = parseBody(Loose, body);
+      const before = (await store.user(u.id))!.ungrouped_icon ?? "folder";
+      if (if_icon !== undefined && before !== if_icon) throw stale();
+      if (before === icon) return { id: 0, changed: 0 };
+      const edit: TaskBoardEdit = { groups: [], tasks: [], ungrouped: { before, after: icon } };
+      const undo = await pipeline.manual(u, "Значок «Без группы»", async (log) => {
+        await store.updateUser(u.id, { ungrouped_icon: icon });
+        await log("task_groups", 0, edit);
+      });
+      return { id: 0, changed: 1, undo };
+    }
     const groups = await store.taskGroups(u.id);
     const edit: TaskBoardEdit = { groups: [], tasks: [] };
     const getGroup = (id: number) => {
@@ -116,7 +132,7 @@ export async function taskGroupRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
         edit.events = (await store.eventGroupMembers(u.id, id)).map((before) => ({ before, after: { ...before, group_id: null } }));
         label = `Группа задач расформирована · ${g.title}`;
       } else {
-        if (!Object.keys(patch).length) throw new HttpError(400, "укажите название, цвет или оформление группы");
+        if (!Object.keys(patch).length) throw new HttpError(400, "укажите название, значок, цвет или оформление группы");
         const after = { ...g, ...patch };
         checkName(groups, after.title, id);
         if (!sameGroup(g, after)) edit.groups.push({ before: g, after });

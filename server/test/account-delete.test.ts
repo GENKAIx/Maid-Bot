@@ -285,7 +285,7 @@ for (const [name, open] of Object.entries(BACKENDS)) {
         for (const [k, v] of Object.entries(USER_RESET)) assert.equal(dflt.get(k), v === null ? null : typeof v === "number" ? String(v) : `'${v}'`, `USER_RESET.${k} — как DEFAULT в схеме`);
       }
       const t = await s.store.createUser({ login: "test-wipe01", passwordHash: "x", tz: TZ, chatId: null, plan: "friend", isTest: true });
-      await s.store.updateUser(t.id, { name: "Тестер", persona: "kind", maid_hair: "black", wake: 9, weather_rain: 1 });
+      await s.store.updateUser(t.id, { name: "Тестер", persona: "kind", maid_hair: "black", wake: 9, weather_rain: 1, ungrouped_icon: "star" });
       const a = await fill(s.store, schema, t.id);
       const b = await fill(s.store, schema, s.bob.id);
       const bobRows = async () => Object.fromEntries(await Promise.all(withUser.map(async (x) => [x, await count(s.store, `SELECT COUNT(*) AS n FROM ${x} WHERE user_id = ?`, s.bob.id)])));

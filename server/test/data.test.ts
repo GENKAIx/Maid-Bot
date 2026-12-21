@@ -730,6 +730,53 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     return { store, u, server, call, undo };
   }
 
+  test(`${kind}: значки групп — сайт, виджет, «Без группы», старые клиенты и отмена`, async () => {
+    const { store, u, server, call, undo } = await groupApi();
+    try {
+      const { id } = await call("task-groups", { title: "Дела", icon: "gift" });
+      const habits = await call("habit-groups", { title: "Сон", icon: "moon" });
+      const taskPath = "task-groups/" + id, habitPath = "habit-groups/" + habits.id;
+      assert.equal(habits.icon, "moon");
+      const rev = syncOf(u.id);
+      const loose = await call("task-groups/0", { icon: "star", if_icon: "folder" });
+      assert.notEqual(syncOf(u.id), rev);
+      assert.equal((await store.ensureUser("200", "Другой", TZ)).ungrouped_icon, "folder");
+      await call("task-groups/0", { title: "Группа", icon: "home" }, 400);
+      await call("task-groups/0", { icon: "home", if_icon: "folder" }, 409);
+      for (const path of [taskPath, habitPath, "task-groups/0"]) await call(path, { icon: "unknown" }, 400);
+
+      // Прежняя версия присылает оформление без значка — это не сброс.
+      const look = { title: "Дела", color: 0, style: "tint" };
+      await call(taskPath, { color: 2, if_group: look });
+      await call(habitPath, { color: 3 });
+      for (const path of ["today", "tasks/all", "task-groups", "habits"]) {
+        const view = await call(path);
+        assert.equal(view.group_icons, true, path);
+        if (path !== "habits") {
+          assert.equal(view.task_groups.length, 1);
+          assert.equal(view.task_groups[0].icon, "gift", path);
+          assert.equal(view.ungrouped_tasks.icon, "star", path);
+        }
+        if (path === "today" || path === "habits") assert.equal((view.habit_groups ?? view.groups)[0].icon, "moon", path);
+      }
+
+      const if_group = { ...look, color: 2, icon: "gift" };
+      const changed = await call(taskPath, { icon: "book", if_group });
+      await call(taskPath, { icon: "leaf", if_group }, 409);
+      assert.equal((await call("task-groups")).task_groups[0].icon, "book");
+      const reset = await call(habitPath, { icon: "folder", if_status: "active", if_icon: "moon" });
+      assert.equal(reset.icon, "folder");
+      await call(habitPath, { icon: "leaf", if_icon: "moon" }, 409);
+      await undo(changed);
+      await undo(reset);
+      await undo(loose);
+      const restored = await call("today");
+      assert.equal(restored.task_groups[0].icon, "gift");
+      assert.equal(restored.habit_groups[0].icon, "moon");
+      assert.deepEqual(restored.ungrouped_tasks, { open: 0, done: 0 });
+    } finally { server.close(); await store.close(); }
+  });
+
   test(`${kind}: группы задач — перенос, оформление, порядок и отмена на сайте и в виджете`, async () => {
     const { store, u, server, call, undo } = await groupApi();
     const board = "task-groups";
@@ -887,6 +934,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       const id = await store.addEvent({ user_id: u.id, title: "Звонок", date_iso: "2027-01-03", time: "15:00",
         end_time: "15:45", details: "", domain: "life", message_id: null, remind: "15,0" });
       const group = await store.addTaskGroup(u.id, { title: "Работа", color: 2, pos: 0, style: "plain" });
+      const habitGroup = await store.addHabitGroup({ user_id: u.id, title: "Утро" });
       await store.driver.exec(DROP_AFTER_63);
       await store.kvSet("schema_version", "63");
       const upgraded = await Store.over(store.driver);
@@ -894,6 +942,9 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       const e = (await upgraded.event(id))!;
       assert.deepEqual([e.title, e.time, e.end_time, e.remind, e.group_id], ["Звонок", "15:00", "15:45", "15,0", null]);
       assert.equal((await upgraded.taskGroups(u.id))[0].id, group);
+      assert.equal((await upgraded.taskGroups(u.id))[0].icon, "folder");
+      assert.equal((await upgraded.habitGroup(habitGroup))!.icon, "folder");
+      assert.equal((await upgraded.user(u.id))!.ungrouped_icon, "folder");
     } finally { await store.close(); }
   });
 

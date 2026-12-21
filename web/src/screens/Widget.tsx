@@ -533,7 +533,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
     const tasksOn = p.sections.tasks !== false, habitsOn = p.sections.habits !== false;
     switch (scene.name) {
       case "taskGroups":
-        say(tasksOn ? "Щёлкните правой кнопкой по задаче, чтобы перенести её, или по группе, чтобы выбрать цвет и стиль." : "Задачи на панели выключены.", false);
+        say(tasksOn ? "Щёлкните правой кнопкой по задаче, чтобы перенести её, или по группе, чтобы выбрать значок, цвет и стиль." : "Задачи на панели выключены.", false);
         break;
       case "say": say(SAYS[line.current++ % SAYS.length], loud); break;
       case "taskReminder": say(reminderExample("Задача", EX_TASKS[0], "Спасибо"), false); break;
@@ -687,7 +687,8 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
               {st.fly > 0 && <span className="wv-xp-fly" key={st.fly}>+10 ✦</span>}
             </div>
             <div className="wv-zoom" style={{ zoom: TEXT_ZOOM[p.textSize] }}>
-              {s.next !== false && <PlanRows plans={plans} clock={clock} sub={sameTime ? "сейчас" : "через 50 мин"} now={sameTime} />}
+              {s.next !== false && <PlanRows plans={plans} clock={clock} sub={sameTime ? "сейчас" : "через 50 мин"} now={sameTime}
+                key={scene.id} interactive={p.show && !st.folded} />}
               {s.habits !== false && <WidgetSection key={`habits-${scene.id}`} kind="habits" interactive={interactive}
                 done={hDone.length + group.done} total={habits.length + group.total} afterGroup={group.celebrating}>
                 {(peek) => <ul className="wv-list">{hList(peek).map((h) => {
@@ -710,7 +711,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
                 </ul>}
               </WidgetSection>}
               {s.tasks !== false && <WidgetSection key={`tasks-${scene.id}`} kind="tasks" interactive={p.show && !st.folded}
-                done={done.length} total={tasks.length}>
+                grouped={scene.name === "taskGroups"} done={done.length} total={tasks.length}>
                 {(peek) => <>
                 <TaskLists groups={scene.name === "taskGroups" ? exampleTaskGroups() : undefined} interactive={p.show && !st.folded}
                   tasks={[...open, ...done].map(t => ({ ...t, done: isDone(t), hidden: isDone(t) ? hide && !peek : !shownTasks.includes(t),

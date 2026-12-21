@@ -40,10 +40,15 @@ widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, ta
     const rows = open.join("") + extra + done.join("");
     const empty = total ? "Все задачи в списке выполнены" : g.open ? "Задачи за пределами списка"
       : `<button type="button" class="tg-add" data-tg-add="${g.id}">+ Добавить задачу</button>`;
-    const hint = "Потяните за заголовок, чтобы изменить порядок групп." + (g.id ? " Правый щелчок — цвет, стиль и название." : "");
+    const hint = "Потяните за заголовок, чтобы изменить порядок групп."
+      + (data.group_icons ? " Правый щелчок — оформление группы." : g.id ? " Правый щелчок — цвет, стиль и название." : "");
+    const left = total - count;
+    const progress = total ? `<span class="tg-count${left ? "" : " full"}" title="Выполнено сегодня ${count} из ${total}">`
+      + (left ? left : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8l4 4 8-8"/></svg>') + "</span>" : "";
+    const label = esc(g.title + (total ? left ? `. Осталось ${left}` : ". Всё готово" : ""));
     return `<li class="task-group ${tgClass(g)}" data-tg="${g.id}">`
-      + `<button type="button" class="tg-head" data-tg-toggle="${g.id}" aria-expanded="${!closed}" aria-controls="tg-rows-${g.id}" title="${hint}">`
-      + `${FOLD_ICON}<span class="t">${esc(g.title)}</span><span class="tg-count${total && count === total ? " full" : ""}" title="Выполнено сегодня / всего в списке">${count}/${total}</span></button>`
+      + `<button type="button" class="tg-head" data-tg-toggle="${g.id}" aria-expanded="${!closed}" aria-controls="tg-rows-${g.id}" aria-label="${label}" title="${hint}">`
+      + `${groupIcon(g.icon)}<span class="t">${esc(g.title)}</span>${progress}</button>`
       + `<div class="tg-slide" id="tg-rows-${g.id}"${closed ? " inert" : ""}><div><ul class="list">${rows || `<li class="tg-empty">${empty}</li>`}</ul></div></div></li>`;
   });
 };
@@ -131,7 +136,7 @@ function tgPicker(task, account, x, y, isPlan) {
     + tgList().map((g) => {
       const current = (source.group_id ?? 0) === g.id;
       return `<button type="button" class="${tgClass(g)}" data-target="${g.id}"${current ? ' disabled aria-current="true"' : ""}>`
-        + `<i></i><b>${esc(g.title)}</b>${current ? "✓" : ""}</button>`;
+        + `${groupIcon(g.icon)}<b>${esc(g.title)}</b>${current ? "✓" : ""}</button>`;
     }).join("")
     + `</div>` + (isPlan ? "" : `<hr><button type="button" data-create>+ Новая группа</button>`);
   showPlanMenu(menu, x, y);
@@ -185,17 +190,44 @@ function tgAdd(id, x, y) {
   });
 }
 
+// Отдельный выбор для привычек и «Без группы». У именных групп задач он встроен в редактор.
+function groupIconMenu(g, kind, x, y) {
+  if (!data?.group_icons) return;
+  const account = data.account;
+  const habit = kind === "habit";
+  const prev = groupIconKey(g?.icon);
+  const menu = document.createElement("div");
+  menu.className = "pl-menu tg-editor";
+  menu.innerHTML = `<div class="pl-menu-head">Значок группы</div>${groupIconChoices(prev)}`
+    + (habit ? "" : `<button type="button" data-create>+ Новая группа</button>`);
+  showPlanMenu(menu, x, y);
+  menu.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button");
+    if (!btn) return;
+    closePlanMenu();
+    if (data?.account !== account || !data.group_icons) return;
+    if ("create" in btn.dataset) return tgEditor(null, x, y, [], account);
+    const icon = btn.dataset.groupIcon;
+    if (!icon || icon === prev) return;
+    const path = habit ? `/api/habit-groups/${g.id}` : "/api/task-groups/0";
+    tgRequest(account, path, { icon, if_icon: prev, ...(habit ? { if_status: "active" } : {}) }, "Значок группы изменён.");
+  });
+}
+
 function tgEditor(group, x, y, sources = [], account = data.account) {
   if (!tgCurrent(account)) return;
   closePlanMenu();
   const menu = document.createElement("form");
   menu.className = "pl-menu tg-editor";
-  const prev = group && { title: group.title, color: group.color, style: group.style };
+  const canIcon = !!data.group_icons;
+  const prev = group && { title: group.title, color: group.color, style: group.style, ...(canIcon ? { icon: groupIconKey(group.icon) } : {}) };
+  let icon = prev?.icon ?? "folder";
   let color = prev?.color ?? (data.task_groups.length % 5) + 1;
   let style = prev?.style ?? "tint";
   menu.innerHTML = `<label>Название группы<input name="title" maxlength="80" placeholder="Например, Дом" autocomplete="off" required></label>`
     + `<div class="tg-colors" role="group" aria-label="Цвет группы">${TG_COLORS.map((title, i) =>
       `<button type="button" data-color="${i}" class="tg-c${i}" title="${title}" aria-label="${title}"></button>`).join("")}</div>`
+    + (canIcon ? groupIconChoices(icon) : "")
     + `<div class="tg-styles" role="group" aria-label="Стиль группы">${Object.entries(TG_STYLES).map(([id, title]) =>
       `<button type="button" data-style="${id}">${title}</button>`).join("")}</div>`
     + `<div class="tg-actions"><button type="button" data-secondary${group ? ' title="Все задачи останутся в списке без группы"' : ""}>${group ? "Расформировать" : "Отмена"}</button>`
@@ -209,6 +241,7 @@ function tgEditor(group, x, y, sources = [], account = data.account) {
     input.setCustomValidity(busy ? "Это название уже занято. Выберите другое." : "");
     for (const el of menu.querySelectorAll("[data-color]")) el.setAttribute("aria-pressed", String(Number(el.dataset.color) === color));
     for (const el of menu.querySelectorAll("[data-style]")) el.setAttribute("aria-pressed", String(el.dataset.style === style));
+    for (const el of menu.querySelectorAll("[data-group-icon]")) el.setAttribute("aria-pressed", String(el.dataset.groupIcon === icon));
     input.className = tgClass({ color, style });
     menu.querySelector('button[type="submit"]').toggleAttribute("disabled", !input.value.trim());
   };
@@ -227,6 +260,7 @@ function tgEditor(group, x, y, sources = [], account = data.account) {
     }
     if ("color" in btn.dataset) color = Number(btn.dataset.color);
     if ("style" in btn.dataset) style = btn.dataset.style;
+    if ("groupIcon" in btn.dataset) icon = btn.dataset.groupIcon;
     sync();
   });
   menu.addEventListener("submit", (ev) => {
@@ -234,9 +268,9 @@ function tgEditor(group, x, y, sources = [], account = data.account) {
     const title = input.value.trim();
     if (!title) return;
     closePlanMenu();
-    const body = { title, color, style };
+    const body = { title, color, style, ...(canIcon ? { icon } : {}) };
     if (group) {
-      if (title !== prev.title || color !== prev.color || style !== prev.style) {
+      if (title !== prev.title || color !== prev.color || style !== prev.style || body.icon !== prev.icon) {
         tgRequest(account, `/api/task-groups/${group.id}`, { ...body, if_group: prev }, "Группа обновлена.");
       }
     } else {

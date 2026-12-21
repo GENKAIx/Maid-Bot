@@ -36,6 +36,7 @@ export const dayWords = (day: string) => `${Number(day.slice(8, 10))} ${MONTHS_G
 // ── форма листа «Группа» ──
 
 export interface GroupForm {
+  icon?: string;
   title: string;
   color: number;
   show: "row" | "open";
@@ -53,7 +54,7 @@ export interface GroupForm {
   need: number;
   streakOn: boolean;
 }
-type GroupFields = Pick<HabitGroup, "title" | "color" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on">;
+type GroupFields = Pick<HabitGroup, "title" | "icon" | "color" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on">;
 
 /** Новая группа: напоминания по отдельности, строкой, все дни, сделаны все, серия и вечерний вопрос включены, без цвета. */
 export const blankGroup = (): GroupForm => ({
@@ -63,7 +64,7 @@ export function groupFormOf(g: GroupFields): GroupForm {
   const winOn = Boolean(g.win_from && g.win_to);
   return {
     title: g.title, color: g.color, show: g.show, remind: g.remind, time: g.time, winOn, winFrom: winOn ? g.win_from : "12:00", winTo: winOn ? g.win_to : "14:00",
-    late: g.late, days: g.days, need: g.need, streakOn: g.streak_on,
+    late: g.late, days: g.days, need: g.need, streakOn: g.streak_on, icon: g.icon ?? "folder",
   };
 }
 /** Что не так с формой — первая беда словами; всё хорошо — null. */
@@ -83,10 +84,11 @@ export function groupBody(f: GroupForm, was?: GroupForm, habits?: number[]): Rec
     title: f.title.trim(), color: f.color, show: f.show, remind: f.remind, time: f.time, win_from: f.winOn ? f.winFrom : "", win_to: f.winOn ? f.winTo : "",
     late: f.late, days: [...new Set(f.days.split(""))].sort().join(""), need: f.need, streak_on: f.streakOn,
   };
-  if (!was) return { ...all, ...(habits?.length ? { habits } : {}) };
+  if (!was) return { ...all, ...(f.icon && f.icon !== "folder" ? { icon: f.icon } : {}), ...(habits?.length ? { habits } : {}) };
   const old = groupBody(was);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(all)) if (v !== old[k]) out[k] = v;
+  if ((f.icon ?? "folder") !== (was.icon ?? "folder")) Object.assign(out, { icon: f.icon ?? "folder", if_icon: was.icon ?? "folder" });
   // Окно меняют целиком: сервер сверяет «начало раньше конца» по обоим полям.
   if ("win_from" in out || "win_to" in out) Object.assign(out, { win_from: all.win_from, win_to: all.win_to });
   return out;

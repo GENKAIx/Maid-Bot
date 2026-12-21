@@ -508,7 +508,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
               {s.laterOpen !== undefined && <LaterHabits items={otherHabits()} open={s.laterOpen} />}
             </ul>
             </WidgetSection>}
-            <WidgetSection kind="tasks" done={s.tasks.length - open.length} total={s.tasks.length} still={still}
+            <WidgetSection kind="tasks" grouped={!!s.taskGroups?.length} done={s.tasks.length - open.length} total={s.tasks.length} still={still}
               bump={s.bump?.which === "tasks" ? s.bump.n : undefined}>
             <TaskLists tasks={s.tasks} groups={s.taskGroups}>{(t) => {
               const k = `task:${t.t}`;

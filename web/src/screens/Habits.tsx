@@ -13,6 +13,7 @@ import { cellTitle, daysBetween, finishEffects, habitPlace } from "../habitview"
 import type { HabitGroupCell, HabitGroupRow, HabitMarkReply, HabitMonth } from "../types";
 import { HabitEditSheet } from "./HabitEdit";
 import { HabitGroupSheet } from "./HabitGroupEdit";
+import { GroupIcon } from "../GroupIcon";
 import { HabitStatsPanel } from "./HabitStats";
 
 // Привычки (27.11.2026 — макет «Привычки: месяц сеткой», цвета — зелёный и красный с 28.11.2026, в сделанных клетках ✓): сетка месяца (строка — привычка, столбец — день),
@@ -450,7 +451,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
                     <button type="button" className="hg-gbtn" aria-expanded={open} onClick={() => flipGroup(g.id)}
                       aria-label={`Группа «${g.title}»: ${sub}. ${open ? "Свернуть её привычки" : "Показать её привычки"}`}>
                       <svg className="hg-ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-                      <i className="hg-gdot" />
+                      <GroupIcon icon={g.icon} open={open} />
                       <span className="hg-nt">
                         <span className="hg-tl"><b title={g.title}>{g.title}</b></span>
                         <small title={sub}>{sub}</small>
@@ -510,6 +511,7 @@ export function Habits({ month, version, onChanged }: { month?: string; version:
         if (groupEdit > 0 && !at) return null;
         return (
           <HabitGroupSheet
+            groupIcons={data.group_icons}
             key={groupEdit} group={at?.g} members={at?.rows ?? []} free={split.free} today={today} ask={data.ask ?? { first: "12:00", last: "23:00" }}
             onSaved={(text, undo) => { setGroupEdit(null); say({ text, ...(undo ? { undo } : {}) }); onChanged(); }}
             onChanged={onChanged} onClose={() => setGroupEdit(null)}

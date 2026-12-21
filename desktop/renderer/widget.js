@@ -554,6 +554,7 @@ $("#body").addEventListener("contextmenu", (e) => {
   if (Array.isArray(data?.task_groups) && (group != null || e.target.closest('h4[data-fold="tasks"]'))) {
     e.preventDefault();
     const g = data.task_groups.find((row) => row.id === Number(group));
+    if (group === "0" && data.group_icons) return groupIconMenu(data.ungrouped_tasks, "task", e.clientX, e.clientY);
     if (!Number(group) || g) tgEditor(g, e.clientX, e.clientY);
     return;
   }

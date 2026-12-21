@@ -124,7 +124,7 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
 }
 // --- вид строк (panel.js) ---
 {
-  const markup = src.panel.match(/^const FOLD_ICON = .*$/m)[0] + "\n"
+  const markup = read("renderer/groupicons.js") + "\n" + read("renderer/groupview.js") + "\n"
     + src.panel.slice(src.panel.indexOf("  const groupName ="), src.panel.indexOf("  const allTasks = taskRows();"));
   const c = mk({ HABIT_TICK: "<tick>", hpAge: () => 0, hpDays: () => "дня",
     WD_SHORT: ["вс", "пн", "вт", "ср", "чт", "пт", "сб"], LP_MON_SHORT: ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"],
@@ -135,20 +135,23 @@ const at = (h, m = 0) => new Date(2026, 11, 9, h, m);
   vm.runInContext(`${markup}\n${src.mark.match(/function habitLaterHtml\([^]*?\n\}/)[0]}\nthis.p = { groupItem, memItem, groupLaterItem, otherDaysItem, habitLaterHtml };`, c);
   const row = c.p.groupItem(G({ title: "Утро <1>", done: 2, marked: 2, need: 3, need_today: 3, streak: 4 }), false);
   check(/^<li class="grow gc1" data-group="1" role="button" tabindex="0" aria-expanded="false"/.test(row), `строка группы — кнопка с цветом: ${row.slice(0, 120)}`);
-  check(!/h-tm|08:00/.test(row) && /title="Сделано 2 из 4, достаточно 3">2\/4/.test(row), "в свёрнутой группе нет времени, счёт и порог сохранены");
+  check(!/h-tm|08:00/.test(row) && /title="Сделано 2 из 4, достаточно 3">.*class="gsteps"/.test(row), "в подсказке видны счёт и порог");
+  check((row.match(/<i /g) || []).length === 2 && (row.match(/<i>/g) || []).length === 2, "два шага пройдены, два остались");
+  const enough = c.p.groupItem(G({ done: 3, closed: true, need_today: 3, icon: "heart" }), false);
+  check(enough.includes("<tick>") && enough.includes("gsteps") && !enough.includes("group-open"), "порог достигнут, ещё есть шаги, выбран свой значок");
   check(/<b>Утро &lt;1><\/b> <span class="flame a0"[^>]*><em>🔥<\/em><b>4<\/b>/.test(row), "серия сразу после названия");
   check(!/data-habit|gring|g-need|Всё сделано/.test(row), "нет общего кружка и подписи под названием");
   const done = c.p.groupItem(G({ done: 4, marked: 4, closed: true, over: true }), true);
-  check(/class="grow over open gc1"/.test(done) && /<tick>4\/4/.test(done) && /aria-expanded="true"/.test(done) && !/h-tm|08:00|Всё сделано/.test(done), "в раскрытой группе галочка рядом со счётом, без времени и подзаголовка");
+  check(/class="grow over open gc1"/.test(done) && /<tick>/.test(done) && /aria-expanded="true"/.test(done) && !/gsteps|h-tm|08:00|Всё сделано/.test(done), "при завершении галочка заменяет шаги");
   const expanded = c.p.groupItem(G({ show: "open", color: 0 }), true);
   check(/class="grow open"/.test(expanded) && /role="button".*aria-expanded="true"/.test(expanded) && !/gc\d/.test(expanded), "раскрытая по умолчанию группа — кнопка, без цвета — без gcN");
   for (const header of [row, expanded, done]) {
-    check(/><svg class="fold-icon" aria-hidden="true".*<\/svg><span class="t">.*<span class="gmeta[^"]*".*<\/span><\/li>$/.test(header),
-      "шеврон разделов стоит перед названием группы, счётчик завершает строку");
+    check(/><svg class="group-icon".*group-open.*<\/svg><span class="t">.*<span class="gmeta[^"]*".*<\/span><\/li>$/.test(header),
+      "папка перед названием группы, прогресс завершает строку");
   }
   check(c.p.memItem(H(11), G({ color: 3 }), true) === `<li class="mem gc3 next-up habit"><button data-habit="11"></button></li>`, "первая неотмеченная — обычная кнопка с подсветкой");
   const later = c.p.groupLaterItem(G({ id: 3, title: "Зал", color: 5, due: false, next: "2026-12-10", members: [1, 2, 3] }), false, true);
-  check(/^<li class="glater gc5" data-glater="3"/.test(later) && /aria-expanded="false"><svg class="fold-icon".*<b>Зал<\/b>.*Завтра<\/span><\/li>$/.test(later), `выходной: ${later}`);
+  check(/^<li class="glater gc5" data-glater="3"/.test(later) && /aria-expanded="false"><svg class="group-icon".*<b>Зал<\/b>.*Завтра<\/span><\/li>$/.test(later), `выходной: ${later}`);
   const pause = c.p.groupLaterItem(G({ paused: true }), false, false);
   check(/пауза/.test(pause) && !/aria-expanded|fold-icon/.test(pause), "паузу не раскрываем");
   const more = c.p.otherDaysItem(G({ title: "Утро <1>" }), 2, false);
@@ -334,9 +337,9 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
     link[1].includes("li.mem:has(+ li.mem.habit)"), "соединяем строки только перед привычкой, без линии над ±");
   check(/li\.mem:is\(\.other-days, \.habit\.later\) \{ --link: #b4adcb75;/.test(src.css) &&
     !/li\.mem[^{]*\{[^}]*dashed/.test(src.css), "от минуса до последней точки идёт сплошная приглушённая линия");
-  check(src.css.includes(".w .list .fold-icon { color: var(--group-color);") &&
-    /li:is\(\.grow, \.glater\) \{[^}]*min-height: 24px; padding: 2px 0;/.test(src.css), "шеврон цвета группы, компактная шапка без отступа справа");
-  check(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.w \.list \.fold-icon \{ transition: transform/.test(src.css), "«меньше движения»: шеврон без перехода");
+  check(src.css.includes(".w .list .group-icon { color: var(--group-color);") &&
+    /li:is\(\.grow, \.glater\) \{[^}]*min-height: 24px; padding: 2px 0;/.test(src.css), "значок цвета группы, компактная шапка без отступа справа");
+  check(src.css.includes("[aria-expanded=true] > .group-icon .group-open"), "раскрытая папка зависит от aria-expanded");
 
   console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок: группы привычек в виджете`);
   finished = true;

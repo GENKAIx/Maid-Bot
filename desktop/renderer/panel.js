@@ -19,6 +19,7 @@ function minutesUntil(e) {
 }
 
 $("#next").addEventListener("click", (ev) => {
+  if (ev.target.closest('[data-fold="plans"]')) return toggleFold("plans");
   const more = ev.target.closest(".pg-more");
   if (more) togglePlanGroup(more, "full");
 });
@@ -268,8 +269,8 @@ function watchSection(key, done, total, blocked, delay) {
   if (finished) startSectionFold(key, false, delay);
 }
 function paintSectionFolds() {
-  const body = $("#body");
   for (const [key, state] of sectionFolds) {
+    const body = $(key === "plans" ? "#next" : "#body");
     const head = body.querySelector(`h4[data-fold="${key}"]`);
     if (!head) continue;
     const pending = state.pending;
@@ -611,12 +612,14 @@ function render() {
   // Новый общий час сам собирает строки. Обычный въезд и призраки здесь дублировали бы их.
   const joined = new Set(group?.map((e) => String(e.id)));
   const nextKey = (el) => joined.has(el.dataset.id) || (group && el.classList.contains("pg-item")) ? null : el.dataset.id;
-  const nextFocus = document.activeElement?.closest("#next .pg-more, #next .pg-item");
+  const nextFocus = document.activeElement?.closest("#next .pg-more, #next .pg-item, #next [data-fold-btn]");
   const nextWas = snapRows($("#next"), ".nx[data-id]", nextKey, "next");
-  $("#next").innerHTML = nextHtml;
+  const plansClosed = sectionClosed("plans");
+  $("#next").innerHTML = `<h4 class="fold-h${plansClosed ? " folded" : ""}" data-fold="plans">${foldBtn("plans", "Планы", "", plansClosed)}</h4>`
+    + `<div class="fold-body" id="section-plans">${nextHtml}</div>`;
   if (nextFocus) {
     const id = nextFocus.dataset.id;
-    $("#next").querySelector(id ? `.pg-item[data-id="${id}"]` : ".pg-more")?.focus({ preventScroll: true });
+    $("#next").querySelector(nextFocus.dataset.foldBtn ? "[data-fold-btn]" : id ? `.pg-item[data-id="${id}"]` : ".pg-more")?.focus({ preventScroll: true });
   }
   for (const d of $("#next").querySelectorAll(".nx-dot[data-c]")) d.style.setProperty("--plan-color", d.dataset.c);
   settleRows($("#next"), ".nx[data-id]", nextKey, nextWas, { name: "next" });
@@ -660,7 +663,7 @@ function render() {
     const tip = `Сделано ${g.done} из ${g.total}${g.need_today < g.total ? `, достаточно ${g.need_today}` : ""}`;
     return `<li class="grow${g.over ? " over" : ""}${open ? " open" : ""}${hgColorClass(g)}" data-group="${g.id}"`
       + `${groupToggle(open)} aria-label="${esc(`Группа ${g.title}. ${tip}`)}">`
-      + `${FOLD_ICON}${groupName(g)}<span class="gmeta${g.closed ? " counted" : ""}" title="${esc(tip)}">${g.closed ? HABIT_TICK : ""}${g.done}/${g.total}</span></li>`;
+      + `${groupIcon(g.icon)}${groupName(g)}<span class="gmeta${g.closed ? " counted" : ""}" title="${esc(tip)}">${habitGroupSteps(g)}</span></li>`;
   };
   const memItem = (h, g, nextUp) => dayItem(h).replace(/^<li class="/, `<li class="mem${hgColorClass(g)}${nextUp ? " next-up" : ""} `);
   const otherDaysItem = (g, count, open) => {
@@ -680,7 +683,7 @@ function render() {
   const groupLaterItem = (g, open, toggle) => {
     const when = hgLaterWhen(g, data.day, WD_SHORT, LP_MON_SHORT);
     return `<li class="glater${open ? " open" : ""}${hgColorClass(g)}" data-glater="${g.id}"${toggle ? groupToggle(open) : ""}>`
-      + `${toggle ? FOLD_ICON : ""}${groupName(g)}${when ? `<span class="g-when">${esc(when)}</span>` : ""}</li>`;
+      + `${groupIcon(g.icon)}${groupName(g)}${when ? `<span class="g-when">${esc(when)}</span>` : ""}</li>`;
   };
   const allTasks = taskRows();
   const later = allTasks.filter(asleep).sort((a, b) => a.due_date.localeCompare(b.due_date));
@@ -783,7 +786,9 @@ function render() {
   renderMini(now);
   syncPlanJoin(group);
   const bump = Date.now() - bumpAt < 600 ? " bump" : "";
-  const taskCount = sectionCount(tasksDone, taskTotal);
+  const taskCount = data.task_groups?.length && taskTotal
+    ? `<span class="section-count${tasksDone === taskTotal ? " full" : ""}">${tasksDone === taskTotal ? "Всё готово" : `Осталось ${taskTotal - tasksDone}`}</span>`
+    : sectionCount(tasksDone, taskTotal);
   const counter = hiding && tasksDone
     ? `<button type="button" class="done-count${showFinished ? " on" : ""}${bump}" id="doneCount" aria-expanded="${!!showFinished}" title="${showFinished ? "Спрятать сделанное" : "Показать сделанное"}">${taskCount}</button>`
     : "";
@@ -816,6 +821,7 @@ function render() {
   $("#body").innerHTML =
     (hasHabits ? `<section class="fold-block"><h4 class="fold-h${habitsClosed ? " folded" : ""}" data-fold="habits">${foldBtn("habits", "Привычки", sectionCount(habitsDone, daily.length), habitsClosed)}</h4><div class="fold-body" id="section-habits"><ul class="list habit-list">${habitItems.join("")}</ul></div></section>` : "") +
     (sec.tasks ? `<section class="fold-block"><h4 class="fold-h${tasksClosed ? " folded" : ""}" data-fold="tasks">${foldBtn("tasks", "Задачи", endCount ? "" : taskCount, tasksClosed)}${ubEntry}${endCount}</h4><div class="fold-body" id="section-tasks">${items.length ? `<ul class="list">${items.join("")}</ul>` : ""}${allDone && !showFinished ? `<p class="all-done${Date.now() - allDoneAt < 400 ? " fresh" : ""}">Всё на сегодня ✨</p>` : items.length ? "" : `<p class="empty small">Пока пусто</p>`}</div></section>` : "");
+  if (!sectionFolds.has("plans")) sectionFolds.set("plans", {});
   paintSectionFolds();
   // Совсем пусто (ни планов, ни привычек, ни задач, ни дат) — панель низкая, по содержимому, а не на полэкрана.
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !hasHabits && !items.length && !allDone && !$("#pins").childElementCount);

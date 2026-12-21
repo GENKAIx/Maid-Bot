@@ -1,4 +1,5 @@
 import type { EventPlacement, Store, TaskGroup, TaskPlacement, TaskRow } from "./db.ts";
+import type { GroupIcon } from "./groupicons.ts";
 
 // Доска задач. В журнале одна правка на весь жест. Не записываем текст, категории и сроки задач:
 // при отмене меняются только места и состав, даже если за это время задачу переименовали.
@@ -10,10 +11,12 @@ export type TaskBoardEdit = {
   groups: Change<TaskGroup | null>[];
   tasks: Change<TaskPlacement>[];
   events?: Change<EventPlacement>[]; // у правок до шага 64 этого поля нет
+  ungrouped?: Change<GroupIcon>;
 };
 
 export function sameGroup(a: TaskGroup | null, b: TaskGroup | null): boolean {
-  return a === b || Boolean(a && b && a.id === b.id && a.title === b.title && a.color === b.color && a.style === b.style && a.pos === b.pos);
+  return a === b || Boolean(a && b && a.id === b.id && a.title === b.title && a.color === b.color && a.style === b.style && a.pos === b.pos
+    && (a.icon ?? "folder") === (b.icon ?? "folder"));
 }
 
 function placement(t: TaskRow): TaskPlacement {
@@ -50,6 +53,11 @@ export function taskDrop(ordered: TaskRow[], ids: number[], groupId: number | nu
  *  в группу положили ещё задачу, старая «Отменить» не может оставить ей ссылку на исчезнувшую группу. */
 export async function undoTaskBoard(store: Store, uid: number, edit: TaskBoardEdit): Promise<boolean> {
   await store.lockTaskBoard(uid);
+  if (edit.ungrouped) {
+    if ((await store.user(uid))?.ungrouped_icon !== edit.ungrouped.after) return false;
+    await store.updateUser(uid, { ungrouped_icon: edit.ungrouped.before });
+    return true;
+  }
   const current = new Map((await store.taskGroups(uid)).map((g) => [g.id, g]));
   const members = new Set(edit.tasks.map((t) => t.after.id));
   for (const { before, after } of edit.groups) {

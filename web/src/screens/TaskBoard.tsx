@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { readFold, saveFold, toggleFold } from "../habitgroup";
 import { Icon } from "../icons";
+import { GroupIcon } from "../GroupIcon";
 import { TaskBox } from "../taskdone";
 import { buckets, type LOOSE_GROUP, withLoose } from "../taskgroups";
 import { type boardPlans, canEdit, canReopen, planWhen, statusChips, type TaskItem } from "../tasksview";
-import type { EventRow, TaskGroup, TaskRow } from "../types";
+import type { EventRow, TaskGroup, TaskGroupsData, TaskRow } from "../types";
 import { colorVars, type GroupControls } from "./TaskGroups";
 import { useGroupDrag } from "./useGroupDrag";
 
@@ -14,7 +15,7 @@ const foldId = (id: number) => id + 1;
 
 export function TaskBoard({ groups, rows, plans, ungrouped, api, today, closing, selected, batch, busy, filtered,
   onPick, onEdit, onClose, onReopen, onAdd, onPlan }: {
-  groups: TaskGroup[]; rows: TaskItem[]; ungrouped?: { done: number; open: number }; api: GroupControls;
+  groups: TaskGroup[]; rows: TaskItem[]; ungrouped?: TaskGroupsData["ungrouped_tasks"]; api: GroupControls;
   plans: ReturnType<typeof boardPlans>["cards"]; onPlan: (e: EventRow) => void;
   today: string; closing: Set<number>; selected: ReadonlyMap<number, unknown> | null; batch: TaskItem[];
   busy: boolean; filtered: boolean; onPick: (t: TaskItem) => void; onEdit: (t: TaskItem) => void;
@@ -80,23 +81,25 @@ export function TaskBoard({ groups, rows, plans, ungrouped, api, today, closing,
     const movable = !busy && groups.length > 0;
     const closed = fold.has(foldId(id));
     const total = g ?? ungrouped;
+    const edit = g ? () => api.appearance(g) : api.looseAppearance;
+    const editLabel = g ? "Оформление группы" : "Значок группы";
     const count = total ? `${total.done}/${total.done + total.open}` : String(items.length);
     return <section key={id} data-gid={id} className={`tgroup-card is-${g?.style ?? "tint"}`} style={colorVars(color)}>
       <div className="tgroup-top" onContextMenu={e => {
         e.preventDefault();
-        if (g && !taken.current && !busy) api.appearance(g);
+        if (!taken.current && !busy) edit?.();
       }}>
         <button type="button" className={`tgroup-heading${movable ? " movable" : ""}`} aria-expanded={!closed}
           onClick={() => updateFold(toggleFold(fold, foldId(id)))}
           onPointerDown={e => { if (movable) begin(e, { group }); }}>
-          <Icon name="chevron-right" size={16} /><Icon name={g ? "folder" : "inbox"} size={18} />
+          <Icon name="chevron-right" size={16} /><GroupIcon icon={total?.icon} open={!closed} size={18} />
           <span className="grow">{title}</span>
           <small title="Выполнено дел в группе из общего числа">{count}</small>
         </button>
         {!selected && <button type="button" className="ghost tgroup-icon" aria-label={`Добавить задачу · ${title}`} title="Добавить задачу"
           onClick={() => { if (closed) updateFold(toggleFold(fold, foldId(id))); onAdd(id); }}><Icon name="add" size={17} /></button>}
-        {g && <button type="button" className="ghost tgroup-icon" disabled={busy} title="Цвет и стиль группы"
-          aria-label={`Цвет и стиль группы · ${title}`} onClick={() => api.appearance(g)}><Icon name="more" size={19} /></button>}
+        {edit && <button type="button" className="ghost tgroup-icon" disabled={busy} title={editLabel}
+          aria-label={`${editLabel} · ${title}`} onClick={edit}><Icon name="more" size={19} /></button>}
       </div>
       <div className="tgroup-body" aria-hidden={closed} ref={el => { if (el) el.inert = closed; }}>
         <div>

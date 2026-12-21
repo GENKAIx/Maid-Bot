@@ -51,7 +51,7 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       ask: { first: u.habit_first, last: u.habit_last },
       // Группы привычек (шаг 60): настройки, счёт сегодняшнего дня (GroupView) и клетки того же промежутка, что у сетки (cells).
       // У строки привычки — group_id, group_pos, own_days, own_remind, own (свои дни и время, как в базе), in_letter.
-      groups: await groupGrid(store, u, span[0], span[1]),
+      group_icons: true, groups: await groupGrid(store, u, span[0], span[1]),
     };
   }
   // Статистика одной привычки: год клетками, серии, процент за 30/90 дней и всё время, по дням недели и месяцам.

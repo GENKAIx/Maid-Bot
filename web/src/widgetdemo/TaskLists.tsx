@@ -1,6 +1,7 @@
 import { type CSSProperties, type HTMLAttributes, type MouseEventHandler, type ReactNode, useEffect, useRef, useState } from "react";
 import { reorderCards, TASK_COLORS, TASK_STYLES, taskGroupColor } from "../taskgroups";
-import { FOLD_CHEVRON } from "./parts";
+import { GroupIcon, GroupIconPicker } from "../GroupIcon";
+import { Icon } from "../icons";
 import type { DemoTaskGroup } from "./taskGroups";
 
 type Row = { t: string; done?: boolean; group_id?: number; hidden?: boolean };
@@ -20,10 +21,11 @@ export function TaskAppearance({ group, change, save }: {
   };
   return <div className="wv-tg-edit">
     {change ? <strong>{group.title}</strong> : <>Название группы<span>{group.title}</span></>}
-    <div className="wv-tg-colors">{TASK_COLORS.map((label, color) =>
-      choice(`tg:color:${color}`, label, { ...group, color }, group.color === color, color))}</div>
-    <div className="wv-tg-styles">{(Object.keys(TASK_STYLES) as DemoTaskGroup["style"][]).map((style) =>
-      choice(`tg:style:${style}`, TASK_STYLES[style], { ...group, style }, group.style === style))}</div>
+    {change && <GroupIconPicker icon={group.icon} color={taskGroupColor(group.color)} onChange={icon => change({ ...group, icon })} />}
+    {group.id !== 0 && <div className="wv-tg-colors">{TASK_COLORS.map((label, color) =>
+      choice(`tg:color:${color}`, label, { ...group, color }, group.color === color, color))}</div>}
+    {group.id !== 0 && <div className="wv-tg-styles">{(Object.keys(TASK_STYLES) as DemoTaskGroup["style"][]).map((style) =>
+      choice(`tg:style:${style}`, TASK_STYLES[style], { ...group, style }, group.style === style))}</div>}
     {save ? <button type="button" onClick={save}>Сохранить</button>
       : <div className="wv-tg-styles"><span>Расформировать</span><span data-k="tg:save">Сохранить</span></div>}
   </div>;
@@ -63,7 +65,11 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
       const done = rows.filter(t => t.done).length;
       const visible = rows.filter(t => !t.hidden || (all && !t.done));
       const more = all ? 0 : rows.filter(t => t.hidden && !t.done).length;
-      const head = <>{FOLD_CHEVRON}{g.title}<span data-full={done > 0 && done === rows.length}>{done}/{rows.length}</span></>;
+      const left = rows.length - done;
+      const head = <><GroupIcon icon={g.icon} open={!g.folded} />{g.title}
+        {rows.length > 0 && <span data-full={left === 0} aria-label={left ? `Осталось ${left}` : "Всё готово"}>
+          {left || <Icon name="check" size={16} />}
+        </span>}</>;
       return <div key={g.id} style={paint(g.color)} className={`wv-task-group ${g.style}`} data-folded={!!g.folded}
         data-target={target === g.id && typeof drag.current === "string" || undefined}
         data-insert={target === g.id && placement ? (placement.after ? "after" : "before") : undefined}
@@ -78,8 +84,8 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
         }}>
         {interactive ? <button type="button" className="wv-tg-head" aria-expanded={!g.folded}
           draggable onDragStart={e => { drag.current = g.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", g.title); }}
-          onDragEnd={endDrag} title={g.id ? "Потяните, чтобы поменять порядок. Правый щелчок — цвет и стиль." : "Потяните, чтобы поменять порядок"}
-          onContextMenu={g.id ? menu({ group: g }) : undefined}
+          onDragEnd={endDrag} title={g.id ? "Потяните, чтобы поменять порядок. Правый щелчок — значок, цвет и стиль." : "Потяните, чтобы поменять порядок. Правый щелчок — значок."}
+          onContextMenu={menu({ group: g })}
           onClick={() => update({ ...g, folded: !g.folded })}>{head}</button>
           : <div className="wv-tg-head" data-k={`tg:${g.id}`}>{head}</div>}
         <div className="wv-section-body" ref={el => { if (el) el.inert = !!g.folded; }} aria-hidden={!!g.folded}>
@@ -95,7 +101,7 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
         </div>
       </div>;
     })}
-    {interactive && action && <dialog ref={dialog} className="wv-tg-dialog" aria-label={"group" in action ? "Цвет и стиль" : "Перенести в группу"}
+    {interactive && action && <dialog ref={dialog} className="wv-tg-dialog" aria-label={"group" in action ? "Оформление группы" : "Перенести в группу"}
       onClose={() => setAction(undefined)} onClick={e => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
       {"group" in action
         ? <TaskAppearance group={action.group} change={group => setAction({ group })} save={() => { update(action.group); dialog.current?.close(); }} />
@@ -104,7 +110,7 @@ export function TaskLists<T extends Row>({ tasks, groups, interactive, children 
           {current.map(g => <button type="button" key={g.id} disabled={g.id === action.from} onClick={() => {
             move(action.move, g);
             dialog.current?.close();
-          }}>{g.title}</button>)}
+          }}><GroupIcon icon={g.icon} color={taskGroupColor(g.color)} /> {g.title}</button>)}
         </div>}
       <button type="button" onClick={() => dialog.current?.close()}>Отмена</button>
     </dialog>}

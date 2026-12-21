@@ -3,6 +3,7 @@ import { addDays, parts, shortDay, WEEKDAYS } from "../format";
 // Локальный пример для настроек и показа в «Возможностях». В зачёт дня входят только rows.
 export const GROUP_HOLD_MS = 800;
 export interface DemoGroup {
+  icon?: string;
   t: string; color: number; at: string; open: boolean; laterOpen: boolean; streak: number;
   rows: { t: string; at?: string; done?: boolean }[];
   later: { t: string; at?: string; when: string }[];

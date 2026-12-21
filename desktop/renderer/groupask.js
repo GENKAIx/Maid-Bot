@@ -38,10 +38,12 @@ $("#body").addEventListener("keydown", (e) => {
 /** Меню строки группы: «Свернуть» / «Развернуть» у раскрываемых групп, «Изменить…» — лист группы на сайте. */
 function openGroupMenu(g, x, y, { fold = true } = {}) {
   closePlanMenu();
+  const account = data?.account;
   const menu = document.createElement("div");
   menu.className = "pl-menu";
   const open = hgIsOpen(g, folded) || hgFinishing.has(g.id);
   menu.innerHTML = (fold ? `<button type="button" data-act="fold">${open ? "Свернуть" : "Развернуть"}</button>` : "")
+    + (data?.group_icons ? `<button type="button" data-act="icon">Значок группы…</button>` : "")
     + `<button type="button" data-act="edit">Изменить…</button>`;
   showPlanMenu(menu, x, y);
   menu.addEventListener("click", (ev) => {
@@ -49,6 +51,7 @@ function openGroupMenu(g, x, y, { fold = true } = {}) {
     if (!act) return;
     closePlanMenu();
     if (act === "fold") return toggleGroupFold(g.id);
+    if (act === "icon" && account === data?.account) return groupIconMenu(g, "habit", x, y);
     maid.openSection(`/habits?g=${g.id}`);
   });
 }

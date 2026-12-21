@@ -24,7 +24,7 @@ function setup() {
   });
   const esc = read("common.js").match(/^const esc = .*$/m)[0];
   const dropOrder = read("taskdrag.js").match(/function taskDropOrder\([^]*?\n\}/)[0];
-  vm.runInContext([esc, dropOrder, read("taskgroup.js")].join("\n"), ctx);
+  vm.runInContext([esc, dropOrder, read("groupicons.js"), read("groupview.js"), read("taskgroup.js")].join("\n"), ctx);
   return { ctx, data, groups: ctx.widgetTaskGroups, calls };
 }
 
@@ -34,12 +34,12 @@ test("Один номер у плана и задачи, разные групп
     taskItem: t => "task-" + t.id, plans: [{ id: 8, group_id: 24 }], planItem: e => "plan-" + e.id,
     donePlans: [{ id: 9, group_id: 24 }], donePlanItem: e => "done-" + e.id, showDonePlans: true };
   const [, first, second] = groups.rows(options);
-  assert.match(first, /0\/1.*task-8/);
+  assert.match(first, /Выполнено сегодня 0 из 1">1<.*task-8/);
   assert.doesNotMatch(first, /plan-8/);
-  assert.match(second, /1\/2.*plan-8.*done-9/);
+  assert.match(second, /Выполнено сегодня 1 из 2">1<.*plan-8.*done-9/);
   assert.doesNotMatch(second, /task-8/);
   const hidden = groups.rows({ ...options, showDonePlans: false })[2];
-  assert.match(hidden, /1\/2.*plan-8/);
+  assert.match(hidden, /Выполнено сегодня 1 из 2">1<.*plan-8/);
   assert.doesNotMatch(hidden, /done-9/);
 });
 
@@ -49,20 +49,20 @@ test("Счёт по списку дня, включая скрытые отме�
   const options = { openTasks: data.tasks.slice(0, 3), shownTasks: data.tasks.slice(0, 1),
     finishedTasks, visibleDone: [], taskItem: (t) => "+" + t.id, doneItem: (t) => "-" + t.id };
   const [loose, first, second] = groups.rows(options);
-  assert.match(loose, /tg-c0 tg-plain.*Без группы.*1\/2.*Показать ещё 1/);
-  assert.match(first, /tg-c2 tg-outline.*aria-expanded="false".*&lt;Дом&gt; &quot;Кухня&quot;.*1\/3.* inert.*\+1.*Показать ещё 1/);
+  assert.match(loose, /tg-c0 tg-plain.*Без группы.*1 из 2">1<.*Показать ещё 1/);
+  assert.match(first, /tg-c2 tg-outline.*aria-expanded="false".*&lt;Дом&gt; &quot;Кухня&quot;.*1 из 3">2<.* inert.*\+1.*Показать ещё 1/);
   assert.doesNotMatch(first, /<Дом>|\+2|>-9</);
-  assert.match(second, /tg-c1 tg-plain.*0\/0.*Задачи за пределами списка/);
-  assert.doesNotMatch(second, /\+4|tg-count full/);
+  assert.match(second, /tg-c1 tg-plain.*Задачи за пределами списка/);
+  assert.doesNotMatch(second, /\+4|tg-count/);
   const expanded = groups.rows({ ...options, shownTasks: options.openTasks });
-  assert.match(expanded[0], /1\/2.*\+3/);
-  assert.match(expanded[1], /1\/3.*\+2/);
+  assert.match(expanded[0], /1 из 2">1<.*\+3/);
+  assert.match(expanded[1], /1 из 3">2<.*\+2/);
   ctx.leavingRows.set("t1", { gone: true });
   const marked = groups.rows({ ...options, visibleDone: finishedTasks });
-  assert.match(marked[1], /2\/3.*-9<\/ul>/);
+  assert.match(marked[1], /2 из 3">1<.*-9<\/ul>/);
   assert.match(marked[0], /-8<\/ul>/);
   ctx.leavingRows.clear();
-  assert.match(groups.rows(options)[1], /1\/3/, "Вернуть снимает местную отметку");
+  assert.match(groups.rows(options)[1], /1 из 3">2</, "Вернуть снимает местную отметку");
   data.account++;
   assert.match(groups.rows(options)[1], /aria-expanded="true"/, "сворачивание привязано к аккаунту");
 });
@@ -72,15 +72,15 @@ test("Отметка до ответа, подтверждение, перено
   const task = data.tasks[0];
   const options = { openTasks: [], shownTasks: [], visibleDone: [], finishedTasks: [task], taskItem: t => "+" + t.id };
   // После keepDone задача уже в finishedTasks, хотя в последнем ответе сервера ещё открыта.
-  assert.match(groups.rows(options)[1], /tg-count full.*1\/1.*Все задачи в списке выполнены/);
+  assert.match(groups.rows(options)[1], /tg-count full.*1 из 1"><svg.*Все задачи в списке выполнены/);
   data.tasks = data.tasks.filter(t => t.id !== task.id);
-  assert.match(groups.rows(options)[1], /tg-count full.*1\/1/);
+  assert.match(groups.rows(options)[1], /tg-count full.*1 из 1"><svg/);
   const moved = groups.rows({ ...options, finishedTasks: [{ ...task, group_id: 24 }] });
-  assert.match(moved[1], /0\/0/);
-  assert.match(moved[2], /tg-count full.*1\/1/);
+  assert.doesNotMatch(moved[1], /tg-count/);
+  assert.match(moved[2], /tg-count full.*1 из 1"><svg/);
   const reopened = [{ ...task, group_id: 24 }];
   const restored = groups.rows({ ...options, openTasks: reopened, shownTasks: reopened, finishedTasks: [] });
-  assert.match(restored[2], /0\/1.*\+1/);
+  assert.match(restored[2], /0 из 1">1<.*\+1/);
   assert.doesNotMatch(restored[2], /tg-count full/);
 });
 

@@ -17,6 +17,7 @@ import { MonthChart, WeekdayBars } from "./TaskCharts";
 import { TaskEditSheet } from "./TaskEdit";
 import { TaskBoard } from "./TaskBoard";
 import { useTaskGroups } from "./TaskGroups";
+import { GroupIcon } from "../GroupIcon";
 import { boardOrder, taskGroupColor } from "../taskgroups";
 import "./tasks.css";
 
@@ -137,7 +138,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
     open: list.counts.open + plans.counts.open,
     closed: list.counts.closed - (list.planned_count ?? 0) + plans.counts.closed,
   } : list?.counts;
-  const groupApi = useTaskGroups({ groups, say, onChanged, onSuccess: created => {
+  const groupApi = useTaskGroups({ groups, groupIcons: list?.group_icons, looseIcon: list?.ungrouped_tasks?.icon, say, onChanged, onSuccess: created => {
     setSelection(null);
     if (created) setBoard(true);
   } });
@@ -405,7 +406,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
                           style={group && { color: taskGroupColor(group.color) }}
                           onContextMenu={group ? e => { e.preventDefault(); e.stopPropagation(); groupApi.appearance(group); } : undefined}
                           aria-label={`Перенести в группу · ${t.title}`} onClick={() => groupApi.choose([t])}>
-                          <Icon name="folder" size={14} />{group?.title ?? "В группу"}
+                          <GroupIcon icon={group?.icon} size={14} />{group?.title ?? "В группу"}
                         </button>
                       )}
                     </td>

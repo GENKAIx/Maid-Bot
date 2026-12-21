@@ -2,6 +2,8 @@
 // строки планов, отметка привычки, прогресс курса и свёрнутая карточка. Рисуются общими классами .wv-* (web/src/styles.css).
 import { type CSSProperties, type ReactNode, type Ref, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DemoGroup, GroupAction } from "./group";
+import { GroupIcon } from "../GroupIcon";
+import { WidgetSection } from "./WidgetSection";
 import { plural } from "../format";
 import { toMin } from "../timechart";
 import type { Plan } from "./engine";
@@ -63,10 +65,11 @@ function Together({ plans, countdown, mini }: { plans: Plan[]; countdown: string
 }
 
 /** У всех планов время справа. У ближайшего полное название, отсчёт под ним и залитая точка цвета плана. */
-export function PlanRows({ plans, clock, sub, now, hover }: { plans: Plan[]; clock: string; sub: string; now?: boolean; hover?: string | null }) {
+export function PlanRows({ plans, clock, sub, now, hover, interactive }: { plans: Plan[]; clock: string; sub: string; now?: boolean; hover?: string | null; interactive?: boolean }) {
   const { open, group, countdown } = schedule(plans, clock);
   if (!open.length) return null;
-  return <div className="wv-next"><div className="wv-rows">
+  return <WidgetSection kind="plans" done={0} total={open.length} interactive={interactive}>
+    <div className="wv-next"><div className="wv-rows">
     {group && <Together key={group[0].time} plans={group} countdown={countdown} />}
     {open.map((p, index) => {
       if (group?.includes(p)) return null;
@@ -82,7 +85,8 @@ export function PlanRows({ plans, clock, sub, now, hover }: { plans: Plan[]; clo
         </div>
       );
     })}
-  </div></div>;
+    </div></div>
+  </WidgetSection>;
 }
 
 const canMove = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -191,7 +195,6 @@ export function MiniWidget({ plans, clock, day, habitDone, habitTotal, children 
 /** Залитая отметка привычки — как HABIT_TICK в desktop/renderer/habitmark.js. */
 export const HABIT_TICK = <svg viewBox="0 0 18 18" aria-hidden="true"><circle className="bg" cx="9" cy="9" r="8" /><path className="fg" d="M5.5 9.2l2.3 2.3 4.6-4.8" /></svg>;
 
-export const FOLD_CHEVRON = <svg className="wv-section-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></svg>;
 
 /** В обоих примерах сравниваем напоминание с часами виджета, в том числе для записи «7:30». */
 export function HabitTime({ time, clock }: { time?: string; clock?: string }) {
@@ -246,7 +249,7 @@ export function LaterHabits({ items, open, onToggle, group, disabled }: {
 export interface GroupLook extends DemoGroup { done: number; total: number; need?: number }
 /** Цвет группы для строк примера — переменная --gc. */
 export const groupVar = (color: number) => ({ "--gc": color >= 1 && color <= 5 ? `var(--hgrp-${color})` : undefined }) as CSSProperties;
-/** Заголовок группы в обеих копиях виджета. Галочка у счётчика означает зачёт группы, порог есть в подсказке. */
+/** Один отрезок на сегодняшнюю привычку. При досрочном зачёте сохраняем шкалу рядом с галочкой. */
 export function GroupRow({ g, k, cls = "", clock, pressed, sparks, onAction, toggleRef }: {
   g: GroupLook; k?: string; cls?: string; clock?: string; pressed?: string | null; sparks?: ReactNode;
   onAction?: (action: GroupAction) => void; toggleRef?: Ref<HTMLButtonElement>;
@@ -268,10 +271,14 @@ export function GroupRow({ g, k, cls = "", clock, pressed, sparks, onAction, tog
   return (<>
     <li className={`wv-grow${g.open ? " open" : ""}${g.celebrating ? " celebrate" : ""}${cls ? ` ${cls}` : ""}`} data-k={k} style={groupVar(g.color)}
       title={`${g.t}: сделано ${g.done} из ${g.total}${need < g.total ? `, достаточно ${need}` : ""}`}>
-      {FOLD_CHEVRON}
+      <GroupIcon icon={g.icon} open={g.open} />
       <span className="t"><b>{g.t}</b><WidgetFlame streak={g.streak} /></span>
       <span className={closed ? "wv-gmeta done" : "wv-gmeta"}>
-        {closed && HABIT_TICK}{g.done}/{g.total}
+        {closed && HABIT_TICK}
+        {g.total === 0 ? g.later[0]?.when : g.done < g.total &&
+          <span className="wv-steps" role="img" aria-label={`Выполнено ${g.done} из ${g.total}`}>
+            {Array.from({ length: g.total }, (_, i) => <i key={i} data-filled={i < g.done || undefined} />)}
+          </span>}
       </span>
       {onAction && <button type="button" className="wv-group-action" ref={toggleRef} aria-expanded={g.open}
         aria-label={`${g.t}, сделано ${g.done} из ${g.total}`} onClick={() => onAction("fold")} />}

@@ -1,7 +1,8 @@
-import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { post } from "../api";
 import { type HabitForm, type HabitSource, blankForm, everyHint, formBody, formOf, formProblem, moveStart, pickGroup, toggleDay } from "../habitform";
 import { groupColor, groupDaysHint, groupRemindHint } from "../habitgroup";
+import { GroupIcon } from "../GroupIcon";
 import { backText } from "../habitview";
 import type { HabitGroup, HabitUngrouped } from "../types";
 
@@ -94,7 +95,7 @@ export function HabitEditSheet({ habit, id, today, ask, groups = [], onSaved, on
                 <button type="button" className={`chip-btn ${!group ? "on" : ""}`} aria-pressed={!group} onClick={() => toGroup(null)}>Без группы</button>
                 {groups.map((g) => (
                   <button key={g.id} type="button" className={`chip-btn tk-chip ${group?.id === g.id ? "on" : ""}`} aria-pressed={group?.id === g.id} onClick={() => toGroup(g)}>
-                    <i className="tk-dot" style={{ "--cc": groupColor(g.color) } as CSSProperties} />{g.title}
+                    <GroupIcon icon={g.icon} color={groupColor(g.color)} />{g.title}
                   </button>
                 ))}
               </span>

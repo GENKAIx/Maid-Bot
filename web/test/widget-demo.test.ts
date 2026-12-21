@@ -7,6 +7,8 @@ import { DemoView, STAGE } from "../src/widgetdemo/DemoView.tsx";
 import { CARD_KIND, DEMOS, DEMO_KEYS } from "../src/widgetdemo/demos.ts";
 import { applyStep, baseState, finalState, play, script, typeMs, type DemoState } from "../src/widgetdemo/engine.ts";
 import { changeGroup, exampleGroup } from "../src/widgetdemo/group.ts";
+import { GroupIcon, GroupIconPicker } from "../src/GroupIcon.tsx";
+import { GROUP_ICONS } from "../../server/src/groupicons.ts";
 import { GroupRow, HabitTime, LaterHabits, MiniWidget, PlanRows } from "../src/widgetdemo/parts.tsx";
 import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.tsx";
 import { TaskLists } from "../src/widgetdemo/TaskLists.tsx";
@@ -89,7 +91,8 @@ test("вариант В: плюс на линии открывает други�
     assert.match(view, /План на завтра<\/span><\/li>/, "у шага без времени нет прочерка");
     assert.ok(head.includes(`<b>Вечер</b><span class="wv-flame"><i>🔥</i><span>${n === 3 ? 6 : 5}</span>`));
     assert.equal(view.match(/class="wv-next-strip"/g)?.length ?? 0, n < 3 ? 1 : 0, "одна скользящая подсветка до последней отметки");
-    assert.ok(head.includes(`${n}/3</span>`));
+    assert.equal(head.match(/<i(?: data-filled="true")?><\/i>/g)?.length ?? 0, n < 3 ? 3 : 0);
+    assert.equal(head.match(/data-filled="true"/g)?.length ?? 0, n < 3 ? n : 0);
     assert.equal(head.includes('class="wv-gmeta done"><svg'), n === 3);
     assert.ok(view.includes(`>${n + 1}/4</span></h4>`));
     const next = [...view.matchAll(/data-k="gmem:([^"]+)" data-next="true"/g)].map((m) => m[1]);
@@ -150,7 +153,8 @@ test("разделы показывают сделано из всех, вклю
 
 test("«Слева» и «Плавно»: шеврон перед названием в обеих копиях, общая длительность раскрытия и сворачивания", () => {
   const demo = html(baseState(), false, false);
-  assert.equal(demo.match(/class="wv-section-chevron"/g)?.length, 2);
+  assert.equal(demo.match(/class="wv-section-chevron"/g)?.length, 3);
+  assert.match(demo, /<\/svg>Планы<\/h4>/);
   assert.doesNotMatch(demo, /▾|<button[^>]+aria-expanded=/);
   for (const kind of ["habits", "tasks"] as const) {
     const section = renderToStaticMarkup(createElement(WidgetSection, { kind, done: 0, total: 3, interactive: true, children: "Список" }));
@@ -166,22 +170,45 @@ test("«Слева» и «Плавно»: шеврон перед названи
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.wv-section-body, \.wv-section-chevron \{ transition: none;/);
 });
 
-test("группа «На одной оси»: цветной шеврон раздела перед названием, счётчик у правого края", () => {
+test("папка меняет вид при раскрытии, справа один отрезок на привычку", () => {
   const demo = html(script("habits7").start);
   const example = renderToStaticMarkup(createElement(GroupRow, {
     g: { ...exampleGroup(), open: true, done: 1, total: 3 }, onAction: () => {},
   }));
-  const chevron = demo.match(/<h4 [^>]*>(<svg class="wv-section-chevron".*?<\/svg>)Привычки/)?.[1];
-  assert.ok(chevron);
+  const folder = demo.match(/<svg class="group-icon".*?<\/svg>/)?.[0];
+  assert.ok(folder && !example.includes(folder));
   for (const view of [demo, example]) {
     const header = view.match(/<li class="wv-grow[^"]*"[^>]*>(.*?)<\/li>/)?.[1] ?? "";
-    assert.ok(header.startsWith(chevron + '<span class="t"><b>Вечер</b>'));
-    assert.match(header, /<span class="wv-gmeta">1\/3<\/span>(?:<button .*?<\/button>)?$/);
+    assert.match(header, /^<svg class="group-icon" data-icon="folder".*?<\/svg><span class="t"><b>Вечер<\/b>/);
+    assert.match(header, /<span class="wv-gmeta"><span class="wv-steps" role="img" aria-label="Выполнено 1 из 3">/);
+    assert.doesNotMatch(header, /1\/3/);
   }
   const css = read("../styles.css");
   assert.doesNotMatch(css, /\.wv-grow::before|\.wv-grow \.t[^{]*\{[^}]*(?:nowrap|ellipsis)/);
   assert.match(css, /\.wv-list li\.wv-grow \{[^}]*min-height: 24px; padding: 2px 0;/);
-  assert.match(css, /\.wv-grow \.wv-section-chevron \{[^}]*margin-right: 0; color: var\(--group-color\)/);
+  assert.match(css, /\.wv-grow \.group-icon \{ color: var\(--group-color\)/);
+  assert.match(css, /\.wv-gmeta \{ margin-left: auto;/);
+});
+
+test("при пороге галочка не скрывает оставшиеся шаги, при полном выполнении остаётся только галочка", () => {
+  const view = (done: number) => renderToStaticMarkup(createElement(GroupRow, {
+    g: { ...exampleGroup(), icon: "moon", done, total: 3, need: 2 }
+  }));
+  assert.match(view(2), /data-icon="moon".*wv-gmeta done"><svg.*wv-steps.*Выполнено 2 из 3/);
+  assert.match(view(3), /wv-gmeta done"><svg/);
+  assert.doesNotMatch(view(3), /wv-steps/);
+});
+
+test("единый набор значков, неизвестные и отсутствующие дают папку", () => {
+  const icon = (icon?: string) => renderToStaticMarkup(createElement(GroupIcon, { icon }));
+  assert.equal(icon(), icon("folder"));
+  assert.equal(icon("toString"), icon("folder"));
+  assert.equal(icon("нет"), icon("folder"));
+  const picker = renderToStaticMarkup(createElement(GroupIconPicker, { icon: "star", onChange() {} }));
+  assert.equal(picker.match(/<button/g)?.length, 16);
+  assert.deepEqual([...picker.matchAll(/data-icon="([^"]+)"/g)].map(m => m[1]), [...GROUP_ICONS]);
+  assert.equal(picker.match(/aria-pressed="true"/g)?.length, 1);
+  assert.match(picker, /aria-pressed="true"[^>]*><svg class="group-icon" data-icon="star"/);
 });
 
 test("раздел сворачивается по последней отметке с учётом анимации группы, а не при опросе, удалении или отмене", () => {
@@ -425,7 +452,7 @@ test("по ходу сценария: меню правой кнопки, окн
 test("tasks10: два правых щелчка, перенос, оформление и сворачивание без изменения отметок", () => {
   const { start, steps } = script("tasks10");
   assert.doesNotMatch(html(baseState()), /wv-task-group/);
-  assert.match(html(start), /Без группы<span[^>]*>0\/2.*Дом<span[^>]*>1\/2/);
+  assert.match(html(start), /Задачи<span>Осталось 3.*Без группы<span[^>]*>2<\/span>.*Дом<span[^>]*>1<\/span>/);
   const clicks: string[] = [], right: string[] = [];
   let state = start;
   for (const step of steps) {
@@ -448,12 +475,12 @@ test("tasks10: два правых щелчка, перенос, оформле�
   assert.equal(state.taskGroups![0].folded, true);
   assert.equal(state.taskGroups![1].style, "outline");
   assert.equal(state.taskGroups![1].color, 2);
-  assert.match(html(finalState("tasks10")), /Без группы<span[^>]*>0\/1.*Дом<span[^>]*>1\/3.*Купить хлеб.*Оплатить свет.*Помыть окна/);
+  assert.match(html(finalState("tasks10")), /Без группы<span[^>]*>1<\/span>.*Дом<span[^>]*>2<\/span>.*Купить хлеб.*Оплатить свет.*Помыть окна/);
 });
 
 test("tasks11: просьба переносит существующую задачу после ответа Рины и сохраняет остальные строки", () => {
   const { start, steps } = script("tasks11");
-  assert.match(html(start), /Подарки<span[^>]*>0\/1.*Без группы<span[^>]*>1\/4.*Купить чай/);
+  assert.match(html(start), /Подарки<span[^>]*>1<\/span>.*Без группы<span[^>]*>3<\/span>.*Купить чай/);
   const phrase = "Перенеси купить чай в группу Подарки";
   const reply = "Готово! «Купить чай» теперь в группе «Подарки».";
   const frames = steps.reduce((f, step) => [...f, applyStep(f[f.length - 1], step)], [start]);
@@ -465,7 +492,7 @@ test("tasks11: просьба переносит существующую зад
   const end = finalState("tasks11");
   assert.deepEqual(end.tasks, start.tasks.map(t => t.t === "Купить чай" ? { ...t, group_id: 1 } : t));
   for (const solo of [false, true]) {
-    assert.match(html(end, solo), /Подарки<span[^>]*>0\/2.*Выбрать открытку.*Купить чай.*Без группы<span[^>]*>1\/3/);
+    assert.match(html(end, solo), /Подарки<span[^>]*>2<\/span>.*Выбрать открытку.*Купить чай.*Без группы<span[^>]*>2<\/span>/);
     assert.doesNotMatch(html(end, solo), /wd-tg-flight/);
   }
 });
@@ -478,9 +505,18 @@ test("настройки виджета: группа сворачивается
       { t: "Окна", group_id: 1, hidden: true }],
     groups, interactive: true, children: (t, props) => createElement("li", { ...props, key: t.t }, t.t),
   }));
-  assert.match(preview, /aria-expanded="false".*Без группы.*aria-expanded="true".*Дом<span[^>]*>1\/3/);
+  assert.match(preview, /aria-expanded="false".*Без группы.*aria-expanded="true".*Дом<span[^>]*>2<\/span>/);
   assert.match(preview, /draggable="true">Свет.*Показать ещё 1/);
   assert.doesNotMatch(preview, /Вода|Окна/);
+});
+
+test("у завершённой группы задач показывается галочка, у пустой её нет", () => {
+  const state = script("tasks10").start;
+  state.tasks = state.tasks.map(t => ({ ...t, group_id: 1, done: true }));
+  const view = html(state);
+  assert.match(view, /Задачи<span>Всё готово<\/span>/);
+  assert.match(view, /Без группы<\/div>/);
+  assert.match(view, /Дом<span data-full="true" aria-label="Всё готово"><svg/);
 });
 
 test("tasks6: ⏰ открывает панель дел слева — вкладки, первый ряд раскрыт, после «сделано ↩» раскрыт второй; облачка и реплик нет", () => {
@@ -767,10 +803,11 @@ test("лёгкие группы в копиях виджета сохраняю�
   const site = read("../styles.css");
   assert.match(html(finalState("tasks11")), /wv-task-group plain[^>]*>.*Без группы/);
   assert.match(html(finalState("tasks10")), /wv-task-group outline[^>]*>.*Дом/);
-  assert.match(site, /\.wv-task-group \.wv-tg-head::after, \.wv-grow::after \{[^}]*flex: 1; height: 1px;[^}]*linear-gradient/);
+  assert.doesNotMatch(site, /\.wv-task-group \.wv-tg-head::after|\.wv-grow::after/);
+  assert.match(site, /\.wv-section-head \{[^}]*background: #d6c3ff15;/);
   assert.doesNotMatch(site, /\.wv-task-group \{[^}]*\b(?:background|border):/);
   assert.match(site, /\.wv-task-group\.outline \.wv-tg-head \{ box-shadow: inset/);
-  assert.match(site, /\.wv-task-group\.tint \.wv-tg-head \{ background: color-mix/);
+  assert.match(site, /\.wv-task-group\.tint\[data-folded="false"\] \.wv-tg-head \{ background: color-mix/);
   assert.match(site, /\.wv-next-strip \{[^}]*width: 16px; height: 16px; border-radius: 50%;/);
   assert.match(site, /\.wv-mem\[data-next\] \.wv-mtm:not\(\.past\)/);
 });

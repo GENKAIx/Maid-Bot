@@ -531,7 +531,8 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       const day = (await call("GET", `/api/day?day=${today}`)).json;
       if (day.habits) assert.deepEqual(day.habits.map((h: J) => [h.id, h.group_id, h.in_letter]), [[a, null, false]]);
       const grid = (await call("GET", "/api/habits")).json;
-      assert.deepEqual(Object.keys(grid).sort(), ["ask", "finished", "groups", "habits", "month", "today"]);
+      assert.deepEqual(Object.keys(grid).sort(), ["ask", "finished", "group_icons", "groups", "habits", "month", "today"]);
+      assert.equal(grid.group_icons, true);
       assert.deepEqual(grid.groups, []);
       const row = grid.habits.find((h: J) => h.id === a);
       assert.deepEqual([row.group_id ?? null, row.group_pos ?? null, row.own_days, row.own_remind, row.in_letter, row.week, row.times, row.pauses], [null, null, 1, 1, false, "1234567", [], []]);

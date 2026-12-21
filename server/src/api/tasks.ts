@@ -65,7 +65,7 @@ export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       grouped_events: [...active.slice(0, TASK_LIST_MAX), ...done.slice(0, TASK_LIST_MAX)],
       grouped_events_more: active.length > TASK_LIST_MAX || done.length > TASK_LIST_MAX,
       counts, planned_count: planned, categories: await store.taskCategories(u.id),
-      ...await store.taskGroupViews(u.id, today),
+      ...await store.taskGroupViews(u, today),
     };
   }
   // Уборка списка (решение 87): давние открытые задачи в порядке колоды (taskstale.ts staleOf), limit — сколько за заход

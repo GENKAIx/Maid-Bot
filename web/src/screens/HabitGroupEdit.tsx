@@ -1,5 +1,6 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { post } from "../api";
+import { GroupIconPicker } from "../GroupIcon";
 import { NoteBar, undoNote, useNote } from "../components";
 import { addDays } from "../format";
 import { toggleDay } from "../habitform";
@@ -31,7 +32,8 @@ function Row({ title, hint, col = false, children }: { title: string; hint?: str
   );
 }
 
-export function HabitGroupSheet({ group, members, free, today, ask, onSaved, onChanged, onClose }: {
+export function HabitGroupSheet({ group, groupIcons, members, free, today, ask, onSaved, onChanged, onClose }: {
+  groupIcons?: boolean;
   /** Нет — новая группа. */
   group?: HabitGroup;
   /** Привычки группы по порядку и привычки без группы (сетка «Привычки»). */
@@ -172,6 +174,7 @@ export function HabitGroupSheet({ group, members, free, today, ask, onSaved, onC
               ))}
             </span>
           </Row>
+          {groupIcons && <GroupIconPicker icon={f.icon} color={groupColor(f.color)} disabled={busy} onChange={icon => set({ icon })} />}
           <Row title="Привычки группы" hint={full ? `В группе уже ${GROUP_MAX_HABITS} привычек — больше не поместится.` : undefined} col>
             <div className="hgs-list">
               {list.length === 0 && <p className="hgs-empty">Пусто</p>}

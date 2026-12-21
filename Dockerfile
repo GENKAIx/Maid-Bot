@@ -13,6 +13,7 @@ COPY desktop/package.json desktop/
 # нет — без него), чтобы ответы бота и сайта не ждали сборку.
 RUN $(command -v nice >/dev/null && echo nice -n 19) npm ci --ignore-scripts
 COPY web web
+COPY desktop/renderer/groupicons.js desktop/renderer/groupicons.js
 RUN $(command -v nice >/dev/null && echo nice -n 19) npm --workspace web run build
 
 # Проверки перед выпуском: типы и тесты сервера (сайт проверяет типы в своей сборке выше). Упало — образ не собран,

@@ -121,7 +121,8 @@ test("Панель дня — дело без даты, срок, время в 
   state.grouped_events_done.push({ ...state.events.pop(), status: "done" });
   await page.evaluate(() => load());
   await group(22).locator("[data-reopen-plan]").waitFor();
-  assert.equal(await group(22).locator(".tg-count").textContent(), "1/1");
+  assert.equal(await group(22).locator(".tg-count.full").getAttribute("title"), "Выполнено сегодня 1 из 1");
+  assert.equal(await group(22).locator(".tg-count.full svg").count(), 1);
   await open();
   await input.fill("Отправить макет");
   await pick("group").click();

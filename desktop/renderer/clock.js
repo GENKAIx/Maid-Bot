@@ -1798,7 +1798,7 @@ function spotCard(sel) {
 $("#next").addEventListener("click", (ev) => {
   // Данных нет (загрузка, сбой с «Повторить», форма входа) — панели планов открывать не на что (было: TypeError в loadFar).
   if (!data || ev.target.closest(".w-state, #reloginForm")) return;
-  if (ev.target.closest(".pg-more")) return; // раскрытие группы обрабатывает panel.js
+  if (ev.target.closest(".pg-more, [data-fold]")) return; // раскрытие группы и раздела обрабатывает panel.js
   const nx = ev.target.closest(".nx");
   if (ev.target.closest("[data-addplan]")) return addPlanToday();
   // Строка важной даты — вспыхивает её карточка в панели дня (pl-date, data-date), а не план с таким id.

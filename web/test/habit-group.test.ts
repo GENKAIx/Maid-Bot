@@ -26,12 +26,22 @@ const G: HabitGroup = {
 test("форма группы: новая — по отдельности, строкой, все дни; из группы и обратно без изменений — пустое тело", () => {
   assert.deepEqual(blankGroup(), { title: "", color: 0, show: "row", remind: "each", time: "", winOn: false, winFrom: "12:00", winTo: "14:00", late: true, days: "1234567", need: 0, streakOn: true });
   const f = groupFormOf(G);
-  assert.deepEqual(f, { title: "Утро", color: 1, show: "row", remind: "together", time: "07:30", winOn: true, winFrom: "07:00", winTo: "10:00", late: true, days: "12345", need: 3, streakOn: true });
+  assert.deepEqual(f, { title: "Утро", color: 1, icon: "folder", show: "row", remind: "together", time: "07:30", winOn: true, winFrom: "07:00", winTo: "10:00", late: true, days: "12345", need: 3, streakOn: true });
   assert.deepEqual(groupBody(f, f), {});
   // Окна нет — поля окна в форме запасные, на сервер уходят пустые.
   const none = groupFormOf({ ...G, win_from: "", win_to: "" });
   assert.equal(none.winOn, false);
   assert.deepEqual(groupBody(none, none), {});
+});
+
+test("поле значка отправляется только при изменении, в том числе при возврате к папке", () => {
+  const before = groupFormOf(G);
+  const after = groupFormOf({ ...G, icon: "heart" });
+  assert.ok(!("icon" in groupBody(before)));
+  assert.equal(groupBody(after).icon, "heart");
+  assert.deepEqual(groupBody(after, before), { icon: "heart", if_icon: "folder" });
+  assert.deepEqual(groupBody(before, after), { icon: "folder", if_icon: "heart" });
+  assert.deepEqual(groupBody({ ...after, color: 2 }, after), { color: 2 });
 });
 
 test("тело запроса: новая — всё и habits; правка — только отличия; окно меняется целиком", () => {
@@ -595,7 +605,7 @@ test("экраны: сетка с группами, лист «Группа», �
 
   const today = read("screens/Today.tsx");
   assert.match(today, /<Daily habits=\{d\.habits\} groups=\{d\.habit_groups\} day=\{d\.day\} onChanged=\{onChanged\} \/>/);
-  assert.match(today, /<i className="hg-gdot" \/><b>\{g\.title\}<\/b>\{count && <span className="hgt-n">\{count\}<\/span>\}/, "счёт — в подзаголовке: свёрнутая группа его не прячет");
+  assert.match(today, /<GroupIcon icon=\{g\.icon\} open=\{open\} \/><b>\{g\.title\}<\/b>\{count && <span className="hgt-n">\{count\}<\/span>\}/, "счёт — в подзаголовке: свёрнутая группа его не прячет");
   assert.match(today, /\{open && <ul className="list habit-list hgt-list">/);
 
   // Тексты листа и сетки — без эмодзи (письмо Рины в «Так напишет Рина» собирает habitgroup.ts, как сервер).
@@ -630,6 +640,9 @@ test("листы рисуются: «Группа» (живая, на паузе
     { id: 2, title: "Витамины", times: [], own_days: 1, own_remind: 0 }, { id: 4, title: "План дня", times: ["09:00"], own_days: 0, own_remind: 1 }];
   const base = { members, free: [{ id: 9, title: "Английский", times: [] }], today: "2026-12-09", ask: { first: "12:00", last: "23:00" }, onSaved: no, onChanged: no, onClose: no };
   const live = renderToStaticMarkup(createElement(HabitGroupSheet, { ...base, group: G }));
+  assert.doesNotMatch(live, /group-icon-picker/, "старый сервер не принимает значки");
+  const withIcons = renderToStaticMarkup(createElement(HabitGroupSheet, { ...base, groupIcons: true, group: { ...G, icon: "star" } }));
+  assert.match(withIcons, /class="group-icon-picker".*aria-label="Звезда"[^>]*aria-pressed="true"/);
   assert.match(live, /Группа <span class="hgs-name" style="--gc:var\(--hgrp-1\)">«Утро»<\/span>/);
   assert.match(live, /по будням · 7–10 · одно письмо в 7:30 · достаточно 3 из 4/);
   // В письмо входят привычки с напоминаниями «как у группы»; «План дня» со своим временем спрашивается отдельно.
@@ -655,7 +668,7 @@ test("листы рисуются: «Группа» (живая, на паузе
   assert.match(edit, /<span class="he-inh">по будням<\/span>/);
   assert.match(edit, /<span class="he-inh">одним письмом в 7:30<\/span>/);
   assert.ok(!edit.includes("По дням недели") && !edit.includes("Напоминать и спрашивать вечером"), "свои поля при «Как у группы» спрятаны");
-  assert.match(edit, /style="--cc:var\(--hgrp-1\)"/, "точка цвета группы на чипе");
+  assert.match(edit, /data-icon="folder" color="var\(--hgrp-1\)"/, "значок цвета группы на чипе");
   const plain = renderToStaticMarkup(createElement(HabitEditSheet, { habit: { ...H, group_id: null, own: undefined }, id: 3, today: "2026-12-09", ask: { first: "12:00", last: "23:00" }, onSaved: no, onClose: no }));
   assert.ok(!plain.includes(">Группа<") && !plain.includes("Как у группы") && plain.includes("По дням недели"), "групп нет — лист привычки прежний");
 });

@@ -179,7 +179,7 @@ test("ближайший план в виджете и превью сохран
   const site = read("../../web/src/screens/Widget.tsx");
   const siteCss = read("../../web/src/styles.css");
   assert.match(site, /const plans = sameTime \? EX_SAME_TIME : EX_PLANS/);
-  assert.match(site, /<PlanRows plans=\{plans\} clock=\{clock\} sub=\{sameTime \? "сейчас" : "через 50 мин"\}/);
+  assert.match(site, /<PlanRows [^>]*plans=\{plans\} clock=\{clock\} sub=\{sameTime \? "сейчас" : "через 50 мин"\}/);
   assert.match(siteCss, /\.wv-row \{[^}]*grid-template-columns: 20px minmax\(0, 1fr\) max-content;/);
   assert.doesNotMatch(siteCss, /\.wv-row\.wv-hero \{[^}]*grid-template-columns/);
 });

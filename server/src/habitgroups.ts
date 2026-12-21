@@ -1,4 +1,5 @@
 import type { HabitGroupDayRow, HabitGroupRow, HabitOwn, HabitRow, MarkRow, Store, Table, User } from "./db.ts";
+import { GROUP_ICONS, type GroupIcon } from "./groupicons.ts";
 import { depMarks, dropStrayMinuses, dueOn, everyOf, habitFinished, habitsDue, LATER_DAYS, markClosed, ownOf, STREAK_MAX_DAYS, timesOf } from "./habits.ts";
 import { addDays, dayKey, isDayKey, isTime, timeOf } from "./time.ts";
 
@@ -116,6 +117,7 @@ export function groupNext(g: HabitGroupRow, members: HabitRow[], day: string): s
 export interface GroupView {
   id: number;
   title: string;
+  icon: GroupIcon;
   color: number;
   pos: number | null;
   show: "row" | "open";
@@ -157,7 +159,7 @@ export function groupView(g: HabitGroupRow, habits: HabitRow[], marks: Map<numbe
   const over = !due || c.over;
   const left = dueRows.filter((h) => c.left.includes(h.id));
   return {
-    id: g.id, title: g.title, color: Number(g.color ?? 0), pos: g.pos == null ? null : Number(g.pos), show: g.show === "open" ? "open" : "row",
+    id: g.id, title: g.title, icon: g.icon ?? "folder", color: Number(g.color ?? 0), pos: g.pos == null ? null : Number(g.pos), show: g.show === "open" ? "open" : "row",
     remind: (GROUP_REMIND as readonly string[]).includes(g.remind) ? g.remind : "each", time: g.time ?? "", win_from: g.win_from ?? "", win_to: g.win_to ?? "",
     late: Boolean(Number(g.late ?? 1)), days: g.days, need: Number(g.need ?? 0), streak_on: Boolean(Number(g.streak_on ?? 1)),
     paused, paused_until: paused ? g.paused_until ?? null : null,
@@ -230,11 +232,11 @@ export const pauseKey = (g: Pick<HabitGroupRow, "paused_from" | "paused_until">)
 /** Поля группы для сверки if_after в журнале отмены: связка возвращается целиком или не возвращается вовсе — окно (начало и
  *  конец имеют смысл только вместе) и «напоминать» со временем общего напоминания. */
 export const GROUP_LINKED: readonly (readonly string[])[] = [
-  ["title"], ["color"], ["pos"], ["show"], ["remind", "time"], ["win_from", "win_to"], ["late"], ["days"], ["need"], ["streak_on"],
+  ["title"], ["icon"], ["color"], ["pos"], ["show"], ["remind", "time"], ["win_from", "win_to"], ["late"], ["days"], ["need"], ["streak_on"],
 ];
 
 /** Поля группы, которые правит человек. */
-export type GroupFields = Partial<Pick<HabitGroupRow, "title" | "color" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on">>;
+export type GroupFields = Partial<Pick<HabitGroupRow, "title" | "icon" | "color" | "show" | "remind" | "time" | "win_from" | "win_to" | "late" | "days" | "need" | "streak_on">>;
 
 /** Привести поля к виду базы и проверить (cur — как сейчас: окно проверяется целиком). Неверное — GroupError("bad"). */
 export function groupFields(patch: GroupFields, cur?: Pick<HabitGroupRow, "win_from" | "win_to">): GroupFields {
@@ -245,6 +247,7 @@ export function groupFields(patch: GroupFields, cur?: Pick<HabitGroupRow, "win_f
     if (!t || t.length > GROUP_TITLE_MAX) bad(`название — от 1 до ${GROUP_TITLE_MAX} знаков`);
     out.title = t;
   }
+  if (patch.icon !== undefined) out.icon = GROUP_ICONS.includes(patch.icon) ? patch.icon : bad("выберите значок группы из списка");
   if (patch.color !== undefined) {
     const c = Number(patch.color);
     if (!Number.isInteger(c) || c < 0 || c > GROUP_COLORS) bad(`color: 0–${GROUP_COLORS}`);
