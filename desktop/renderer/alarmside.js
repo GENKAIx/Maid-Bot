@@ -257,7 +257,7 @@ function alSweepRows() {
   return alOpenRows(al.tab).filter((r) => !r.busy);
 }
 /** Кнопка видна: на открытой вкладке два и больше неразобранных ряда (один проще нажать), день переноса ряда этой вкладки
- *  не выбирается и на месте кнопки нет строки «Прочитано: N · ↩ Вернуть». */
+ *  не выбирается и ещё не начался отсчёт для возврата. */
 function alSweepOn() {
   return alOpenRows(al.tab).length >= 2 && alSweepRows().length > 0 && !alPicking() && al.swept?.tab !== al.tab;
 }
@@ -280,6 +280,7 @@ function alSweep() {
   const sw = {
     tab: al.tab, rows, order: al.rows.map((r) => r.key), notes: inbox.filter((n) => ids.has(n.id)), mail: inbox.map((n) => n.id), hidden: [],
     focus: al.focus, shut: al.shut, timer: 0, start: Date.now(), close: true,
+    pageHeight: $("#modePanel .lp-page")?.offsetHeight,
   };
   for (const n of sw.notes) ibForget({ notice: n });
   for (const r of rows) {
@@ -367,29 +368,37 @@ function alGoneSync(ses) {
 }
 
 // --- вид ---
+const AL_COUNTDOWN = '<svg class="al-countdown" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" pathLength="1" stroke-dasharray="1"/></svg>';
 function alHeadHtml() {
   if (!al) return `<div class="lp-head al-head"><button type="button" class="lp-btn lp-x" aria-label="Закрыть">${LP_ICON_X}</button></div>`;
   const tab = (k, t) => {
     const n = alOpenRows(k).length;
     return `<button type="button" role="tab" data-altab="${k}" aria-selected="${al.tab === k}" class="${al.tab === k ? "on" : ""}">${t} <i class="${n ? "" : "z"}">${n}</i></button>`;
   };
-  const ring = al.done || al.swept?.close ? '<svg class="al-countdown" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" pathLength="1" stroke-dasharray="1"/></svg>' : "";
+  const close = al.swept?.close ? "" : `<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}${al.done ? AL_COUNTDOWN : ""}</button>`;
   return `<div class="lp-head al-head"><div class="al-tabs" role="tablist" aria-label="День">${tab("y", "Вчера")}${tab("t", "Сегодня")}</div>`
-    + `<button type="button" class="lp-btn lp-x" title="Закрыть (Esc)" aria-label="Закрыть">${LP_ICON_X}${ring}</button></div>`;
+    + `${close}</div>`;
 }
 function alPageHtml() {
   if (!al) return "";
   const rows = al.rows.filter((r) => r.tab === al.tab).map(alRowHtml).join("");
+  if (al.swept?.close) {
+    return `<div class="al-list al-read">${rows}<div class="al-confirm" role="status">`
+      + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l9-6a2 2 0 0 1 2 0l9 6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M2 9l10 6 10-6 M2.5 20l6.5-6.8 M21.5 20L15 13.2"/></svg>`
+      + `Прочитано: ${al.swept.rows.length}</div></div>${alFootHtml()}`;
+  }
   // Вкладка опустела после «Прочитать все» — «разобрано» было бы неправдой: ничего не отмечено.
   const bare = [...(al.ses?.gone.values() ?? [])].some((g) => g.tab === al.tab);
   return `<div class="al-list">${rows}${alOpenRows(al.tab).length ? "" : `<div class="lp-empty al-empty" role="status">${bare ? "Здесь пусто" : "Здесь всё разобрано"}</div>`}</div>${alFootHtml()}`;
 }
-/** Низ панели, справа: тихая «Прочитать все» или 3 с после неё — «Прочитано: N · ↩ Вернуть»; иначе пусто. */
+/** Пока идёт отсчёт, «Закрыть» занимает место «Прочитать все». «Вернуть» всегда слева. */
 function alFootHtml() {
   const sw = al.swept;
   if (sw?.tab === al.tab) {
-    return `<div class="al-foot" role="status"><span class="al-gone">Прочитано: ${sw.rows.length}</span><span aria-hidden="true">·</span>`
-      + `<button type="button" class="al-all al-back" data-alback title="Вернуть напоминания в панель">↩ Вернуть</button></div>`;
+    const right = sw.close
+      ? `<button type="button" class="lp-btn lp-x al-close" title="Закрыть (Esc)">Закрыть${AL_COUNTDOWN}</button>`
+      : `<span role="status">Прочитано: ${sw.rows.length}</span>`;
+    return `<div class="al-foot al-actions"><button type="button" class="al-all al-back" data-alback title="Вернуть напоминания в панель">↩ Вернуть</button>${right}</div>`;
   }
   if (!alSweepOn()) return "";
   const tip = "Прочитать все напоминания на этой вкладке без отметки задач и привычек";
@@ -446,7 +455,9 @@ function alRedraw() {
   alDoneCheck();
   if (!lp?.steps[0]?.alarm) return;
   lpDraw(0);
-  // lpDraw заменяет всю шапку. При смене вкладки продолжаем тот же отсчёт.
+  // После исчезновения строк «Закрыть» остаётся под курсором. На следующей вкладке высота снова по содержимому.
+  if (al.swept?.close && al.swept.pageHeight) $("#modePanel .lp-page").style.height = `${al.swept.pageHeight}px`;
+  // lpDraw заменяет шапку и кнопки. Продолжаем тот же отсчёт.
   const countdown = al?.done || (al?.swept?.close && al.swept);
   if (countdown) {
     $(".al-countdown circle")?.animate([{ strokeDashoffset: "0" }, { strokeDashoffset: "1" }],
@@ -454,7 +465,7 @@ function alRedraw() {
   }
 }
 /** Разбирать больше нечего: в панели было неразобранное, а теперь на обеих вкладках пусто, ничего не в пути, день переноса не
- *  выбирается, «Прочитано: N · ↩ Вернуть» уже не висит. */
+ *  выбирается, время на «Вернуть» уже вышло. */
 function alAllDone() {
   return Boolean(al?.open && al.had) && !alOpenRows().length && !al.swept && !al.pick && !al.rows.some((r) => r.busy || r.err);
 }

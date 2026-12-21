@@ -6,7 +6,7 @@
 // Решение 82 (блок 18): какой ряд раскрыт — при открытии, после действия, при смене вкладки, после свёртки щелчком, при сверке
 // (отметили в другом месте), новых письмах, полуночи, «↩» и выборе дня переноса (и когда выбор дня остался на другой вкладке);
 // неудавшаяся «↩» раскрытие не двигает; на вкладке было нечего разбирать и появился ряд — раскрыт первый, после свёртки — нет.
-// Решения 83 и 97 (блок 19): «Прочитать все» — когда видна, что убирает (ничего не отмечая), число у ⏰, «Прочитано: N · ↩ Вернуть» 3 с,
+// Решения 83, 97 и 133 (блок 19): «Прочитать все» — когда видна, что убирает (ничего не отмечая), число у ⏰, «Вернуть» и «Закрыть» 3 с,
 // порядок и раскрытие после «Вернуть», сверка и новые письма убранное не возвращают, отметили в другом месте за 3 с — ряд
 // возвращается с итогом, итог при закрытии, полночь, вторая вкладка, занятый ряд, повторное открытие;
 // перенос не прячет завтрашний хвост и не входит в «Вернуть» другой вкладки; убранное, отмеченное в
@@ -667,7 +667,7 @@ async function sim() {
   setup(); // день снова 7 декабря
 
   // 19. Решения 83 и 97: «Прочитать все» внизу панели справа.
-  check(/\.al-foot\s*\{[^}]*justify-content:\s*flex-end\b/.test(read("renderer/style.css")), "«Прочитать все» и строка возврата должны быть справа");
+  check(/\.al-foot\s*\{[^}]*justify-content:\s*flex-end\b/.test(read("renderer/style.css")), "«Прочитать все» должна быть справа");
   const timers = [];
   const realSet = s.setTimeout, realClear = s.clearTimeout;
   s.setTimeout = (fn, ms) => { timers.push({ fn, ms, off: false }); return timers.length; };
@@ -680,6 +680,8 @@ async function sim() {
   const mail = () => A.inbox.map((x) => x.id).join(",");
   const badge = () => { A.drawInbox(); const b = box.kids.find((k) => k.dataset.group === "alarm"); return b ? b.badge.textContent : null; };
   const hasAll = () => /data-alall/.test(page), hasBack = () => /data-alback/.test(page);
+  const topClose = () => head.includes("lp-x") && !page.includes("al-close");
+  const footClose = () => !head.includes("lp-x") && /data-alback[^>]*>↩ Вернуть<\/button><button[^>]*lp-x al-close[^>]*>Закрыть<svg class="al-countdown"/.test(page);
   const alOpenAny = () => A.al.rows.some((r) => !r.res);
   box.kids = [];
   A.open(); await flush();
@@ -712,15 +714,16 @@ async function sim() {
   check(mail() === "1,2,4,6" && JSON.stringify(A.hidden) === '["10:2026-12-05"]', `письма или хвост не погашены: ${mail()} ${JSON.stringify(A.hidden)}`);
   check(JSON.parse(store["maid.tailsHidden"]).length === 1 && JSON.parse(store["maid.inbox"]).length === 4, "погашенное не сохранено (после перезапуска всплывёт)");
   check(A.alarmN() === 4 && badge() === 4 && tabN("y") === 0 && tabN("t") === 1, `число у ⏰ или счётчик вкладки не упали: ${A.alarmN()} / ${tabN("y")}`);
-  check(/<div class="al-foot" role="status"><span class="al-gone">Прочитано: 3<\/span>/.test(page) && /data-alback[^>]*>↩ Вернуть</.test(page) && !hasAll(), "нет «Прочитано: 3 · ↩ Вернуть» на месте кнопки");
-  check(/Здесь пусто/.test(page) && !/Здесь всё разобрано/.test(page), "после «Прочитать все» вкладка говорит «всё разобрано»");
+  check(/Прочитано: 3/.test(page) && footClose() && !hasAll(), "после чтения нет счётчика, возврата слева и закрытия с кольцом справа");
+  check(!/Здесь пусто|Здесь всё разобрано/.test(page), "после «Прочитать все» у вкладки два сообщения об итоге");
   check(A.al.focus === null && onRow() === null, "после «Прочитать все» что-то раскрыто");
   check(live().length === 1 && live()[0].ms === 3000, "«Вернуть» живёт не 3 секунды");
   check(A.al.ses.gone.size === 3 && A.al.ses.ids.length === 6, "убранное не записано в сессию как неразобранное");
   // Сверка, отметка с телефона на другой вкладке и смена вкладки убранное не возвращают; на другой вкладке «Прочитано» нет.
   await sync("s1");
+  check(footClose(), "при сверке на той же вкладке потеряли кнопку закрытия");
   tab("t");
-  check(!hasBack() && !hasAll(), "на «Сегодня» (один ряд) видна чужая строка «Прочитано» или «Прочитать все»");
+  check(topClose() && !hasBack() && !hasAll(), "на «Сегодня» (один ряд) нужна только кнопка закрытия в шапке");
   tab("y");
   check(keysOf("y") === H1 && hasBack() && A.alarmN() === 4, "сверка или смена вкладки вернули убранное либо сломали «Вернуть»");
   // «↩ Вернуть»: прежние места, письма в прежнем порядке, хвост снова виден, раскрыт прежний ряд, Рина молчит.
@@ -730,12 +733,12 @@ async function sim() {
   check(A.al.focus === focus0 && onRow() === focus0 && hasAll() && !hasBack() && !A.al.swept, `после «Вернуть» раскрыт не прежний ряд или кнопка не вернулась: ${A.al.focus}`);
   check(A.al.ses.gone.size === 0 && live().length === 0 && cnt.say === say0 && calls.length === calls0, "«Вернуть»: убранное осталось в сессии, таймер жив или ушёл запрос");
   check(JSON.parse(store["maid.tailsHidden"]).length === 0 && JSON.parse(store["maid.inbox"]).length === 6, "возвращённое не сохранено");
-  check(!/Здесь пусто/.test(page), "после «Вернуть» осталось «Здесь пусто»");
+  check(topClose() && !/Здесь пусто/.test(page), "после «Вернуть» не восстановились шапка и список");
   // Переключение вкладок отменяет закрытие. Через 3 с «Прочитано» уходит, старая «Вернуть» ничего не делает.
   sweep();
-  check(/al-countdown/.test(head), "во время «Вернуть» нет кольца у крестика");
+  check(footClose(), "нет отсчёта у кнопки «Закрыть»");
   tab("t"); tab("y");
-  check(!/al-countdown/.test(head), "переход к другим делам не остановил закрытие");
+  check(topClose() && hasBack() && !/al-countdown/.test(head + page), "переход к другим делам не остановил закрытие");
   fire();
   check(!A.al.swept && !hasBack() && !hasAll() && /Здесь пусто/.test(page), "через 3 с «Прочитано · Вернуть» не ушла");
   back();
@@ -994,7 +997,7 @@ async function sim() {
   setup();
   A.open(); await flush();
   sweep();
-  check(A.inboxAdd(q(78, T, 1)) && !/al-countdown/.test(head), "новое письмо на другой вкладке не остановило закрытие");
+  check(A.inboxAdd(q(78, T, 1)) && topClose() && hasBack() && !/al-countdown/.test(head + page), "новое письмо на другой вкладке не остановило закрытие");
   fire();
   check(s.lp && !cnt.say && tabN("t") === 3 && !hasBack(), "после нового письма старая отмена осталась или панель закрылась");
   s.lpClose({ quiet: true });

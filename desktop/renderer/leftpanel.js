@@ -71,7 +71,7 @@ function lpStepsHtml() {
   return `<span class="lp-steps">${dots}<span class="lp-count">${lp.i + 1} / ${lp.steps.length}</span></span>`;
 }
 // Название коротко, без « · 7 дней»: в очереди (период — строкой ниже) и в ящике сна — там одна сегодняшняя ночь, не 7 дней.
-// Своя шапка шага (p.head, панель дел ⏰ — alarmside.js): вкладки вместо названия; обязана содержать .lp-x.
+// Своя шапка шага (p.head, панель дел ⏰) содержит вкладки. После «Прочитать все» кнопка .lp-x переезжает вниз.
 function lpHeadHtml(p, folded) {
   if (p.head) return p.head(folded);
   const full = p.full ? `<button type="button" class="lp-btn lp-full" title="Открыть полностью · ${esc(p.full.label)}" aria-label="Открыть полностью: ${esc(p.full.label)}">${LP_ICON_FULL}</button>` : "";
