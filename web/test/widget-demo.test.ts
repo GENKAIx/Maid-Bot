@@ -12,10 +12,10 @@ import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.ts
 import { TaskLists } from "../src/widgetdemo/TaskLists.tsx";
 import { exampleTaskGroups } from "../src/widgetdemo/taskGroups.ts";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 43 сценария играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 44 сценария играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
-const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "words10", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10",
+const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "words10", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10", "tasks11",
   "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
   "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0", "channels1"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
@@ -23,9 +23,9 @@ const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 43, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 44, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 43);
+  assert.equal(Object.keys(DEMOS).length, 44);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -250,7 +250,10 @@ test("цвет ближайшего плана меняется вместе с 
 test("одно время в обоих размерах: общий отсчёт, свои точки и конец, за группой только следующие дела", () => {
   const { start } = script("channels1");
   assert.match(html(start), /wv-together soon.*через 5 мин · 2 дела/);
+  assert.match(html(start, false, false), /wv-join-plans/);
+  assert.doesNotMatch(html(start), /wv-join-plans/);
   const end = finalState("channels1");
+  assert.doesNotMatch(html(end, false, false), /wv-join-plans/);
   assert.equal(end.folded, true);
   assert.match(html(end), /wv-mini".*Сейчас · 2 дела/);
   const plans = end.plans.map((p, i) => i ? p : { ...p, endTime: "20:10" });
@@ -428,6 +431,25 @@ test("tasks10: два правых щелчка, перенос, оформле�
   assert.equal(state.taskGroups![1].style, "outline");
   assert.equal(state.taskGroups![1].color, 2);
   assert.match(html(finalState("tasks10")), /Без группы<span[^>]*>0\/1.*Дом<span[^>]*>1\/3.*Купить хлеб.*Оплатить свет.*Помыть окна/);
+});
+
+test("tasks11: просьба переносит существующую задачу после ответа Рины и сохраняет остальные строки", () => {
+  const { start, steps } = script("tasks11");
+  assert.match(html(start), /Подарки<span[^>]*>0\/1.*Без группы<span[^>]*>1\/4.*Купить чай/);
+  const phrase = "Перенеси купить чай в группу Подарки";
+  const reply = "Готово! «Купить чай» теперь в группе «Подарки».";
+  const frames = steps.reduce((f, step) => [...f, applyStep(f[f.length - 1], step)], [start]);
+  const asked = frames.findIndex(s => s.input === phrase);
+  const answered = frames.findIndex(s => s.bubble?.text === reply);
+  const moved = frames.findIndex(s => s.movedTask === "Купить чай");
+  assert.ok(asked > 0 && asked < answered && answered < moved);
+  assert.ok(frames.slice(0, moved).every(s => !task(s, "Купить чай")?.group_id));
+  const end = finalState("tasks11");
+  assert.deepEqual(end.tasks, start.tasks.map(t => t.t === "Купить чай" ? { ...t, group_id: 1 } : t));
+  for (const solo of [false, true]) {
+    assert.match(html(end, solo), /Подарки<span[^>]*>0\/2.*Выбрать открытку.*Купить чай.*Без группы<span[^>]*>1\/3/);
+    assert.doesNotMatch(html(end, solo), /wd-tg-flight/);
+  }
 });
 
 test("настройки виджета: группа сворачивается отдельно, скрытые строки входят в счётчик", () => {

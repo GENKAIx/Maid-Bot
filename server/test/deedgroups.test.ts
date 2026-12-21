@@ -1,0 +1,161 @@
+import { PGlite } from "@electric-sql/pglite";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Store } from "../src/db.ts";
+import { PgDriver } from "../src/driver.ts";
+import { Pipeline } from "../src/pipeline.ts";
+import { zonedToUtc } from "../src/time.ts";
+
+const tz = "Europe/Moscow";
+const at = zonedToUtc("2026-12-21", "10:00", tz);
+async function setup(pg = false) {
+  const db = pg ? new PGlite() : null;
+  const store = db ? await Store.over(new PgDriver(db, fn => db.transaction(tx => fn(tx)), () => db.close())) : await Store.open(":memory:");
+  const u = await store.ensureUser("1", "Тест", tz);
+  const friend = await store.ensureUser("2", "Друг", tz);
+  const group = (title: string, user = u) => store.addTaskGroup(user.id, { title, color: 2, style: "outline", pos: 0 });
+  const gifts = await group("Подарки");
+  const home = await group("Дом");
+  const foreign = await group("Чужая папка", friend);
+  const calls: string[] = [];
+  let result: unknown, n = 0;
+  let before: (() => Promise<void>) | undefined;
+  const pipe = new Pipeline(store, async messages => {
+    calls.push(messages[0].content);
+    await before?.();
+    return JSON.stringify(result);
+  });
+  const run = (text: string, answer: unknown, race?: () => Promise<void>) => {
+    result = answer;
+    before = race;
+    return pipe.handle({ user: u, text, source: "desktop", sourceId: String(++n), at });
+  };
+  return { store, u, pipe, run, calls, group, gifts, home, foreign };
+}
+const task = (group?: string, title = "Купить чай") => ({ tasks: [{ title, group, category: "еда", due_date: "2026-12-24" }] });
+const move = (id: number, group: string, kind = "task") => ({ edits: [{ action: "group", kind, id, group }] });
+
+for (const pg of [false, true]) test(`${pg ? "Postgres" : "SQLite"}: Рина кладёт дело в названную группу и переносит между группами с отменой`, async t => {
+  const { store, u, pipe, run, calls, gifts, home } = await setup(pg);
+  t.after(() => store.close());
+  const first = await run("Добавь купить чай в группу «Подарки»", task("подарки"));
+  assert.equal(first.undoable, true);
+  assert.match(first.text, /Подарки/);
+  assert.match(first.changes![0].detail!, /Группа «Подарки»/);
+  assert.match(calls[0], /Группы дел пользователя.*"Подарки".*"Дом"/);
+  assert.doesNotMatch(calls[0], /Чужая папка/);
+  const [saved] = await store.openTasks(u.id);
+  assert.equal(saved.group_id, gifts);
+  assert.equal(saved.title, "Купить чай");
+  assert.equal(saved.category, "еда");
+  assert.equal(saved.due_date, "2026-12-24");
+  const sent = await run("Перенеси купить чай в группу Дом", move(saved.id, "Дом"));
+  assert.match(sent.text, /теперь в группе «Дом»/);
+  assert.equal((await store.openTasks(u.id)).length, 1);
+  assert.equal((await store.task(saved.id))?.group_id, home);
+  assert.equal((await store.task(saved.id))?.due_date, saved.due_date);
+  const same = await run("Перенеси купить чай в группу Дом", move(saved.id, "Дом"));
+  assert.equal(same.undoable, false);
+  assert.match(same.text, /уже/);
+  await pipe.undo(u, sent.messageId);
+  assert.equal((await store.task(saved.id))?.group_id, gifts);
+  const cleared = await run("Перенеси «Купить чай» в «Без группы»", move(saved.id, "Без группы"));
+  assert.equal((await store.task(saved.id))?.group_id, null);
+  await pipe.undo(u, cleared.messageId);
+  assert.equal((await store.task(saved.id))?.group_id, gifts);
+  await pipe.undo(u, first.messageId);
+  assert.equal((await store.openTasks(u.id)).length, 0);
+
+  const plan = await run("Добавь бассейн в 19:00 в группу Дом", task("Дом", "Бассейн в 19:00"));
+  assert.equal(plan.changes![0].kind, "event");
+  const [event] = await store.allEvents(u.id);
+  assert.equal(event.group_id, home);
+  assert.equal(event.time, "19:00");
+  const alarms = await store.pendingReminders("event", event.id);
+  assert.ok(alarms.length > 0);
+  const transfer = await run("Перемести бассейн в группу Подарки", move(event.id, "Подарки", "event"));
+  assert.equal((await store.event(event.id))?.group_id, gifts);
+  assert.deepEqual(await store.pendingReminders("event", event.id), alarms);
+  await pipe.undo(u, transfer.messageId);
+  assert.equal((await store.event(event.id))?.group_id, home);
+  assert.deepEqual(await store.pendingReminders("event", event.id), alarms);
+});
+
+test("нет догадок по категории, нет чужих групп, уточнение до записи всей пачки", async t => {
+  const { store, u, run, calls, gifts, home } = await setup();
+  t.after(() => store.close());
+  await run("Купить чай", task("Дом"));
+  assert.equal((await store.openTasks(u.id))[0].group_id, null);
+  assert.doesNotMatch(calls[0], /Группы дел пользователя/);
+  const a = await run("Добавь в группу Чужая папка подарок и билет", {
+    ...task("Чужая папка", "Подарок"), events: [{ title: "Билет", date_iso: "2026-12-23", time: "15:00" }],
+  });
+  assert.equal(a.clarify, true);
+  assert.equal((await store.openTasks(u.id)).length, 1);
+  assert.equal((await store.allEvents(u.id)).length, 0);
+  assert.equal((await store.taskGroups(u.id)).length, 2);
+  const b = await run("Подарки", task("Подарки", "Подарок"));
+  assert.equal(b.undoable, true);
+  assert.equal((await store.task(b.changes![0].ref!.id))?.group_id, gifts);
+  assert.equal(await store.pendingClarify(u.id), undefined);
+  const c = await run("В группу Дом добавь лампу, в группу Подарки цветы", {
+    tasks: [{ title: "Лампа", group: "Дом" }, { title: "Цветы", group: "Подарки" }],
+  });
+  assert.deepEqual(await Promise.all(c.changes!.map(async card => (await store.task(card.ref!.id))?.group_id)), [home, gifts]);
+});
+
+test("во время разбора группу пересоздали под тем же именем или задачу уже отметили", async t => {
+  const { store, u, run, group, gifts, home } = await setup();
+  t.after(() => store.close());
+  const q = await run("Добавь купить чай в группу Подарки", task("Подарки"), async () => {
+    await store.writeTaskGroup(u.id, gifts, null);
+    await group("Подарки");
+  });
+  assert.equal(q.clarify, true);
+  assert.equal((await store.openTasks(u.id)).length, 0);
+  const saved = await run("Дом", task("Дом"));
+  const id = saved.changes![0].ref!.id;
+  const moved = await run("Перенеси чай в группу Подарки", move(id, "Подарки"), async () => { await store.updateTask(id, { status: "done" }); });
+  assert.equal(moved.clarify, true);
+  assert.equal((await store.task(id))?.status, "done");
+  assert.equal((await store.task(id))?.group_id, home);
+});
+
+test("название в конце диктовки, перенос вместо дубля и отказ от неверной группы по первому слову", async t => {
+  const { store, u, run, group, gifts } = await setup();
+  t.after(() => store.close());
+  const saved = await run("Добавь купить чай в группу «Дом».", task());
+  const id = saved.changes![0].ref!.id;
+  await run("Перенеси купить чай в группу Подарки", task("Подарки"));
+  assert.equal((await store.openTasks(u.id)).length, 1);
+  assert.equal((await store.task(id))?.group_id, gifts);
+  await group("Дом и сад");
+  const q = await run("Перенеси купить чай в группу Дом и сад", move(id, "Дом"));
+  assert.equal(q.clarify, true);
+  assert.equal((await store.task(id))?.group_id, gifts);
+});
+
+test("название группы до дела и обычная задача написать в чат", async t => {
+  const { store, run, gifts } = await setup();
+  t.after(() => store.close());
+  const first = await run("Добавь в группу Подарки купить чай.", task());
+  assert.equal((await store.task(first.changes![0].ref!.id))?.group_id, gifts);
+  const chat = await run("Запиши задачу написать в группу класса", task(undefined, "Написать в группу класса"));
+  assert.equal((await store.task(chat.changes![0].ref!.id))?.group_id, null);
+});
+
+test("две одинаковые задачи требуют выбора, старый ответ не отменяет новый перенос", async t => {
+  const { store, u, pipe, run, home } = await setup();
+  t.after(() => store.close());
+  const first = await run("Добавь купить чай", task());
+  await run("Добавь купить чай", task());
+  const id = first.changes![0].ref!.id;
+  const q = await run("Перенеси купить чай в группу Подарки", move(id, "Подарки"));
+  assert.equal(q.clarify, true);
+  assert.match(q.text, new RegExp("#" + id));
+  const ok = await run("#" + id, move(id, "Подарки"));
+  assert.equal(ok.undoable, true);
+  await run(`Перенеси задачу #${id} в группу Дом`, move(id, "Дом"));
+  await pipe.undo(u, ok.messageId);
+  assert.equal((await store.task(id))?.group_id, home);
+});

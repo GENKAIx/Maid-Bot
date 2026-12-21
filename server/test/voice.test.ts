@@ -13,13 +13,14 @@ import { Pipeline } from "../src/pipeline.ts";
 
 test("голосовое: распознаётся и записывается как текст", async () => {
   const got: { auth?: string; size: number; body: string }[] = [];
+  let transcript = "  купить хлеб  ";
   const stt = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     const body = Buffer.concat(chunks).toString("latin1");
     got.push({ auth: req.headers.authorization, size: body.length, body });
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ text: req.url === "/v1/audio/transcriptions" ? "  купить хлеб  " : "" }));
+    res.end(JSON.stringify({ text: req.url === "/v1/audio/transcriptions" ? transcript : "" }));
   }).listen(0);
   const saved = { ...config.stt };
   Object.assign(config.stt, { baseUrl: `http://127.0.0.1:${(stt.address() as AddressInfo).port}/v1`, apiKey: "test-stt", model: "whisper-1" });
@@ -28,7 +29,11 @@ test("голосовое: распознаётся и записывается �
   const u = await store.ensureUser("100", "Тест", "Europe/Moscow");
   await store.updateUser(u.id, { login: "owner", password_hash: await hashPassword("secret-pass-1") });
   const seen: string[] = [];
-  const llm: LlmCall = async (m) => (seen.push(m.at(-1)?.content ?? ""), JSON.stringify({ tasks: [{ title: "Купить хлеб" }], summary: "s" }));
+  const llm: LlmCall = async (m) => {
+    const text = m.at(-1)?.content ?? "";
+    seen.push(text);
+    return JSON.stringify({ tasks: [text.includes("в группу") ? { title: "Купить чай", group: "Подарки" } : { title: "Купить хлеб" }], summary: "s" });
+  };
   const server = createApi({ store, pipeline: new Pipeline(store, llm) }).listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = async (path: string, body: unknown, token?: string) => {
@@ -51,6 +56,17 @@ test("голосовое: распознаётся и записывается �
     assert.ok(got[0].size > 40_000);
     assert.ok(seen.some((t) => t.includes("купить хлеб")));
     assert.equal((await store.openTasks(u.id)).length, 1);
+    const group = await store.addTaskGroup(u.id, { title: "Подарки", color: 0, style: "plain", pos: 0 });
+    transcript = "добавь купить чай в группу подарки";
+    const grouped = { audio, mime: "audio/webm", id: "v2" };
+    const reply = await post("/api/voice", grouped, token);
+    assert.equal(reply.json.heard, transcript);
+    assert.match(reply.json.changes[0].detail, /Подарки/);
+    await post("/api/voice", grouped, token);
+    const tasks = await store.openTasks(u.id);
+    assert.equal(tasks.length, 2);
+    assert.equal(tasks.find(t => t.title === "Купить чай")?.group_id, group);
+    assert.equal(got.length, 2, "повтор не оплачивает распознавание ещё раз");
 
     assert.equal((await post("/api/voice", { audio, mime: "audio/webm" })).status, 401);
     const big = Buffer.alloc(5_100_000).toString("base64");

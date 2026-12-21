@@ -15,7 +15,7 @@ check(Boolean(m), "в widget.js нет scrollToArrival");
 let rows = [];
 const scrolled = [];
 const row = (id) => ({ dataset: { arrive: String(id) }, scrollIntoView: (o) => scrolled.push({ id, o }) });
-const body = { querySelectorAll: (s) => (s === "li.arrive" ? rows : []) };
+const body = { querySelectorAll: (s) => rows.filter(r => s.split(", ").includes(r.selector ?? "li.arrive")) };
 const ctx = { $: () => body, arriveScrolled: new Set() };
 vm.createContext(ctx);
 try {
@@ -26,9 +26,9 @@ try {
   check(scrolled[0]?.o?.block === "nearest", "докрутка не «nearest» — дёргает список, даже когда задача и так видна");
   ctx.scrollToArrival(); // перерисовка во время въезда
   check(scrolled.length === 1, `перерисовка снова крутит список: ${scrolled.length}`);
-  rows = [row(7), row(8)];
+  rows = [row(7), { ...row(8), selector: "li.tg-flight[data-arrive]" }];
   ctx.scrollToArrival();
-  check(scrolled.length === 2 && scrolled[1].id === 8, "вторая новая задача не показана");
+  check(scrolled.length === 2 && scrolled[1].id === 8, "новая задача в группе не показана");
 } catch (e) {
   check(false, `тест оборвался: ${e?.stack ?? e}`);
 }

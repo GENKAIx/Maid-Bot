@@ -70,6 +70,7 @@ export const DEMOS: Record<string, Demo> = {
   tasks5: { sc: "tmenu" },
   tasks6: { sc: "tails" },
   tasks10: { sc: "taskGroups" },
+  tasks11: { sc: "taskGroups", say: "Перенеси купить чай в группу Подарки", rep: "Готово! «Купить чай» теперь в группе «Подарки».", pose: "salute" },
   // Планы и даты
   plans0: { say: "в субботу с 12 до 14 тренировка", pose: "salute", rep: "Записала.", cards: [{ kind: "event", title: "Тренировка", detail: "суббота, 12:00–14:00" }], lp: "sat" },
   plans1: { say: "перенеси тренировку на воскресенье", rep: "Перенесла.", cards: [{ kind: "edit", title: "Тренировка", detail: "воскресенье, 12:00–14:00" }], lp: "sun" },

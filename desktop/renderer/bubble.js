@@ -184,6 +184,11 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   // «Пора» (ревью облачков, макет 10): крупное время и название рядом, строка о плане ниже — вместо текста, без печати.
   if (hero) $("#bubbleText").innerHTML = `<div class="b-hero"><b class="b-time">${esc(hero.time)}</b><span class="b-what">${tgHtml(hero.title)}</span></div>${hero.sub ? `<div class="b-sub">${esc(hero.sub)}</div>` : ""}`;
   const typed = cfg.typing !== "off" && text !== "…" && !proposal && !buttons.some((x) => x.auto) && !still && !hero && !longTaskList;
+  // В коротком напоминании выделяем название, когда видны и время, и кнопка.
+  // У списка оставляем прежнее появление маркеров по очереди, вместе со строками.
+  if (typed && buttons[0]?.ack && (fxOn || movingMark) && !(mark?.titles.length > 1)) {
+    for (const fx of $("#bubbleText").querySelectorAll(".fx-mark.fx")) fx._afterLine = true;
+  }
   // Походка букв по эмоции: радостные впрыгивают, строгие впечатываются, грустные оседают… (style.css, «походка букв»).
   $("#bubbleText").dataset.gait = typed && cfg.fx !== "quiet" ? TYPE_GAIT[emotion] ?? "neutral" : "";
   const tw = typed ? planType($("#bubbleText"), plain.length > 140 ? 2.5 : 1, !!$("#bubbleText").dataset.gait) : null;
@@ -273,12 +278,19 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
       // Кнопка, после которой облачко остаётся (например, выбор дня переноса).
       const kept = /^\d+$/.test(btn.dataset.i ?? "") ? buttons[Number(btn.dataset.i)] : null;
       if (kept?.keep && kept.run) return kept.run();
+      const markedReminder = buttons[0]?.ack && $("#bubbleText .fx-mark.fx.go:not(.cut)");
       b.dataset.ask = ""; // ответили в облачке — «вижу-вижу» не нужно
       if (notice) inboxRead(notice);
       if (btn.dataset.i === "close") {
         hideBubble();
         const reply = buttons[0]?.ack && softReaction(buttons[0]);
         if (reply) say(reply.t, { mood: reply.m, ms: 2400, quiet: true, brief: true, stay: collapsed });
+        // Золотой отблеск завершает акцент в том же напоминании. Дополнительного
+        // розыгрыша или звука нет, собственный эффект короткого ответа приоритетнее.
+        if (reply && markedReminder && !still && cfg.fx !== "quiet" && !BUBBLEFX_SERIOUS.test(reply.t)
+          && !$("#bubbleText").dataset.fx && !bubblefxRun) {
+          b.classList.add("reminder-answer");
+        }
         return;
       }
       if (btn.dataset.i === "undo") return bubbleUndo(undo, btn);

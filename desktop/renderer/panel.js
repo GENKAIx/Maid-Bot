@@ -374,7 +374,10 @@ function hgObserve(groups) {
   const next = new Map();
   for (const g of groups) {
     if (!hgDue(g)) continue;
-    next.set(g.id, { total: g.total, done: g.done, over: g.over, at: g.at });
+    // Последнее дело не обязательно стоит внизу. Берём его из прежнего снимка группы,
+    // пока не пришла следующая отметка (кнопка в списке уже может показывать галочку).
+    const last = g.done + 1 === g.total && g.left?.length === 1 ? g.left[0] : null;
+    next.set(g.id, { total: g.total, done: g.done, over: g.over, at: g.at, last });
     const before = hgPrevious.get(g.id);
     if (!hgJustCompleted(g, before)) continue;
     const header = hgHeader(g.id);
@@ -404,7 +407,31 @@ function hgObserve(groups) {
   }
   hgPrevious = next;
 }
-function hgPaint() {
+// Свет летит внутри самой группы. Привязка к счётчику сохраняет путь при прокрутке
+// и при переезде группы целиком. Координаты экрана переводим в CSS-пиксели виджета.
+function hgLight(header, pending, elapsed) {
+  if (!pending.visible.has(pending.last)) return;
+  const end = header.querySelector(".gmeta .mk");
+  if (!end) return;
+  let from;
+  for (const li of hgMembers(header)) {
+    from = li.querySelector(`.mark.done[data-habit="${pending.last}"]`);
+    if (from) break;
+  }
+  if (!from) return;
+  const start = from.getBoundingClientRect(), dest = end.getBoundingClientRect();
+  const scale = header.getBoundingClientRect().width / header.offsetWidth;
+  if (!start.width || !dest.width || !scale) return;
+  const dx = (start.left + start.width / 2 - dest.left - dest.width / 2) / scale;
+  const dy = (start.top + start.height / 2 - dest.top - dest.height / 2) / scale;
+  header.style.setProperty("--hg-hit", `${260 - elapsed}ms`);
+  if (elapsed < 330) {
+    header.style.setProperty("--hg-x", `${dx}px`);
+    header.style.setProperty("--hg-y", `${dy}px`);
+    header.classList.add("hg-ray");
+  }
+}
+function hgPaint(effects = false) {
   for (const [id, pending] of hgFinishing) {
     const header = hgHeader(id);
     if (!header) continue;
@@ -412,6 +439,10 @@ function hgPaint() {
     const members = [...hgMembers(header)].map(li => [li, li.offsetHeight]);
     header.style.setProperty("--hg-delay", `-${elapsed}ms`);
     header.classList.add("hg-finish");
+    if (effects) {
+      hgLight(header, pending, elapsed);
+      header.classList.add("hg-shine");
+    }
     for (const [li, height] of members) {
       li.style.setProperty("--hg-height", `${height}px`);
       li.style.setProperty("--hg-fold-delay", `${HG_HOLD - elapsed}ms`);
@@ -427,7 +458,7 @@ function hgKeepOpen(id) {
   folded[`g${id}`] = false;
   saveFolded();
   const header = hgHeader(id);
-  header?.classList.remove("hg-finish");
+  header?.classList.remove("hg-finish", "hg-ray", "hg-shine");
   for (const li of hgMembers(header)) li.classList.remove("hg-fold");
 }
 function toggleGroupFold(id) {
@@ -466,6 +497,7 @@ function render() {
   netDraw();
   if (!data || /^вход устарел/.test(loadFail)) {
     hgReset();
+    planJoinFrame = null;
     resetSectionFolds();
   }
   if (/^вход устарел/.test(loadFail)) {
@@ -563,7 +595,9 @@ function render() {
   // Важные даты в ленте больше не стоят (решение 52): впереди — значок 🎂 в шапке (holChip), в сам день — плашка над планами.
   const hol = holChip(data.dates ?? [], data.day, Number(cfg.dateLead ?? 1), hiddenDates);
   drawHolChip(hol);
-  const nextKey = (el) => el.dataset.id;
+  // Новый общий час сам собирает строки. Обычный въезд и призраки здесь дублировали бы их.
+  const joined = new Set(group?.map((e) => String(e.id)));
+  const nextKey = (el) => joined.has(el.dataset.id) || (group && el.classList.contains("pg-item")) ? null : el.dataset.id;
   const nextFocus = document.activeElement?.closest("#next .pg-more, #next .pg-item");
   const nextWas = snapRows($("#next"), ".nx[data-id]", nextKey, "next");
   $("#next").innerHTML = nextHtml;
@@ -708,7 +742,7 @@ function render() {
       ? `<li class="${rowLeaving(go)}" data-key="t${t.id}">${tickBtn("check done", `data-done="${t.id}"`, `Отменить: ${t.title}`, UNDO_MARK, "Отменить")}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span></li>`
       : wokeFresh(t)
         ? `<li class="woke" data-woke="${t.id}" data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="${t.priority === "high" ? "high" : ""}">${esc(t.title)}</span><span class="wake-tag">⏰ ${esc(t.wake_text ?? dueWhen(t.due_date))}</span></li>`
-        : `<li${arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""} data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
+        : `<li${!grouped(t) && arriving(t) ? ` class="arrive" data-arrive="${t.id}"` : ""} data-tid="${t.id}">${tickBtn("check", `data-done="${t.id}"`, `Сделано: ${t.title}`)}<span class="t${t.priority === "high" ? " high" : ""}">${esc(t.title)}</span>${dueTag(t)}</li>`;
   };
   // Сделанное: в режиме «прятать» — только пока открыт счётчик.
   const doneItem = (t) => `<li class="did">${tickBtn("check done", `data-reopen="${t.id}"`, `Снять галочку: ${t.title}`, "<i>✓</i><b>↶</b>", "Снять галочку")}<span>${esc(t.title)}</span></li>`;
@@ -731,6 +765,7 @@ function render() {
   if (allDone && lastLeft > 0 && !rinaHush) { reactEv("task_all_done_list"); allDoneAt = Date.now(); }
   lastLeft = left;
   renderMini(now);
+  syncPlanJoin(group);
   const bump = Date.now() - bumpAt < 600 ? " bump" : "";
   const taskCount = sectionCount(tasksDone, taskTotal);
   const counter = hiding && tasksDone
@@ -752,6 +787,7 @@ function render() {
   }
   const habitsClosed = sectionClosed("habits");
   const tasksClosed = sectionClosed("tasks");
+  const taskMotion = tgMotionBefore(openTasks, soon, groupIds);
   const beforeMotion = habitMotionBefore();
   const habitWas = habitRects();
   const habitSnap = snapRows($("#body"), ".habit-list li", habitFlipKey, "habits");
@@ -769,12 +805,13 @@ function render() {
   $("#w").classList.toggle("bare", !shown.length && !looseRows.length && !week[0] && !hol && !hasHabits && !items.length && !allDone && !$("#pins").childElementCount);
   if (hiding && Date.now() - peekAt < 300) for (const li of $("#body").querySelectorAll("li.did")) li.classList.add("shown-done");
   focusKeyBack($("#body"), focusWas);
-  hgPaint();
+  hgPaint(cfg.fx !== "quiet");
   for (const x of $("#body").querySelectorAll(".cm-bar i")) x.style.width = `${x.dataset.w}%`; // style="" в разметке запрещает CSP
   habitMotionAfter(beforeMotion);
   flipHabits(habitWas);
   settleRows($("#body"), ".habit-list li", habitFlipKey, habitSnap, { name: "habits", flip: false, arrive: false, gone: habitsGone });
   fitHistory(); // планы сверху могли стать выше или ниже
+  tgMotionAfter(taskMotion);
   for (const li of $("#body").querySelectorAll("li.arrive")) {
     const key = li.dataset.arrive;
     const at = key.startsWith("h") ? habitArriveAt.get(Number(key.slice(1))) : taskArriveAt.get(Number(key));

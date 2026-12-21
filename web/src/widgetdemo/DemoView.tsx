@@ -361,6 +361,42 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
   else if (s.seq === 1) lastLp.current = null;
   const lp = s.lp ?? lastLp.current;
 
+  // Тот же перелёт строки, что в desktop/renderer/rowfx.js. Снимаем позиции только перед переносом и после него.
+  const move = !still && s.taskGroups ? s.movedTask ?? "" : null;
+  const before = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const root = win.current?.querySelector<HTMLElement>(".wv-task-groups");
+    if (move === null || !root?.animate) { before.current.clear(); return; }
+    const rect = root.getBoundingClientRect(), scale = rect.width / root.offsetWidth || 1;
+    const items = root.querySelectorAll<HTMLElement>(".wv-tg-head, li[data-k]");
+    if (!move) {
+      before.current = new Map(Array.from(items, el => [el.dataset.k!, (el.getBoundingClientRect().top - rect.top) / scale]));
+      return;
+    }
+    const row = root.querySelector<HTMLElement>(q(`task:${move}`));
+    if (!row || !before.current.size) return;
+    const head = row.closest(".wv-task-group")?.querySelector(".wv-tg-head");
+    const animations: Animation[] = [];
+    for (const el of items) {
+      const dy = (before.current.get(el.dataset.k!) ?? NaN) - (el.getBoundingClientRect().top - rect.top) / scale;
+      if (Math.abs(dy) > 1) {
+        const frames: Keyframe[] = [{ transform: `translateY(${dy}px)` }];
+        if (el === row) frames.push({ transform: `translate(7px, ${dy / 2}px)` });
+        frames.push({ transform: "none" });
+        animations.push(el.animate(frames, el === row
+          ? { duration: 400, easing: "cubic-bezier(.45,0,.2,1)" }
+          : { duration: 250, easing: "cubic-bezier(.2,.8,.2,1)" }));
+      }
+      if (el === row || el === head) animations.push(el.animate([{}, {
+        boxShadow: "inset 0 0 0 60px color-mix(in srgb, var(--gc) 25%, transparent)", offset: el === row ? .55 : .32,
+      }, {}], 650));
+    }
+    row.classList.add("wd-tg-flight");
+    const settle = () => row.classList.remove("wd-tg-flight");
+    Promise.all(animations.map(a => a.finished)).then(settle, settle);
+    return () => animations.forEach(a => a.cancel());
+  }, [move, win]);
+
   /** Место цели в координатах сцены: с учётом масштаба копии (transform: scale у .wv-win). */
   const at = (k: string, fx = 0.5, fy = 0.5): [number, number] | null => {
     const w = win.current, e = w?.querySelector(q(k));
@@ -439,7 +475,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
   const typedTail = s.input.length > 27 ? s.input.slice(-27) : s.input;
   const vars = { "--accent": a1, "--accent-2": a2, "--maid-w": `${maidW}px`, "--peek": `${Math.round(maidW * 0.13)}px` } as CSSProperties;
   return (
-    <div ref={win} className={cx("wv-win wd-win", solo && "solo", s.folded && "folded", (s.pose === "sleep" || s.pose === "snooze") && "sleeping")} style={vars}>
+    <div ref={win} className={cx("wv-win wd-win", solo && "solo", s.folded && "folded", (s.pose === "sleep" || s.pose === "snooze") && "sleeping", !still && s.joinPlans && "wv-join-plans")} style={vars}>
       <div className="wv-col" ref={col}>
         <div className={cx("wd-lp", !s.lp && "hidden", lp && isDay(lp.kind) && "pc")}>
           {lp && <LpBody key={lp.n} lp={lp} plans={s.plans} hit={s.hit} burst={s.burst} />}
@@ -462,14 +498,14 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
           </div>
           <div className="wv-zoom">
             <PlanRows plans={s.plans} clock={s.clock} sub={s.sub} now={s.now} hover={s.hover} />
-            <WidgetSection kind="habits" done={hDone} total={hAll} still={still} afterGroup={s.group?.celebrating}
+            {hAll > 0 && <WidgetSection kind="habits" done={hDone} total={hAll} still={still} afterGroup={s.group?.celebrating}
               bump={s.bump?.which === "habits" ? s.bump.n : undefined}>
             <ul className="wv-list">
               {s.habits.map((h) => <HabitRow key={h.t} h={h} s={s} />)}
               {s.group && <GroupRow g={{ ...s.group, done: gDone, total: gRows.length }} k="group:row" cls={s.hover === "group:row" ? "hov" : ""}
                 clock={s.clock} pressed={s.pressed} sparks={s.burst && <Sparks key={s.burst.n} />} />}
             </ul>
-            </WidgetSection>
+            </WidgetSection>}
             <WidgetSection kind="tasks" done={s.tasks.length - open.length} total={s.tasks.length} still={still}
               bump={s.bump?.which === "tasks" ? s.bump.n : undefined}>
             <TaskLists tasks={s.tasks} groups={s.taskGroups}>{(t) => {

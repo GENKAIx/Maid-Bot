@@ -58,11 +58,13 @@ export interface DemoState {
   sub: string;
   now: boolean;
   plans: Plan[];
+  joinPlans?: boolean;
   habits: Habit[];
   /** Группа привычек под списком привычек; null — групп нет (все сценарии, кроме hgroup). */
   group: DemoGroup | null;
   tasks: Task[];
   taskGroups?: DemoTaskGroup[];
+  movedTask?: string;
   pose: string;
   folded: boolean;
   input: string;
@@ -281,6 +283,20 @@ export function script(key: string | null): Script {
     go("menu:tm", 800, 0.35);
     hit((d) => { d.hit = "menu:tm"; });
     at(320, (d) => { menusOff(d); applyFx(d, [["due", name, "завтра"]]); d.pose = "neutral"; say(d, { text: `Перенесла задачу «${name}» на 8 декабря, Вт`, undo: true }); });
+  } else if (sc === "taskGroups" && r.say) {
+    const [loose, group] = exampleTaskGroups();
+    const name = "Купить чай";
+    start.plans = [];
+    start.habits = [];
+    start.taskGroups = [{ ...group, title: "Подарки" }, loose];
+    start.tasks = [{ t: "Выбрать открытку", group_id: group.id }, { t: name }, { t: "Забрать заказ", due: "пт" },
+      { t: "Проверить смету" }, { t: "Написать Лене", done: true }];
+    typeIn(r.say);
+    said(r);
+    at(250, (d) => {
+      d.tasks.find(t => t.t === name)!.group_id = group.id;
+      d.movedTask = name;
+    });
   } else if (sc === "taskGroups") {
     start.plans = start.plans.slice(0, 1);
     start.habits = start.habits.slice(0, 1);
@@ -297,7 +313,7 @@ export function script(key: string | null): Script {
     at(300, (d) => {
       menusOff(d);
       d.tasks[0].group_id = 1;
-      d.tasks[0].fresh = true;
+      d.movedTask = name;
     });
     go("tg:1", 900, 0.3);
     hit((d) => {
@@ -389,7 +405,8 @@ export function script(key: string | null): Script {
     start.clock = "19:55";
     start.sub = "через 5 мин";
     start.plans = EX_SAME_TIME.map((p) => ({ ...p }));
-    at(1600, (d) => { d.clock = "19:59"; d.sub = "через 1 мин"; });
+    start.joinPlans = true;
+    at(1600, (d) => { d.joinPlans = false; d.clock = "19:59"; d.sub = "через 1 мин"; });
     at(1600, (d) => { d.clock = "20:00"; d.sub = "сейчас"; d.now = true; });
     at(2200, (d) => { d.folded = true; });
   } else if (sc === "ask") {

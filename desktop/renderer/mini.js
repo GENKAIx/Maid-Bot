@@ -99,8 +99,52 @@ function planGroupHtml(group, left, view, account) {
   const more = group.length > 3 ? `<button type="button" class="pg-more" data-slot="${esc(slot)}" aria-expanded="${expanded}">`
     + `${expanded ? "− Свернуть" : "+ Ещё " + count(group.length - 3)}</button>` : "";
   return `<div class="plan-group${left > 0 ? " upcoming" : ""}" data-count="${group.length}"><div class="pg-head">`
-    + `<svg viewBox="0 0 16 16" aria-hidden="true">${icon}</svg>${when} · ${count(group.length)}<b>${esc(group[0].time)}</b></div>`
+    + `<svg viewBox="0 0 16 16" aria-hidden="true">${icon}</svg><span>${when} · ${count(group.length)}</span><b>${esc(group[0].time)}</b></div>`
     + rows.join("") + more + "</div>";
+}
+
+// В обоих размерах одна история совпадений. Сравниваем все id, включая скрытые под «Ещё»:
+// смена размера, обратный отсчёт и раскрытие хвоста не добавляют дел.
+let planJoinFrame = null;
+function syncPlanJoin(group) {
+  const prev = planJoinFrame;
+  const ids = new Set((group ?? []).map((e) => String(e.id)));
+  const frame = { day: data.day, account: data.account, time: group?.[0].time, ids, mini: collapsed, cue: null };
+  planJoinFrame = frame;
+  if (!group || !prev || prev.account !== frame.account || prev.day !== frame.day || cfg.fx === "quiet"
+    || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const now = performance.now();
+  const forming = prev.time !== frame.time;
+  const added = forming ? ids : new Set([...ids].filter((id) => !prev.ids.has(id)));
+  if (added.size) frame.cue = { at: now, added, forming };
+  else if (prev.mini === collapsed && prev.ids.size === ids.size && prev.cue && now - prev.cue.at < 500) frame.cue = prev.cue;
+  const cue = frame.cue;
+  if (!cue) return;
+  const box = $(collapsed ? "#miniCurrent .plan-group" : "#next .plan-group");
+  if (!box?.offsetHeight || cue.box === box) return;
+  // Лента пересоздаёт разметку при опросе, карточка обычно её сохраняет. Продолжаем с той же фазы.
+  cue.box = box;
+  const play = (el, frames, duration, delay = 0) => {
+    el.animate(frames, { id: "pg-join", duration, delay: delay - (now - cue.at), fill: "backwards", easing: "cubic-bezier(.2,.8,.2,1)" });
+  };
+  if (cue.forming) {
+    // Разделитель появляется после смещения названия, иначе на первом кадре он его зачёркивает.
+    play(box.querySelector(".pg-head"), [{ borderBottomColor: "transparent" }, {}], 200, 80);
+    for (const el of box.querySelectorAll(".pg-head > :not(b)")) {
+      play(el, [{ opacity: 0 }, { opacity: 1 }], 200, 80);
+    }
+  }
+  // Движется содержимое, зона щелчка и галочка в мини-режиме остаются на месте.
+  for (const [i, row] of box.querySelectorAll(".pg-item").entries()) {
+    if (!cue.added.has(row.dataset.id ?? row.dataset.miniOpen)) continue;
+    const first = cue.forming && i === 0;
+    for (const el of row.children) {
+      play(el, [{ opacity: first ? .7 : 0, transform: first ? "translateY(-24px)" : "translateX(12px)" },
+        { opacity: 1, transform: "none" }], 250, first ? 0 : 40);
+    }
+  }
+  play(box.querySelector(".pg-head b"), [{ textShadow: "none" },
+    { textShadow: "0 0 9px var(--pg-tone)", offset: .44 }, { textShadow: "none" }], 440, 60);
 }
 
 function togglePlanGroup(button, view) {

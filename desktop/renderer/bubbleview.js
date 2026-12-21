@@ -71,7 +71,7 @@ const habitArriving = (h) => habitArriveAt.has(h.id) && !matchMedia("(prefers-re
 // (перерисовки во время въезда прокрутку не дёргают; уже видна — «nearest» не двигает).
 const arriveScrolled = new Set();
 function scrollToArrival() {
-  for (const li of $("#body").querySelectorAll("li.arrive")) {
+  for (const li of $("#body").querySelectorAll("li.arrive, li.tg-flight[data-arrive]")) {
     if (arriveScrolled.has(li.dataset.arrive)) continue;
     arriveScrolled.add(li.dataset.arrive);
     if (li.closest?.("[inert]")) continue;

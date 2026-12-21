@@ -2080,6 +2080,19 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-mini .wv-together-row { padding: 3px 28px 3px 0; font-size: 13.5px; }
 .wv-win.folded .wv-mini .wv-together { pointer-events: auto; }
 .wv-win.folded .wv-w .wv-together, .wv-win:not(.folded) .wv-mini .wv-together, .wv-win.off .wv-together { visibility: hidden; }
+/* Общее время, как в desktop/renderer/mini.js. Обе копии начинают вместе, при сворачивании повтора нет. */
+@media (prefers-reduced-motion: no-preference) {
+  .wv-join-plans .wv-together-head { animation: wvPlanLine .2s cubic-bezier(.2,.8,.2,1) .08s backwards; }
+  .wv-join-plans .wv-together-head > :not(b) { animation: wvPlanWhen .2s cubic-bezier(.2,.8,.2,1) .08s backwards; }
+  .wv-join-plans .wv-together-head b { animation: wvPlanLight .44s cubic-bezier(.2,.8,.2,1) .06s backwards; }
+  .wv-join-plans .wv-together-row:nth-child(2) > :not(.wv-mini-check) { animation: wvPlanFirst .25s cubic-bezier(.2,.8,.2,1); }
+  .wv-join-plans .wv-together-row:is(:nth-child(3), :nth-child(4)) > :not(.wv-mini-check) { animation: wvPlanJoin .25s cubic-bezier(.2,.8,.2,1) .04s backwards; }
+}
+@keyframes wvPlanLine { from { border-bottom-color: transparent; } }
+@keyframes wvPlanWhen { from { opacity: 0; } }
+@keyframes wvPlanLight { 44% { text-shadow: 0 0 9px var(--pg-tone); } }
+@keyframes wvPlanFirst { from { opacity: .7; transform: translateY(-24px); } }
+@keyframes wvPlanJoin { from { opacity: 0; transform: translateX(12px); } }
 .wv-w h4 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .wv-w h4.wv-section-head { gap: 0; margin: 0; padding-right: 6px; min-height: 28px; white-space: nowrap; font-size: 13px; font-weight: 670;
   color: color-mix(in srgb, var(--text) 75%, var(--muted)); }

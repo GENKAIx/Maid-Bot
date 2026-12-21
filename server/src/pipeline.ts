@@ -10,6 +10,7 @@ import { depMarks, dropStrayMinuses, fitMark, markKey, everyOf, finishPatch, hab
 import { GROUP_LINKED, GROUP_MAX, GROUP_MAX_HABITS, fullGroupOf, groupFullLine, groupMembers, groupViewOf, liveIn, marksByHabit, afterNow, ownKey, pauseKey, syncGroupPauses, syncPause, ungroupLeft, ungroupPatch, type GroupView } from "./habitgroups.ts";
 import { groupButtons, groupClosedSay, groupLetter, groupLetterText, groupShutText } from "./groupletter.ts";
 import { undoTaskBoard } from "./taskgroups.ts";
+import { asksForGroup, chooseGroups, destinationText, lockGroups, moveDeed, type Assignments } from "./deedgroups.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
 import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
@@ -624,8 +625,10 @@ export class Pipeline {
     // Повтор старого сообщения (фон, «Повторить») — ответ только на тот вопрос, к которому оно было написано (reply_to): ждущий
     // вопрос, заданный уже после него, к нему не относится.
     const original = pending && !pics && (created || message.reply_to === pending.id) ? await s.message(pending.id) : undefined;
+    const groupRequest = original && jsonOf(original.parse_json).groupRequest;
+    const request = typeof groupRequest === "string" ? groupRequest : original?.text ?? inc.text;
     const text = original
-      ? `${original.text}\n(уточнение: ${inc.text})`
+      ? `${request}\n(уточнение: ${inc.text})`
       : pics ? `${inc.text.trim()}\n${pictureNote(pics.length)}`.trim() : inc.text;
     const ctxHabits = await s.activeHabits(u.id);
     // Имена групп привычек — только если хоть одна привычка в группе (без групп — ни одного лишнего запроса).
@@ -637,6 +640,7 @@ export class Pipeline {
       now: timeOf(at, u.tz),
       tz: u.tz,
       ...(await promptLists(s, u.id, today, text)),
+      ...(asksForGroup(text) ? { taskGroups: await s.taskGroups(u.id) } : {}),
       habits: ctxHabits,
       ...(habitGroups ? { habitGroups } : {}),
       traits: traitPrompt(await s.traitsOf(u.id)),
@@ -663,7 +667,22 @@ export class Pipeline {
       return { text: p.failed, emotion: "worried", messageId: message.id, undoable: false, failed: true };
     }
     if (parsed.dropped.length) console.warn(`[parse] отброшено (сообщение #${message.id}):`, droppedLine(parsed.dropped));
+    const board = chooseGroups(parsed, ctx, request, original ? inc.text : undefined);
     await s.setMessage(message.id, { parse_json: JSON.stringify(parsed) });
+
+    // Уточнение по доске не даёт молча записать дело без группы, в том числе при повторном
+    // неясном ответе. До разрешения вопроса ни одна часть сообщения не применена.
+    const boardReply = async (value: string, ask: boolean): Promise<Reply> => {
+      const question = ask && !pics;
+      const reply = (question ? p.clarify + " " : "") + esc(value);
+      c.route = question ? "clarify" : "apply";
+      await s.transaction(async () => {
+        await s.setMessage(message.id, { state: question ? "clarify" : "done", reply,
+          ...(question && original ? { parse_json: JSON.stringify({ ...parsed, groupRequest: request }) } : {}) });
+        if (original) await s.setMessage(original.id, { state: "done" });
+      });
+      return { text: reply, emotion: "neutral", messageId: message.id, undoable: false, ...(question ? { clarify: true } : {}) };
+    };
 
     // Уточнение — один вопрос, черновик ждёт. Повторно не спрашиваем: второй раз пишем как есть.
     // У картинки не спрашиваем: на ответ её уже не будет — пишем, что разобрали.
@@ -673,6 +692,10 @@ export class Pipeline {
       await s.setMessage(message.id, { state: "clarify", reply: q });
       return { text: q, emotion: "neutral", messageId: message.id, undoable: false, clarify: true };
     }
+    if ("question" in board) return boardReply(board.question, true);
+    if ("already" in board) return boardReply(board.already, false);
+    const { destinations } = board;
+    if (destinations.size) parsed.reply = "Готово!";
 
     // Просьба нарисовать — рисуем, ничего не записываем.
     if (parsed.draw) {
@@ -709,8 +732,9 @@ export class Pipeline {
     c.route = parsed.talk ? "talk" : "apply";
     // Записи и пометка «разобрано» (с коротким ответом — полный ниже его заменит) — одной транзакцией (ревью 03.12.2026, Н-07):
     // сервер упал после записи, но до ответа — повтор доставки того же сообщения получит «уже разобрано», а не запишет всё второй раз.
-    const { lines, changes, touched, edited, moved } = await s.transaction(async () => {
-      const done = await this.apply(u, target, parsed, at);
+    const result = await s.transaction(async () => {
+      if (!await lockGroups(s, u.id, ctx, destinations)) return null;
+      const done = await this.apply(u, target, parsed, at, destinations);
       // Ничего не записано (разговор) — повтор безвреден, пометку ставит полный ответ ниже: короткое «Записала» было бы неправдой.
       if (done.lines.length || done.changes.length) {
         const short = parsed.reply ? mdBold(esc(parsed.reply)) : pick(p.saved, message.id);
@@ -720,6 +744,8 @@ export class Pipeline {
       if (original) await s.setMessage(message.id, { state: "done", reply: CLARIFIED });
       return done;
     });
+    if (!result) return boardReply("За это время группа или дело изменились. Ничего не меняла. Какое дело и куда положить?", true);
+    const { lines, changes, touched, edited, moved } = result;
 
     // С горничной разговаривают — ответ разговором (как /ask), записанное — строками под ним; не вышло — короткая реплика.
     // Разговор знает, что из сообщения уже записано, — иначе отвечал «записывать не стану», а запись была.
@@ -987,10 +1013,19 @@ export class Pipeline {
 
   /** Записать разобранное. Вызывать внутри транзакции. */
   /** touched — планы, которые записали или перенесли: их проверяет findClash. */
-  private async apply(u: User, msg: Message, r: Parsed, at: Date): Promise<{ lines: string[]; changes: Change[]; touched: number[]; edited: number[]; moved: FarRef[] }> {
+  private async apply(u: User, msg: Message, r: Parsed, at: Date, destinations: Assignments = new Map()): Promise<{ lines: string[]; changes: Change[]; touched: number[]; edited: number[]; moved: FarRef[] }> {
     const s = this.store;
     const log = (kind: string, tbl: Table, id: number, before?: unknown) => s.logAction(u.id, msg.id, kind, tbl, id, before);
     const sections: Section[] = [];
+    const groupLines: string[] = [];
+    const addCard = (card: Change, item: Parsed["tasks"][number] | Parsed["events"][number]) => {
+      const group = destinations.get(item);
+      if (group?.id) {
+        card.detail = [card.detail, `Группа «${group.title}»`].filter(Boolean).join(" · ");
+        groupLines.push(`«${esc(item.title)}» ${esc(destinationText(group))}`);
+      }
+      changes.push(card);
+    };
     const editLines: string[] = [];
     const moved: FarRef[] = []; // перенесённые словами планы и задачи (и снова открытые) — для строки «⏳» (farNote)
     const edited: number[] = []; // задачи, поправленные словами и оставшиеся в списке, — ссылкой под ответом (TaskRef)
@@ -1008,22 +1043,27 @@ export class Pipeline {
     if (r.tags.length) await log("add", "diary", await s.addDiary(u.id, r.dayKey, "tags", r.tags.join(", "), msg.id));
 
     for (const e of r.events) {
+      const group = destinations.get(e);
       const id = await s.addEvent({
         user_id: u.id, title: e.title, date_iso: e.date, time: e.time, end_time: e.endTime, details: e.details,
-        domain: "life", message_id: msg.id,
+        domain: "life", message_id: msg.id, group_id: group?.id || null,
       });
-      await log("add", "events", id);
+      await log("add", "events", id, group?.id ? { if_group: group.id } : undefined);
       touched.push(id);
       const event = (await s.event(id))!;
       await planEventReminders(s, u, event, at);
-      changes.push(eventCard(event));
+      addCard(eventCard(event), e);
     }
     for (const t of r.tasks) {
       const id = await s.addTask({
         user_id: u.id, title: t.title, priority: t.priority, category: t.category, due_date: t.due, notes: "", message_id: msg.id,
       });
-      await log("add", "tasks", id);
-      changes.push(taskCard({ id, title: t.title, due_date: t.due }));
+      const group = destinations.get(t);
+      if (group?.id && !await s.setTaskPlacement(u.id, { id, status: "open", group_id: null, pos: null }, { group_id: group.id, pos: null })) {
+        throw new Error("Группа задачи изменилась во время записи");
+      }
+      await log("add", "tasks", id, group?.id ? { if_group: group.id } : undefined);
+      addCard(taskCard({ id, title: t.title, due_date: t.due }), t);
     }
     // Заметки «на потом» — на полку; то, что там уже лежит, второй раз не кладём.
     const noteLines: string[] = [];
@@ -1127,6 +1167,15 @@ export class Pipeline {
     }
 
     for (const e of r.edits) {
+      if (e.action === "group") {
+        const group = destinations.get(e);
+        if (!group) continue;
+        const row = e.kind === "task" ? await s.task(e.id) : await s.event(e.id);
+        if (!row || row.user_id !== u.id) continue;
+        await moveDeed(s, u.id, msg.id, e, group);
+        editLines.push(`«${esc(row.title)}» теперь ${esc(destinationText(group))}.`);
+        continue;
+      }
       if (e.kind === "event") {
         const ev = await s.event(e.id);
         if (!ev || ev.user_id !== u.id) continue;
@@ -1291,7 +1340,7 @@ export class Pipeline {
           sections, summary: Boolean(r.summary), events: r.events.length, tasks: r.tasks.length, dates: r.dates.length,
           memory: r.memory.length, metrics: r.metrics, money: r.money, habits: r.habits.map((h) => h.title), edits: [...traitLines, ...noteLines, ...editLines],
         }),
-        ...markLines,
+        ...groupLines, ...markLines,
       ],
       changes,
       touched,
@@ -1502,7 +1551,7 @@ export class Pipeline {
         } else if (a.tbl === "task_groups") {
           counted = Boolean(before) && await undoTaskBoard(s, u.id, before);
         } else if (a.tbl === "tasks") {
-          if (a.kind === "add") await s.updateTask(a.row_id, { status: "deleted" });
+          if (a.kind === "add" && !before?.if_group) await s.updateTask(a.row_id, { status: "deleted" });
           // Отмена новой задачи из списка не удаляет её после переноса в другую группу или отметки на другом устройстве.
           else if (before && "if_group" in before) {
             const t = (await s.lockTaskPlacements(u.id, [a.row_id])).get(a.row_id);

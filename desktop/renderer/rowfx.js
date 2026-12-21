@@ -178,3 +178,99 @@ function habitMotionAfter(was) {
     }
   }
 }
+
+// «Задача в группу». Источник — прошлый показанный снимок, а не само нажатие или текст ответа.
+// Так одинаково работают команда Рине, ручной перенос, «Вернуть» и обновление с другого устройства.
+const tgFrames = new WeakMap();
+const TG_FLIGHT = 400;
+const TG_ACCENT = 650;
+function tgCanAnimate(section) {
+  return section?.offsetHeight && !section.classList.contains("moving") && panelShown(section)
+    && !document.hidden && !collapsed && cfg.fx !== "quiet" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+// Задача и план могут иметь один номер. Учитываем и скрытые за лимитом строки, чтобы «Показать ещё»
+// или появление в срок не выглядело переносом. В «Без группы» подсвечиваем только возврат из другой группы.
+function tgOwners(tasks, plans) {
+  const owners = new Map();
+  for (const t of tasks) owners.set(`t${t.id}`, t.group_id ?? 0);
+  for (const p of plans) owners.set(`p${p.id}`, p.group_id ?? 0);
+  return owners;
+}
+function tgTransfers(previous, current, groups) {
+  const to = new Map();
+  for (const [key, id] of current) {
+    const from = previous.get(key) ?? 0;
+    if (from === id || (from && !groups.has(from)) || (id && !groups.has(id))) continue;
+    to.set(key, id);
+  }
+  return to;
+}
+
+// Координаты внутри раздела: изменение высоты ленты или привычек выше не сдвигает весь список.
+function tgSpots(section) {
+  const spots = new Map();
+  const top = section.getBoundingClientRect().top;
+  for (const el of section.querySelectorAll(".tg-head, li[data-tid], li[data-pid], li.did")) {
+    if (el.closest("[inert]")) continue;
+    const d = el.dataset;
+    const key = d.tgToggle ? `g${d.tgToggle}` : d.tid ? `t${d.tid}` : d.pid ? `p${d.pid}`
+      : `d${el.querySelector("[data-reopen]")?.dataset.reopen ?? "p" + el.querySelector("[data-reopen-plan]")?.dataset.reopenPlan}`;
+    spots.set(key, { el, y: el.getBoundingClientRect().top - top });
+  }
+  return spots;
+}
+function tgMotionBefore(tasks, plans, groupIds) {
+  if (!cfg.sections.tasks || !Array.isArray(data.task_groups)) return null;
+  const section = $("#section-tasks");
+  const old = tgFrames.get(section);
+  const frame = { day: data.day, account: data.account, owners: tgOwners(data.tasks, [...data.events, ...data.upcoming]), cue: null };
+  if (!old || old.day !== frame.day || old.account !== frame.account || !groupIds.size || !tgCanAnimate(section)) return frame;
+  const to = tgTransfers(old.owners, tgOwners(tasks, plans), groupIds);
+  const now = performance.now();
+  if (to.size) {
+    const from = new Map();
+    for (const [key, spot] of tgSpots(section)) from.set(key, spot.y);
+    frame.cue = { from, to, at: now };
+  } else if (old.cue && now - old.cue.at < TG_ACCENT) {
+    frame.cue = old.cue; // очередная перерисовка продолжает тот же перелёт
+  }
+  return frame;
+}
+function tgMotionAfter(frame) {
+  const section = $("#section-tasks");
+  if (!section || !frame) return;
+  tgFrames.set(section, frame);
+  if (!frame.cue || !tgCanAnimate(section)) { frame.cue = null; return; }
+  const { from, to, at } = frame.cue;
+  const age = performance.now() - at;
+  const targets = new Set([...to.values()].map(id => `g${id}`));
+  const spots = tgSpots(section);
+  const limit = $("#body").clientHeight;
+  for (const [key, { el, y }] of spots) {
+    const moving = to.has(key);
+    const dy = from.get(key) - y;
+    const travel = Math.abs(dy) <= limit;
+    const duration = moving ? TG_FLIGHT : 250;
+    if (age < duration && (moving || (travel && Math.abs(dy) > 1))) {
+      // Высвобождаем место в ряду. Двигается сама строка с рабочей галочкой, без копий поверх кнопок.
+      const start = travel ? { transform: `translateY(${dy}px)` } : { transform: "translateX(-10px)", opacity: 0 };
+      const frames = moving ? [start, { transform: `translate(7px, ${travel ? dy * .5 : 0}px)`, offset: .5 }, { transform: "none", opacity: 1 }]
+        : [start, { transform: "none" }];
+      const a = el.animate(frames, { id: "tg-move", duration, easing: moving ? "cubic-bezier(.45,0,.2,1)" : "cubic-bezier(.2,.8,.2,1)" });
+      a.currentTime = age;
+      if (moving) {
+        el.classList.add("tg-flight");
+        if (el.dataset.tid && taskArriveAt.has(Number(el.dataset.tid))) el.dataset.arrive = el.dataset.tid;
+        const settled = () => el.classList.remove("tg-flight");
+        a.finished.then(settled, settled);
+      }
+    }
+    if (moving || targets.has(key)) {
+      // Свёрнутая группа и скрытая за лимитом задача дают отклик только на заголовке.
+      const color = "color-mix(in srgb, var(--tg) 25%, transparent)";
+      el.animate([{}, { boxShadow: `inset 0 0 0 1px ${color}, inset 0 0 0 60px ${color}`, offset: moving ? .55 : .32 }, {}],
+        { id: "tg-accent", duration: TG_ACCENT }).currentTime = age;
+    }
+  }
+}

@@ -270,7 +270,7 @@ const WORDFX = {
     type: { pre: 0, rate: 1.2, post: 300, pitch: 1, gain: 1, every: 3, climb: 0, wave: "square", whole: 0, one: 0 },
     P: { dur: 550, color: "#ffd43b", dense: 88, top: 10, bot: 8, weight: 650 },
     onGo(fx, c) {
-      c.noise({ d: 0.32 * c.P.dur / 550, g: 0.018, hp: 3200 });
+      c.noise({ d: 0.32 * (fx._afterLine ? 400 : c.P.dur) / 550, g: 0.018, hp: 3200 });
     },
   },
   // Слово медленно дышит: чуть растёт и мягко светится.
@@ -459,7 +459,7 @@ function wordfxStep(sp, t, step, pause) {
   if (!fx) return null;
   const k = fx._e.type;
   if (sp === fx._first) { t += k.pre; fx._t0 = t; }
-  const extra = () => Math.max(0, k.post + (wordfxHook(fx, "hold") || 0));
+  const extra = () => fx._afterLine ? 0 : Math.max(0, k.post + (wordfxHook(fx, "hold") || 0));
   if (k.whole) return { at: fx._t0, next: sp === fx._last ? fx._t0 + extra() : t };
   return { at: t, next: t + step * k.rate + pause + (sp === fx._last ? extra() : 0) };
 }
@@ -468,7 +468,7 @@ function wordfxShown(sp) {
   const fx = sp._fx;
   if (!fx) return;
   if (sp === fx._first) { fx.classList.add("in"); wordfxHook(fx, "onIn"); }
-  if (sp === fx._last) {
+  if (sp === fx._last && !fx._afterLine) {
     fx.classList.add("go");
     // До какого момента слово «занято» действием по таймерам (счёт бежит, слоги падают): щелчок-пропуск
     // в это время обрывает его. Только у эффектов со своим конечным видом (final) — остальным обрывать нечего.
@@ -498,6 +498,12 @@ function wordfxFinish(box, cut = false) {
       fx.classList.add("cut");
     }
     fx.classList.add("in", "go", "fin");
+    // Маркер одиночного напоминания идёт по готовой строке. При пропуске
+    // печати сразу оставляем заливку на месте, без звука и движения.
+    if (fx._afterLine) {
+      if (cut) fx.classList.add("cut");
+      else wordfxHook(fx, "onGo");
+    }
     wordfxHook(fx, "final");
   }
 }

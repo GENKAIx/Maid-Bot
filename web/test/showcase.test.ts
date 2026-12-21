@@ -163,9 +163,10 @@ test("живой показ: карточки совпадают с анимац
   assert.deepEqual(CARDS.filter((c) => c.group === "holiday").map((c) => c.title), REGISTRY.effects.holidays.map((h) => h.title));
   // Примеры «Возможностей» (07.12.2026): строки списка features.ts с ключом сценария копии виджета.
   assert.deepEqual(idsOf("scene"), DEMO_ROWS.map((r) => r.demo));
-  assert.equal(idsOf("scene").length, 43);
+  assert.equal(idsOf("scene").length, 44);
   assert.ok(idsOf("scene").includes("words10"), "витрина показывает диктовку в свёрнутом виджете");
   assert.ok(CARDS.some(c => c.group === "scene" && c.demo === "tasks10"), "витрина показывает группы задач");
+  assert.ok(CARDS.some(c => c.group === "scene" && c.demo === "tasks11"), "витрина показывает перенос в группу по просьбе");
   assert.ok(idsOf("scene").includes("channels1"), "в витрине видна общая карточка дел на одно время");
   assert.ok(idsOf("scene").includes("plans7"), "в витрине виден перенос плана из напоминания");
   assert.ok(idsOf("scene").includes("words8"), "в витрине видна ручная правка времени");

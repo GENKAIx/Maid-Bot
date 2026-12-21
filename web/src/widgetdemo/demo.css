@@ -17,6 +17,8 @@
 .wd .wd-bump { display: inline-block; animation: wdCount .35s ease; }
 @keyframes wdCount { 40% { transform: scale(1.18); color: var(--accent-2); } }
 .wd .wv-list li { border-radius: 6px; }
+.wd .wv-task-group .wv-section-body > div:has(.wd-tg-flight) { overflow: visible; }
+.wd .wv-list li.wd-tg-flight { z-index: 1; background: var(--panel); }
 /* Новая строка въезжает слева с бликом (arriveIn, arriveGlow). */
 .wd.wd .wv-list li.arrive { animation: wdArrive .55s cubic-bezier(.2, .9, .3, 1.25) both; }
 .wd.wd .wv-list li.arrive::before { content: ""; position: absolute; inset: -2px -6px; border-radius: 6px; pointer-events: none;

@@ -652,7 +652,7 @@ function WidgetPreview({ p, opacity, scene, big }: { p: Required<WidgetPrefs>; o
   return (
     <div className="wv-desk" ref={desk} aria-label="Пример виджета на рабочем столе">
       {p.show === false && <div className="wv-off">Виджет выключен — на рабочем столе его нет.<br />Включите «Виджет на рабочем столе».</div>}
-      <div ref={win} className={`wv-win${p.side === "left" ? " side-left" : ""}${p.side === "none" ? " no-maid" : ""}${st.folded ? " folded" : ""}${sleeping ? " sleeping" : ""}${p.show === false ? " off" : ""}`}
+      <div ref={win} className={`wv-win${p.side === "left" ? " side-left" : ""}${p.side === "none" ? " no-maid" : ""}${st.folded ? " folded" : ""}${sleeping ? " sleeping" : ""}${p.show === false ? " off" : ""}${sameTime && p.fx !== "quiet" ? " wv-join-plans" : ""}`}
         style={{ "--accent": a1, "--accent-2": a2, "--wop": opacity, "--maid-w": `${MAID_W[p.size]}px` } as CSSProperties}>
         <div className={`wv-pc${st.plans ? " on" : ""}`}>
           <div className="wv-pc-head"><b>Планы дня</b><span>{wd}, {now.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</span></div>
