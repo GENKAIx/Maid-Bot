@@ -144,7 +144,7 @@ const head = $("#head");
 draggable(head, (e) => e.target.closest("button"));
 draggable($("#maid"), () => false);
 // Ряд звёзд — не ручка: после первого щелчка звёзды не ловят мышь (.rated), второе нажатие двойного щелчка попадает в сам ряд.
-draggable($("#mini"), (e) => e.target.closest("button:not([data-mini-open]), input, .mini-stars"));
+draggable($("#mini"), (e) => e.target.closest("button:not([data-mini-open]), .mini-ask, .mini-stars"));
 // Перерисовка отсчёта убрала захватившую указатель плашку — событие приходит в document.
 document.addEventListener("lostpointercapture", (e) => { if (e.target === document && dragEl === $("#mini")) dropDrag(); });
 document.addEventListener("pointerup", dropDrag);

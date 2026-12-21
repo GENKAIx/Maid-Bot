@@ -13,6 +13,7 @@ function setCollapsed(on) {
   if (on && !$("#chatHist").classList.contains("hidden")) toggleHistory(false);
   $("#w").classList.toggle("hidden", on);
   $("#stage").classList.toggle("folded", on);
+  if (Voice.on) placeMicBar();
   if (on) fitMiniSub(); // карточку только что показали — теперь строку есть чем мерить
   // Строка чата спряталась вместе с панелью — фокус из неё убрать сразу. Иначе он оставался в невидимой строке, и первый же щелчок
   // по облачку (✕, «Отменить») уводил его: blur → focusInput(false) → окно становилось сквозным посреди щелчка, и щелчок пропадал.
@@ -26,7 +27,7 @@ function setCollapsed(on) {
   const d = moveDraft(on, chatInput.value, $("#miniInput").value);
   $("#miniInput").value = d.mini;
   if (chatInput.value !== d.chat) { chatInput.value = d.chat; fitChat(); syncSend(); }
-  if (!on && d.chat.trim() && (typing || !autoOpened)) {
+  if (!on && !Voice.on && d.chat.trim() && (typing || !autoOpened)) {
     maid.focusInput(true);
     chatInput.focus();
     chatInput.setSelectionRange(d.chat.length, d.chat.length);

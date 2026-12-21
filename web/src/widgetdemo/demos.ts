@@ -28,14 +28,14 @@ export type Fx =
 export type LpKind = "spend" | "sleep7" | "sleep8" | "weight" | "games" | "hmark" | "hside" | "tod" | "sat" | "sun" | "alarm";
 /** Сценарий со своим ходом (без «фраза → ответ»): голос, поправка, отмена, меню задачи, хвосты в панели дел ⏰, повтор, пересечение, «Пора»,
  *  напоминание о привычке, привычка слева, утро, дневная дремота, отметка щелчком. */
-export type Scene = "mic" | "amend" | "manual" | "undo" | "tmenu" | "taskGroups" | "tails" | "repeat" | "clash" | "remind" | "reschedule" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick" | "sameTime";
+export type Scene = "mic" | "miniMic" | "amend" | "manual" | "undo" | "tmenu" | "taskGroups" | "tails" | "repeat" | "clash" | "remind" | "reschedule" | "ask" | "hgroup" | "hside" | "morning" | "nap" | "tick" | "sameTime";
 
 export interface Demo {
   /** Фраза, которую «печатают» в строке ввода (или в строке поправки — у words4). */
   say?: string;
   /** Свой ход сценария; без него — «фраза → ответ». */
   sc?: Scene;
-  /** Что «сказали» голосом (words1). */
+  /** Что «сказали» голосом (words1, words10). */
   voice?: string;
   /** Поза Рины при ответе (файл /maid/<поза>.webp); без неё — write. */
   pose?: string;
@@ -61,6 +61,7 @@ export const DEMOS: Record<string, Demo> = {
   words5: { sc: "undo" },
   words6: { say: "сколько я потратил на еду в ноябре?", pose: "neutral", rep: "На еду в ноябре ушло 18 400 ₽." },
   words8: { sc: "manual" },
+  words10: { sc: "miniMic", voice: "забрать заказ", rep: "Записала.", cards: [task("Забрать заказ")], fx: [["task", "Забрать заказ"]] },
   // Задачи
   tasks0: { say: "купить хлеб", rep: "Записала.", cards: [task("Купить хлеб")], fx: [["task", "Купить хлеб"]] },
   tasks1: { say: "до пятницы сдать отчёт", rep: "Записала.", cards: [task("Сдать отчёт", "до пятницы")], fx: [["task", "Сдать отчёт", "пт"]] },

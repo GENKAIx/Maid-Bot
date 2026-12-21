@@ -267,7 +267,7 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .mini-complete path { stroke: var(--accent-2); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 /* Строка ввода — только когда курсор на карточке (или в ней пишут). */
 .mini-ask { display: none; gap: 8px; align-items: center; margin-top: 10px; }
-.mini:hover .mini-ask, .mini:focus-within .mini-ask, .mini-ask:has(input:not(:placeholder-shown)) { display: flex; }
+.mini:hover .mini-ask, .mini:focus-within .mini-ask, .mini-ask:has(input:not(:placeholder-shown)), .mini-ask.recording { display: flex; }
 /* Под свёрнутой карточкой оставлено место под строку вопроса (36 + 10 px): при наведении карточка растёт вниз в это место,
    её верх и горничная над ней не двигаются. Полоса планов под карточкой стоит над этим местом и съезжает вниз вместе с ней.
    Ещё 30 px внизу всегда — под тень карточки, иначе край окна срезает её ровной линией. В режиме «вниз» — как раньше. */
@@ -277,6 +277,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .stage.folded .plan-clock { bottom: calc(8px + var(--mini-reserve)); }
 /* Вручную открытый день примыкает к делам. Черновик остаётся в поле и возвращается при закрытии. */
 .stage.folded:has(#planClock.mini-manual) .mini-ask { display: none; }
+/* Во время записи кнопки остаются видны даже при уходе курсора и открытии планов. */
+.stage.folded:has(.mini-ask.recording) { --mini-reserve: 30px; }
+.stage.folded:has(#planClock.mini-manual) .mini-ask.recording { display: flex; }
 .stage.folded.down::after { display: none; }
 /* Щелчок по значку в главном окне: содержимое спрятано, пока окно переезжает к главному (widget.js beside-hide, besideEnter). */
 .stage.beside-hide { opacity: 0; }
@@ -285,6 +288,9 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 /* Белый значок — на тёмном варианте акцента, как .main облачка (ревью Д-09): на светлом акценте было 1,6–2,3:1. */
 .mini-mic { display: grid; place-items: center; width: 36px; height: 36px; margin-right: 3px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in oklab, var(--accent, #b79cff) 52%, #1d1830); color: #fff; cursor: pointer; flex: none; }
 .mini-mic:hover { background: color-mix(in oklab, var(--accent, #b79cff) 44%, #1d1830); }
+.mini-ask:not(.recording) .mic-send, .mini-ask.recording .mic-start { display: none; }
+.mini-ask .rec-bar { height: 36px; border-radius: 18px; box-sizing: border-box; }
+.mini-mic[aria-busy=true] { cursor: progress; opacity: .7; }
 .mini-clock { font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .mini-open { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 11px; border: 0; background: var(--panel-2); color: var(--text); cursor: pointer; }
 .mini-open:hover { background: #3b3352; }
@@ -2191,7 +2197,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
    У верха экрана syncDrawer уже ограничивает высоту по свободному месту снизу. */
 .stage.folded .lp.alarm { max-height: max(0px, calc(var(--lift, 380px) - 82px)); cursor: auto; }
 .stage.folded .lp.hidden { transform: translateY(-16px) scaleY(.88); }
-.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown)) .lp { bottom: 38px; }
+.stage.folded:has(.mini:hover, .mini:focus-within, .mini-ask input:not(:placeholder-shown), .mini-ask.recording) .lp { bottom: 38px; }
 .stage.fold-anim .lp { display: none; }
 .lp.lp-probe { visibility: hidden; pointer-events: none; transition: none; }
 .lp-head { display: flex; align-items: center; gap: 7px; min-height: 26px; flex: none; }

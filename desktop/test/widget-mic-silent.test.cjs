@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { widgetSrc } = require("./helpers/widget-src.cjs");
+const { micPage } = require("./helpers/widget-mic.cjs");
 
 let bad = 0, n = 0;
 const check = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
@@ -37,11 +38,7 @@ check(/micCheck\(\)/.test(fn("micUi")), "micUi: во время записи н�
     // 2. Во время записи: 5 с тишины — одно предупреждение.
     const said = [], sent = [];
     let rec = false, secs = 0, hush = true;
-    const ctx = {
-      $: () => ({ classList: { toggle() {} }, title: "" }),
-      chatBox: { classList: { toggle() {} }, querySelector: () => ({}) },
-      chatInput: { value: "", focus() {} }, pictures: [], micTick: 0, syncMarks() {},
-      clearInterval() {}, setInterval() { return 0; },
+    const ctx = micPage({
       Voice: {
         get on() { return rec; }, get seconds() { return secs; }, get hushed() { return hush; },
         start: async () => { rec = true; },
@@ -50,11 +47,7 @@ check(/micCheck\(\)/.test(fn("micUi")), "micUi: во время записи н�
       },
       enqueue: (...a) => sent.push(a),
       say: (t, o) => said.push([t, o?.emotion]),
-      crypto: { randomUUID: () => "id" },
-    };
-    vm.createContext(ctx);
-    vm.runInContext(`let micWarned = false;\n${line("const MIC_HINT")}\n${fn("syncSend")}\n${fn("micUi")}\n${fn("micCheck")}\n${fn("toggleMic")}
-      this.toggleMic = toggleMic; this.micCheck = micCheck;`, ctx);
+    });
     await ctx.toggleMic();
     secs = 3; ctx.micCheck();
     check(!said.length, "3 с тишины — ещё рано");

@@ -198,6 +198,9 @@ async function pump() {
     afterTyping(() => { lpOpen(r); sleepAskMount(r); }); // график записанного или ответа — в левой панели / ящике под карточкой (leftpanel.js), когда облачко допечатано
     maid.changed();
   } catch (e) {
+    // У голосового из карточки своя кнопка повтора. Не отправляем с ним другие сообщения из очереди.
+    const miniVoice = m.mini && m.path === "/api/voice" && collapsed;
+    const retry = miniVoice ? [{ text: "Повторить", run: () => retryOutbox(false, m) }] : [];
     if (offline(e)) {
       // Связи нет — дальше по очереди тоже не пройдёт: все ждущие остаются на этом компьютере.
       for (const x of outbox) if (x === m || x.state === "wait") Object.assign(x, { state: x.auto ? "later" : "failed", why: whyOf(e), net: true });
@@ -205,7 +208,9 @@ async function pump() {
       reactEv("net_lost"); // по умолчанию — звук oops и грусть 3,5 с
       // Свёрнут — развернуть: плашка «Не отправилось» видна (refoldLater не свернёт, пока она есть). Фоновый повтор ждущих связи
       // («Отправить, когда появится связь», раз в 20 с) плашки не даёт — свёрнутый виджет он не раскрывает.
-      if (outbox.some((x) => x.state === "failed")) openForMessage();
+      if (miniVoice) {
+        if (!m.auto) say(errText(e), { kind: "error", emotion: "worried", ms: 16000, stay: true, buttons: retry });
+      } else if (outbox.some((x) => x.state === "failed")) openForMessage();
       next = false;
     } else if (loginGone(e)) {
       // Вход устарел (401): ничего не выполнено, и дальше по очереди будет то же — все ждут нового входа (load → obRelogin).
@@ -214,26 +219,30 @@ async function pump() {
       loadFail = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
       lastJson = "";
       render(); // вместо списка — форма входа; опрос встаёт до входа (poller)
-      say(obTy() ? "Вход устарел, войди снова. Сообщение я придержала: уйдёт само после входа." : "Вход устарел, войдите снова. Сообщение я придержала: уйдёт само после входа.", { kind: "error", emotion: "worried", ms: 8000 });
+      say(obTy() ? "Вход устарел, войди снова. Сообщение я придержала: уйдёт само после входа." : "Вход устарел, войдите снова. Сообщение я придержала: уйдёт само после входа.", {
+        kind: "error", emotion: "worried", ms: 8000, stay: miniVoice,
+        buttons: miniVoice ? [{ text: "Войти", run: () => openForMessage() }] : [],
+      });
       next = false;
     } else if (payNeed(e)) {
       // Пробная неделя или подписка кончились: облачко с кнопкой оплаты. Текст сервер записал заметкой — из очереди убрать;
       // не записал (голос, /ask, картинка) — оставить «не отправлено»: после оплаты — «Повторить».
       if (unsaved(e)) Object.assign(m, { state: "failed", why: whyOf(e), net: false });
       else outbox = outbox.filter((x) => x !== m);
-      say(payNeed(e) + (unsaved(e) ? "\nСообщение осталось в очереди — после оплаты нажмите «Повторить»." : ""), { emotion: "neutral", ms: 30000, buttons: payButtons() });
+      const buttons = unsaved(e) ? [...payButtons(), ...retry] : payButtons();
+      say(payNeed(e) + (unsaved(e) ? "\nСообщение осталось в очереди — после оплаты нажмите «Повторить»." : ""), { emotion: "neutral", ms: 30000, buttons, stay: miniVoice });
       maid.changed();
     } else if (savedNote(e)) {
       // Лимит дня, а текст сервер записал заметкой — сообщение дошло: из очереди убрать.
       outbox = outbox.filter((x) => x !== m);
-      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops" });
+      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops", stay: miniVoice });
       maid.changed();
     } else {
       // Любой другой отказ или сбой (5xx с меткой KEEP_MARK, 429 без записи, 4xx): не записано или неизвестно — сообщение
       // остаётся «не отправлено» с причиной в плашке и «Повторить» (с тем же номером дубля не будет).
       Object.assign(m, { state: "failed", why: whyOf(e), net: false });
-      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops" });
-      openForMessage();
+      say(errText(e), { kind: "error", emotion: "worried", ms: 8000, sound: "oops", stay: miniVoice, buttons: retry });
+      if (!miniVoice) openForMessage();
     }
   } finally {
     pumping = false;
@@ -244,8 +253,9 @@ async function pump() {
     if (next) pump();
   }
 }
-function retryOutbox(auto) {
+function retryOutbox(auto, only = null) {
   for (const x of outbox) if (x.state === "failed" || (auto === null && x.state === "later")) {
+    if (only && (x !== only || x.why === OB_OTHER)) continue;
     // «Повторить» под «вошли в другой аккаунт» — человек решил отправить в нынешний.
     if (auto !== null && x.why === OB_OTHER) x.acct = obAcct;
     x.state = "wait";

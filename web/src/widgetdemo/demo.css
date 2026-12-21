@@ -62,6 +62,10 @@
 .wd .wv-field.has { color: var(--text); border-color: var(--accent); box-shadow: 0 0 0 3px rgba(183, 156, 255, .2); }
 .wd .wv-mic { background: #6b3fd4; }
 .wd .wv-mic.pulse { animation: wdPulse 1.6s ease-out infinite; }
+.wd .wd-mini-ask { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.wd .wd-mini-ask .wv-field { padding: 0 14px; border-color: rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); }
+.wd .wd-mini-ask .wv-mic { margin-right: 3px; background: color-mix(in oklab, var(--accent) 52%, #1d1830); }
+.wd .wd-mini-ask .wv-mic svg { width: 17px; height: 17px; }
 @keyframes wdPulse { from { box-shadow: 0 0 0 0 rgba(125, 82, 230, .6); } to { box-shadow: 0 0 0 9px rgba(125, 82, 230, 0); } }
 .wd .wd-car { display: inline-block; flex: none; width: 1.5px; height: 14px; background: #9a7de8; animation: wdBlink 1s steps(2) infinite; }
 @keyframes wdBlink { 50% { opacity: 0; } }

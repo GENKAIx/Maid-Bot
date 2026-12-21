@@ -2,9 +2,7 @@
 // 18.11.2026: после отправки записи справа оставалась «отправить», а микрофон пропадал до первой набранной буквы:
 // micUi(false) звал syncSend, пока запись ещё шла (Voice.on), — «ready» оставался. Теперь после Voice.stop кнопка
 // пересчитывается ещё раз.
-const fs = require("fs");
-const path = require("path");
-const vm = require("vm");
+const { micPage } = require("./helpers/widget-mic.cjs");
 const { widgetSrc } = require("./helpers/widget-src.cjs");
 
 let bad = 0, n = 0;
@@ -13,36 +11,23 @@ const widget = widgetSrc();
 const fn = (name) => widget.match(new RegExp(`\\n(async )?function ${name}\\([^]*?\\n\\}\\r?\\n`))?.[0] ?? "";
 for (const f of ["toggleMic", "syncSend", "micUi"]) check(fn(f), `в widget.js нет ${f}`);
 
-const cls = new Set();
-const chat = { classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) }, querySelector: () => ({}) };
 let rec = false;
-const ctx = {
-  $: (s) => (s === "#chat" ? chat : { title: "" }),
-  chatBox: chat,
-  chatInput: { value: "", focus() {} },
-  pictures: [],
-  syncMarks() {}, // метки над строкой (marks.js) — здесь не про них
-  micTick: 0,
-  clearInterval() {}, setInterval() { return 0; },
+const ctx = micPage({
   Voice: {
     get on() { return rec; },
     start: async () => { rec = true; },
     stop: async () => { rec = false; return { audio: "AAAA", mime: "audio/webm" }; },
     clock: () => "0:01", wave() {}, seconds: 0, hushed: false,
   },
-  enqueue: () => {},
-  say: () => {},
-  crypto: { randomUUID: () => "id" },
-};
-vm.createContext(ctx);
+});
+const cls = ctx.chatBox.classList;
 (async () => {
   try {
-    vm.runInContext(`let micWarned = false;\n${fn("micCheck")}\n${fn("syncSend")}\n${fn("micUi")}\n${fn("toggleMic")}\nthis.toggleMic = toggleMic;`, ctx);
     await ctx.toggleMic();
-    check(cls.has("recording") && cls.has("ready"), `идёт запись — справа «отправить»: ${[...cls]}`);
+    check(cls.contains("recording") && cls.contains("ready"), "идёт запись — справа «отправить»");
     await ctx.toggleMic();
-    check(!cls.has("recording"), "запись остановлена");
-    check(!cls.has("ready"), `строка пустая — справа снова микрофон: ${[...cls]}`);
+    check(!cls.contains("recording"), "запись остановлена");
+    check(!cls.contains("ready"), "строка пустая — справа снова микрофон");
   } catch (e) {
     n++; bad++;
     console.log("FAIL", e.message);

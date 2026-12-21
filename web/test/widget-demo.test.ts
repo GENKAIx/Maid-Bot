@@ -12,10 +12,10 @@ import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.ts
 import { TaskLists } from "../src/widgetdemo/TaskLists.tsx";
 import { exampleTaskGroups } from "../src/widgetdemo/taskGroups.ts";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 42 сценария играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 43 сценария играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
-const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10",
+const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "words10", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10",
   "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8",
   "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0", "channels1"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
@@ -23,9 +23,9 @@ const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 42, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 43, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 42);
+  assert.equal(Object.keys(DEMOS).length, 43);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -34,6 +34,37 @@ test("сценариев 42, ключи — как в макете; у сцен�
   assert.equal(DEMOS.tasks0.say, "купить хлеб");
   assert.equal(DEMOS.words0.say, "завтра в 15 врач, купить хлеб, спал 7 часов");
   assert.equal(DEMOS.stats8.say, "сколько я играл на этой неделе?");
+});
+
+test("голос в свёрнутом виджете — микрофон, запись, отправка и ответ без разворота", () => {
+  const { start, steps } = script("words10");
+  let state = start;
+  const seconds = new Set<number>();
+  const clicks: boolean[] = [];
+  assert.ok(start.folded);
+  for (const step of steps) {
+    const prev = state;
+    state = applyStep(state, step);
+    assert.ok(state.folded);
+    if (state.click && state.click.n !== prev.click?.n) {
+      assert.equal(state.cur?.k, "mini:mic");
+      clicks.push(state.rec);
+    }
+    if (state.rec) seconds.add(state.miniVoiceSeconds!);
+    for (const solo of [false, true]) {
+      const view = html(state, solo);
+      assert.match(view, /class="wv-mini".*class="wd-mini-ask".*data-k="mini:mic"/);
+      if (state.rec) assert.match(view, /wd-mini-ask.*wd-rec-trash.*wd-rec-dot.*wd-wave.*mini:mic.*M12 19V5/);
+      else assert.doesNotMatch(view, /wd-rec-trash/);
+    }
+  }
+  assert.deepEqual(clicks, [true, false]);
+  assert.deepEqual([...seconds], [0, 1, 2]);
+  const end = finalState("words10");
+  assert.equal(end.bubble?.heard, "забрать заказ");
+  assert.equal(end.bubble?.cards?.[0].title, "Забрать заказ");
+  assert.ok(end.folded && !end.rec && task(end, "Забрать заказ"));
+  assert.doesNotMatch(html(finalState("words1")), /wd-mini-ask/);
 });
 
 test("вариант В: плюс на линии открывает другие дни, счётчик и подсветка учитывают только сегодняшние привычки", () => {

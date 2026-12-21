@@ -20,9 +20,9 @@ test("список: девять разделов по порядку, в каж
   assert.deepEqual(SECTIONS.map((s) => s.title), ["Запись словами", "Задачи", "Планы и даты", "Привычки", "Дневник", "Обзор", "Рина", "Режимы", "Виджет и Telegram"]);
   for (const s of SECTIONS) {
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
-    assert.ok(s.rows.length >= 4 && s.rows.length <= (s.id === "tasks" ? 11 : 10), `${s.id}: ${s.rows.length} строк`);
+    assert.ok(s.rows.length >= 4 && s.rows.length <= (s.id === "tasks" || s.id === "words" ? 11 : 10), `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 86);
+  assert.equal(FEATURE_ROWS.length, 87);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
     assert.match(r.id, /^[a-z][a-z0-9-]+$/, r.id);
@@ -101,9 +101,10 @@ test("дела на одно время можно найти в «Возмож�
   assert.match(mini.text, /общий отсчёт.*галочку справа.*«Планы»/);
 });
 
-test("примеры: у 42 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
-  assert.equal(DEMO_ROWS.length, 42);
-  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 42, "сценарий — у одной строки");
+test("примеры: у 43 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
+  assert.equal(DEMO_ROWS.length, 43);
+  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 43, "сценарий — у одной строки");
+  assert.equal(DEMO_ROWS.find((r) => r.id === "voice-mini")?.demo, "words10");
   // Каждая строка с фразой показывается на виджете.
   for (const r of FEATURE_ROWS) if (r.say) assert.ok(r.demo, `${r.id}: фраза без примера`);
   // Ключ сценария — раздел и место строки в нём (как в макете ревью): tasks2 — третья строка «Задач».

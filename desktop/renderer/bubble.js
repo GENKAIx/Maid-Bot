@@ -572,8 +572,8 @@ let openedForPrank = false;
 function openForMessage(forPrank = false) {
   clearTimeout(refoldTimer);
   openedForPrank = forPrank;
-  // Пока человек работает с планами под карточкой, ответ показываем у Рины и оставляем выбранный день открытым.
-  if (!collapsed || miniPlanId !== null) return;
+  // Запись и открытый день под карточкой не прерываем, даже если пришёл ответ на предыдущее сообщение.
+  if (!collapsed || miniPlanId !== null || Voice.on || micAction) return;
   autoOpened = true;
   foldAnimated(false);
 }

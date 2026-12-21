@@ -67,6 +67,8 @@ export interface DemoState {
   folded: boolean;
   input: string;
   rec: boolean;
+  /** В примере короткой диктовки видна строка под карточкой, как при наведении на ПК. */
+  miniVoiceSeconds?: number;
   bubble: Bubble | null;
   /** Сколько напоминаний у значка будильника; 0 — значка нет. */
   inbox: number;
@@ -218,9 +220,20 @@ export function script(key: string | null): Script {
     hit((d) => { if (d.bubble) d.bubble.edit = { kind: "menu" }; });
   };
   const sc = r.sc;
-  if (sc === "mic") {
-    at(500, (d) => { d.rec = true; });
-    at(1900, (d) => { d.rec = false; d.pose = "think"; say(d, { text: "…", type: false }); });
+  if (sc === "mic" || sc === "miniMic") {
+    const sendVoice = (d: DemoState) => { d.rec = false; d.pose = "think"; say(d, { text: "…", type: false }); };
+    if (sc === "miniMic") {
+      start.folded = true;
+      start.miniVoiceSeconds = 0;
+      go("mini:mic", 350);
+      hit((d) => { d.rec = true; });
+      at(1000, (d) => { d.miniVoiceSeconds = 1; });
+      at(1000, (d) => { d.miniVoiceSeconds = 2; });
+      hit(sendVoice);
+    } else {
+      at(500, (d) => { d.rec = true; });
+      at(1900, sendVoice);
+    }
     reply({ text: r.rep ?? "", heard: r.voice, cards: r.cards, undo: true });
     fxs(r.fx ?? []);
   } else if (sc === "amend" || sc === "manual") {

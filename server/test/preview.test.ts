@@ -448,6 +448,18 @@ function runStub() {
   return ctx as { maid: Record<string, unknown> & { look: Record<string, unknown>; api: (m: string, p: string, b?: unknown) => Promise<unknown> }; localStorage: Storage; __preview: { speed: (k: number) => void; k: number } };
 }
 
+test("Витрина: голосовое из мини-виджета не меняет дела и не отправляется на распознавание", async () => {
+  const { maid } = runStub(); // в контексте нет ни сети, ни микрофона
+  const tasks = async () => JSON.stringify(((await maid.api("GET", "/api/today")) as { tasks: unknown[] }).tasks);
+  const before = await tasks();
+  const reply = await maid.api("POST", "/api/voice", {
+    audio: "AA==", mime: "audio/webm;codecs=opus", id: "mini-voice-demo",
+  }) as { text: string; changes: unknown[] };
+  assert.match(reply.text, /ничего не записывается/);
+  assert.equal(reply.changes.length, 0);
+  assert.equal(await tasks(), before);
+});
+
 test("заглушка: все методы preload.js программы и всё, что зовут скрипты виджета; ответы — из памяти", { skip: existsSync(new URL("renderer/widget.html", DESK)) ? false : "нет desktop/" }, async () => {
   const w = runStub();
   const preload = readFileSync(new URL("src/preload.js", DESK), "utf8");

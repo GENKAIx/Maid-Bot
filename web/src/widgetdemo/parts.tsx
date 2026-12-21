@@ -121,7 +121,7 @@ export function CourseMeter({ days, total }: { days: number; total: number }) {
   </span>;
 }
 
-type MiniWidgetProps = { plans: readonly Plan[]; clock: string; day: string; habitDone: number; habitTotal: number };
+type MiniWidgetProps = { plans: readonly Plan[]; clock: string; day: string; habitDone: number; habitTotal: number; children?: ReactNode };
 const MINI_EMPTY = ["Сегодня отдыхаем", "День без спешки", "Свободный день", "Сегодня спокойно",
   "Сегодня без дел", "Можно выдохнуть", "На сегодня пусто", "День в своём ритме"];
 const MINI_DONE = ["Всё выполнено", "На сегодня всё", "Всё на сегодня", "День закрыт"];
@@ -139,7 +139,7 @@ function miniDayPhrase(day: string, phrases: readonly string[]): string {
 }
 
 /** Свёрнутая карточка в обеих копиях программы: каждый план и привычка дня дают один шаг, задачи в счёт не входят. */
-export function MiniWidget({ plans, clock, day, habitDone, habitTotal }: MiniWidgetProps) {
+export function MiniWidget({ plans, clock, day, habitDone, habitTotal, children }: MiniWidgetProps) {
   const done = habitDone + plans.filter((plan) => plan.done).length;
   const total = habitTotal + plans.length;
   const full = total > 0 && done === total;
@@ -183,6 +183,7 @@ export function MiniWidget({ plans, clock, day, habitDone, habitTotal }: MiniWid
           );
         })}
       </span>}
+      {children}
     </div>
   );
 }

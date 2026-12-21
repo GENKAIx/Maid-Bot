@@ -39,7 +39,7 @@ function fixture(roll = 0, storage = new Map(), preload = "") {
   const ctx = {
     widgetPranks: api, cfg: { sections: { next: true, tasks: true } }, chatInput: { value: "" },
     data: { day: "2026-12-16", account: 1, tasks: [{ id: 1, title: "Задача" }] },
-    state: "idle", Voice: {}, pictures: [], taskDrag: null, taskBinBusy: false, animUntil: 0,
+    state: "idle", Voice: {}, micAction: "", pictures: [], taskDrag: null, taskBinBusy: false, animUntil: 0,
     online: true, collapsed: false, touring: false, rinaHush: false, lp: null, napping: false,
     dayNapUntil: 0, miniPlanId: null, autoOpened: false, refolds: 0,
     openForMessage() { ctx.autoOpened = true; ctx.collapsed = false; },

@@ -22,11 +22,17 @@ const Voice = (() => {
   async function start(onLimit) {
     if (rec) return;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
-    rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32_000 });
-    chunks = [];
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.start(250);
+    try {
+      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+      rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32_000 });
+      chunks = [];
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.start(250);
+    } catch (e) {
+      rec = null;
+      stream.getTracks().forEach((t) => t.stop());
+      throw e;
+    }
     startedAt = Date.now();
     levels = [];
     first = 0;

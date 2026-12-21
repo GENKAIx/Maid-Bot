@@ -114,6 +114,24 @@ function boot({ ls = fakeLs(), disk = new Map(), idb = {}, answer = async () => 
 const voice = (sec) => ({ audio: "A".repeat(Math.round(sec * 5_333)), mime: "audio/webm" }); // 32 кбит/с в base64 — ~5,3 тыс. знаков на секунду
 
 (async () => {
+  {
+    // У свёрнутой карточки нет плашки очереди. Повтор из облачка относится только к этому голосовому.
+    let fail = true;
+    const w = boot({ answer: async () => { if (fail) throw ipcErr("нет связи с сервером"); return { text: "Записала.", heard: "купить хлеб" }; } });
+    await idle();
+    w.collapsed = true;
+    for (const id of ["mini-first", "mini-second"]) {
+      w.T.enqueue("/api/voice", { ...voice(2), id }, "Голосовое сообщение", true);
+      await idle();
+    }
+    const o = w.said.at(-1).o;
+    check(w.opened === 0 && o.stay && o.buttons[0].text === "Повторить", "карточка: при сбое сети можно повторить без раскрытия");
+    fail = false;
+    o.buttons[0].run();
+    await idle();
+    check(w.calls.length === 3 && w.calls.at(-1).body.id === "mini-second" && w.T.outbox[0].id === "mini-first", "повтор голосового не отправляет другие записи");
+    check(w.opened === 0 && w.said.at(-1).o.stay && w.said.at(-1).o.heard === "купить хлеб", "карточка: ответ без раскрытия");
+  }
   // --- Н-15 ---
   {
     const w = boot();

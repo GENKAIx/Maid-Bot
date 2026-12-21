@@ -324,6 +324,13 @@ function RepeatBox({ m, hit }: { m: Extract<Menu, { kind: "repeat" }>; hit: stri
   </>;
 }
 
+function VoiceBar({ seconds }: { seconds: number }) {
+  return <div className="wd-rec">
+    <span className="wd-rec-trash">{IC.trash}</span><i className="wd-rec-dot" /><em>0:{String(seconds).padStart(2, "0")}</em>
+    <span className="wd-wave">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ animationDelay: `${(i * 137) % 700}ms` }} />)}</span>
+  </div>;
+}
+
 function HabitRow({ h, s }: { h: Habit; s: DemoState }) {
   const k = `habit:${h.t}`;
   return (
@@ -479,14 +486,19 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
           </div>
           <div className="wv-spacer" />
           <div className="wv-chat">
-            {s.rec
-              ? <div className="wd-rec"><span className="wd-rec-trash">{IC.trash}</span><i className="wd-rec-dot" /><em>0:02</em><span className="wd-wave">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ animationDelay: `${(i * 137) % 700}ms` }} />)}</span></div>
+            {s.rec && !s.folded
+              ? <VoiceBar seconds={2} />
               : <div className={cx("wv-field", s.input && "has")}>{ICON_PLUS}<span>{s.input ? <>{typedTail}<i className="wd-car" /></> : "Скажи горничной…"}</span>{ICON_HISTORY}</div>}
-            <span className={cx("wv-mic", s.rec && "pulse")}>{s.input || s.rec ? ICON_SEND : ICON_MIC}</span>
+            <span className={cx("wv-mic", s.rec && !s.folded && "pulse")}>{s.input || (s.rec && !s.folded) ? ICON_SEND : ICON_MIC}</span>
           </div>
           <span className="wv-grip" aria-hidden="true" />
         </div>
-        <MiniWidget plans={s.plans} clock={s.clock} day="2026-12-07" habitDone={hDone} habitTotal={hAll} />
+        <MiniWidget plans={s.plans} clock={s.clock} day="2026-12-07" habitDone={hDone} habitTotal={hAll}>
+          {s.miniVoiceSeconds != null && <div className="wd-mini-ask">
+            {s.rec ? <VoiceBar seconds={s.miniVoiceSeconds} /> : <span className="wv-field">Скажи горничной…</span>}
+            <span className="wv-mic" data-k="mini:mic">{s.rec ? ICON_SEND : ICON_MIC}</span>
+          </div>}
+        </MiniWidget>
       </div>
       {s.menu && <div ref={menu} key={s.menu.id} className={cx("wd-menu", s.menu.kind === "repeat" && "wd-rp")}>
         {s.menu.kind === "repeat" ? <RepeatBox m={s.menu} hit={s.hit} />

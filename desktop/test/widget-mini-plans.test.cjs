@@ -27,6 +27,7 @@ function setup() {
   } };
   const ctx = {
     data: { day, events }, collapsed: true, cfg: { clock: "list" }, clockDay: null, miniPlanId: null,
+    Voice: { on: false }, micAction: "",
     clockHideTimer: 0, clockHover: false, CLOCK_SHOWN: 12000, FLY_SHOWN: 2000, DRAWER_SHOWN: 2000, lp: null, lpFoldBack: false, bin: null, binHideTimer: 0,
     planDone: new Map(), doneTimers: new Map(), dateUndo: new Map(), maid: {}, document: { querySelectorAll: () => buttons },
     $: () => box, lpBlocksPlans: () => Boolean(ctx.lp), lpClose: ({ quiet }) => { assert(quiet); ctx.lp = null; },
@@ -39,6 +40,20 @@ function setup() {
   vm.runInNewContext(code, ctx);
   return { ctx, timers, spots, buttons, classes };
 }
+
+test("ответ на предыдущее сообщение не раскрывает карточку во время записи", () => {
+  const { ctx } = setup();
+  ctx.micAction = "start";
+  ctx.openForMessage();
+  assert.ok(ctx.collapsed);
+  ctx.micAction = "";
+  ctx.Voice.on = true;
+  ctx.openForMessage();
+  assert.ok(ctx.collapsed);
+  ctx.Voice.on = false;
+  ctx.openForMessage();
+  assert.ok(!ctx.collapsed);
+});
 
 test("планы снизу: переключение, подсветка после быстрого выбора, повторный щелчок, автоматический показ", () => {
   const { ctx, timers, spots, buttons, classes } = setup();
