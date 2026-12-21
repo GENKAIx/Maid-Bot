@@ -145,6 +145,7 @@ test("«Слева» и «Плавно»: шеврон перед названи
   assert.match(css, /\.wv-section-chevron \{[^}]*width: 16px; height: 16px; margin-right: 10px;[^}]*transition: transform var\(--section-fold\)/);
   assert.match(css, /--section-fold: 260ms cubic-bezier\(\.333, 0, \.667, 1\)/);
   assert.match(css, /\.wv-section-body \{[^}]*grid-template-rows var\(--section-fold\), opacity var\(--section-fold\)/);
+  assert.match(css, /\.wv-section-body\[aria-hidden="true"\] \{ grid-template-rows: 0fr; opacity: 0;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.wv-section-body, \.wv-section-chevron \{ transition: none;/);
 });
 
@@ -162,7 +163,7 @@ test("группа «На одной оси»: цветной шеврон ра�
   }
   const css = read("../styles.css");
   assert.doesNotMatch(css, /\.wv-grow::before|\.wv-grow \.t[^{]*\{[^}]*(?:nowrap|ellipsis)/);
-  assert.match(css, /\.wv-list li\.wv-grow \{[^}]*padding: 5px 0;/);
+  assert.match(css, /\.wv-list li\.wv-grow \{[^}]*min-height: 24px; padding: 2px 0;/);
   assert.match(css, /\.wv-grow \.wv-section-chevron \{[^}]*margin-right: 0; color: var\(--group-color\)/);
 });
 
@@ -717,16 +718,44 @@ test("общие .wv-*: карточка растёт вместе с текущ
 // Отметки и лента планов — как в программе: кружок привычки 16 px, линия между точками — цвета акцента.
 test("общие .wv-*: отметка привычки 16×16 с svg 18×18 на 1 px наружу; линия ленты планов — акцентом", () => {
   const site = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), prog = readFileSync(new URL("../../desktop/renderer/style.css", import.meta.url), "utf8");
-  assert.match(site, /\.wv-mark \{ position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1\.5px solid var\(--muted\); flex: none; \}/);
-  assert.match(site, /\.wv-check \{ width: 16px; height: 16px; border: 1\.5px solid var\(--muted\); border-radius: 4px; flex: none; display: grid;/);
+  assert.match(site, /\.wv-mark \{ position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1\.5px solid var\(--wv-check\); flex: none; \}/);
+  assert.match(site, /\.wv-check \{ width: 16px; height: 16px; border: 1\.5px solid var\(--wv-check\); border-radius: 4px; flex: none; display: grid;/);
   assert.deepEqual(site.match(/^\.wv-mark svg \{[^}]*\}/gm), [".wv-mark svg { position: absolute; inset: -1px; width: 18px; height: 18px; overflow: visible; }"]);
   assert.match(prog, /\.w \.mark svg\.mk \{ position: absolute; inset: -1px; width: calc\(100% \+ 2px\); height: calc\(100% \+ 2px\);/);
   assert.match(site, /\.wv-row:not\(:last-child\)::after \{[^}]*left: 7px; width: 2px; background: color-mix\(in srgb, var\(--accent\) 35%, transparent\);/);
   assert.match(site, /\.wv-row i \{ width: 8px; height: 8px; margin-left: 4px;[^}]*box-shadow: inset/);
   assert.match(site, /\.wv-row\.wv-hero i \{ width: 10px; height: 10px; margin: 6px 0 0 3px;[^}]*background: var\(--c\);/);
   assert.match(site, /\.wv-switch \{[^}]*place-items: center; width: 16px; height: 16px;/);
-  assert.match(site, /li \+ li\.wv-grow::after \{[^}]*border-top: 1px solid/);
+  assert.match(site, /\.wv-group-body::after \{[^}]*inset: auto 0 -6px 26px; height: 1px;/);
   assert.ok((prog.match(/background: color-mix\(in srgb, var\(--accent\) 35%, transparent\)/g) ?? []).length >= 1, "в программе линия ленты — акцентом");
+});
+
+test("лёгкий виджет в обеих копиях сохраняет непрозрачность, общий фон ПК и акцент на ближайшем плане", () => {
+  const site = read("../styles.css"), desktop = read("../../../desktop/renderer/style.css");
+  const glass = site.match(/\.wv-w, \.wv-mini \{([^}]+)\}/)?.[1] ?? "";
+  const panel = desktop.match(/\.w, \.mini \{([^}]+)\}/)?.[1] ?? "";
+  for (const prop of ["background", "backdrop-filter", "border"]) {
+    const declaration = glass.match(new RegExp(prop + ": [^;]+;"))?.[0];
+    assert.ok(declaration && panel.includes(declaration), prop);
+  }
+  assert.match(site, /\.wv-w \{[^}]*gap: 6px; opacity: var\(--wop\)/);
+  assert.match(site, /\.wv-win\.folded \.wv-mini \{[^}]*opacity: var\(--wop\)/);
+  assert.match(site, /\.wv-zoom \{[^}]*font-size: 13px; font-weight: 420;/);
+  assert.match(site, /\.wv-row\.wv-hero b \{ font-size: 18px; line-height: 22px; font-weight: 740;/);
+  assert.match(site, /\.wv-row:not\(\.wv-hero\) > span \{[^}]*font-weight: 470;/);
+  assert.match(site, /\.wv-check \{[^}]*align-self: flex-start; margin-top: 1px;/);
+});
+
+test("лёгкие группы в копиях виджета сохраняют выбранный стиль только на заголовке", () => {
+  const site = read("../styles.css");
+  assert.match(html(finalState("tasks11")), /wv-task-group plain[^>]*>.*Без группы/);
+  assert.match(html(finalState("tasks10")), /wv-task-group outline[^>]*>.*Дом/);
+  assert.match(site, /\.wv-task-group \.wv-tg-head::after, \.wv-grow::after \{[^}]*flex: 1; height: 1px;[^}]*linear-gradient/);
+  assert.doesNotMatch(site, /\.wv-task-group \{[^}]*\b(?:background|border):/);
+  assert.match(site, /\.wv-task-group\.outline \.wv-tg-head \{ box-shadow: inset/);
+  assert.match(site, /\.wv-task-group\.tint \.wv-tg-head \{ background: color-mix/);
+  assert.match(site, /\.wv-next-strip \{[^}]*width: 16px; height: 16px; border-radius: 50%;/);
+  assert.match(site, /\.wv-mem\[data-next\] \.wv-mtm:not\(\.past\)/);
 });
 
 test("другие дни в обеих копиях виджета: разрыв над кнопкой, тонкая сплошная линия под ней", () => {

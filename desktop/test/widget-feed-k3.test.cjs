@@ -157,7 +157,7 @@ test("второстепенные планы занимают до двух с�
   const long = "Согласовать иллюстрации для новой главы дневника";
   const html = feed().at("11:15", [plan(1, "11:45"), { ...plan(2, "18:00"), title: long }, { ...plan(3, null), title: long }]);
   assert.equal(html.split('class="nx-title">' + long + '</span>').length - 1, 2);
-  assert.match(css, /\.nx-row \{[^}]*align-items: start;[^}]*--dot-y: 12px;/);
+  assert.match(css, /\.nx-row \{[^}]*align-items: start;[^}]*padding: 2px 0; --dot-y: 11px;/);
   assert.match(css, /\.nx-row:not\(\.nx-lead, \.nx-task\) \.nx-title \{[^}]*-webkit-line-clamp: 2;[^}]*overflow-wrap: anywhere;/);
   assert.match(css, /\.nx-task \.nx-title \{[^}]*white-space: nowrap;/);
   assert.match(read("../../web/src/styles.css"), /\.wv-row:not\(\.wv-hero\) > span \{[^}]*-webkit-line-clamp: 2;/);
@@ -169,7 +169,7 @@ test("ближайший план в виджете и превью сохран
   assert.ok(html.includes('class="hero-txt">' + title + '</span>'));
   assert.match(css, /\.nx-row \{[^}]*grid-template-columns: 20px minmax\(0, 1fr\) max-content;/);
   assert.doesNotMatch(css, /\.nx-hero \{[^}]*grid-template-columns/);
-  assert.match(css, /\.nx-hero \{[^}]*--dot-y: 15px; --dot-r: 5px;/);
+  assert.match(css, /\.nx-hero \{[^}]*padding: 2px 0 4px;[^}]*--dot-y: 13px; --dot-r: 5px;/);
   assert.match(css, /\.hero-dot \{ width: 10px; height: 10px;/);
   assert.match(css, /\.hero-tm \{ font-size: 18px;/);
   assert.match(css, /\.hero-txt \{[^}]*font-size: 15px;/);

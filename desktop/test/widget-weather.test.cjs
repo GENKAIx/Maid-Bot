@@ -273,7 +273,7 @@ const STORM = { day: "2026-11-21", kind: "storm", icon: "🌬", temp: "−4°", 
   check(/\n  wxDraw\(\);[^\n]*\n\}/.test(widget), "wxDraw в конце render()");
   check(/weatherMorning: w\.weatherMorning !== false, weatherChip: \["noon", "day"\]\.includes\(w\.weatherChip\) \? w\.weatherChip : "off"/.test(widget), "loadCfg: погода в шапке по умолчанию выключена");
   check(/\$\("#day"\)\.textContent = wxDay\(data\.day\);/.test(widget) && !/\$\("#day"\)\.textContent = humanDay/.test(widget), "render: дата в шапке — через wxDay");
-  check(/\.w \.head #day \{ flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(css), "дата в шапке не переносится на вторую строку");
+  check(/\.w \.head #day \{[^}]*flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/.test(css), "дата в шапке не переносится на вторую строку");
   check(/\.w \.head\.wx-on \{ gap: 5px; \}/.test(css) && /\.w \.head\.wx-on \.wx-chip \{ padding: 3px 5px; \}/.test(css), "шапка с плашкой — плотнее (wx-on): промежутки и поля плашки по 5 px");
   check(/const widgetPrefs = \(\) => \(\{ weatherChip: "off", [^\n]*\.\.\./.test(main), "main.js: «Погода в шапке» уходит сайту всегда, невыбранная — «Нет»");
   check(/weatherChip: shownChip\(w\)/.test(site) && /refusedPrefs\(patch, r\)/.test(site), "сайт: значение погоды — по ответу программы, непринятая настройка возвращается");

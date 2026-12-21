@@ -323,8 +323,8 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
     link[1].includes("li.mem:has(+ li.mem.habit)"), "соединяем строки только перед привычкой, без линии над ±");
   check(/li\.mem:is\(\.other-days, \.habit\.later\) \{ --link: #b4adcb75;/.test(src.css) &&
     !/li\.mem[^{]*\{[^}]*dashed/.test(src.css), "от минуса до последней точки идёт сплошная приглушённая линия");
-  check(src.css.includes(".w .list .fold-icon { color: var(--group-color); }") &&
-    /li:is\(\.grow, \.glater\) \{[^}]*padding: 5px 0;/.test(src.css), "шеврон цвета группы, у правого края нет отступа перед временем");
+  check(src.css.includes(".w .list .fold-icon { color: var(--group-color);") &&
+    /li:is\(\.grow, \.glater\) \{[^}]*min-height: 24px; padding: 2px 0;/.test(src.css), "шеврон цвета группы, компактная шапка без отступа справа");
   check(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.w \.list \.fold-icon \{ transition: transform/.test(src.css), "«меньше движения»: шеврон без перехода");
 
   console.log(bad ? `${bad} из ${n} не прошли` : `OK: ${n} проверок: группы привычек в виджете`);

@@ -12,7 +12,7 @@ function habitTimeOrder(a, b) {
   const ta = habitTime(a), tb = habitTime(b);
   return (ta ? 0 : 1) - (tb ? 0 : 1) || (ta && tb ? ta.localeCompare(tb) : 0);
 }
-// П2: час прошёл, а не отмечено — час бледнеет (строка остаётся сверху, красного нет); за HABIT_SOON мин — цветом акцента.
+// Прошедший час приглушён. За HABIT_SOON минут цифры чуть плотнее. Цвет выделяет следующий шаг группы.
 const HABIT_SOON = 30;
 function habitTimeState(t, day = data.day) {
   const m = t ? minutesUntil({ date_iso: day, time: t }) : null;

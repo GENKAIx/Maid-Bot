@@ -226,9 +226,9 @@ export function GroupRow({ g, k, cls = "", clock, pressed, sparks, onAction, tog
   const previous = useRef<number | null>(null);
   useLayoutEffect(() => {
     const strip = highlight.current;
-    const top = g.open && strip?.parentElement ? strip.parentElement.offsetTop : null;
+    const top = g.open && strip?.parentElement ? strip.parentElement.offsetTop + strip.offsetTop : null;
     if (strip && top !== null && previous.current !== null && previous.current !== top && canMove()) {
-      strip.animate([{ transform: `translateY(${previous.current - top}px)` }, { transform: "translateY(0)" }],
+      strip.animate([{ transform: `translateY(${previous.current - top}px)`, opacity: 0 }, { transform: "translateY(0)", opacity: 1 }],
         { duration: 400, easing: "cubic-bezier(.2,.8,.2,1)" });
     }
     previous.current = top;

@@ -4,19 +4,16 @@
    полёт опыта. Числа и цвета — из desktop/renderer/style.css (рядом с правилом названо, откуда). Всегда тёмная, как виджет:
    сырые цвета допустимы только здесь. Меняется виджет — меняй и здесь. ===== */
 .wd { user-select: none; }
-.wd .wd-win { --text: #f1eef8; --warn: #ffb36b; --panel: #262038; --line: #3d3553; line-height: normal; }
+.wd .wd-win { --warn: #ffb36b; --panel: #262038; --line: #3d3553; line-height: normal; }
 .wd .wd-win.solo { width: 400px; }
 .wd .wd-win.solo .wv-perch { width: 392px; }
 .wd .wv-w { min-height: 452px; }
 
 /* --- Списки: как .w .list в программе --- */
-.wd .wv-row.hov, .wd .wv-list li.hov { background: rgba(255, 255, 255, .07); border-radius: 6px; }
+.wd .wv-row.hov, .wd .wv-list li.hov { background: rgba(255, 255, 255, .07); border-radius: 4px; }
 .wd .wv-row.arrive { animation: wdArrive .55s cubic-bezier(.2, .9, .3, 1.25) both; }
-.wd .wv-hero em.now { color: #ffb87a; }
-.wd .wv-hero em.far { color: var(--muted); font-weight: 500; }
 .wd .wd-bump { display: inline-block; animation: wdCount .35s ease; }
 @keyframes wdCount { 40% { transform: scale(1.18); color: var(--accent-2); } }
-.wd .wv-list li { border-radius: 6px; }
 .wd .wv-task-group .wv-section-body > div:has(.wd-tg-flight) { overflow: visible; }
 .wd .wv-list li.wd-tg-flight { z-index: 1; background: var(--panel); }
 /* Новая строка въезжает слева с бликом (arriveIn, arriveGlow). */
@@ -40,11 +37,10 @@
 @keyframes wdSpark { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(.3); opacity: 0; } }
 /* Отмеченная привычка не зачёркивается и не бледнеет вся: тише только название (.w .list li.habit.did .t). */
 .wd.wd .wv-list li.wd-habit.did { opacity: 1; }
-.wd.wd .wv-list li.wd-habit.did .t { opacity: .75; text-decoration: none; }
+.wd.wd .wv-list li.wd-habit.did .t { text-decoration: none; }
 .wd .wd-habit .wv-n { margin-left: 6px; }
 /* Срок задачи (.w .list .due). */
-.wd .wd-due { margin-left: auto; flex: none; padding: 1px 7px; border-radius: 8px; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--muted); background: rgba(255, 255, 255, .07); }
-.wd .wd-due.flash { animation: wdDue 1.2s ease-out; }
+.wd .wv-due.flash { animation: wdDue 1.2s ease-out; }
 @keyframes wdDue { from { background: color-mix(in srgb, var(--accent) 70%, transparent); color: #fff; } }
 
 /* --- Полоска опыта в шапке: прибавка (xp.js) — метка «+N ✦» и вспышка полоски --- */

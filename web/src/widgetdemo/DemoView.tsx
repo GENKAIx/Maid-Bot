@@ -514,7 +514,7 @@ export function DemoView({ s, solo, still, alarm, winRef }: { s: DemoState; solo
                 <li key={t.t} data-k={k} className={cx(t.done && "did", t.fresh && "arrive", t.sunk && "sunk", s.hover === k && "hov")}>
                   <i className={cx("wv-check", t.done && "done", s.pressed === `${k}:mark` && "pressed")} data-k={`${k}:mark`}>{t.done ? "✓" : ""}{s.burst?.k === `${k}:mark` && <Sparks key={s.burst.n} />}</i>
                   <span className="t">{t.t}</span>
-                  {t.due && <span key={t.due} className={cx("wd-due", t.flash && "flash")}>{t.due}</span>}
+                  {t.due && <span key={t.due} className={cx("wv-due", t.flash && "flash")}>{t.due}</span>}
                 </li>
               );
             }}</TaskLists>

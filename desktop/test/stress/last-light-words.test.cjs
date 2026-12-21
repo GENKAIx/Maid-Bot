@@ -36,7 +36,15 @@ test("Последняя отметка и слова Рины на настоя
           total: 3, done: 3 - left.length, need_today: 3, closed: !left.length, over: !left.length }];
         render();
       };
+      paint([11, 12]);
       paint([12]);
+      const current = document.querySelector(".mem.next-up");
+      const ring = current.querySelector(".hm-band");
+      const focus = {
+        fill: getComputedStyle(current).backgroundColor,
+        width: ring && getComputedStyle(ring, "::before").width,
+        motion: ring && getComputedStyle(ring).animationName,
+      };
       paint([]);
       const head = document.querySelector('.grow[data-group="1"]'), meta = head.querySelector(".gmeta");
       const out = { light: getComputedStyle(meta, "::after").animationName, pulse: getComputedStyle(meta).animationName };
@@ -54,8 +62,12 @@ test("Последняя отметка и слова Рины на настоя
       }
       hgKeepOpen(1);
       out.active = !!document.querySelector(".hg-shine, .hg-fold, .hg-ray");
-      return out;
+      return { ...out, focus };
     }, mode);
+    assert.equal(result.focus.fill, "rgba(0, 0, 0, 0)", "Фокус не закрашивает строку целиком");
+    // Обычное переключение шага учитывает системный режим движения. «Тихо» убирает вспышку финала.
+    assert.equal(result.focus.width, mode === "reduce" ? null : "16px");
+    assert.equal(result.focus.motion, mode === "reduce" ? null : "hmSlide");
     assert.equal(result.light, mode === "normal" ? "hgLight" : "none");
     assert.equal(result.pulse, mode === "normal" ? "hgCount" : "none");
     assert.equal(result.active, false);

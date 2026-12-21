@@ -8,7 +8,7 @@ function tgList() {
   // Виртуальная группа разделяет отрицательные и неотрицательные позиции. Тот же порядок в меню.
   const list = [...data.task_groups];
   const at = list.filter((g) => g.pos < 0).length;
-  list.splice(at, 0, { id: 0, title: "Без группы", color: 0, style: "outline", ...data.ungrouped_tasks });
+  list.splice(at, 0, { id: 0, title: "Без группы", color: 0, style: "plain", ...data.ungrouped_tasks });
   return list;
 }
 

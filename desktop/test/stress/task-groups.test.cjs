@@ -177,5 +177,45 @@ test("Группы задач на ПК — ПКМ, создание, перен
   await head(21).waitFor();
   assert.equal(await head(21).getAttribute("aria-expanded"), "true", "по ссылке раскрываются и список, и группа");
   assert.equal(await page.locator('[data-fold-btn="tasks"]').getAttribute("aria-expanded"), "true");
+  await t.test("Компактные группы сохраняют оси отметок, названий и счётчиков при смене размера текста", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const sizes = await page.evaluate(async () => {
+      await document.fonts.ready;
+      cfg.fx = "quiet";
+      folded.habits = false;
+      data.habits = [{ id: 51, title: "Зарядка", group_id: 7 }];
+      data.habit_groups = [{ id: 7, title: "Утро", due: true, show: "open", members: [51], left: [51],
+        color: 5, total: 1, done: 0, need_today: 1 }];
+      data.task_groups.find(g => g.id === 21).title = "Покупки".repeat(12);
+      data.tasks.find(task => task.id === 14).title = "Забрать в мастерской отремонтированный настольный светильник";
+      render();
+      const el = sel => document.querySelector(sel);
+      const rect = sel => el(sel).getBoundingClientRect();
+      const spread = values => Math.max(...values) - Math.min(...values);
+      const row = '[data-tid="14"]', group = '[data-tg="21"]';
+      return Object.keys(TEXT_ZOOM).map(size => {
+        cfg.textSize = size;
+        applyCfg();
+        return {
+          size,
+          marks: spread([".grow .fold-icon", ".habit .mark", group + " .fold-icon", row + " .check"].map(s => rect(s).left)),
+          titles: spread([".grow .t", ".habit .t", group + " .tg-head .t", row + " .t"].map(s => rect(s).left)),
+          right: spread([".gmeta", group + " .tg-count", ".section-count"].map(s => rect(s).right)),
+          inset: rect(group + " .tg-head").right - rect(group + " .tg-count").right,
+          wrap: rect(row + " .t").height > rect(row + " .check").height * 1.5,
+          first: rect(row + " .check").top - rect(row + " .t").top,
+          overflow: el("#body").scrollWidth - el("#body").clientWidth,
+          frame: getComputedStyle(el(group)).borderTopWidth,
+          rule: getComputedStyle(el(group + " .tg-head"), "::after").backgroundImage,
+        };
+      });
+    });
+    for (const m of sizes) {
+      assert.ok(m.marks < 1 && m.titles < 1 && m.right < 1, JSON.stringify(m));
+      assert.ok(m.inset >= 3 && m.wrap && Math.abs(m.first) < 2 && m.overflow < 2, JSON.stringify(m));
+      assert.equal(m.frame, "0px");
+      assert.match(m.rule, /linear-gradient/);
+    }
+  });
   assert.deepEqual(errors, []);
 });

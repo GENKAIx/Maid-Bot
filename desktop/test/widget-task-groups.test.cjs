@@ -49,7 +49,7 @@ test("Счёт по списку дня, включая скрытые отме�
   const options = { openTasks: data.tasks.slice(0, 3), shownTasks: data.tasks.slice(0, 1),
     finishedTasks, visibleDone: [], taskItem: (t) => "+" + t.id, doneItem: (t) => "-" + t.id };
   const [loose, first, second] = groups.rows(options);
-  assert.match(loose, /Без группы.*1\/2.*Показать ещё 1/);
+  assert.match(loose, /tg-c0 tg-plain.*Без группы.*1\/2.*Показать ещё 1/);
   assert.match(first, /tg-c2 tg-outline.*aria-expanded="false".*&lt;Дом&gt; &quot;Кухня&quot;.*1\/3.* inert.*\+1.*Показать ещё 1/);
   assert.doesNotMatch(first, /<Дом>|\+2|>-9</);
   assert.match(second, /tg-c1 tg-plain.*0\/0.*Задачи за пределами списка/);
