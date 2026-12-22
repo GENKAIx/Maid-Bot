@@ -21,6 +21,8 @@ export function draftFor(prev: Draft | null, key: string, newId: () => string): 
 /** Что висит над строкой ввода. */
 export interface Shown {
   text: string;
+  /** «Отменить» относится к созданию группы. Исходная задача останется. */
+  undoGroup?: boolean;
   /** Ответ сервера на запись: по нему кнопки «Отменить», дни, наложение планов, вопрос «добавить?». */
   reply?: Reply;
   error?: boolean;
@@ -114,6 +116,16 @@ export function retryable(err: unknown): boolean {
 export function openProposal(s: Shown | null) {
   const p = s?.reply?.proposal;
   return p && p.status === "open" ? p : null;
+}
+
+/** Убираем только последний вопрос. Текст записи и расшифровка голоса остаются на месте. */
+export function settleGroupOffer(s: Shown, outcome = "", groupMessageId?: number): Shown {
+  if (!s.reply?.proposal?.group) return s;
+  const text = [s.text.replace(/\n[^\n]*\?\s*$/u, ""), outcome].filter(Boolean).join("\n\n");
+  const reply = groupMessageId
+    ? { text: outcome, messageId: groupMessageId, undoable: true, emotion: "neutral" }
+    : { ...s.reply, proposal: undefined };
+  return { ...s, text, reply, undoGroup: !!groupMessageId, problem: undefined };
 }
 
 /** Отмеченные пункты вопроса «добавить?» после щелчка по галочке, по возрастанию. */

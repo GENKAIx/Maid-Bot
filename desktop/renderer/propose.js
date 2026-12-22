@@ -2,6 +2,21 @@
 // что нажмётся сама (startAuto), кольцо жизни облачка (startLife) и их остановка (stop…). Только объявления; зовёт их say
 // и hideBubble в widget.js. Грузится перед widget.js.
 
+// У группы один выбор на весь состав. Показать названия можно без запроса и без отметок.
+function proposalGroupCard(p) {
+  const g = p.group;
+  const list = document.createElement("details");
+  list.className = `prop-list prop-group ${tgClass(g)}`;
+  list.innerHTML = `<summary>${groupIcon(g.icon)}<b>${esc(g.title)}</b><span>${esc(p.items[0].detail)}</span>${amendIcon("next")}</summary>`
+    + `<ul>${g.titles.map(title => `<li>${esc(title)}</li>`).join("")}</ul>`;
+  return list;
+}
+function proposalGroupButtons(p, undo) {
+  const back = undo ? `<button data-i="undo" class="prop-undo" title="Отменить запись" aria-label="Отменить запись">${amendIcon("undo")}</button>` : "";
+  return back + `<button class="prop-no" data-p="decline"><span class="fill"></span><span class="lbl">Не сейчас</span></button>`
+    + `<button class="main prop-create" data-p="add">${esc(p.add)}</button>`;
+}
+
 // --- вопрос «добавить?» (привычки из рассказа о распорядке, задачи из «надо бы…») ---
 // Кнопка «Не надо» заполняется спокойной полосой (настройка «proposalWait», 12 с); пока курсор на облачке — пауза; дошла — «Не надо», облачко закрывается.
 // Ответили в Telegram — облачко само закрывается (раз в 4 с спрашивает сервер).
@@ -12,9 +27,11 @@ function stopProposal() {
   clearInterval(propRun.poll);
   propRun = null;
 }
-function startProposal(p) {
+function startProposal(p, undo = null, onCreated = null) {
   const b = $("#bubble");
   const acts = $("#bubbleActions");
+  const group = p.group;
+  const account = data?.account;
   const fill = acts.querySelector(".prop-no .fill");
   const wait = cfg.proposalWait * 1000;
   const run = (propRun = { id: p.id, left: wait, last: performance.now(), raf: 0, poll: 0, busy: false });
@@ -25,46 +42,61 @@ function startProposal(p) {
   const decide = async (action, quiet = false) => {
     if (run.busy || propRun !== run) return;
     run.busy = true;
-    const choice = action === "decline" ? [] : picked();
-    if (action !== "decline" && !choice.length) {
+    const choice = action === "add" || action === "remind" ? picked() : undefined;
+    if (choice && !choice.length) {
       run.busy = false;
       play("oops");
       acts.classList.remove("shake");
       void acts.offsetWidth;
       return acts.classList.add("shake");
     }
-    stopProposal();
-    if (action === "decline") {
+    if (!group || quiet) stopProposal();
+    else acts.querySelectorAll("button").forEach(btn => { btn.disabled = true; });
+    if (!choice) {
       popTone(-3, { vol: 0.12, soft: true });
       if (quiet) hideBubble();
     } else popTone(3);
     try {
-      const r = await maid.api("POST", `/api/proposals/${p.id}`, { action, picked: action === "decline" ? undefined : choice });
-      if (action === "decline" && quiet) return;
+      const r = await maid.api("POST", `/api/proposals/${p.id}`, { action, picked: choice });
+      if (quiet) return;
+      if (group) {
+        if (account !== data?.account) return;
+        const created = r.done && action === "add";
+        if (created) {
+          onCreated?.(r);
+          maid.changed();
+        }
+        if (propRun !== run) return;
+        // У создания группы отдельная отмена. Если отказались, остаётся отмена записи задачи.
+        return say(r.text, {
+          undo: created ? (r.undoable ? r.messageId : null) : r.done ? undo : null,
+          ms: 8000, stay: collapsed, ...(created ? { sound: "ding", mood: rinaMood("reply_proposal_yes") } : {}),
+        });
+      }
       if (r.done && action !== "decline") {
         say(r.text, { changes: r.changes ?? [], ms: 6000, sound: "ding", mood: rinaMood("reply_proposal_yes") });
         maid.changed();
       } else say(r.text, { ms: 4000 });
     } catch (e) {
-      if (!quiet) say(errText(e), { kind: "error", ms: 6000, emotion: "worried" });
+      if (!quiet && (!group || propRun === run)) say(errText(e), { kind: "error", ms: 6000, emotion: "worried", stay: collapsed });
     }
   };
   acts.querySelectorAll("button[data-p]").forEach((btn) => (btn.onclick = () => decide(btn.dataset.p)));
   const tick = (t) => {
-    if (propRun !== run) return;
+    if (propRun !== run || run.busy) return;
     const dt = t - run.last;
     run.last = t;
     // Пауза, пока курсор на облачке (или облачко скрыто под свёрнутой панелью).
-    if (!b.matches(":hover") && !b.classList.contains("hidden")) run.left -= dt;
+    if (!b.matches(":hover") && !b.classList.contains("hidden") && !(group && b.querySelector(":focus-visible"))) run.left -= dt;
     if (fill) fill.style.transform = `scaleX(${Math.min(1, 1 - run.left / wait)})`;
-    if (run.left <= 0) return void decide("decline", true);
+    if (run.left <= 0) return void decide(group ? "expire" : "decline", true);
     run.raf = requestAnimationFrame(tick);
   };
   run.raf = requestAnimationFrame(tick);
   run.poll = setInterval(async () => {
     try {
       const now = await maid.api("GET", `/api/proposals/${p.id}`);
-      if (propRun === run && now.status !== "open") {
+      if (propRun === run && !run.busy && now.status !== "open") {
         stopProposal();
         hideBubble();
       }

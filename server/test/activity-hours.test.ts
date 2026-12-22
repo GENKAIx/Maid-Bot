@@ -46,6 +46,11 @@ for (const [name, open] of Object.entries(BACKENDS)) {
       // Прежняя программа на ПК часов не шлёт — пустой список; день перезаписывается целиком.
       await call("/api/activity", day);
       assert.deepEqual(((await call("/api/activity?from=2026-11-20&to=2026-11-20")).json as unknown as { hours: unknown[] }[])[0].hours, []);
+      // «Всего» в обзоре складывает исходные секунды, включая дни без разбивки по часам.
+      assert.equal((await call("/api/activity", { ...day, day: "2026-11-22", active_sec: 3601, games: [{ name: "cs2", sec: 1801 }] })).status, 200);
+      const month = (await call("/api/activity?from=2026-11-01&to=2026-11-30")).json as unknown as { games: { name: string; sec: number }[] }[];
+      assert.equal(month.length, 2);
+      assert.equal(month.flatMap(r => r.games).filter(g => g.name === "cs2").reduce((s, g) => s + g.sec, 0), 5401);
       // Не 24 часа или больше часа в часе — 400.
       assert.equal((await call("/api/activity", { ...day, hours: [{ name: "Code", h: [1, 2] }] })).status, 400);
       assert.equal((await call("/api/activity", { ...day, hours: [{ name: "Code", h: h.map(() => 4000) }] })).status, 400);

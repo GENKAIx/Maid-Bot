@@ -1,13 +1,15 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { post } from "./api";
+import { get, post } from "./api";
 import { refusedOf, refusedView } from "./billing";
 import { Recorder } from "./recorder";
 import { plainReply } from "./format";
 import { navigate } from "./router";
 import { imagesFrom, PICS_MAX, shrinkImage, type Picture } from "./picture";
 import { Icon } from "./icons";
+import { GroupIcon } from "./GroupIcon";
+import { taskGroupColor } from "./taskgroups";
 import { OFFER_GONE, offerLeft, offerPhrase, takeBackResult, type Back, type ComposeState, type Offer } from "./compose";
-import { canNote, draftFor, draftKey, holdsPlace, keepDraft, keepQuestion, openProposal, replyState, retryable, retryWay, stateLabel, stateLook, stillAsked, togglePick, type Draft, type Shown } from "./replyview";
+import { canNote, draftFor, draftKey, holdsPlace, keepDraft, keepQuestion, openProposal, replyState, retryable, retryWay, settleGroupOffer, stateLabel, stateLook, stillAsked, togglePick, type Draft, type Shown } from "./replyview";
 import type { Reply } from "./types";
 
 // Строка ввода на каждом экране: пишешь как в чат. Ответ Рины — над строкой: висит до следующей отправки или крестика
@@ -33,7 +35,7 @@ export function takeBack(text: string): Back {
   return ask.took ?? "gone";
 }
 
-export function Composer({ onChanged }: { onChanged: () => void }) {
+export function Composer({ onChanged, version }: { onChanged: () => void; version: number }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   // pay — ссылка на оплату (сервер ответил 402: пробная неделя или подписка кончились): кнопка «⭐ Оформить подписку» в ответе.
@@ -328,6 +330,8 @@ ${plainReply(r.text)}`;
   // возвращается в строку ввода, если та пуста. Не снялось — вопрос остаётся на экране.
   function close() {
     const s = cur.current;
+    const p = openProposal(s);
+    if (p?.group) void post(`/api/proposals/${p.id}`, { action: "expire" }).catch(() => {}); // крестик не равен отказу
     if (!s?.reply || replyState(s) !== "clarify") {
       voice.current = null;
       return show(null);
@@ -354,10 +358,15 @@ ${plainReply(r.text)}`;
     if (!s?.reply || !p) return;
     const r0 = s.reply;
     void act(async (_land, fresh) => {
-      const r = await post<{ text: string; done: boolean }>(`/api/proposals/${p.id}`, { action, picked: action === "decline" ? undefined : picked });
+      const r = await post<{ text: string; done: boolean; messageId?: number; undoable?: boolean; proposal?: Reply["proposal"] | null }>(
+        `/api/proposals/${p.id}`, { action, picked: action === "decline" ? undefined : picked });
       if (!fresh()) {
         if (r.done) onChanged();
         return late(plainReply(r.text));
+      }
+      if (p.group && (r.done || r.proposal?.status !== "open")) {
+        show(settleGroupOffer(s, plainReply(r.text), r.done && action === "add" && r.undoable ? r.messageId : undefined));
+        return onChanged();
       }
       if (!r.done) return trouble(plainReply(r.text));
       show({ ...s, text: [s.text, plainReply(r.text)].join("\n\n"), reply: { ...r0, proposal: undefined }, problem: undefined });
@@ -390,6 +399,16 @@ ${plainReply(r.text)}`;
   const state = reply ? replyState(reply) : "saved";
   const look = reply ? stateLook(reply) : { bad: false, role: "status" as const };
   const prop = openProposal(reply);
+  // Состав мог измениться на доске или другом устройстве. Идущий ответ на кнопку приоритетнее сверки.
+  useEffect(() => {
+    if (!prop?.group || acting) return;
+    let active = true;
+    void get<{ status: string }>(`/api/proposals/${prop.id}`).then(p => {
+      const s = cur.current;
+      if (active && s && openProposal(s) === prop && p.status !== "open") show(settleGroupOffer(s));
+    }).catch(() => {}); // при следующей синхронизации проверим снова
+    return () => { active = false; };
+  }, [prop, version, acting]);
   // Тихое обновление ПК проверяет только этот признак, в том числе в свёрнутом окне.
   const updateBusy = Boolean(text || pictures.length || recording || busy || acting || voice.current ||
     state === "clarify" || state === "unsaved" || prop || reply?.reply?.clash);
@@ -408,7 +427,15 @@ ${plainReply(r.text)}`;
                 ))}
               </div>
             )}
-            {prop && (
+            {prop?.group ? (
+              <details key={prop.id} className="toast-group">
+                <summary>
+                  <GroupIcon icon={prop.group.icon} color={taskGroupColor(prop.group.color)} size={18} />
+                  <b>{prop.group.title}</b><span>{prop.items[0].detail}</span><Icon name="chevron-right" size={16} />
+                </summary>
+                <ul>{prop.group.titles.map((title, i) => <li key={i}>{title}</li>)}</ul>
+              </details>
+            ) : prop && (
               <div className="toast-prop">
                 {prop.items.map((it, i) => (prop.items.length > 1 ? (
                   <label key={i}>
@@ -424,15 +451,25 @@ ${plainReply(r.text)}`;
             {reply.problem && <div className="toast-problem" role="alert">{reply.problem}</div>}
           </div>
           <div className="toast-actions">
-            {prop?.remind && <button type="button" disabled={acting} onClick={() => decide("remind")}>{prop.remind.label}</button>}
-            {prop && <button type="button" disabled={acting} onClick={() => decide("add")}>{prop.add}</button>}
-            {prop && <button type="button" disabled={acting} onClick={() => decide("decline")}>Не надо</button>}
+            {prop?.group ? (
+              <>
+                {reply.reply?.undoable && <button type="button" className="ghost toast-close" title="Отменить запись" aria-label="Отменить запись" disabled={acting} onClick={undo}><Icon name="undo" size={16} /></button>}
+                <button type="button" disabled={acting} onClick={() => decide("decline")}>Не сейчас</button>
+                <button type="button" className="toast-create" disabled={acting} onClick={() => decide("add")}>{prop.add}</button>
+              </>
+            ) : prop && (
+              <>
+                {prop.remind && <button type="button" disabled={acting} onClick={() => decide("remind")}>{prop.remind.label}</button>}
+                <button type="button" disabled={acting} onClick={() => decide("add")}>{prop.add}</button>
+                <button type="button" disabled={acting} onClick={() => decide("decline")}>Не надо</button>
+              </>
+            )}
             {retryWay(reply) && <button type="button" disabled={acting || busy} onClick={again}>Повторить</button>}
             {canNote(reply) && <button type="button" disabled={acting || busy} onClick={asNote}>Оставить заметкой</button>}
             {reply.reply?.clash?.shiftTo && <button type="button" disabled={acting} onClick={() => clash("shift")}>➜ Сдвинуть на {reply.reply.clash.shiftTo}</button>}
             {reply.reply?.clash && <button type="button" disabled={acting} onClick={() => clash("keep")}>Оставить</button>}
             {reply.pay && <a className="btn pay" href={reply.pay} target="_blank" rel="noopener noreferrer">⭐ Оформить подписку</a>}
-            {reply.reply?.undoable && <button type="button" disabled={acting} onClick={undo}>↩ Отменить</button>}
+            {!prop?.group && reply.reply?.undoable && <button type="button" disabled={acting} onClick={undo}>{reply.undoGroup ? "Отменить создание группы" : "↩ Отменить"}</button>}
             {state !== "wait" && (
               <button
                 type="button" className="ghost toast-close" disabled={acting} onClick={close}

@@ -285,6 +285,20 @@ export function script(key: string | null): Script {
     go("menu:tm", 800, 0.35);
     hit((d) => { d.hit = "menu:tm"; });
     at(320, (d) => { menusOff(d); applyFx(d, [["due", name, "завтра"]]); d.pose = "neutral"; say(d, { text: `Перенесла задачу «${name}» на 8 декабря, Вт`, undo: true }); });
+  } else if (sc === "taskGroupAuto" && r.say) {
+    const [loose, group] = exampleTaskGroups();
+    const name = r.say;
+    start.plans = [];
+    start.habits = [];
+    start.taskGroups = [{ ...group, title: "Новый год", icon: "gift", color: 4 }, loose];
+    start.tasks = [{ t: "Нарядить ёлку", group_id: group.id }, { t: "Забрать заказ", due: "пт" }, { t: "Проверить смету" }];
+    typeIn(name);
+    said(r);
+    // Новая строка сразу в подходящей группе, без промежуточного появления в «Без группы».
+    at(250, d => {
+      d.tasks.unshift({ t: name, group_id: group.id, fresh: true });
+      d.movedTask = name;
+    });
   } else if (sc === "taskGroups" && r.say) {
     const [loose, group] = exampleTaskGroups();
     const name = "Купить чай";

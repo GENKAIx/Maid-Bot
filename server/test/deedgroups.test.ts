@@ -86,7 +86,8 @@ test("нет догадок по категории, нет чужих груп�
   t.after(() => store.close());
   await run("Купить чай", task("Дом"));
   assert.equal((await store.openTasks(u.id))[0].group_id, null);
-  assert.doesNotMatch(calls[0], /Группы дел пользователя/);
+  assert.doesNotMatch(calls[0], /Группы дел пользователя|Чужая папка/);
+  assert.match(calls[0], /sort=\{"match"/);
   const a = await run("Добавь в группу Чужая папка подарок и билет", {
     ...task("Чужая папка", "Подарок"), events: [{ title: "Билет", date_iso: "2026-12-23", time: "15:00" }],
   });

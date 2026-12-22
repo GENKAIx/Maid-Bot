@@ -10,12 +10,13 @@ type Choice = { question: string } | { already: string } | { destinations: Assig
 const without = { id: 0, title: "Без группы" }; // только внутри разбора, в БД — null
 const key = (s: string) => taskGroupKey(s).replace(/ё/g, "е").replace(/^[«„“"]|[»”“"]$/gu, "");
 
-// Названия с доски нужны только при явном обращении к группам. В обычном сообщении
-// совпадение с категорией или название, придуманное моделью, ничего не назначает.
+// Только явные команды используют поле group и могут переносить прежние дела.
+// Для новых задач без указания папки есть отдельная подсказка sort (autogroups.ts).
 export const asksForGroup = (text: string) => /(?:^|[^\p{L}])(?:групп[ауые]|папк[ауие])(?=$|[^\p{L}])/iu.test(text);
 const moveToGroup = /(?:^|\s)(?:перенеси|перемести|переложи|перекинь|перетащи)(?:те)?\s/iu;
 const targetCue = /(?:^|[\s,;])(?:(?:в|во)\s+(?:группу|папку)|группа|папка)(?:\s+задач)?(?=[\s«„“":]|$)\s*:?\s*/iu;
-const noGroup = /(?:^|[\s«„“"])без группы(?=$|[\s»”"?!.,])/iu;
+const noGroup = /(?:^|[\s«„“"])без\s+(?:группы|папки)(?=$|[\s»”"?!.,])/iu;
+const noSorting = /(?:^|\s)не\s+(?:добавляй|клади|отправляй|помещай|переноси)(?:те)?\s+в\s+(?:групп[уы]|папк[уи])(?=$|[\s?!.,])/iu;
 
 // Не считать группу «Дом» выбранной из-за слова «дом» в самом деле или имени
 // «Дом и сад». В кавычках учитываем всё название, без кавычек проверяем конец слова.
@@ -87,6 +88,7 @@ export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: strin
   const changed: string[] = [];
   for (const item of items) {
     const edit = "action" in item;
+    if (!edit && !short && ((!targets.length && noGroup.test(text)) || noSorting.test(text))) continue;
     const value = (short && items.length === 1 ? short : item.group) || fallback;
     if (!value && !edit) continue;
     if (!value) return { question: options(groups) };

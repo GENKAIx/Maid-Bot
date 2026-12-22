@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "../src/api.ts";
-import { canNote, draftFor, draftKey, holdsPlace, keepDraft, keepQuestion, openProposal, replyState, retryable, retryWay, stateLabel, stateLook, stillAsked, togglePick, type Shown } from "../src/replyview.ts";
+import { canNote, draftFor, draftKey, holdsPlace, keepDraft, keepQuestion, openProposal, replyState, retryable, retryWay, settleGroupOffer, stateLabel, stateLook, stillAsked, togglePick, type Shown } from "../src/replyview.ts";
 import type { Reply } from "../src/types.ts";
 
 // Строка ввода сайта (28.11.2026, docs/ДИЗАЙН.md 5.7–5.8): id черновика и состояние ответа.
@@ -82,6 +82,28 @@ test("вопрос «добавить?»: показывается, пока о�
   assert.equal(openProposal(null), null);
   assert.deepEqual(togglePick([0, 2], 1), [0, 1, 2]);
   assert.deepEqual(togglePick([0, 1, 2], 1), [0, 2]);
+});
+
+test("предложение группы сохраняет запись и голос, отмена создания действует отдельно", () => {
+  const saved = "🎙 Запиши, что пора купить чай\n\nЗаписала.\nКупить чай";
+  const s: Shown = { text: saved + "\nСоберём эти задачи в одну группу?", reply: reply({ undoable: true, proposal: {
+    id: 8, group: { title: "Покупки", icon: "shopping", color: 2, titles: ["Чай", "Молоко", "Печенье"] },
+    items: [{ kind: "task", title: "Покупки", detail: "3 задачи" }], picked: [0], remind: null, status: "open", add: "Создать группу",
+  } }) };
+  assert.equal(openProposal(s)?.group?.titles.length, 3);
+  const stale = settleGroupOffer(s);
+  assert.equal(stale.text, saved);
+  assert.equal(openProposal(stale), null);
+  const later = settleGroupOffer(s, "Хорошо.");
+  assert.equal(later.reply?.messageId, 7);
+  assert.equal(later.reply?.undoable, true);
+  assert.equal(later.undoGroup, false);
+  const done = settleGroupOffer(s, "Создала группу.", 42);
+  assert.equal(done.reply?.messageId, 42);
+  assert.equal(done.text, saved + "\n\nСоздала группу.");
+  assert.equal(done.undoGroup, true);
+  assert.equal(openProposal(done), null);
+  assert.equal(settleGroupOffer(done), done);
 });
 
 test("вопрос остаётся на экране, пока сервер его ждёт (waiting)", () => {

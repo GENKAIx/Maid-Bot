@@ -1,9 +1,6 @@
 // Группы задач в раскрытом виджете. Отбор дня и настройку «Сколько задач видно» выполняет panel.js до группировки.
 // В меню ПКМ и при переносе мышью используем один снимок исходной группы до начала действия.
-const TG_COLORS = ["Серый", "Сиреневый", "Бирюзовый", "Персиковый", "Розовый", "Голубой"];
-const TG_STYLES = { tint: "Заливка", outline: "Рамка", plain: "Просто" };
 const tgKey = (id) => `tg-${data.account}-${id}`;
-const tgClass = (g) => `tg-c${TG_COLORS[g.color] ? Number(g.color) : 0} tg-${Object.hasOwn(TG_STYLES, g.style) ? g.style : "tint"}`;
 function tgList() {
   // Виртуальная группа разделяет отрицательные и неотрицательные позиции. Тот же порядок в меню.
   const list = [...data.task_groups];

@@ -798,6 +798,21 @@ body.widget { background: transparent; overflow: hidden; user-select: none; }
 .bubble-actions button.prop-no { position: relative; overflow: hidden; background: #f0eef5; color: #6b6680; }
 .bubble-actions button.prop-no .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #a29db2; transform: scaleX(0); transform-origin: left; }
 .bubble-actions button.prop-no .lbl { position: relative; }
+.prop-group { flex: none; display: block; padding-block: 0; border-color: var(--tg); background: color-mix(in srgb, var(--tg) 14%, white); }
+.prop-group summary { display: flex; align-items: center; gap: 6px; min-height: 34px; padding-block: 4px; cursor: pointer; font-size: 12.5px; }
+.prop-group summary:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.prop-group .group-icon { color: color-mix(in oklab, var(--tg) 54%, var(--ink)); }
+.prop-group b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.prop-group summary span { white-space: nowrap; font-size: 11.5px; color: #615a76; }
+.prop-group summary .answer-icon { width: 14px; color: #615a76; }
+.prop-group[open] .answer-icon { transform: rotate(90deg); }
+.prop-group ul { margin: 0; padding: 0 0 7px 21px; font-size: 12px; overflow-wrap: anywhere; }
+.prop-group li + li { margin-top: 3px; }
+.prop-group li::marker { color: color-mix(in oklab, var(--tg) 70%, var(--ink)); }
+.bubble-actions:has(.prop-create) { justify-content: flex-end; }
+.bubble-actions:has(.prop-create) button { min-height: 32px; padding-inline: 8px; }
+.bubble-actions button.prop-undo { display: grid; place-items: center; margin-right: auto; color: #64587b; background: transparent; border-color: transparent; }
+.bubble-actions button.prop-undo:hover { background: #ede9f7; }
 /* Кнопка, которая нажмётся сама (widget.js startAuto): фон заполняется слева направо, в конце — вспышка и нажатие */
 .bubble-actions button.auto { position: relative; overflow: hidden; }
 .bubble-actions button.auto .fill { position: absolute; inset: 0; background: rgba(125, 82, 230, .22); transform: scaleX(0); transform-origin: left; }
@@ -1230,7 +1245,7 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 .w .list .gmeta .mk { width: 16px; height: 16px; }
 .w .list .gmeta .mk-bg { fill: currentColor; opacity: .14; }
 .w .list .gmeta .mk-fg { stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.w .gsteps { display: flex; align-items: center; gap: 2px; max-width: 80px; }
+.w .gsteps { display: flex; align-items: center; gap: 2px; max-width: 80px; margin-right: 6px; }
 .w .gsteps i { width: 11px; height: 5px; border-radius: 2px; background: #aca2ca50; }
 .w .gsteps i.on { background: var(--accent-2); }
 

@@ -158,6 +158,11 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
   // напоминания, «Добавить в …» и «Не надо»; под ними, если было что записать, — «Отменить» / «Это просто заметка».
   function proposalKeyboard(p: Proposal, undoId: number | null) {
     const kb = new InlineKeyboard();
+    if (p.group) {
+      kb.text("Не сейчас", `prop:${p.id}:n`).text(p.add, `prop:${p.id}:a`).row();
+      if (undoId) undoRow(kb, undoId);
+      return kb;
+    }
     if (p.items.length > 1) {
       p.items.forEach((it, i) => kb.text(`${p.picked.includes(i) ? "☑" : "☐"} ${it.title}`.slice(0, 60), `prop:${p.id}:t:${i}`).row());
     }
@@ -172,17 +177,21 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     const markup = r.blocked ? (r.blocked === "access" ? await payKeyboard(u) : undefined) : replyKeyboard(r);
     // Нарисованная картинка — вместо картинки настроения.
     const img = r.drawing ? new InputFile(Buffer.from(r.drawing.data, "base64"), `drawing-${r.drawing.id}.jpg`) : emotionImage(u.persona, r.emotion);
-    const sent = img && r.text.length <= 1000
-      ? await ctx.replyWithPhoto(img instanceof InputFile ? img : new InputFile(img), { caption: r.text, parse_mode: "HTML", reply_markup: markup })
-      : await ctx.reply(r.text, { parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } });
+    const group = r.proposal?.group;
+    const text = group ? [r.text, `<b>${esc(group.title)}</b> · ${r.proposal!.items[0].detail}`,
+      ...group.titles.map(t => "• " + esc(t.length > 100 ? t.slice(0, 99) + "…" : t))].join("\n") : r.text;
+    const sent = img && text.length <= 1000
+      ? await ctx.replyWithPhoto(img instanceof InputFile ? img : new InputFile(img), { caption: text, parse_mode: "HTML", reply_markup: markup })
+      : await ctx.reply(text, { parse_mode: "HTML", reply_markup: markup, link_preview_options: { is_disabled: true } });
     // Запомнить, где висит вопрос: ответят в приложении или он истечёт — кнопки отсюда уберутся.
     if (r.proposal) await store.updateProposal(r.proposal.id, { tg_chat: String(sent.chat.id), tg_msg: sent.message_id });
   }
 
   // Вопрос закрыт (где угодно): в Telegram заменить строку вопроса итогом и убрать кнопки вопроса.
-  pipeline.onProposal = async (_u, p, text) => {
+  pipeline.onProposal = async (_u, p, text, _outcome, groupUndo) => {
     if (!p.tg_chat || !p.tg_msg) return;
-    const kb = (await store.actionsOf(p.message_id)).length ? undoRow(new InlineKeyboard(), p.message_id) : undefined;
+    const kb = groupUndo ? new InlineKeyboard().text("↩ Отменить создание группы", `undo:${groupUndo}`)
+      : (await store.actionsOf(p.message_id)).length ? undoRow(new InlineKeyboard(), p.message_id) : undefined;
     const opts = { parse_mode: "HTML" as const, reply_markup: kb };
     await bot.api.editMessageText(p.tg_chat, p.tg_msg, text, { ...opts, link_preview_options: { is_disabled: true } })
       .catch(() => bot.api.editMessageCaption(p.tg_chat!, p.tg_msg!, { caption: text, ...opts }))

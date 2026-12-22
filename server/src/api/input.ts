@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { z } from "zod";
-import { proposalView } from "../pipeline.ts";
 import { refKey } from "../correct.ts";
 import { countFeature } from "../feature-events.ts";
 import { isTime } from "../time.ts";
@@ -102,16 +101,16 @@ export async function inputRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     });
     return again ? { ...value, duplicate: true } : value;
   }
-  // Вопрос «добавить?» из ответа: action remind / add / decline, picked — отмеченные пункты. GET — его состояние
-  // (приложение убирает кнопки, если ответили в Telegram).
+  // Вопрос «добавить?» или «создать группу?». Для группы отличаем таймер (expire) от отказа.
+  // GET проверяет состав и ответ с другого устройства, чтобы вовремя убрать кнопки.
   const prop = p.match(/^\/api\/proposals\/(\d+)$/);
   if (prop && m === "GET") {
-    const row = await store.proposal(Number(prop[1]));
-    if (!row || row.user_id !== u.id) throw new HttpError(404, "нет вопроса");
-    return proposalView(row);
+    const proposal = await pipeline.currentProposal(u, Number(prop[1]));
+    if (!proposal) throw new HttpError(404, "нет вопроса");
+    return proposal;
   }
   if (prop && m === "POST") {
-    const b = parseBody(z.object({ action: z.enum(["remind", "add", "decline"]), picked: z.array(z.number().int().min(0)).max(20).optional() }), await readJson(req));
+    const b = parseBody(z.object({ action: z.enum(["remind", "add", "decline", "expire"]), picked: z.array(z.number().int().min(0)).max(20).optional() }), await readJson(req));
     return pipeline.decideProposal(u, Number(prop[1]), b.action, b.picked);
   }
   const again = p.match(/^\/api\/messages\/(\d+)\/(retry|note|dismiss)$/);

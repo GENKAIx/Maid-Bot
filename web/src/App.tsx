@@ -212,7 +212,7 @@ export function App() {
         {net.down && <div className="net-off" role="status"><span className="net-dot" aria-hidden="true" />{netLabel(net)}</div>}
         {/* Страховка (ревью Д-14): упал экран — плашка с «Повторить» и «На Сегодня», меню и строка ввода на месте. */}
         <div className="content" key={tab}><ScreenGuard resetKey={path}>{screen}</ScreenGuard></div>
-        <Composer onChanged={onChanged} />
+        <Composer onChanged={onChanged} version={version} />
       </main>
     </div>
   );

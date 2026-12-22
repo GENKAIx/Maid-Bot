@@ -11,6 +11,7 @@ import { GROUP_LINKED, GROUP_MAX, GROUP_MAX_HABITS, fullGroupOf, groupFullLine, 
 import { groupButtons, groupClosedSay, groupLetter, groupLetterText, groupShutText } from "./groupletter.ts";
 import { undoTaskBoard } from "./taskgroups.ts";
 import { asksForGroup, chooseGroups, destinationText, lockGroups, moveDeed, type Assignments } from "./deedgroups.ts";
+import { canOffer, createOfferedGroup, currentOffer, groupIdea, groupPreview, sortNewTasks, type GroupOffer } from "./autogroups.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
 import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
@@ -299,6 +300,7 @@ export const sameText = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim
 /** Вопрос «добавить?» с пунктами-галочками. Кнопки: remind (если есть) — завести с напоминанием, add — просто в список, «Не надо». */
 export interface Proposal {
   id: number;
+  group?: ReturnType<typeof groupPreview>["group"];
   items: { kind: "habit" | "task"; title: string; detail: string }[];
   /** Отмеченные номера пунктов (по умолчанию все). */
   picked: number[];
@@ -335,8 +337,8 @@ export async function farNote(s: Store, changes: Change[], today: string, moved:
   return `⏳ В списке появится за ${LIST_WAKE} дней до срока — с ${humanDay(addDays(days[0], -LIST_WAKE)).split(",")[0]}, чтобы не засорять его.`;
 }
 
-type ProposalItem = { kind: "habit"; habit: Parsed["habits"][number] } | { kind: "task"; task: Parsed["tasks"][number] };
-export type ProposalChoice = "remind" | "add" | "decline";
+type ProposalItem = { kind: "habit"; habit: Parsed["habits"][number] } | { kind: "task"; task: Parsed["tasks"][number] } | GroupOffer;
+export type ProposalChoice = "remind" | "add" | "decline" | "expire";
 /** Сколько ждать ответа: дальше вопрос закрывается сам и ничего не создаёт. */
 export const PROPOSAL_TTL_MS = 24 * 60 * 60_000;
 
@@ -353,7 +355,11 @@ const pickedOf = (p: ProposalRow): number[] => {
 const kindsOf = (items: { kind: string }[]) => ({ habits: items.some((i) => i.kind === "habit"), tasks: items.some((i) => i.kind === "task") });
 
 export function proposalView(p: ProposalRow): Proposal {
-  const items = itemsOf(p).map((it) =>
+  const all = itemsOf(p);
+  if (all[0]?.kind === "taskGroup") {
+    return { id: p.id, ...groupPreview(all[0]), picked: [0], remind: null, status: p.status, add: "Создать группу" };
+  }
+  const items = all.filter(it => it.kind !== "taskGroup").map((it) =>
     it.kind === "habit"
       ? {
           kind: "habit" as const, title: it.habit.title,
@@ -458,7 +464,7 @@ export class Pipeline {
   onChange: ((u: User) => void) | null = null;
   /** Вопрос «добавить?» закрыт (ответили, отказались, истёк) — убрать кнопки там, где он висит (Telegram).
    *  text — новый текст ответа целиком, outcome — строка итога. */
-  onProposal: ((u: User, p: ProposalRow, text: string, outcome: string) => Promise<void>) | null = null;
+  onProposal: ((u: User, p: ProposalRow, text: string, outcome: string, groupUndo?: number) => Promise<void>) | null = null;
   /** Человек назвал о себе город или подъём — спросить отдельным сообщением «Записать в профиль?» с кнопками (index.ts → send). */
   onAbout: ((u: User, text: string, buttons: YouButton[]) => Promise<void>) | null = null;
   /** Поиск города для «Записать в профиль?» (you.ts findCities; тесты подставляют свой). */
@@ -635,12 +641,15 @@ export class Pipeline {
     const habitGroups = ctxHabits.some((h) => h.group_id != null)
       ? Object.fromEntries((await s.habitGroups(u.id)).map((g) => [g.id, g.title] as const))
       : undefined;
+    const groups = await s.taskGroups(u.id);
+    const explicit = asksForGroup(text);
+    const auto = !explicit && !pics && !/(?:без (?:папки|групп)|не (?:группируй|раскладывай|распределяй|сортируй))/iu.test(text);
     const ctx = {
       today,
       now: timeOf(at, u.tz),
       tz: u.tz,
       ...(await promptLists(s, u.id, today, text)),
-      ...(asksForGroup(text) ? { taskGroups: await s.taskGroups(u.id) } : {}),
+      ...(explicit ? { taskGroups: groups } : auto ? { sortingGroups: groups } : {}),
       habits: ctxHabits,
       ...(habitGroups ? { habitGroups } : {}),
       traits: traitPrompt(await s.traitsOf(u.id)),
@@ -695,7 +704,6 @@ export class Pipeline {
     if ("question" in board) return boardReply(board.question, true);
     if ("already" in board) return boardReply(board.already, false);
     const { destinations } = board;
-    if (destinations.size) parsed.reply = "Готово!";
 
     // Просьба нарисовать — рисуем, ничего не записываем.
     if (parsed.draw) {
@@ -734,6 +742,8 @@ export class Pipeline {
     // сервер упал после записи, но до ответа — повтор доставки того же сообщения получит «уже разобрано», а не запишет всё второй раз.
     const result = await s.transaction(async () => {
       if (!await lockGroups(s, u.id, ctx, destinations)) return null;
+      const memory = auto && parsed.tasks.length ? await sortNewTasks(s, u.id, parsed.tasks, groups, destinations) : undefined;
+      if (destinations.size) parsed.reply = "Готово!";
       const done = await this.apply(u, target, parsed, at, destinations);
       // Ничего не записано (разговор) — повтор безвреден, пометку ставит полный ответ ниже: короткое «Записала» было бы неправдой.
       if (done.lines.length || done.changes.length) {
@@ -742,7 +752,7 @@ export class Pipeline {
         await s.setMessage(target.id, original ? { state: "done" } : { state: "done", reply: [short, ...done.lines].join("\n") });
       }
       if (original) await s.setMessage(message.id, { state: "done", reply: CLARIFIED });
-      return done;
+      return { ...done, memory };
     });
     if (!result) return boardReply("За это время группа или дело изменились. Ничего не меняла. Какое дело и куда положить?", true);
     const { lines, changes, touched, edited, moved } = result;
@@ -772,7 +782,7 @@ export class Pipeline {
     const clash = !ask && touched.length ? (await findClash(s, u.id, touched)) ?? undefined : undefined;
     // Записанное дальше недели виджет прячет до срока (решение 57) — сказать сразу, а то кажется, что пропало.
     const far = await farNote(s, changes, today, moved);
-    const reply = `${head}${body}${far ? "\n" + far : ""}${ask ? "\n" + ask : ""}${clash ? "\n" + clashLine(clash, esc) : ""}`;
+    let reply = `${head}${body}${far ? "\n" + far : ""}${ask ? "\n" + ask : ""}${clash ? "\n" + clashLine(clash, esc) : ""}`;
     let proposal: Proposal | undefined;
     if (ask) {
       const id = await s.addProposal({
@@ -780,6 +790,23 @@ export class Pipeline {
         picked: JSON.stringify(items.map((_, i) => i)), remind: sug.remind ? JSON.stringify(sug.remind) : "",
       });
       proposal = proposalView((await s.proposal(id))!);
+    } else if (result.memory && !clash && !inc.background && !parsed.about && !mixed && !parsed.talk && !parsed.edits.length) {
+      const idea = groupIdea(result.ungrouped, ctx.tasks, result.memory, groups);
+      if (idea) {
+        // Запись уже сделана. Ошибка необязательного предложения не должна запускать её повтор.
+        const row = await s.transaction(async () => {
+          await s.lockTaskBoard(u.id);
+          if (!await canOffer(s, u.id, idea) || !await currentOffer(s, u.id, idea)) return;
+          const ask = "Соберём эти задачи в одну группу?";
+          const id = await s.addProposal({ user_id: u.id, message_id: target.id, text: reply + "\n" + ask,
+            ask, items: JSON.stringify([idea]), picked: "[0]", remind: "" });
+          return s.proposal(id);
+        }).catch(e => { console.error("[group-offer]", errLine(e)); return undefined; });
+        if (row) {
+          reply = row.text;
+          proposal = proposalView(row);
+        }
+      }
     }
     // Пара вопроса «Сдвинуть?» — в parse_json ответа, рядом с разбором: decideClash узнаёт строку ⚠ по паре планов, а не по
     // названию (план могли переименовать, пока висят кнопки), и отличает её от вопроса поправки к этому ответу.
@@ -906,15 +933,70 @@ export class Pipeline {
   /** Отметить / снять пункт вопроса (галочки в Telegram). */
   async toggleProposal(u: User, id: number, index: number): Promise<Proposal | null> {
     const p = await this.store.proposal(id);
-    if (!p || p.user_id !== u.id || p.status !== "open" || !itemsOf(p)[index]) return null;
+    if (!p || p.user_id !== u.id || p.status !== "open" || !itemsOf(p)[index] || itemsOf(p)[index].kind === "taskGroup") return null;
     const picked = pickedOf(p);
     const next = picked.includes(index) ? picked.filter((i) => i !== index) : [...picked, index].sort((a, b) => a - b);
     await this.store.updateProposal(id, { picked: JSON.stringify(next) });
     return proposalView({ ...p, picked: JSON.stringify(next) });
   }
 
+  /** Пока ждём согласия, переименование, отметка или перенос в другой копии закрывают предложение. */
+  async currentProposal(u: User, id: number) {
+    const p = await this.store.proposal(id);
+    if (!p || p.user_id !== u.id) return null;
+    const [item] = itemsOf(p);
+    if (p.status === "open" && item?.kind === "taskGroup" &&
+        (Date.now() - Date.parse(p.created_at) >= PROPOSAL_TTL_MS || !await currentOffer(this.store, u.id, item))) {
+      return (await this.decideGroup(u, id, "expire")).proposal;
+    }
+    return proposalView(p);
+  }
+
+  private async decideGroup(u: User, id: number, choice: ProposalChoice) {
+    const s = this.store;
+    const answer = await s.transaction(async () => {
+      await s.lockTaskBoard(u.id);
+      const p = await s.proposal(id);
+      if (!p || p.user_id !== u.id || p.status !== "open") return { p, done: false, text: "Этот вопрос уже закрыт." };
+      const [offer] = itemsOf(p);
+      if (offer?.kind !== "taskGroup" || choice === "remind") return { p, done: false, text: "Здесь можно только создать группу или отказаться." };
+      let text = "Группу не создавала.";
+      let status: ProposalRow["status"] = "expired";
+      let messageId: number | undefined;
+      if (Date.now() - Date.parse(p.created_at) < PROPOSAL_TTL_MS) {
+        if (choice === "decline") {
+          text = "Хорошо, оставила задачи как есть.";
+          status = "declined";
+          offer.declinedAt = Date.now();
+        } else if (choice === "add") {
+          const created = await createOfferedGroup(s, u.id, offer);
+          if (created) {
+            messageId = await this.recordManual(u, `Новая группа задач · ${offer.title}`,
+              log => log("task_groups", created.id, created.edit));
+            text = `Собрала задачи в группу «${esc(offer.title)}».`;
+            status = "accepted";
+          } else text = "Список уже изменился. Группу не создавала.";
+        }
+      }
+      await s.updateProposal(id, { status, ...(offer.declinedAt ? { items: JSON.stringify([offer]) } : {}) });
+      // Не затираем более поздние правки к исходному ответу.
+      const msg = await s.message(p.message_id);
+      const reply = (msg?.reply ?? p.text).replace(p.ask, () => text);
+      if (msg?.reply?.includes(p.ask)) await s.setMessage(p.message_id, { reply });
+      return { p: { ...p, status }, text, reply, messageId, done: status !== "expired" };
+    });
+    if (answer.messageId) this.changed(u);
+    if (answer.p && answer.reply) {
+      try { await this.onProposal?.(u, answer.p, answer.reply, answer.text, answer.messageId); }
+      catch (e) { console.error("[group-offer]", errLine(e)); }
+    }
+    return { text: answer.text, changes: [], done: answer.done,
+      proposal: answer.p?.user_id === u.id ? proposalView(answer.p) : null,
+      ...(answer.messageId ? { messageId: answer.messageId, undoable: true } : {}) };
+  }
+
   /** Ответ на вопрос «добавить?». picked — отмеченные (из приложения); без него — сохранённые. */
-  async decideProposal(u: User, id: number, choice: ProposalChoice, picked?: number[]): Promise<{ text: string; changes: Change[]; proposal: Proposal | null; done: boolean }> {
+  async decideProposal(u: User, id: number, choice: ProposalChoice, picked?: number[]): Promise<{ text: string; changes: Change[]; proposal: Proposal | null; done: boolean; messageId?: number; undoable?: boolean }> {
     const s = this.store;
     const p = await s.proposal(id);
     if (!p || p.user_id !== u.id) return { text: "Не нашла этот вопрос.", changes: [], proposal: null, done: false };
@@ -923,6 +1005,12 @@ export class Pipeline {
       return { text: said, changes: [], proposal: proposalView(p), done: false };
     }
     const items = itemsOf(p);
+    if (items[0]?.kind === "taskGroup") {
+      if (choice === "add" && picked && (picked.length !== 1 || picked[0] !== 0))
+        return { text: "Группа не выбрана.", changes: [], proposal: proposalView(p), done: false };
+      return this.decideGroup(u, id, choice);
+    }
+    if (choice === "expire") return { text: "Этот вопрос ждёт ответа.", changes: [], proposal: proposalView(p), done: false };
     const chosen = (picked ?? pickedOf(p)).filter((i, k, a) => items[i] && a.indexOf(i) === k);
     if (choice !== "decline" && !chosen.length) return { text: "Отметь хотя бы одно.", changes: [], proposal: proposalView(p), done: false };
     if (choice === "decline") {
@@ -945,7 +1033,7 @@ export class Pipeline {
           await s.logAction(u.id, p.message_id, "add", "habits", hid);
           habits.push(h.title);
           changes.push(habitCard({ id: hid, ...row }));
-        } else {
+        } else if (it.kind === "task") {
           const t = it.task;
           const tid = await s.addTask({ user_id: u.id, title: t.title, priority: t.priority, category: t.category, due_date: t.due, notes: "", message_id: p.message_id });
           await s.logAction(u.id, p.message_id, "add", "tasks", tid);
@@ -967,6 +1055,10 @@ export class Pipeline {
   private async closeProposals(u: User, status: "expired" | "declined", messageId?: number) {
     for (const p of await this.store.openProposals(u.id)) {
       if (messageId !== undefined && p.message_id !== messageId) continue;
+      if (itemsOf(p)[0]?.kind === "taskGroup") {
+        await this.decideGroup(u, p.id, "expire");
+        continue;
+      }
       const k = kindsOf(itemsOf(p));
       const out = status === "declined" ? "Хорошо, не добавляю."
         : k.habits && k.tasks ? "Не стала добавлять." : k.tasks ? "Не стала добавлять в задачи." : "Не стала добавлять в привычки.";
@@ -1013,8 +1105,9 @@ export class Pipeline {
 
   /** Записать разобранное. Вызывать внутри транзакции. */
   /** touched — планы, которые записали или перенесли: их проверяет findClash. */
-  private async apply(u: User, msg: Message, r: Parsed, at: Date, destinations: Assignments = new Map()): Promise<{ lines: string[]; changes: Change[]; touched: number[]; edited: number[]; moved: FarRef[] }> {
+  private async apply(u: User, msg: Message, r: Parsed, at: Date, destinations: Assignments = new Map()) {
     const s = this.store;
+    const ungrouped: { id: number; task: Parsed["tasks"][number] }[] = [];
     const log = (kind: string, tbl: Table, id: number, before?: unknown) => s.logAction(u.id, msg.id, kind, tbl, id, before);
     const sections: Section[] = [];
     const groupLines: string[] = [];
@@ -1063,6 +1156,7 @@ export class Pipeline {
         throw new Error("Группа задачи изменилась во время записи");
       }
       await log("add", "tasks", id, group?.id ? { if_group: group.id } : undefined);
+      if (!group) ungrouped.push({ id, task: t });
       addCard(taskCard({ id, title: t.title, due_date: t.due }), t);
     }
     // Заметки «на потом» — на полку; то, что там уже лежит, второй раз не кладём.
@@ -1346,6 +1440,7 @@ export class Pipeline {
       touched,
       edited,
       moved,
+      ungrouped,
     };
   }
 
@@ -1760,6 +1855,13 @@ export class Pipeline {
   /** Правка мышью (виджет, сайт): служебное сообщение с журналом, чтобы «Отменить» её откатило, как сказанное словами.
    *  fn делает правку и пишет в журнал: log(таблица, id, как было). Возвращает id сообщения (для кнопки «Вернуть»). */
   async manual(u: User, text: string, fn: (log: (tbl: Table, id: number, before: unknown) => Promise<void>) => Promise<void>, source = "panel"): Promise<number> {
+    const id = await this.recordManual(u, text, fn, source);
+    this.changed(u);
+    return id;
+  }
+
+  // При принятии предложения обновляем клиенты только после фиксации группы и ответа вместе.
+  private async recordManual(u: User, text: string, fn: (log: (tbl: Table, id: number, before: unknown) => Promise<void>) => Promise<void>, source = "panel") {
     const s = this.store;
     const at = new Date();
     const { message } = await s.saveMessage({
@@ -1767,7 +1869,6 @@ export class Pipeline {
     });
     await s.transaction(() => fn((tbl, id, before) => s.logAction(u.id, message.id, "edit", tbl, id, before)));
     await s.setMessage(message.id, { state: "done", reply: text });
-    this.changed(u);
     return message.id;
   }
 

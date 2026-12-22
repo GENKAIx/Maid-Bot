@@ -315,6 +315,7 @@ export interface Reply {
 /** server/src/pipeline.ts proposalView. remind — «добавить и напоминать» (подпись кнопки), add — подпись «Добавить …». */
 export interface Proposal {
   id: number;
+  group?: { title: string; icon: string; color: number; titles: string[] };
   items: { kind: "habit" | "task"; title: string; detail: string }[];
   picked: number[];
   remind: { label: string } | null;

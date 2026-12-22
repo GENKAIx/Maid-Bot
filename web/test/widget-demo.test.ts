@@ -14,10 +14,10 @@ import { collapseDelay, WidgetSection } from "../src/widgetdemo/WidgetSection.ts
 import { TaskLists } from "../src/widgetdemo/TaskLists.tsx";
 import { exampleTaskGroups } from "../src/widgetdemo/taskGroups.ts";
 
-// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 45 сценариев играет движок шагов
+// Живая копия виджета на экране «Возможности» (вариант В, 07.12.2026; web/src/widgetdemo): 46 сценариев играет движок шагов
 // без DOM, рисует DemoView. Копия обязана совпадать с настоящим виджетом — полоска опыта и «ур. N» стоят в шапке под часами.
 
-const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "words10", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10", "tasks11",
+const KEYS = ["words0", "words1", "words3", "words4", "words5", "words6", "words8", "words10", "tasks0", "tasks1", "tasks2", "tasks3", "tasks5", "tasks6", "tasks10", "tasks11", "tasks12",
   "plans0", "plans1", "plans3", "plans4", "plans5", "plans6", "plans7", "habits0", "habits1", "habits2", "habits3", "habits4", "habits7", "habits8", "habits10",
   "diary0", "diary1", "diary2", "diary4", "stats1", "stats2", "stats3", "stats4", "stats8", "rina0", "rina7", "rina8", "channels0", "channels1"];
 const dir = new URL("../src/widgetdemo/", import.meta.url);
@@ -25,9 +25,9 @@ const read = (f: string) => readFileSync(new URL(f, dir), "utf8");
 const html = (s: DemoState, solo = false, still = true) => renderToStaticMarkup(createElement(DemoView, { s, solo, still, alarm: "alarm.png" }));
 const task = (s: DemoState, t: string) => s.tasks.find((x) => x.t === t);
 
-test("сценариев 45, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
+test("сценариев 46, ключи — как в макете; у сценария «фраза → ответ» есть фраза и ответ", () => {
   assert.deepEqual(DEMO_KEYS, KEYS);
-  assert.equal(Object.keys(DEMOS).length, 45);
+  assert.equal(Object.keys(DEMOS).length, 46);
   for (const k of KEYS) {
     const d = DEMOS[k];
     if (!d.sc) assert.ok(d.say && d.rep, `${k}: нет фразы или ответа`);
@@ -494,6 +494,25 @@ test("tasks11: просьба переносит существующую зад
   for (const solo of [false, true]) {
     assert.match(html(end, solo), /Подарки<span[^>]*>2<\/span>.*Выбрать открытку.*Купить чай.*Без группы<span[^>]*>2<\/span>/);
     assert.doesNotMatch(html(end, solo), /wd-tg-flight/);
+  }
+});
+
+test("tasks12: по одной фразе новая задача сразу попадает в существующую группу со значком подарка", () => {
+  const { start, steps } = script("tasks12");
+  const name = "Купить гирлянду";
+  assert.match(html(start), /data-icon="gift".*Новый год<span[^>]*>1<\/span>.*Нарядить ёлку.*Без группы<span[^>]*>2<\/span>/);
+  const frames = steps.reduce((f, step) => [...f, applyStep(f[f.length - 1], step)], [start]);
+  const asked = frames.findIndex(s => s.input === name);
+  const answered = frames.findIndex(s => s.bubble?.cards?.[0]?.detail === "Новый год");
+  const added = frames.findIndex(s => task(s, name));
+  assert.ok(asked > 0 && asked < answered && answered < added);
+  assert.ok(frames.every(s => !s.menu && (!task(s, name) || task(s, name)?.group_id === 1)));
+  const end = finalState("tasks12");
+  assert.deepEqual(end.taskGroups, start.taskGroups);
+  assert.deepEqual(end.tasks.slice(1), start.tasks);
+  assert.equal(end.movedTask, name);
+  for (const solo of [false, true]) {
+    assert.match(html(end, solo), /data-icon="gift".*Новый год<span[^>]*>2<\/span>.*Купить гирлянду.*Нарядить ёлку.*Без группы<span[^>]*>2<\/span>/);
   }
 });
 

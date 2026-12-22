@@ -87,6 +87,15 @@ export function kindStats(activity: Row[], days: string[], last: string, map: Ki
   return { sums, n: perDay.size, perDay, apps: appList(rows.filter((r) => perDay.has(r.day_key)), map) };
 }
 
+/** Сводка и списки делят секунды на одни и те же дни с данными, даже если игра запускалась один раз. */
+export function pcSummary(view: ReturnType<typeof kindStats>, mode: "average" | "total") {
+  const { sums, apps, n } = view;
+  if (mode === "total" || n <= 1) return { sums, apps };
+  const daily = { ...sums, total: sums.total / n };
+  for (const kind of KINDS) daily[kind] /= n;
+  return { sums: daily, apps: apps.map(a => ({ ...a, sec: a.sec / n })) };
+}
+
 function sumKinds(rs: Row[], map: KindMap): KindSums {
   const s = zero();
   for (const a of appList(rs, map)) s[a.kind] += a.sec;

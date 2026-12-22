@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hourSpan, hourStats, kindOf, kindsByTime, kindStats, looksLikeGame, parseKinds, setKind } from "../src/pckinds.ts";
+import { hourSpan, hourStats, kindOf, kindsByTime, kindStats, looksLikeGame, parseKinds, pcSummary, setKind } from "../src/pckinds.ts";
 
 // «Обзор → Компьютер» по видам (01.12.2026, решение 49): вид программы, выбор человека, суммы дня.
 
@@ -51,6 +51,27 @@ test("kindStats: остаток «за ПК» сверх списков — «д
   assert.equal(Math.round(d11.work + d11.fun + d11.other + d11.game), 86400);
   // Списки: одна строка на программу, игра — одна.
   assert.deepEqual(s.apps.map((a) => [a.name, a.kind]), [["Code", "work"], ["vlc", "fun"], ["Castle Battle", "game"]]);
+});
+
+test("В среднем / Всего: дни с данными, секунды каждой игры, выбор столбика и возврат", () => {
+  const days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"];
+  const rows = [
+    row(days[0], 50000, [["Code", 6000]], [["Fortnite", 44000]]),
+    row(days[2], 50000, [["Code", 6000]], [["Fortnite", 43919], ["Hearthstone", 81]]),
+    row(days[3], 50000, [], [["Fortnite", 50000]]),
+  ];
+  const month = kindStats(rows, days, days[2], {});
+  const avg = pcSummary(month, "average");
+  assert.equal(avg.sums.total, 50000);
+  assert.equal(avg.sums.game, 44000);
+  assert.equal(avg.apps.find(a => a.name === "Hearthstone")?.sec, 40.5);
+  const total = pcSummary(month, "total");
+  assert.deepEqual(total.sums, { work: 12000, game: 88000, other: 0, fun: 0, total: 100000 });
+  assert.deepEqual(total.apps.map(a => [a.name, a.sec]), [["Fortnite", 87919], ["Code", 12000], ["Hearthstone", 81]]);
+  const picked = kindStats(rows, [days[0]], days[2], {});
+  assert.deepEqual(pcSummary(picked, "total"), pcSummary(picked, "average"));
+  assert.equal(pcSummary(picked, "total").sums.game, 44000);
+  assert.deepEqual(pcSummary(month, "average"), avg);
 });
 
 test("kindStats: выбор человека пересчитывает все дни", () => {

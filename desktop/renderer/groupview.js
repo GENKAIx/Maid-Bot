@@ -1,3 +1,8 @@
+// Палитра и оформление одинаковы в списке задач и в предложении Рины.
+const TG_COLORS = ["Серый", "Сиреневый", "Бирюзовый", "Персиковый", "Розовый", "Голубой"];
+const TG_STYLES = { tint: "Заливка", outline: "Рамка", plain: "Просто" };
+const tgClass = (g) => `tg-c${TG_COLORS[g.color] ? Number(g.color) : 0} tg-${Object.hasOwn(TG_STYLES, g.style) ? g.style : "tint"}`;
+
 // Заголовки обоих типов групп используют один набор и один масштаб значков.
 function groupIconKey(key) {
   return typeof key === "string" && Object.hasOwn(globalThis.MAID_GROUP_ICONS, key) ? key : "folder";

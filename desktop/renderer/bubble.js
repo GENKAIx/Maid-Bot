@@ -54,7 +54,7 @@ async function bubbleUndo(undo, btn) {
     if (!btn.isConnected || $("#bubble").classList.contains("hidden")) return;
     lpClose({ quiet: true }); // отменили запись — её график уходит
     play("send");
-    say(r.text, { ms: 6000, mood: rinaMood("reply_undo") });
+    say(r.text, { ms: 6000, mood: rinaMood("reply_undo"), stay: collapsed });
   } catch (e) {
     if (!btn.isConnected || $("#bubble").classList.contains("hidden")) return;
     play("oops");
@@ -224,7 +224,11 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
     cards.appendChild(el);
   }
   // Вопрос «добавить?»: пункты (у нескольких — галочки, по умолчанию отмечены все).
-  if (proposal) {
+  if (proposal?.group) {
+    // У длинной записи не прячем состав группы в конце прокручиваемого списка.
+    cards.prepend(proposalGroupCard(proposal));
+    cards.scrollTop = 0;
+  } else if (proposal) {
     const list = document.createElement("div");
     list.className = "prop-list";
     const many = proposal.items.length > 1;
@@ -251,7 +255,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   sleepAskMount(null); // вопрос о времени сна (sleepask.js) — у прошлого облачка; этому его ставит afterTyping
   const weighty = !!(drawing || changes.length || taskRefsOf(refs).length || days.length || undo || notice || buttons.some((x) => !x.auto) || plain.length > 140 || (ms === 0 && text !== "…"));
   const acts = $("#bubbleActions");
-  acts.innerHTML = proposal
+  acts.innerHTML = proposal?.group ? proposalGroupButtons(proposal, undo) : proposal
     ? (proposal.remind ? `<button class="prop-yes" data-p="remind">✅ ${esc(proposal.remind.label)}</button>` : "")
       + `<button class="prop-yes" data-p="add">✅ ${esc(proposal.add)}</button>`
       + `<button class="prop-no" data-p="decline" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">Не надо</span></button>`
@@ -269,7 +273,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   b.onmouseenter = notice && !asks.length && !plan
     ? () => setTimeout(() => { if (b.dataset.notice === String(notice) && !b.classList.contains("hidden")) inboxRead(notice); }, 1200)
     : null;
-  if (proposal) startProposal(proposal);
+  if (proposal) startProposal(proposal, undo, (reply) => remember(`Создать группу «${proposal.group.title}»`, reply));
   stopAuto();
   acts.querySelectorAll("button").forEach((btn) => {
     if (btn.dataset.p) return; // кнопки вопроса «добавить?» — startProposal
@@ -293,7 +297,14 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
         }
         return;
       }
-      if (btn.dataset.i === "undo") return bubbleUndo(undo, btn);
+      if (btn.dataset.i === "undo") {
+        if (proposal?.group) {
+          // Отмена исходной записи и создание группы не должны уйти одновременно.
+          stopProposal();
+          acts.querySelectorAll("button[data-p]").forEach(action => { action.disabled = true; });
+        }
+        return bubbleUndo(undo, btn);
+      }
       const x = buttons[Number(btn.dataset.i)];
       // Кнопка из самого виджета (не из уведомления сервера) — своё действие.
       if (x.run) {

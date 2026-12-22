@@ -2493,6 +2493,23 @@ export class Store {
   taskGroups(userId: number): Promise<TaskGroup[]> {
     return this.all("SELECT id, title, icon, color, style, pos FROM task_groups WHERE user_id = ? AND active = 1 ORDER BY pos, id", userId);
   }
+  /** Сначала ограничиваем окно по индексу actions_user. Даже если человек ни разу не двигал
+   *  задачи, для подбора группы не придётся листать журнал за всё время. */
+  recentTaskBoardEdits(userId: number): Promise<{ before_json: string }[]> {
+    return this.all(
+      `SELECT a.before_json FROM (
+         SELECT id FROM actions WHERE user_id = ? AND undone = 0 ORDER BY created_at DESC, id DESC LIMIT 1024
+       ) recent JOIN actions a ON a.id = recent.id
+       WHERE a.tbl = 'task_groups' AND a.before_json IS NOT NULL ORDER BY a.id DESC LIMIT 64`, userId);
+  }
+  movedTaskTitles(userId: number, ids: number[]): Promise<{ id: number; title: string; group_id: number | null }[]> {
+    if (!ids.length) return Promise.resolve([]);
+    return this.all(
+      `SELECT t.id, t.title, t.group_id FROM tasks t
+       WHERE t.user_id = ? AND t.id IN (${ids.map(() => "?").join(",")}) AND t.status IN ('open','done')
+       AND (t.group_id IS NULL OR EXISTS (SELECT 1 FROM task_groups g
+         WHERE g.id = t.group_id AND g.user_id = t.user_id AND g.active = 1))`, userId, ...ids);
+  }
   /** Планы на доске. При тех же условиях считаем всю группу в taskGroupViews. */
   groupedEvents(userId: number, today: string, done: boolean, limit: number): Promise<EventRow[]> {
     const dir = done ? "DESC" : "ASC";
@@ -3404,13 +3421,25 @@ export class Store {
   proposal(id: number): Promise<ProposalRow | undefined> {
     return this.get<ProposalRow>("SELECT * FROM proposals WHERE id = ?", id);
   }
+  /** Только предложения собрать уже записанные задачи. Вопросы о привычках и самих задачах не влияют на частоту. */
+  recentGroupOffers(userId: number) {
+    return this.all<Pick<ProposalRow, "items" | "status" | "created_at">>(
+      `SELECT items, status, created_at FROM proposals WHERE user_id = ? AND items LIKE ?
+       ORDER BY id DESC LIMIT 10`, userId, '[{"kind":"taskGroup",%');
+  }
+  async groupOfferTasks(userId: number, ids: number[]) {
+    if (!ids.length) return [];
+    return this.all<{ id: number; title: string }>(
+      `SELECT id, title FROM tasks WHERE user_id = ? AND status = 'open' AND group_id IS NULL
+       AND id IN (${ids.map(() => "?").join(",")})`, userId, ...ids);
+  }
   /** Открытые: у одного пользователя или (без userId) у всех, созданные раньше before. */
   openProposals(userId: number | null, before?: string): Promise<ProposalRow[]> {
     return userId === null
       ? this.all<ProposalRow>("SELECT * FROM proposals WHERE status = 'open' AND created_at < ? ORDER BY id", before ?? now())
       : this.all<ProposalRow>("SELECT * FROM proposals WHERE user_id = ? AND status = 'open' ORDER BY id", userId);
   }
-  async updateProposal(id: number, patch: Partial<Pick<ProposalRow, "picked" | "status" | "tg_chat" | "tg_msg">>) {
+  async updateProposal(id: number, patch: Partial<Pick<ProposalRow, "picked" | "status" | "tg_chat" | "tg_msg" | "items">>) {
     for (const [k, v] of Object.entries(patch)) await this.run(`UPDATE proposals SET ${k} = ? WHERE id = ?`, v as never, id);
   }
 

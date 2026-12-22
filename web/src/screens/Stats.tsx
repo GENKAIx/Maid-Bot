@@ -30,6 +30,8 @@ function savedTab(): string | null {
 export function Stats({ section, version }: { section?: string; version: number }) {
   const today = todayKey();
   const [range, setRange] = useState<Range>(STAT_DEFAULT);
+  // PcCard пересоздаётся при загрузке другого периода. Сохраняем выбор, пока открыт обзор.
+  const [pcAmount, setPcAmount] = useState<"average" | "total">("average");
   const [end, setEnd] = useState(today);
   const [activity, setActivity] = useState<ActivityRow[] | null>(null);
   const [metrics, setMetrics] = useState<MetricRow[]>([]);
@@ -124,7 +126,8 @@ export function Stats({ section, version }: { section?: string; version: number 
 
       {tab === "money" ? <Money range={range} end={last} version={version} /> : (
       <div className="cards">
-        {tab === "pc" && <PcCard activity={activity} bs={bs} last={last} oneDay={oneDay} icons={icons} periodWord={range === "month" ? monthTitle(from.slice(0, 7)).split(" ")[0] : r.title} />}
+        {tab === "pc" && <PcCard activity={activity} bs={bs} last={last} oneDay={oneDay} icons={icons}
+          amount={pcAmount} onAmount={setPcAmount} periodWord={range === "month" ? monthTitle(from.slice(0, 7)).split(" ")[0] : r.title} />}
         {tab === "sleep" && (
         <Card title={`Сон`} className="reveal wide" action={<span className="muted small">{sleepHead}</span>}>
           {sleepRows.length ? <SleepTimeline days={sleepRows} onChanged={reloadSleep} /> : <Empty>Сон не записан — скажите боту «лёг в 1:30, встал в 9:00»</Empty>}

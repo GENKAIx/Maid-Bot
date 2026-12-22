@@ -8,7 +8,7 @@ import { failNote } from "../notice";
 import { barLabels, DAY_SEC, statDays, type StatBucket } from "../pcday";
 import { editDeskList, hasList, inList, loadDeskPrefs, withName, withoutName, type DeskPrefsView } from "../pcskip";
 import {
-  hourSpan, hourStats, KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindsByTime, kindStats, looksLikeGame, parseKinds, setKind, type Kind, type KindApp,
+  hourSpan, hourStats, KIND_COLOR, KIND_OPTION, KIND_SUB, KIND_TITLE, KINDS, kindsByTime, kindStats, looksLikeGame, parseKinds, pcSummary, setKind, type Kind, type KindApp,
   type KindMap, type KindSums,
 } from "../pckinds";
 import type { ActivityRow } from "../types";
@@ -41,7 +41,8 @@ function savedMode(): "hours" | "ring" {
   try { return localStorage.getItem(MODE_KEY) === "ring" ? "ring" : "hours"; } catch { return "hours"; }
 }
 
-export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
+export function PcCard({ activity, bs, last, oneDay, icons, periodWord, amount, onAmount }: {
+  amount: "average" | "total"; onAmount: (amount: "average" | "total") => void;
   activity: ActivityRow[]; bs: StatBucket[]; last: string; oneDay: boolean; icons: Record<string, string>;
   /** «Ноябрь», «Неделя»… — подпись средних. */ periodWord: string;
 }) {
@@ -89,9 +90,9 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
   const withData = bars.filter((x) => x.n);
   const picked = !oneDay && sel ? bars.find((x) => x.b.key === sel && x.n) : undefined;
   const view = picked ? kindStats(activity, statDays([picked.b], last), last, map) : all;
-  const k = view.n || 1;
-  const avg = (q: Kind | "total") => view.sums[q] / k;
-  const perDay = view.n > 1;
+  const { sums, apps } = pcSummary(view, amount);
+  const showTotal = view.n > 1 && amount === "total";
+  const perDay = view.n > 1 && amount === "average";
   const hoursAll = hourStats(activity, statDays(bs, last), last, map);
   const hours = picked ? hourStats(activity, statDays([picked.b], last), last, map) : hoursAll;
   const showRose = mode === "hours" && hours.n > 0;
@@ -114,29 +115,36 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
   };
   // Виды в сводке — сверху то, на что уходит больше всего времени (решение 71); равные — в общем порядке.
   const byTime = kindsByTime(view.sums);
-  const head = picked ? (picked.b.days.length === 1 ? dayWords(picked.b.key) : picked.b.title) : oneDay ? "За день" : view.n > 1 ? `${periodWord} в среднем` : "Пока один день";
+  const period = picked ? (picked.b.days.length === 1 ? dayWords(picked.b.key) : picked.b.title) : periodWord;
+  const head = oneDay ? "За день" : showTotal ? `${period} · всего` : perDay ? `${period} в среднем` : picked ? period : "Пока один день";
 
   return (
-    <Card title="Компьютер и игры" className="reveal wide pc-card" action={!oneDay && <span className="muted small">{all.n} дн. с данными</span>}>
+    <Card title="Компьютер и игры" className="reveal wide pc-card" action={!oneDay && (
+      <div className="pc-amount">
+        <span className="muted small">{all.n} дн. с данными</span>
+        {all.n > 1 && <Segment value={amount} options={[{ id: "average", title: "В среднем" }, { id: "total", title: "Всего" }]} onChange={onAmount} />}
+      </div>
+    )}>
       <div className="pc-top">
         <div className="pc-chart">
           {hoursAll.n > 0 && (
             <Segment value={mode} options={[{ id: "hours", title: "Часы" }, { id: "ring", title: "Кольцо" }]} onChange={setMode} />
           )}
           {showRose
-            ? <HourRose h={hours.h} center={hours.n === 1 ? dayWords(hours.days[0]).split(",")[0] : "в среднем"} />
-            : <KindRing sums={view.sums} k={k} />}
+            ? <HourRose h={hours.h} factor={showTotal ? hours.n : 1}
+                center={hours.n === 1 ? dayWords(hours.days[0]).split(",")[0] : showTotal ? "всего" : "в среднем"} />
+            : <KindRing sums={view.sums} k={view.n} />}
           {mode === "hours" && hoursAll.n > 0 && !hours.n && <p className="muted small pc-nohours">В этот день часы ещё не писались — показано кольцо.</p>}
         </div>
         <div className="pc-sum">
           <div className="muted small">{head}</div>
-          <div className="pc-total"><b>{dur(avg("total"))}</b><span>за ПК{perDay ? " в день" : ""} · {pct(avg("total"), DAY_SEC)}% суток</span></div>
+          <div className="pc-total"><b>{dur(sums.total)}</b><span>за ПК{!showTotal && <>{perDay ? " в день" : ""} · {pct(sums.total, DAY_SEC)}% суток</>}</span></div>
           <div className="pc-share" aria-hidden="true">
             {byTime.filter((q) => view.sums[q] > 0).map((q) => <i key={q} style={{ width: `${pct(view.sums[q], view.sums.total)}%`, background: KIND_COLOR[q] }} />)}
           </div>
           <ul className="pc-kinds">
             {byTime.map((q) => (
-              <li key={q}><i className="pc-dot" style={{ background: KIND_COLOR[q] }} /><span>{KIND_TITLE[q]}</span><b>{dur(avg(q))}</b><em>{pct(view.sums[q], view.sums.total)}%</em></li>
+              <li key={q}><i className="pc-dot" style={{ background: KIND_COLOR[q] }} /><span>{KIND_TITLE[q]}</span><b>{dur(sums[q])}</b><em>{pct(view.sums[q], view.sums.total)}%</em></li>
             ))}
           </ul>
         </div>
@@ -145,10 +153,10 @@ export function PcCard({ activity, bs, last, oneDay, icons, periodWord }: {
         <DayBars bars={bars} sel={picked ? sel : null} onPick={(key) => setSel(sel === key ? null : key)} onStep={step} onClear={() => setSel(null)} />
       )}
       <div className="pc-lists">
-        {KINDS.map((q) => <KindList key={q} kind={q} apps={view.apps.filter((a) => a.kind === q)} k={k} icons={icons} onKind={choose}
+        {KINDS.map((q) => <KindList key={q} kind={q} apps={apps.filter((a) => a.kind === q)} icons={icons} onKind={choose}
           skip={skipOn ? skipList : null} onSkip={(a, on) => void setSkip(a, on)} />)}
       </div>
-      <p className="muted small pc-foot">{picked ? "Списки — за выбранный столбик; нажмите на него ещё раз, чтобы снять выбор." : perDay ? "Списки — в среднем за день; нажмите на столбик, чтобы увидеть его." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.{hoursAll.n ? "" : " Часы суток программа на ПК пишет с версии 0.1.117."}</p>
+      <p className="muted small pc-foot">{picked ? "Нажмите на выбранный столбик ещё раз, чтобы вернуться ко всему периоду." : showTotal ? "Показано суммарное время за период." : perDay ? "Среднее рассчитано по дням с данными." : ""} Вид программы меняется списком справа и сразу пересчитывает все дни.{hoursAll.n ? "" : " Часы суток программа на ПК пишет с версии 0.1.117."}</p>
       {note && <NoteBar note={note} className="note-stick" onUndo={() => { const f = undo.current; undo.current = null; say(null); f?.(); }} onClose={() => say(null)} />}
     </Card>
   );
@@ -177,7 +185,7 @@ function KindRing({ sums, k }: { sums: KindSums; k: number }) {
 
 /** Роза суток: 24 сектора по часу, 0:00 снизу, 6:00 слева, 12:00 сверху, по часовой; длина сектора — время за ПК в этом часе (самый занятый час — во всю
  *  длину, как в макете: в среднем за день полного часа почти не бывает), части по видам изнутри наружу в общем порядке. */
-function HourRose({ h, center }: { h: KindSums[]; center: string }) {
+function HourRose({ h, center, factor }: { h: KindSums[]; center: string; factor: number }) {
   const R0 = 26, R1 = 88, C = 100;
   const pt = (r: number, a: number) => `${(C - r * Math.sin(a)).toFixed(2)} ${(C + r * Math.cos(a)).toFixed(2)}`;
   const sector = (r0: number, r1: number, a0: number, a1: number) =>
@@ -187,14 +195,14 @@ function HourRose({ h, center }: { h: KindSums[]; center: string }) {
   const max = h[busiest].total || 1;
   return (
     <svg className="pc-rose" viewBox="-14 -14 228 228" role="img"
-      aria-label={`Время за ПК по часам суток, больше всего — ${hourSpan(busiest)}: ${dur(h[busiest].total)}`}>
+      aria-label={`Время за ПК по часам суток, больше всего — ${hourSpan(busiest)}: ${dur(h[busiest].total * factor)}`}>
       <circle cx={C} cy={C} r={R1} fill="none" stroke="var(--line)" strokeDasharray="2 3" />
       {h.map((x, i) => {
         const a0 = i * step + 0.03, a1 = (i + 1) * step - 0.03;
         let r = R0;
         return (
           <g key={i} className="pie-arc">
-            <title>{`${hourSpan(i)}: за ПК ${dur(x.total)}${KINDS.filter((q) => x[q] >= 60).map((q) => `, ${KIND_TITLE[q].toLowerCase()} ${dur(x[q])}`).join("")}`}</title>
+            <title>{`${hourSpan(i)}: за ПК ${dur(x.total * factor)}${KINDS.filter((q) => x[q] * factor >= 60).map((q) => `, ${KIND_TITLE[q].toLowerCase()} ${dur(x[q] * factor)}`).join("")}`}</title>
             <path d={sector(R0, R1, a0, a1)} fill="var(--ring-bg)" opacity=".45" />
             {KINDS.filter((q) => x[q] > 0).map((q) => {
               const r1 = r + (x[q] / max) * (R1 - R0);
@@ -260,8 +268,8 @@ export function AppIcon({ name, icons }: { name: string; icons: Record<string, s
   return <span className="app-icon letter" style={{ background: hue }}>{(prettyName(name)[0] ?? "?").toUpperCase()}</span>;
 }
 
-function KindList({ kind, apps, k, icons, onKind, skip, onSkip }: {
-  kind: Kind; apps: KindApp[]; k: number; icons: Record<string, string>; onKind: (a: KindApp, kind: Kind) => void;
+function KindList({ kind, apps, icons, onKind, skip, onSkip }: {
+  kind: Kind; apps: KindApp[]; icons: Record<string, string>; onKind: (a: KindApp, kind: Kind) => void;
   /** Список «Не считать»; null — его нет (программа на ПК в учётную запись не входила), пункта «не считать» тоже нет. */
   skip: string[] | null; onSkip: (a: KindApp, on: boolean) => void;
 }) {
@@ -285,7 +293,7 @@ function KindList({ kind, apps, k, icons, onKind, skip, onSkip }: {
                   <button type="button" className="pc-hint" onClick={() => onKind(a, "game")}>похоже на игру → в игры</button>
                 )}
               </span>
-              <span className="app-time">{dur(a.sec / k)}</span>
+              <span className="app-time">{dur(a.sec)}</span>
               <select value={off ? "skip" : kind} aria-label={`Что это: ${prettyName(a.name)}`} onChange={(e) => {
                 const v = e.target.value;
                 if (v === "skip") return onSkip(a, true);

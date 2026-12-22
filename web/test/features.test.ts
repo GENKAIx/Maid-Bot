@@ -15,14 +15,15 @@ const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url)
 const css = read("styles.css");
 const tsx = read("screens/Features.tsx");
 
-test("список: девять разделов по порядку, в каждом 4–13 строк, у строки название и польза, имена разные", () => {
+test("список: девять разделов по порядку, в каждом 4–14 строк, у строки название и польза, имена разные", () => {
   assert.deepEqual(SECTIONS.map((s) => s.id), ["words", "tasks", "plans", "habits", "diary", "stats", "rina", "modes", "channels"]);
   assert.deepEqual(SECTIONS.map((s) => s.title), ["Запись словами", "Задачи", "Планы и даты", "Привычки", "Дневник", "Обзор", "Рина", "Режимы", "Виджет и Telegram"]);
   for (const s of SECTIONS) {
     assert.ok(s.lead.length > 10, `${s.id}: нет подзаголовка`);
-    assert.ok(s.rows.length >= 4 && s.rows.length <= (s.id === "tasks" ? 13 : s.id === "words" || s.id === "habits" ? 11 : 10), `${s.id}: ${s.rows.length} строк`);
+    assert.ok(s.rows.length >= 4 && s.rows.length <= (s.id === "tasks" ? 14 : s.id === "words" || s.id === "habits" ? 11 : 10), `${s.id}: ${s.rows.length} строк`);
   }
-  assert.equal(FEATURE_ROWS.length, 90);
+  assert.equal(FEATURE_ROWS.length, 91);
+  assert.deepEqual(FEATURE_ROWS.find((r) => r.id === "task-group-auto")?.on, ["site", "widget", "telegram"]);
   assert.deepEqual(FEATURE_ROWS.find((r) => r.id === "group-icons")?.on, ["site", "widget"]);
   assert.equal(new Set(FEATURE_ROWS.map((r) => r.id)).size, FEATURE_ROWS.length, "имена строк разные");
   for (const r of FEATURE_ROWS) {
@@ -102,9 +103,10 @@ test("дела на одно время можно найти в «Возмож�
   assert.match(mini.text, /общий отсчёт.*галочку справа.*«Планы»/);
 });
 
-test("примеры: у 45 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
-  assert.equal(DEMO_ROWS.length, 45);
-  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 45, "сценарий — у одной строки");
+test("примеры: у 46 строк свой сценарий копии виджета, каждый есть в DEMO_KEYS, фраза строки — та же, что печатается в примере", async () => {
+  assert.equal(DEMO_ROWS.length, 46);
+  assert.equal(new Set(DEMO_ROWS.map((r) => r.demo)).size, 46, "сценарий — у одной строки");
+  assert.equal(DEMO_ROWS.find(r => r.id === "task-group-auto")?.demo, "tasks12");
   assert.deepEqual(DEMO_ROWS.find(r => r.demo === "tasks11")?.on, ["site", "widget", "telegram"]);
   assert.equal(DEMO_ROWS.find((r) => r.id === "voice-mini")?.demo, "words10");
   // Каждая строка с фразой показывается на виджете.
@@ -188,7 +190,7 @@ test("поиск: по названию, пользе, фразе и «Где»;
   assert.deepEqual(by("еще").sort(), by("ещё").sort(), "ё = е");
   assert.equal(by("щщщ").length, 0);
   assert.deepEqual(shownSections(ALL, "").map((s) => s.id), SECTIONS.map((s) => s.id));
-  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [13]);
+  assert.deepEqual(shownSections("tasks", "").map((s) => s.rows.length), [14]);
   assert.deepEqual(shownSections(ALL, "щщщ"), [], "ничего не нашлось — разделов нет");
   assert.deepEqual(shownSections("tasks", "альбом"), [], "в разделе нет — пусто, экран предложит искать во всех");
   assert.deepEqual(shownSections(ALL, "альбом").map((s) => s.id), ["rina"]);
