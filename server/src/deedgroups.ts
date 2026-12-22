@@ -15,13 +15,14 @@ const key = (s: string) => taskGroupKey(s).replace(/ё/g, "е").replace(/^[«„
 export const asksForGroup = (text: string) => /(?:^|[^\p{L}])(?:групп[ауые]|папк[ауие])(?=$|[^\p{L}])/iu.test(text);
 const moveToGroup = /(?:^|\s)(?:перенеси|перемести|переложи|перекинь|перетащи)(?:те)?\s/iu;
 const targetCue = /(?:^|[\s,;])(?:(?:в|во)\s+(?:группу|папку)|группа|папка)(?:\s+задач)?(?=[\s«„“":]|$)\s*:?\s*/iu;
+const quotedName = /^[«„“"]([^»”“"]+)[»”“"]/u;
 const noGroup = /(?:^|[\s«„“"])без\s+(?:группы|папки)(?=$|[\s»”"?!.,])/iu;
 const noSorting = /(?:^|\s)не\s+(?:добавляй|клади|отправляй|помещай|переноси)(?:те)?\s+в\s+(?:групп[уы]|папк[уи])(?=$|[\s?!.,])/iu;
 
 // Не считать группу «Дом» выбранной из-за слова «дом» в самом деле или имени
 // «Дом и сад». В кавычках учитываем всё название, без кавычек проверяем конец слова.
 function namedTarget(fragment: string, value: string, groups: Destination[]) {
-  const quoted = fragment.match(/^[«„“"]([^»”"]+)[»”"]/u);
+  const quoted = fragment.match(quotedName);
   if (quoted) return key(quoted[1]) === key(value);
   const start = taskGroupKey(fragment).replace(/ё/g, "е");
   const fits = (s: string) => start.startsWith(s) && !/^[\p{L}\p{N}_-]/u.test(start.slice(s.length));
@@ -41,10 +42,13 @@ export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: strin
   const groups = ctx.taskGroups;
   if (!groups) return r.edits.some(e => e.action === "group") ? { question: "В какую группу перенести дело?" } : { destinations };
 
+  // В диктовке «добавь в группу» теряет короткое «в». Восстанавливаем его
+  // только в начале команды, не внутри названия вроде «найти группу крови».
+  const command = text.trim().replace(/^((?:рина[,\s]+)?добавь(?:те)?\s+)(?=(?:группу|папку)(?:[\s«„“":]|$))/iu, "$1в ");
+  const mentioned = answer ? command + " " + answer : command;
+  const parts = mentioned.split(targetCue);
   // В одной просьбе о переносе модель иногда возвращает создание. Нельзя завести второй
   // экземпляр или перенести одноимённую запись без уточнения.
-  const mentioned = answer ? text + " " + answer : text;
-  const parts = mentioned.split(targetCue);
   const moving = moveToGroup.test(mentioned) && (parts.length > 1 || noGroup.test(mentioned));
   if (moving && !r.edits.length && r.tasks.length + r.events.length === 1) {
     const proposed = r.tasks[0] ?? r.events[0];
@@ -71,10 +75,22 @@ export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: strin
   const all = [without, ...groups];
   const short = last && all.some(g => key(g.title) === key(last)) ? last : undefined;
   const targets = parts.slice(1);
-  const tail = text.trim().split(targetCue);
+  const tail = command.split(targetCue);
   const single = items.length === 1 ? items[0] : undefined;
   let fallback = noGroup.test(text) && moves.length ? without.title : undefined;
-  if (single && !single.group && tail.length === 2 && ("action" in single ||
+  // Общая шапка списка действует и на пункты без group. Границу имени
+  // задают кавычки, разделитель или «отдельными задачами», а не первое
+  // совпавшее слово на доске. Несколько адресатов не объединяем.
+  const shared = tail.length === 2 && !moves.length && !noGroup.test(text) && !noSorting.test(text) &&
+    /^(?:рина[,\s]+)?(?:(?:добавь|запиши|создай)(?:те)?\s*)?$/iu.test(tail[0]) &&
+    !items.some(item => !("action" in item) && targetCue.test(item.title));
+  if (shared) {
+    const header = tail[1].trim().replace(/[.!?]+$/, "");
+    const fromList = items.find(item => item.group && namedTarget(header, item.group, groups))?.group;
+    fallback = header.match(quotedName)?.[1] ?? fromList ??
+      header.match(/^([^«„“"»”.,:;!?\n]+?)(?=[.,:;!?\n]|\s+отдельными\s+задачами)/iu)?.[1].trim();
+  }
+  if (!fallback && single && !single.group && tail.length === 2 && ("action" in single ||
       (!targetCue.test(single.title) && /(?:^|\s)(?:добавь|запиши|создай)(?:те)?\s/iu.test(text)))) {
     // Бывает, что в расшифровке группа идёт первой, а модель вернула только название дела.
     // Отделяем его только при точном совпадении. «Написать в группу класса» остаётся названием.
@@ -83,13 +99,13 @@ export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: strin
       name = taskGroupKey(name).slice(0, -taskGroupKey(single.title).length).replace(/[,.:\s]+$/, "");
     }
     if (!name) return { question: options(groups) };
-    fallback = name;
+    if (command === text.trim() || groups.some(g => key(g.title) === key(name))) fallback = name;
   }
   const changed: string[] = [];
   for (const item of items) {
     const edit = "action" in item;
     if (!edit && !short && ((!targets.length && noGroup.test(text)) || noSorting.test(text))) continue;
-    const value = (short && items.length === 1 ? short : item.group) || fallback;
+    const value = short && (single || shared) ? short : item.group || fallback;
     if (!value && !edit) continue;
     if (!value) return { question: options(groups) };
     const exact = all.filter(g => taskGroupKey(g.title) === taskGroupKey(value));

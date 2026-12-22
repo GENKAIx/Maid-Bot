@@ -35,6 +35,22 @@ async function setup(pg = false) {
 const task = (group?: string, title = "Купить чай") => ({ tasks: [{ title, group, category: "еда", due_date: "2026-12-24" }] });
 const move = (id: number, group: string, kind = "task") => ({ edits: [{ action: "group", kind, id, group }] });
 
+for (const pg of [false, true]) test(`${pg ? "Postgres" : "SQLite"}: голос без «в» перед названием группы, отдельные задачи и общая отмена`, async t => {
+  const { store, u, run, group, pipe } = await setup(pg);
+  t.after(() => store.close());
+  const id = await group("Новый год");
+  const titles = ["Купить подарок маме", "Купить подарок папе", "Купить подарок сестре"];
+  const result = await run("Добавь группу «Новый год». отдельными задачами. сделать подарок. Спасибо. Маме, папе, сестре.",
+    { tasks: titles.map((title, i) => ({ title, group: i ? null : "Новый год" })) });
+  assert.equal(result.clarify, undefined, result.text);
+  const rows = await store.openTasks(u.id);
+  assert.deepEqual(rows.map(row => row.title).sort(), [...titles].sort());
+  assert.ok(rows.every(row => row.group_id === id));
+  assert.equal((await store.taskGroups(u.id)).length, 3);
+  await pipe.undo(u, result.messageId);
+  assert.equal((await store.openTasks(u.id)).length, 0);
+});
+
 for (const pg of [false, true]) test(`${pg ? "Postgres" : "SQLite"}: Рина кладёт дело в названную группу и переносит между группами с отменой`, async t => {
   const { store, u, pipe, run, calls, gifts, home } = await setup(pg);
   t.after(() => store.close());
@@ -79,6 +95,36 @@ for (const pg of [false, true]) test(`${pg ? "Postgres" : "SQLite"}: Рина к
   await pipe.undo(u, transfer.messageId);
   assert.equal((await store.event(event.id))?.group_id, home);
   assert.deepEqual(await store.pendingReminders("event", event.id), alarms);
+});
+
+test("общая группа в кавычках без подсказки модели и два разных назначения", async t => {
+  const { store, run, gifts, home } = await setup();
+  t.after(() => store.close());
+  const tasks = [{ title: "Купить книгу" }, { title: "Купить цветы" }];
+  const together = await run("Рина, добавь группу „Подарки“. Купить книгу и цветы.", { tasks });
+  const split = await run("Добавь группу «Дом»: лампу, в группу «Подарки» открытку", {
+    tasks: [{ title: "Лампа", group: "Дом" }, { title: "Открытка", group: "Подарки" }],
+  });
+  const groups = await Promise.all([...together.changes!, ...split.changes!].map(async c => (await store.task(c.ref!.id))?.group_id));
+  assert.deepEqual(groups, [gifts, gifts, home, gifts]);
+});
+
+test("общая папка без кавычек, время плана и уточнение одной группы для всего списка", async t => {
+  const { store, u, run, gifts, home } = await setup();
+  t.after(() => store.close());
+  const list = { tasks: [{ title: "Забрать заказ" }, { title: "Вручить подарок в 18:00" }] };
+  await run("Добавь папку Подарки отдельными задачами забрать заказ, вручить подарок в 18:00", list);
+  assert.equal((await store.openTasks(u.id))[0].group_id, gifts);
+  const [event] = await store.allEvents(u.id);
+  assert.equal(event.group_id, gifts);
+  assert.equal(event.time, "18:00");
+  const pair = { tasks: [{ title: "Купить краску" }, { title: "Купить кисть" }] };
+  const q = await run("Добавь группу «Дом и сад». Купить краску и кисть", pair);
+  assert.equal(q.clarify, true);
+  assert.equal((await store.openTasks(u.id)).length, 1);
+  const saved = await run("Дом", pair);
+  assert.equal(saved.changes?.length, 2);
+  for (const card of saved.changes!) assert.equal((await store.task(card.ref!.id))?.group_id, home);
 });
 
 test("нет догадок по категории, нет чужих групп, уточнение до записи всей пачки", async t => {
