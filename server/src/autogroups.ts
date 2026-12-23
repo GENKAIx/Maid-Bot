@@ -25,7 +25,7 @@ const MIN = 3, MAX = 8;
 
 /** Поле group обрабатывает только chooseGroups. Подсказка sort не имеет доступа к переносу
  * прежних дел. Если папка изменилась за время разбора, сохраняем задачу без неё. */
-export async function sortNewTasks(store: Store, uid: number, tasks: Task[], shown: Group[], destinations: Assignments) {
+export async function sortNewTasks(store: Store, uid: number, tasks: Task[], shown: Group[], destinations: Assignments, alternatives?: Map<Task, number[]>) {
   await store.lockTaskBoard(uid);
   const live = await store.taskGroups(uid);
   const unchanged = (g: Group) => shown.some(prev => g.id === prev.id && g.title === prev.title);
@@ -40,7 +40,10 @@ export async function sortNewTasks(store: Store, uid: number, tasks: Task[], sho
     }
     const hint = t.sort?.match;
     const matches = live.filter(g => groupAffinity(t.title, g.title) || (hint && named(g.title, hint)));
-    if (matches.length !== 1) continue;
+    if (matches.length !== 1) {
+      if (matches.length > 1 && matches.length <= 3 && matches.every(unchanged)) alternatives?.set(t, matches.map(g => g.id));
+      continue;
+    }
     const [target] = matches;
     const topic = topicOf(t.title), targetTopic = topicOf(target.title);
     if (topic && targetTopic && topic !== targetTopic) continue;

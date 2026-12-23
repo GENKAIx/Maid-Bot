@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DateRow, DiaryRow, EventRow, HabitRow, MemoryRow, MetricRow, MoneyRow, NoteRow, Store, TaskRow, TraitRow } from "./db.ts";
 import type { Change } from "./pipeline.ts";
+import { timesOf } from "./habits.ts";
 import { dateCard, diaryCard, eventCard, habitCard, memoryCard, metricCard, moneyCard, noteCard, taskCard, traitCard } from "./cards.ts";
 import { SHELF_KEYS, SHELVES, NOTE_TEXT_MAX, NOTE_TITLE_MAX, shelfKey } from "./notes.ts";
 import { CURRENCY, HEALTH_TOPICS, MONEY_CATEGORIES, SECTIONS, normalize, num, promptHeader, topicOf, type Parsed } from "./parse.ts";
@@ -33,10 +34,10 @@ export type AnswerRow =
   | { tbl: "habits"; id: number; row: HabitRow }
   | { tbl: "memory"; id: number; row: MemoryRow & { user_id: number } }
   | { tbl: "traits"; id: number; row: TraitRow };
-/** Что можно поправить словами: всё, кроме привычек (у них свои правки — словами в разборе и мышью), памяти и профиля
+/** Что можно поправить словами: всё, кроме памяти и профиля
  *  (их карточки только собираются заново). */
-export type Editable = Exclude<AnswerRow, { tbl: "habits" | "memory" | "traits" }>;
-export const editable = (x: AnswerRow): x is Editable => x.tbl !== "habits" && x.tbl !== "memory" && x.tbl !== "traits";
+export type Editable = Exclude<AnswerRow, { tbl: "memory" | "traits" }>;
+export const editable = (x: AnswerRow): x is Editable => x.tbl !== "memory" && x.tbl !== "traits";
 /** Запись в ответе: added — записана этим ответом, corrected — её уже поправляли, alive — видна (alive ниже). */
 export interface AnswerItem { x: AnswerRow; added: boolean; corrected: boolean; alive: boolean }
 
@@ -115,12 +116,13 @@ export function cardOf(x: AnswerRow): Change {
 export const answerCards = (items: AnswerItem[]) => items.filter((i) => i.alive && (i.added || i.corrected)).map((i) => cardOf(i.x));
 
 const KIND_NAME: Record<Editable["tbl"], string> = {
-  events: "план", tasks: "задача", money: "деньги", metrics: "показатель", diary: "дневник", notes: "заметка «на потом»", dates: "важная дата",
+  habits: "привычка", events: "план", tasks: "задача", money: "деньги", metrics: "показатель", diary: "дневник", notes: "заметка «на потом»", dates: "важная дата",
 };
 
 /** Поля записи, которые видит модель (у показателя подпись и единица — только для понимания, их не правят). */
 function fieldsOf(x: Editable): Record<string, unknown> {
   switch (x.tbl) {
+    case "habits": return { title: x.row.title, times: timesOf(x.row) };
     case "events": return { title: x.row.title, date_iso: x.row.date_iso, time: x.row.time, end_time: x.row.end_time, details: x.row.details };
     case "tasks": return { title: x.row.title, due_date: x.row.due_date, priority: x.row.priority };
     case "money": return { kind: x.row.kind, amount: Number(x.row.amount), currency: x.row.currency, category: x.row.category, note: x.row.note, day_key: x.row.day_key };
@@ -136,6 +138,7 @@ const PRIORITIES = ["high", "normal", "low"];
 
 /** Части запроса поправки, которые строит код из констант (в админке → «Промпты» — только для чтения): подстановки {{fields}},
  *  {{schema}} и {{add_schema}} промпта correct.rules (prompts.ts). */
+const HABIT_FIELDS = "- существующая привычка: только title и times (список часов ЧЧ:ММ), без удаления и изменения истории\n";
 const CORRECT_FIELDS = `- план: title, date_iso (ГГГГ-ММ-ДД), time (ЧЧ:ММ или null — на весь день), end_time (ЧЧ:ММ или null), details
 - задача: title, due_date (ГГГГ-ММ-ДД или null — без срока), priority (${PRIORITIES.join("|")})
 - деньги: kind (expense — трата, income — доход), amount (число больше 0), currency (RUB|USD|EUR…), category (${MONEY_CATEGORIES.join("|")}), note (на что / от кого), day_key (ГГГГ-ММ-ДД, не позже сегодня)
@@ -172,7 +175,7 @@ export function correctPrompt(o: { voice: string; today: string; now: string; tz
     ? `\nНа прошлую поправку ты переспросила: «${plain(o.question)}». Ниже в сообщении — та поправка и ответ на вопрос («(уточнение: …)»): исполни поправку с ним.\n`
     : "";
   const header = promptHeader(o.today, o.now, o.tz);
-  return `${o.voice}\n${prompt("correct.rules", { header, original: o.original, rows: list, asked, fields: CORRECT_FIELDS, schema: CORRECT_SCHEMA, add_schema: CORRECT_ADD })}`;
+  return `${o.voice}\n${prompt("correct.rules", { header, original: o.original, rows: list, asked, fields: (o.rows.some(x => x.tbl === "habits") ? HABIT_FIELDS : "") + CORRECT_FIELDS, schema: CORRECT_SCHEMA, add_schema: CORRECT_ADD })}`;
 }
 
 const optText = z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim() : null), z.string().nullable());
@@ -226,6 +229,7 @@ export function goneReply(x: AnswerRow): string {
 
 /** Поля, которые поправка меняет, по видам записи (как в correctPrompt «Какие поля можно менять»). */
 const FIELDS: Record<Editable["tbl"], string[]> = {
+  habits: ["title", "times"],
   events: ["title", "date_iso", "time", "end_time", "details"],
   tasks: ["title", "due_date", "priority"],
   money: ["kind", "amount", "currency", "category", "note", "day_key"],
@@ -262,6 +266,12 @@ const dayProblem = (v: unknown) => `«${shown(v)}» — такого дня не
 
 /** Проверить поправку записи теми же проверками, что разбор; ничего не пишет. Неверное значение — problem (вопрос).
  *  Поле, которого у записи нет, не пропускается молча: иначе горничная сказала бы «так и записано», а запись другая. */
+export function shiftedEnd(r: Pick<EventRow, "time" | "end_time">, t: string) {
+  if (!r.time || !r.end_time) return r.end_time;
+  const len = (minutes(r.end_time) - minutes(r.time) + DAY_MINUTES) % DAY_MINUTES;
+  return len ? hhmm((minutes(t) + len) % DAY_MINUTES) : null;
+}
+
 export function planEdit(x: Editable, set: Record<string, unknown>, today: string): Check {
   const bad = (problem: string) => ({ problem });
   const keys = Object.keys(set).filter((k) => k !== "ref");
@@ -281,6 +291,24 @@ export function planEdit(x: Editable, set: Record<string, unknown>, today: strin
     return { x, patch, before };
   };
 
+  if (x.tbl === "habits") {
+    const h = x.row;
+    const next: Record<string, unknown> = {};
+    if (has(set, "title")) {
+      const t = line(set.title, 120);
+      if (!t) return bad("Как назвать привычку?");
+      next.title = t;
+    }
+    if (has(set, "times")) {
+      if (h.group_id != null && !Number(h.own_remind)) return bad("У привычки общее время группы. Измените его в группе.");
+      if (!Array.isArray(set.times) || !set.times.length || set.times.length > 4) return bad("В какое время напоминать?");
+      const times = set.times.map(v => typeof v === "string" ? normalizeTime(v) : null);
+      if (times.some(t => !t)) return bad("В какое время напоминать?");
+      next.times = JSON.stringify([...new Set(times)].sort());
+      next.quiet = 0;
+    }
+    return done(next, { title: h.title, times: h.times, quiet: h.quiet });
+  }
   if (x.tbl === "events") {
     const r = x.row;
     const now = { title: r.title, date_iso: r.date_iso, time: r.time, end_time: r.end_time, details: r.details };
@@ -303,8 +331,7 @@ export function planEdit(x: Editable, set: Record<string, unknown>, today: strin
         if (!t) return bad(timeProblem(set.time));
         // Начало сдвинули, конец не назвали — длительность та же, по кругу суток: «с 22 до 2» на час позже — «с 23 до 3».
         if (!has(set, "end_time") && r.time && r.end_time) {
-          const len = (minutes(r.end_time) - minutes(r.time) + DAY_MINUTES) % DAY_MINUTES;
-          next.end_time = len ? hhmm((minutes(t) + len) % DAY_MINUTES) : null;
+          next.end_time = shiftedEnd(r, t);
         }
         next.time = t;
       }
@@ -478,6 +505,7 @@ export async function applyPlanned(s: Store, p: Planned) {
       if (e) await freezeTemplate(s, e, patch);
       return s.updateEvent(p.x.id, patch);
     }
+    case "habits": return s.updateHabit(p.x.id, patch);
     case "tasks": return s.updateTask(p.x.id, patch);
     case "money": return s.updateMoney(p.x.id, patch);
     case "metrics": return s.updateMetric(p.x.id, patch);
@@ -511,6 +539,7 @@ export async function removeRow(s: Store, x: Editable): Promise<Record<string, u
     case "dates":
       await s.updateDate(x.id, { status: "deleted" });
       return { status: x.row.status };
+    case "habits": throw new Error("Удаление привычки через поправку запрещено");
     case "money": await s.setMoneyDeleted(x.id, true); return { deleted: 0 };
     case "metrics": await s.setMetricDeleted(x.id, true); return { deleted: 0 };
     case "diary": await s.setDiaryDeleted(x.id, true); return { deleted: 0 };

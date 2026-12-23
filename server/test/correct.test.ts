@@ -311,10 +311,11 @@ test("новая запись без нужного (план без дня) —
   assert.ok((await store.actionsOf(r.messageId)).every((a) => a.kind === "add"), "ни одной поправки в журнале");
 });
 
-test("в ответе нечего поправить — честно и без запроса к модели", async () => {
+test("пустой ответ без запроса к модели, созданной привычке можно поправить время", async () => {
   const { calls, say, fix } = await setup([
     { summary: "[14:30] привет", reply: "Привет!" },
     { habits: [{ title: "Зарядка", days: "1234567", times: ["08:00"] }], summary: "s" },
+    { edits: [{ ref: "r1", set: { times: ["09:00"] } }] },
   ]);
   const chat = await say("привет", "1");
   const c = await fix(chat.messageId, "не в 15, а в 17", "c1");
@@ -322,10 +323,11 @@ test("в ответе нечего поправить — честно и без
   assert.deepEqual([c.changes, c.changed], [[], []]);
   const habit = await say("хочу каждый день зарядку в 8", "2");
   const c2 = await fix(habit.messageId, "не в 8, а в 9", "c2");
-  assert.match(c2.text, /поправкой не поменять/);
+  assert.equal(c2.changed.length, 1);
   assert.deepEqual(c2.changes.map((x) => x.kind), ["habit"], "карточка привычки — та же, с ref");
-  assert.deepEqual(c2.changes[0], habit.changes![0]);
-  assert.equal(calls.length, 2, "модель не спрашивали");
+  assert.deepEqual(c2.changes[0].ref, habit.changes![0].ref);
+  assert.match(c2.changes[0].detail!, /09:00/);
+  assert.equal(calls.length, 3);
 });
 
 test("«в 7» — горничная переспрашивает; уточнение разбора при этом не ждёт", async () => {
@@ -458,7 +460,7 @@ test("план до утра («с 22 до 2») и конец после «пе�
   );
   const moved = await say("перенеси встречу на 18", "3");
   const was = (await store.event(mid))!;
-  assert.deepEqual([was.time, was.end_time], ["18:00", "16:00"], "«перенеси» в разборе оставляет прежний конец");
+  assert.deepEqual([was.time, was.end_time], ["18:00", "19:00"], "«перенеси» сохраняет длительность");
   const c3 = await fix(moved.messageId, "назови её «Встреча с Машей»", "c3");
   assert.equal(c3.clarify, undefined, c3.text);
   assert.doesNotMatch(c3.text, /Конец/);
@@ -745,7 +747,7 @@ test("POST /api/correct/manual: правка из облачка без моде
   assert.equal(ai.changes[1].title, "Забрать посылку");
   assert.match(calls[2][0].content, /r1 задача: .*Посылка/);
   assert.doesNotMatch(calls[2][0].content, /Встреча с Петей/);
-  await post({ messageId, text: "правка", target: "habits:1" }, 400, "/api/correct");
+  await post({ messageId, text: "правка", target: "habit_marks:1" }, 400, "/api/correct");
   await pipe.undo(u, messageId);
   assert.equal((await store.event(event.ref!.id))!.status, "deleted");
   assert.equal((await store.task(task.ref!.id))!.status, "deleted");

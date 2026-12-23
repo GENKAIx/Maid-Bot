@@ -22,6 +22,84 @@ function planRows(html) {
 }
 // Карточка записи в облачке (say и новые карточки после поправки — amend.js): щелчок — раздел приложения. data-ref — запись
 // за карточкой («таблица:id»), название и подробность — отдельными span: поправка находит карточку и прокручивает в них изменившееся.
+function folderBadge(g) {
+  return `<span class="folder-badge ${tgClass(g)}">${groupIcon(g.icon)}<span>${esc(g.title)}</span></span>`;
+}
+function mountTimeChoice(cards, choice) {
+  const box = document.createElement("form");
+  box.className = "folder-choices";
+  box.innerHTML = `<input type="date" aria-label="Дата плана" required><input type="time" aria-label="Начало" required>
+    <button type="button">Без времени</button><button type="submit">Записать</button>`;
+  const [day, time] = box.querySelectorAll("input");
+  day.value = choice.date;
+  const account = data?.account;
+  const save = async (value) => {
+    if (box.dataset.busy || account !== data?.account || !day.reportValidity()) return;
+    box.dataset.busy = "1";
+    try {
+      const r = await maid.api("POST", "/api/input/time", { messageId: choice.messageId, date: day.value, time: value });
+      if (account !== data?.account) return;
+      remember(value ? `${day.value} ${value}` : "Без времени", r);
+      if (box.isConnected && !$("#bubble").classList.contains("hidden")) say(r.text, { stay: collapsed, changes: r.changes ?? [],
+        undo: r.undoable ? r.messageId : null, buttons: clashButtons(r) });
+      maid.changed();
+    } catch (e) {
+      delete box.dataset.busy;
+      if (box.isConnected) $("#bubbleText").textContent = errText(e);
+    }
+  };
+  box.onsubmit = e => { e.preventDefault(); void save(time.value); };
+  box.querySelector("button").onclick = () => save(null);
+  cards.appendChild(box);
+}
+function mountFolderChoice(cards, choice) {
+  const box = document.createElement("div");
+  box.className = "folder-choices";
+  const list = [...choice.groups, { id: 0, title: "Без группы", color: 0 }];
+  box.innerHTML = list.map((g, i) =>
+    `<button type="button" data-folder="${Number(g.id)}"${i >= 3 && g.id ? " hidden" : ""}>${folderBadge(g)}</button>`).join("") +
+    (list.length > 4 ? `<button type="button" data-rest aria-expanded="false">Все группы · ${list.length - 1}</button>` : "");
+  if (choice.candidates) {
+    box.classList.add("by-deed");
+    box.innerHTML = choice.candidates.map(item =>
+      `<button type="button" data-folder="${choice.targetGroupId}" data-deed="${item.id}">${esc(item.label)}</button>`).join("");
+  }
+  const rest = /** @type {HTMLButtonElement | null} */ (box.querySelector("[data-rest]"));
+  if (rest) rest.onclick = () => {
+    const expand = rest.getAttribute("aria-expanded") !== "true";
+    rest.setAttribute("aria-expanded", String(expand));
+    rest.textContent = expand ? "Свернуть" : `Все группы · ${list.length - 1}`;
+    box.querySelectorAll("[data-folder]").forEach((el, i) => { el.hidden = !expand && i >= 3 && el.dataset.folder !== "0"; });
+    cards.scrollTop = 0;
+    fitBubble();
+  };
+  const account = data?.account;
+  for (const btn of box.querySelectorAll("[data-folder]")) btn.onclick = async () => {
+    if (box.dataset.busy || account !== data?.account) return;
+    box.dataset.busy = "1";
+    if (rest) rest.disabled = true;
+    box.querySelectorAll("button").forEach(el => { el.disabled = true; });
+    const groupId = Number(btn.dataset.folder);
+    const candidateId = Number(btn.dataset.deed) || undefined;
+    try {
+      const r = await maid.api("POST", "/api/input/group", { messageId: choice.messageId, groupId, candidateId });
+      if (account !== data?.account) return;
+      remember(choice.candidates ? btn.textContent : list.find(g => g.id === groupId).title, r);
+      if (box.isConnected && !$("#bubble").classList.contains("hidden")) {
+        say(r.text, { stay: collapsed, groupChoice: r.groupChoice, changes: r.changes ?? [],
+          undo: r.undoable ? r.messageId : null, buttons: clashButtons(r), sound: r.undoable ? "ding" : null });
+      }
+      maid.changed();
+    } catch (e) {
+      delete box.dataset.busy;
+      if (rest) rest.disabled = false;
+      box.querySelectorAll("button").forEach(el => { el.disabled = false; });
+      if (box.isConnected) $("#bubbleText").textContent = errText(e);
+    }
+  };
+  cards.appendChild(box);
+  cards.scrollTop = 0;
+}
 function bubbleCard(c) {
   const [icon, name] = KIND[c.kind] ?? ["•", c.kind];
   const el = document.createElement("div");
@@ -33,7 +111,8 @@ function bubbleCard(c) {
     hideBubble();
     maid.openSection(sectionOf(c));
   };
-  el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${c.detail ? `<span class="card-detail">${esc(c.detail)}</span>` : ""}</span>`;
+  const detail = amendCardDetail(c);
+  el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${detail ? `<span class="card-detail">${esc(detail)}</span>` : ""}${c.group ? folderBadge(c.group) : ""}</span>`;
   return el;
 }
 // Отмена из меню и из старых ответов без карточек идёт по исходному сообщению.
@@ -111,7 +190,7 @@ function bubbleButtons(buttons, { plan, notice, undo, weighty, changes }) {
   return rows.join("") + back + close;
 }
 
-function say(text, { kind = "", label = "", hero = null, plan = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, brief = false, heard = "", notice = null, proposal = null, stay = false, drawing = null, tour = false } = {}) {
+function say(text, { kind = "", label = "", hero = null, plan = null, block = "", retry = null, buttons = [], emotion = "neutral", ms = 14000, changes = [], refs = [], undo = null, sound = null, days = [], mood: as = null, quiet = false, brief = false, heard = "", notice = null, proposal = null, groupChoice = null, timeChoice = null, stay = false, drawing = null, tour = false } = {}) {
   // В экскурсии говорит только она. Ночью ответы и напоминания по-прежнему видны.
   if (touring && !tour) return;
   if (napping) wakeDayNap();
@@ -119,6 +198,14 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   if (lp?.steps[0]?.evening) lpClose({ quiet: true });
   const b = $("#bubble");
   // Оповещение или ответ прерывает проделку до смены текста и позы.
+  if (timeChoice) { ms = 0; heard = ""; text = `На когда поставить «${esc(timeChoice.title)}»?`; }
+  if (groupChoice) {
+    ms = 0;
+    heard = "";
+    text = groupChoice.candidates ? `Какое дело «${esc(groupChoice.title)}» перенести?`
+      : groupChoice.count > 1 ? `Куда добавить ${groupChoice.title}?`
+      : `«${esc(groupChoice.title)}» — в какую группу?`;
+  }
   if (b.dataset.prank) widgetPranks.stop();
   delete b.dataset.quip;
   delete b.dataset.trackask; // вопрос про учёт времени (trackask.js) сменило другое облачко — это не ответ
@@ -196,13 +283,39 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   const late = tw ? tw.total : 0; // карточки и кнопки — когда текст допечатан
   const cards = $("#bubbleCards");
   cards.innerHTML = "";
+  if (timeChoice) mountTimeChoice(cards, timeChoice);
+  if (groupChoice) mountFolderChoice(cards, groupChoice);
+  const common = changes.length > 1 && changes[0].group && changes.every(c => c.group?.id === changes[0].group.id);
+  if (common) cards.insertAdjacentHTML("beforeend", folderBadge(changes[0].group));
+  cards.scrollTop = 0;
+  if (changes.some(c => c.group)) widgetTaskGroups.focusReply(changes);
   changes.forEach((c, i) => {
     const el = bubbleCard(c);
+    if (common) el.querySelector(".folder-badge")?.remove();
     el.style.animationDelay = `${late + 160 + i * 140}ms`;
     cards.appendChild(el);
     typeTimers.push(setTimeout(() => play("pop"), late + 160 + i * 140));
   });
   // Блок данных под фразой, например строки утреннего плана.
+  if (changes.length === 1 && changes[0].groupOptions?.length && !proposal && !buttons.length) {
+    const c = changes[0];
+    const options = document.createElement("div");
+    options.className = "folder-choices";
+    const account = data?.account;
+    for (const g of c.groupOptions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.title = `Перенести в «${g.title}»`;
+      btn.innerHTML = folderBadge(g);
+      btn.onclick = () => {
+        if (account !== data?.account || !data?.task_groups?.some(x => x.id === g.id && x.title === g.title)) return;
+        options.querySelectorAll("button").forEach(el => { el.disabled = true; });
+        widgetTaskGroups.moveSaved(account, c.ref.id, g);
+      };
+      options.appendChild(btn);
+    }
+    cards.appendChild(options);
+  }
   if (block) {
     const el = document.createElement("div");
     el.className = "b-block";
@@ -262,10 +375,15 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
       + (undo ? `<button data-i="undo">↩ Отменить</button>` : "")
     : bubbleButtons(buttons, { plan, notice, undo, weighty, changes });
   // Напоминание из ящика (inbox.js): любая кнопка или ✕ — прочитано; без кнопок — если курсор задержался на облачке.
+  if (groupChoice) {
+    const rest = cards.querySelector("[data-rest]");
+    if (rest) acts.prepend(rest);
+  }
   b.dataset.notice = notice ?? "";
   // «Реже такое» (less) вопросом не считается: письмо с ней ведёт себя, как письмо без кнопок.
   const asks = buttons.filter((x) => !x.less);
   b.dataset.choices = asks.length ? "1" : ""; // вопрос с кнопками: щелчок по горничной закрывает, но не читает (maidClick)
+  if (groupChoice || timeChoice) b.dataset.choices = "1";
   b.dataset.ask = bubbleAsk(buttons); // о чём вопрос: ответили галочкой в списке — облачко закроется (answeredInList)
   delete b.dataset.askDue;
   taskNote = null;
@@ -276,7 +394,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   if (proposal) startProposal(proposal, undo, (reply) => remember(`Создать группу «${proposal.group.title}»`, reply));
   stopAuto();
   acts.querySelectorAll("button").forEach((btn) => {
-    if (btn.dataset.p) return; // кнопки вопроса «добавить?» — startProposal
+    if (btn.dataset.p || btn.hasAttribute("data-rest")) return; // кнопки вопроса «добавить?» — startProposal
     if (btn.dataset.i === "more") return; // обработчик меню — answer-menu.js
     btn.onclick = async () => {
       // Кнопка, после которой облачко остаётся (например, выбор дня переноса).
@@ -287,6 +405,8 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
       if (notice) inboxRead(notice);
       if (btn.dataset.i === "close") {
         hideBubble();
+        if ((groupChoice || timeChoice) && !cards.querySelector(".folder-choices[data-busy]"))
+          void maid.api("POST", `/api/messages/${(groupChoice ?? timeChoice).messageId}/dismiss`).catch(() => {});
         const reply = buttons[0]?.ack && softReaction(buttons[0]);
         if (reply) say(reply.t, { mood: reply.m, ms: 2400, quiet: true, brief: true, stay: collapsed });
         // Золотой отблеск завершает акцент в том же напоминании. Дополнительного

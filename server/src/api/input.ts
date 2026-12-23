@@ -40,6 +40,14 @@ const manualBody = z.union([
 export async function inputRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, m, u, client } = r;
   const { store, pipeline, refuse } = c;
+  if (m === "POST" && p === "/api/input/time") {
+    const b = parseBody(z.strictObject({ messageId: positiveId, date: Day, time: z.string().refine(isTime).nullable() }), await readJson(req));
+    return pipeline.finishDraft(u, b.messageId, { date: b.date, time: b.time });
+  }
+  if (m === "POST" && p === "/api/input/group") {
+    const b = parseBody(z.strictObject({ messageId: positiveId, groupId: z.number().int().nonnegative(), candidateId: positiveId.optional() }), await readJson(req));
+    return pipeline.pickGroup(u, b.messageId, b.groupId, new Date(), b.candidateId);
+  }
   if (m === "POST" && p === "/api/input") {
     // images — картинки (чеки, билеты…) в base64, до IMAGE_MAX_COUNT; image — одна (старые клиенты); text тогда — подпись, может быть пустой.
     const pic = z.object({ data: z.string().min(1), mime: z.enum(IMAGE_TYPES as [string, ...string[]]) });
@@ -164,7 +172,7 @@ export async function inputRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const b = parseBody(
       z.object({
         messageId: z.number().int(), text: z.string().trim().min(1).max(500), id: z.string().min(1).max(80).optional(),
-        target: z.string().regex(/^(events|tasks|money|metrics|diary|notes|dates):[1-9]\d*$/).optional(),
+        target: z.string().regex(/^(events|tasks|money|metrics|diary|notes|dates|habits):[1-9]\d*$/).optional(),
       }),
       await readJson(req),
     );

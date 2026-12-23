@@ -65,6 +65,12 @@ function amendRoll(oldText, newText) {
 
 /** Текст облачка после поправки: строки «✎ было → стало» не повторяются — это показывают сами карточки; остальное (вопрос,
  *  «⚠ …», «остального не нашла») — как есть. В переписку уходит весь текст. */
+function amendCardDetail(c) {
+  const suffix = c.group && `Группа «${c.group.title}»`;
+  const text = c.detail ?? "";
+  const detail = suffix && text.endsWith(suffix) ? text.slice(0, -suffix.length).replace(/ · $/, "") : text;
+  return c.edit?.time && c.edit.end_time && detail.endsWith(c.edit.time) ? `${detail}–${c.edit.end_time}` : detail;
+}
 function amendText(text) {
   const [first, ...rest] = String(text ?? "").split("\n");
   // «✎ было → стало», «✕ … — убрала», «＋ новая запись» показывают карточки (прокрутка, зачёркнутая, въехавшая).
@@ -74,7 +80,7 @@ function amendText(text) {
 // Поля приходят вместе с карточкой. Из подписи «до 20 декабря» нельзя восстановить год, статус или конец встречи.
 function amendChoices(cards, field) {
   return cards.filter((c) => !c.gone && amendKey(c.ref) && (field === "rina"
-    ? ["events", "tasks", "diary", "money", "metrics", "notes", "dates"].includes(c.ref.tbl)
+    ? ["events", "tasks", "diary", "money", "metrics", "notes", "dates", "habits"].includes(c.ref.tbl)
     : c.edit && (c.ref.tbl === "events" || c.ref.tbl === "tasks")));
 }
 
@@ -333,6 +339,10 @@ function amendShow(run, was, merged, r, manual = null) {
   const plans = Boolean(r.clash) || (manual ? "time" in manual.set && (r.stale || r.changed?.length)
     : (r.changed ?? []).some((k) => String(k).startsWith("events:")));
   let shown = amendText(r.text);
+  if (r.changed?.length) {
+    shown = shown.split("\n").filter(l => !/^(?:✎|➜|✔|✅|📅|✖)\s/.test(l)).join("\n").trim() || "Поправила!";
+    if (merged.some(c => c.changed && c.group)) widgetTaskGroups.focusReply(merged.filter(c => c.changed));
+  }
   if (plans) run.warn = r.clash ? shown.split("\n").find((l) => l.startsWith("⚠ ")) ?? "" : "";
   else if (run.warn && !shown.split("\n").includes(run.warn)) shown += `\n${run.warn}`;
   box.innerHTML = planRows(tgHtml(shown));
@@ -392,7 +402,12 @@ function amendShow(run, was, merged, r, manual = null) {
     // Запись поменялась не этой поправкой (например, где-то ещё) — просто новый текст, без прокрутки.
     const quiet = !c.changed || still;
     if (title) amendRollTo(title, old.title ?? "", c.title ?? "", at, quiet);
-    if (detail) amendRollTo(detail, old.detail ?? "", c.detail ?? "", at, quiet);
+    if (detail) amendRollTo(detail, amendCardDetail(old), amendCardDetail(c), at, quiet);
+    if (c.changed && c.group) {
+      el.querySelector(".folder-badge")?.remove();
+      const badge = bubbleCard(c).querySelector(".folder-badge");
+      if (badge) el.querySelector(".card-body")?.append(badge);
+    }
     if (!c.changed) continue;
     el.classList.remove("amend-lit");
     void el.offsetWidth;

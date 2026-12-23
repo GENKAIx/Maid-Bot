@@ -138,7 +138,7 @@ test("вопрос ждёт: «какая погода?» и картинка е
   const t = await setup([
     { clarify: "В 7 утра или вечера?" },
     { diary: [{ section: "notes", text: "чек" }], summary: "s" },
-    { events: [{ title: "Тренировка", date: "2026-11-29", time: "19:00" }], summary: "s" },
+    { events: [{ title: "Тренировка", date_iso: "2026-11-29", time: "19:00" }], summary: "s" },
   ]);
   try {
     const q = await t.post("/api/input", { text: "завтра в 7 тренировка", id: "e1" }, t.token);

@@ -839,6 +839,7 @@ function render() {
     const at = key.startsWith("h") ? habitArriveAt.get(Number(key.slice(1))) : taskArriveAt.get(Number(key));
     li.style.setProperty("--arrive-delay", `-${Date.now() - at}ms`);
   }
+  widgetTaskGroups.paintReply?.();
   scrollToArrival();
   taskRefRelight(); // строка, к которой привела ссылка на задачу (taskref.js), — подсветка и после перерисовки
   for (const li of $("#body").querySelectorAll("li.woke")) {

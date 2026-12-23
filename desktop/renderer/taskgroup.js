@@ -276,3 +276,57 @@ function tgEditor(group, x, y, sources = [], account = data.account) {
     }
   });
 }
+
+// Ждём обновления данных после записи. Не открываем свёрнутый виджет и не двигаем список при перетаскивании.
+let replyFocus = null;
+widgetTaskGroups.focusReply = (changes) => {
+  const c = changes.find(c => c.group && c.ref);
+  if (!c || collapsed || !data?.account) return;
+  replyFocus = { id: c.group.id, ref: c.ref, account: data.account, until: Date.now() + 5000 };
+  requestAnimationFrame(() => widgetTaskGroups.paintReply());
+};
+widgetTaskGroups.paintReply = () => {
+  const f = replyFocus;
+  if (!f) return;
+  if (collapsed || f.account !== data?.account || f.until < Date.now() || taskDrag?.on) {
+    replyFocus = null;
+    return;
+  }
+  const sel = `#body [data-tg="${f.id}"]`;
+  const row = `${sel} li[data-${f.ref.tbl === "tasks" ? "tid" : "pid"}="${f.ref.id}"]`;
+  const g = $(sel);
+  if (!g || (!$(row) && f.ref.tbl === "tasks" && !data.tasks?.some(t => t.id === f.ref.id && (t.group_id ?? 0) === f.id))) return;
+  replyFocus = null;
+  requestAnimationFrame(() => {
+    if (collapsed || f.account !== data?.account || !$(sel)) return;
+    widgetTaskGroups.reveal($(sel));
+    if (f.ref.tbl === "tasks" && !$(row) && !shownTaskIds.has(f.ref.id)) {
+      tasksMore = Math.max(tasksMore, data.tasks.length);
+      render();
+    }
+    const group = $(sel);
+    if (!group) return;
+    const li = $(row);
+    const head = group.querySelector(".tg-head");
+    const quiet = cfg.fx === "quiet" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const body = $("#body");
+    const top = head.getBoundingClientRect().top;
+    const bottom = (li ?? head).getBoundingClientRect().bottom;
+    const rect = body.getBoundingClientRect();
+    const delta = bottom - top > rect.height ? bottom - rect.bottom : top < rect.top || bottom > rect.bottom
+      ? (top + bottom - rect.top - rect.bottom) / 2 : 0;
+    if (delta) body.scrollBy({ top: delta, behavior: quiet ? "instant" : "smooth" });
+    if (quiet) return;
+    const delay = delta ? 300 : 0;
+    head.animate([{ backgroundColor: "transparent" }, { backgroundColor: "color-mix(in srgb, var(--tg) 36%, transparent)", offset: .24 },
+      { backgroundColor: "transparent" }], { duration: 1100, delay });
+    li?.animate([{ transform: "translateY(-5px)", opacity: .42 }, { transform: "none", opacity: 1 }],
+      { duration: 420, delay: delay + 70, easing: "cubic-bezier(.2,.8,.2,1)" });
+  });
+};
+
+widgetTaskGroups.moveSaved = async (account, id, group) => {
+  await tgMove(account, { id, group_id: null }, group.id);
+  if (tgCurrent(account) && data.tasks.some(x => x.id === id && x.group_id === group.id))
+    widgetTaskGroups.focusReply([{ group, ref: { tbl: "tasks", id } }]);
+};

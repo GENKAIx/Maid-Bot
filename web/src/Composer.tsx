@@ -375,6 +375,14 @@ ${plainReply(r.text)}`;
   }
 
   // «Сдвинуть на …» / «Оставить» после наложения планов.
+  function pickFolder(messageId: number, groupId: number, candidateId?: number) {
+    void act(async land => {
+      const r = await post<Reply>("/api/input/group", { messageId, groupId, candidateId });
+      if (r.undoable) { clearSent(); voice.current = null; onChanged(); }
+      land({ text: plainReply(r.text), reply: r });
+    });
+  }
+
   function clash(action: "shift" | "keep") {
     const r0 = cur.current?.reply;
     if (!r0?.clash) return;
@@ -399,6 +407,7 @@ ${plainReply(r.text)}`;
   const state = reply ? replyState(reply) : "saved";
   const look = reply ? stateLook(reply) : { bad: false, role: "status" as const };
   const prop = openProposal(reply);
+  const choice = reply?.reply?.groupChoice;
   // Состав мог измениться на доске или другом устройстве. Идущий ответ на кнопку приоритетнее сверки.
   useEffect(() => {
     if (!prop?.group || acting) return;
@@ -419,7 +428,13 @@ ${plainReply(r.text)}`;
         <div className={`toast${look.bad ? " bad" : ""}${state === "clarify" ? " ask" : ""}`} role={look.role}>
           <div className="toast-text">
             {stateLabel(state) && <div className="toast-state">{stateLabel(state)}</div>}
-            {reply.reply?.days?.length ? reply.text.replace(/\n📅 .*$/, "") : reply.text}
+            {choice?.candidates ? <>Какое дело «{choice.title}» перенести?
+              <div className="toast-folder-list">{choice.candidates.map(item =>
+                <button key={item.id} type="button" disabled={acting} onClick={() => pickFolder(choice.messageId, choice.targetGroupId!, item.id)}>{item.label}</button>)}</div>
+            </> : choice ? <>{choice.moving ? "Куда перенести" : "Куда добавить"} «{choice.title}»?
+              <div className="toast-folder-list">{[...choice.groups, { id: 0, title: "Без группы" }].map(g =>
+                <button key={g.id} type="button" disabled={acting} onClick={() => pickFolder(choice.messageId, g.id)}>{g.title}</button>)}</div>
+            </> : reply.reply?.days?.length ? reply.text.replace(/\n📅 .*$/, "") : reply.text}
             {!!reply.reply?.days?.length && (
               <div className="toast-days">
                 {reply.reply.days.map((d) => (

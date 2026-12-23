@@ -206,3 +206,123 @@ test("две одинаковые задачи требуют выбора, ст
   await pipe.undo(u, ok.messageId);
   assert.equal((await store.task(id))?.group_id, home);
 });
+
+for (const pg of [false, true]) test(`${pg ? "Postgres" : "SQLite"}: выбор папки без повторного разбора, защита от чужой кнопки, повтор и отмена`, async t => {
+  const { store, u, pipe, run, calls, gifts, foreign } = await setup(pg);
+  t.after(() => store.close());
+  const q = await run("В группу к праздникам открытку и ленты", {tasks: [{title:"Открытка", group:"Праздники"}, {title:"Ленты"}]});
+  assert.equal(q.groupChoice?.groups.length, 2, q.text);
+  assert.equal((await pipe.pickGroup(u, q.messageId, foreign, at)).undoable, false);
+  assert.equal((await store.openTasks(u.id)).length, 0);
+  const ok = await pipe.pickGroup(u, q.messageId, gifts, at);
+  assert.match(ok.text, /Добавлено 2 задачи/);
+  assert.equal(ok.changes?.[1].group?.title, "Подарки");
+  assert.equal((await pipe.pickGroup(u, q.messageId, gifts, at)).undoable, false);
+  assert.equal(calls.length, 1);
+  assert.deepEqual((await store.openTasks(u.id)).map(x => x.group_id), [gifts, gifts]);
+  await pipe.undo(u, q.messageId);
+  assert.equal((await store.openTasks(u.id)).length, 0);
+});
+
+test("папка без ключевого слова, перенос по смыслу, поправка и выбор без группы", async t => {
+  const { store, u, run, pipe, group, home } = await setup();
+  t.after(() => store.close());
+  const ny = await group("Новый год");
+  const a = await run("Закинь в Новый год открытку", task("Новый год", "Открытка"));
+  const id = a.changes![0].ref!.id;
+  assert.equal((await store.task(id))?.group_id, ny);
+  const q = await run("Перекинь открытку в папку праздников", move(id, "Праздники"));
+  assert.equal(q.groupChoice?.moving, true);
+  await pipe.pickGroup(u, q.messageId, 0, at);
+  assert.equal((await store.task(id))?.group_id, null);
+  const b = await run("Перекинь открытку к новогодним делам", move(id, "Новый год"));
+  assert.equal((await store.task(id))?.group_id, ny);
+  await pipe.undo(u, b.messageId);
+  const c = await run("Открытку в группу Дом и срок на пятницу", {edits:[...move(id, "Дом").edits,
+    {action:"move",kind:"task",id,new_date:"2026-12-25"}]});
+  assert.equal(c.changes?.length, 1);
+  assert.equal(c.changes?.[0].group?.id, home);
+  assert.equal((await store.task(id))?.due_date, "2026-12-25");
+  await pipe.undo(u, c.messageId);
+  assert.equal((await store.task(id))?.group_id, null);
+  assert.equal((await store.task(id))?.due_date, "2026-12-24");
+});
+
+test("час у задачи со сроком создаёт план с той же папкой, отмена возвращает задачу", async t => {
+  const { store, u, run, pipe, home } = await setup();
+  t.after(() => store.close());
+  const a = await run("В группу Дом купить чай", task("Дом"));
+  const id = a.changes![0].ref!.id;
+  const b = await run("Чай на 19:00", {edits:[{action:"move",kind:"task",id,new_time:"19:00"}]});
+  const ev = (await store.allEvents(u.id))[0];
+  assert.deepEqual([ev.time,ev.date_iso,ev.group_id], ["19:00","2026-12-24",home]);
+  assert.equal((await store.task(id))?.status, "planned");
+  await pipe.undo(u, b.messageId);
+  assert.equal((await store.task(id))?.status, "open");
+  assert.equal((await store.event(ev.id))?.status, "deleted");
+});
+
+test("невозможная дата и повторный вопрос не записывают неполное дело", async t => {
+  const { store, u, run } = await setup();
+  t.after(() => store.close());
+  assert.ok((await run("Чай 31 февраля", {tasks:[{title:"Чай",due_date:"2027-02-31"}]})).clarify);
+  assert.ok((await run("Утром", {...task(),clarify:"В котором часу?"})).clarify);
+  assert.equal((await store.openTasks(u.id)).length, 0);
+});
+
+test("кнопка одноимённого дела не даёт подменить назначение или номер", async t => {
+  const { store, u, run, pipe, home, gifts } = await setup();
+  t.after(() => store.close());
+  const first = (await run("Чай", task())).changes![0].ref!.id;
+  const second = (await run("Ещё чай", task())).changes![0].ref!.id;
+  const q = await run("Перенеси купить чай в группу Подарки", move(first, "Подарки"));
+  assert.equal(q.groupChoice?.candidates?.length, 2);
+  assert.equal((await pipe.pickGroup(u, q.messageId, home, at, second)).undoable, false);
+  assert.equal((await pipe.pickGroup(u, q.messageId, gifts, at, 999)).undoable, false);
+  assert.equal((await pipe.pickGroup(u, q.messageId, gifts, at, second)).undoable, true);
+  assert.equal((await store.task(first))?.group_id, null);
+  assert.equal((await store.task(second))?.group_id, gifts);
+});
+
+test("кнопки папки по решению модели, затем время из черновика без нового запроса", async t => {
+  const { store, u, run, pipe, calls, home } = await setup();
+  t.after(() => store.close());
+  const q = await run("Чай в домашние дела", { ...task(), choose_folder: true, folder_options: ["Чужая папка", "Дом", "Дом"] });
+  assert.equal(q.groupChoice?.title, "Купить чай");
+  assert.deepEqual(q.groupChoice?.groups.map(g => g.title), ["Дом", "Подарки"]);
+  await pipe.pickGroup(u, q.messageId, home, at);
+  const a = await run("Доставка утром", { ...task(undefined, "Доставка"), clarify: "Когда?", choose_time: true });
+  assert.equal(a.timeChoice?.date, "2026-12-24");
+  const b = await pipe.finishDraft(u, a.messageId, { date: "2026-12-24", time: "09:15" }, at);
+  assert.equal(calls.length, 2);
+  assert.equal(b.changes?.[0].kind, "event");
+  assert.equal((await store.allEvents(u.id))[0].time, "09:15");
+  assert.equal((await store.openTasks(u.id)).length, 1);
+});
+
+test("поправка папки по карточке и перенос через полночь", async t => {
+  const { store, u, run, pipe, home } = await setup();
+  t.after(() => store.close());
+  const orig = await run("Чай", task());
+  const fix = new Pipeline(store, async () => JSON.stringify({ edits: [{ref:"r1",set:{group:"Дом"}}] }));
+  const r = await fix.correct(u, orig.messageId, "Переложи в Дом", {sourceId:"folder-correction"});
+  assert.equal(r?.changes[0].group?.id, home);
+  await pipe.undo(u, orig.messageId);
+  assert.equal((await store.openTasks(u.id)).length, 0);
+  const plan = await run("Встреча", {events:[{title:"Встреча",date_iso:"2026-12-22",time:"15:00",end_time:"16:00"}]});
+  const id = plan.changes![0].ref!.id;
+  const edit = await run("Передвинь встречу", {edits:[{id,action:"move",kind:"event",new_time:"23:30"}]});
+  assert.equal((await store.event(id))?.end_time, "00:30");
+  await pipe.undo(u, edit.messageId);
+  assert.equal((await store.event(id))?.end_time, "16:00");
+});
+
+test("«Без времени» сохраняет выбранную дату задачи", async t => {
+  const { store, u, run, pipe } = await setup();
+  t.after(() => store.close());
+  const q = await run("Доставка утром", { ...task(undefined, "Доставка"), clarify: "Когда?", choose_time: true });
+  const result = await pipe.finishDraft(u, q.messageId, { date: "2026-12-27", time: null }, at);
+  assert.equal(result.changes?.[0].kind, "task");
+  assert.equal((await store.openTasks(u.id))[0].due_date, "2026-12-27");
+  assert.equal((await store.allEvents(u.id)).length, 0);
+});

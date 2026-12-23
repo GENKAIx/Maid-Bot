@@ -832,6 +832,8 @@ button.link.why-open:hover { color: inherit; text-decoration: underline; text-de
 .toast a.btn.pay { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 12px; border: none; background: #2aabee; color: #fff; font-weight: 600; white-space: nowrap; text-decoration: none; }
 .toast a.btn.pay:hover { background: #229ed9; }
 .tariff-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.toast-folder-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 160px; overflow-y: auto; margin-top: 8px; }
+.toast-folder-list button { white-space: normal; overflow-wrap: anywhere; min-height: 34px; }
 .toast-days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .toast-days button { font-size: 13px; padding: 4px 10px; }
 .toast-actions { display: flex; gap: 6px; flex: none; }

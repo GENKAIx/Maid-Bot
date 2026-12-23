@@ -377,7 +377,7 @@ maid.on("data", () => load());
 maid.on("thinking", (on) => setState(on ? "think" : restState()));
 maid.on("reply", (r) => {
   remember(r.heard ?? "", r);
-  say(r.text, { emotion: r.emotion, ms: 12000, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, sound: r.changes?.length ? "ding" : null, mood: heardMood(r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)] });
+  say(r.text, { emotion: r.emotion, ms: 12000, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, sound: r.changes?.length ? "ding" : null, mood: heardMood(r.heard, r), proposal: r.proposal, groupChoice: r.groupChoice, timeChoice: r.timeChoice, buttons: [...failedButtons(r), ...clashButtons(r)] });
   if (r.weather) wxFx(r.weather); // ответ из быстрой записи на «какая погода?» — сцена погоды (weather.js)
   afterTyping(() => { lpOpen(r); sleepAskMount(r); });
 });

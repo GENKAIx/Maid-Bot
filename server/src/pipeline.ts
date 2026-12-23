@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import type { HabitRow, MarkRow, Message, ProposalRow, Store, Table, TrashTable, User } from "./db.ts";
+import { plural } from "./format.ts";
+import type { TaskGroup, HabitRow, MarkRow, Message, ProposalRow, Store, Table, TrashTable, User } from "./db.ts";
 import type { ChatMessage, LlmCall, Picture } from "./llm.ts";
 import type { DrawCall } from "./draw.ts";
 import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
@@ -34,7 +35,7 @@ import { dateCard, diaryCard, eventCard, habitCard, memoryCard, metricCard, mone
 import {
   ALREADY_UNDONE, CorrectSchema, KIND_CHANGE, NOT_UNDERSTOOD, addLine, addOf, alive, answerCards, answerRows, applyPlanned, cardOf, changeLine, correctPrompt, editable,
   removeLine, removeRow,
-  goneReply, planEdit, refKey, reload, turned, type CorrectOut, type Editable, type Planned,
+  goneReply, planEdit, shiftedEnd, refKey, reload, turned, type CorrectOut, type Editable, type Planned,
 } from "./correct.ts";
 
 // Сообщение → запись → разбор → действия → ответ.
@@ -64,7 +65,13 @@ export function savedNote(saved: string[]): string {
 }
 
 /** Что и куда записалось — для карточек в приложении. */
+type Folder = Pick<TaskGroup, "id" | "title" | "icon" | "color">;
+const folder = ({ id, title, icon, color }: TaskGroup): Folder => ({ id, title, icon, color });
+const addedTasks = (n: number) => `${plural(n, "Добавлена", "Добавлено", "Добавлено")} ${n} ${plural(n, "задача", "задачи", "задач")}`;
+
 export interface Change {
+  group?: Folder;
+  groupOptions?: Folder[];
   kind: "diary" | "event" | "task" | "date" | "memory" | "metric" | "money" | "habit" | "mark" | "edit" | "trait" | "note";
   title: string;
   detail?: string;
@@ -125,6 +132,9 @@ export function taskRefsIn(text: string, tasks: { id: number; title: string }[],
 export const WEATHER_ASK = /^\s*(а\s+)?((какая|какой)\s+(сегодня\s+)?(погод|прогноз)|что\s+(там\s+)?(с|по)\s+погод|погода(\s+(сегодня|на\s+сегодня))?\s*\??\s*$)/i;
 
 export interface Reply {
+  timeChoice?: { messageId: number; date: string; title: string };
+  groupChoice?: { messageId: number; groups: Folder[]; title: string; moving: boolean; count: number;
+    candidates?: { id: number; label: string; group: number | null; date: string; title: string }[]; targetGroupId?: number };
   text: string;
   emotion: Emotion;
   messageId: number;
@@ -247,11 +257,17 @@ function capped<T>(list: T[], n: number, words: Set<string>, textOf: (x: T) => s
 /** Списки для запроса разбора: события на 46 дней, открытые задачи, ближайшие даты, память — каждый не длиннее PROMPT_CAP. */
 export async function promptLists(s: Store, userId: number, today: string, text: string) {
   const words = wordsOf(text);
+  const until = addDays(today, 45);
+  const events = await s.eventsBetween(userId, addDays(today, -1), until);
+  if (words.size) {
+    const far = await s.eventsBetween(userId, addDays(until, 1), addDays(today, 366));
+    events.push(...far.filter(e => mentions(words, e.title)));
+  }
   const dates = upcomingDates(await s.activeDates(userId), today, 400).map((d) => d.row);
   // Память: сначала свежее (больший id), упомянутое — в любом случае.
   const memory = capped([...(await s.activeMemory(userId))].reverse(), PROMPT_CAP.memory, words, (m) => `${m.subject} ${m.text}`).reverse();
   return {
-    events: capped(await s.eventsBetween(userId, addDays(today, -1), addDays(today, 45)), PROMPT_CAP.events, words, (e) => e.title),
+    events: capped(events, PROMPT_CAP.events, words, (e) => e.title),
     trash: await s.eventsClosedSince(userId, addDays(today, -1), new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString()),
     tasks: capped(await s.openTasks(userId), PROMPT_CAP.tasks, words, (t) => t.title),
     // Заметки «на потом», что лежат на полках: свежие и упомянутые.
@@ -514,6 +530,72 @@ export class Pipeline {
     return { text: await this.replayText(u, m, new Date()), emotion: "neutral", messageId: m.id, undoable: false, duplicate: true, heard: m.text };
   }
 
+  pickGroup(u: User, messageId: number, groupId: number, at = new Date(), candidateId?: number) {
+    return this.finishDraft(u, messageId, { groupId, candidateId }, at);
+  }
+
+  /** Повторный клик не создаёт вторую пачку. Содержимое черновика берём только с сервера. */
+  async finishDraft(u: User, messageId: number, pick: { groupId: number; candidateId?: number }
+    | { date: string; time: string | null }, at = new Date()): Promise<Reply> {
+    const s = this.store;
+    const stale: Reply = { text: "Этот выбор устарел. Ничего не меняла.", messageId, undoable: false, emotion: "neutral" };
+    const result = await s.transaction(async (): Promise<Reply> => {
+      await s.lockTaskBoard(u.id);
+      if ((await s.pendingClarify(u.id))?.id !== messageId) return stale;
+      await s.lockRow("messages", messageId);
+      const msg = await s.message(messageId);
+      if (!msg || msg.user_id !== u.id || msg.state !== "clarify") return stale;
+      const saved = jsonOf(msg.parse_json);
+      const r = saved as unknown as Parsed;
+      const destinations: Assignments = new Map();
+      if ("date" in pick) {
+        const timing = saved.timeChoice as Reply["timeChoice"];
+        if (!timing || timing.messageId !== messageId || r.tasks.length !== 1) return stale;
+        const t = r.tasks[0];
+        if (pick.time) {
+          r.tasks = [];
+          r.events = [{ title: t.title, date: pick.date, time: pick.time, endTime: null, details: "" }];
+        } else t.due = pick.date;
+        r.clarify = null;
+        r.summary ||= `[${timeOf(at, u.tz)}] ${t.title}`;
+      } else {
+        const { candidateId, groupId } = pick;
+        const choice = saved.groupChoice as Reply["groupChoice"];
+        if (!choice || choice.messageId !== messageId) return stale;
+        const candidate = choice.candidates?.find(x => x.id === candidateId);
+        if (choice.candidates && (!candidate || choice.targetGroupId !== groupId)) return stale;
+        const groups = await s.taskGroups(u.id);
+        const group = groupId ? groups.find(g => g.id === groupId && choice.groups.some(x => x.id === g.id && x.title === g.title))
+          : { id: 0, title: "Без группы" };
+        if (!group && candidate) return stale;
+        if (!group) return { ...stale, text: "Группа изменилась. Выберите другую.", groupChoice: { ...choice, groups: choice.groups.filter(g => g.id !== groupId) }, clarify: true };
+        for (const item of [...r.tasks, ...r.events, ...r.edits]) {
+          if ("action" in item) {
+            if (item.action !== "group") return stale;
+            if (candidate) item.id = candidate.id;
+            const tbl = item.kind === "task" ? "tasks" : "events";
+            await s.lockRow(tbl, item.id);
+            const row = tbl === "tasks" ? await s.task(item.id) : await s.event(item.id);
+            if (!row || row.user_id !== u.id || row.title !== (candidate?.title ?? choice.title) ||
+                (row.group_id ?? null) !== (candidate ? candidate.group : saved.seenGroup) ||
+                (candidate && candidate.date !== ("date_iso" in row ? row.date_iso + (row.time ?? "") : row.due_date ?? "")) ||
+                row.status !== (tbl === "tasks" ? "open" : "active")) return stale;
+          }
+          item.group = group.title;
+          destinations.set(item, group);
+        }
+      }
+      const done = await this.apply(u, msg, r, at, destinations);
+      const head = r.tasks.length && !r.events.length ? addedTasks(r.tasks.length) : "Готово!";
+      const clash = done.touched.length ? await findClash(s, u.id, done.touched) ?? undefined : undefined;
+      const text = [head, ...done.lines.filter(l => !l.startsWith("✅ задач:")), ...(clash ? [clashLine(clash, esc)] : [])].join("\n");
+      await s.setMessage(msg.id, { state: "done", reply: text, parse_json: JSON.stringify({ ...r, groupChoice: undefined, timeChoice: undefined, ...(clash ? { clash: pairOf(clash) } : {}) }) });
+      return { text, messageId, changes: done.changes, undoable: true, emotion: "neutral", clash };
+    });
+    if (result.undoable) this.changed(u);
+    return result;
+  }
+
   async handle(inc: Incoming): Promise<Reply> {
     const { value, again } = await this.inFlight(msgKey(inc.user.id, inc.source, inc.sourceId), () => this.handleNew(inc));
     return again ? { ...value, duplicate: true } : value;
@@ -564,7 +646,9 @@ export class Pipeline {
     // Повтор доставки сообщения, на которое уже задан вопрос (ответ с вопросом не дошёл до клиента): тот же вопрос ещё раз.
     // Без этого повтор считался бы ответом на собственный вопрос («X (уточнение: X)»).
     if (!created && message.state === "clarify" && message.reply) {
-      return { text: message.reply, emotion: "neutral", messageId: message.id, undoable: false, clarify: true, duplicate: true };
+      return { text: message.reply, emotion: "neutral", messageId: message.id, undoable: false, clarify: true, duplicate: true,
+        timeChoice: jsonOf(message.parse_json).timeChoice as Reply["timeChoice"],
+        groupChoice: jsonOf(message.parse_json).groupChoice as Reply["groupChoice"] };
     }
     c.id = message.id;
     // Запрос к ИИ, взятый за это обращение (access.ts): модель не ответила — возвращается, а сообщение помечается «запрос
@@ -642,7 +726,7 @@ export class Pipeline {
       ? Object.fromEntries((await s.habitGroups(u.id)).map((g) => [g.id, g.title] as const))
       : undefined;
     const groups = await s.taskGroups(u.id);
-    const explicit = asksForGroup(text);
+    const explicit = asksForGroup(text) || !!(original && jsonOf(original.parse_json).groupChoice);
     const auto = !explicit && !pics && !/(?:без (?:папки|групп)|не (?:группируй|раскладывай|распределяй|сортируй))/iu.test(text);
     const ctx = {
       today,
@@ -676,32 +760,70 @@ export class Pipeline {
       return { text: p.failed, emotion: "worried", messageId: message.id, undoable: false, failed: true };
     }
     if (parsed.dropped.length) console.warn(`[parse] отброшено (сообщение #${message.id}):`, droppedLine(parsed.dropped));
-    const board = chooseGroups(parsed, ctx, request, original ? inc.text : undefined);
+    const board: ReturnType<typeof chooseGroups> = parsed.chooseFolder && !original && !/без (?:папки|группы)/iu.test(text) ? { question: "В какую группу положить дело?", pickGroup: true } :
+      chooseGroups(parsed, ctx, request, original ? inc.text : undefined);
     await s.setMessage(message.id, { parse_json: JSON.stringify(parsed) });
 
     // Уточнение по доске не даёт молча записать дело без группы, в том числе при повторном
     // неясном ответе. До разрешения вопроса ни одна часть сообщения не применена.
-    const boardReply = async (value: string, ask: boolean): Promise<Reply> => {
+    const boardReply = async (value: string, ask: boolean, pick = false): Promise<Reply> => {
       const question = ask && !pics;
       const reply = (question ? p.clarify + " " : "") + esc(value);
+      const move = parsed.edits.find(e => e.action === "group");
+      const seen = move && (move.kind === "task" ? ctx.tasks : ctx.events).find(x => x.id === move.id);
+      const n = parsed.events.length + parsed.tasks.length;
+      const duplicates = "question" in board && board.candidates && move ? {
+        targetGroupId: board.destination!.id,
+        candidates: (move.kind === "task" ? ctx.tasks : ctx.events).filter(x => board.candidates!.includes(x.id)).map(x => {
+          const date = "date_iso" in x ? x.date_iso + (x.time ?? "") : x.due_date ?? "";
+          const when = "date_iso" in x ? humanDay(x.date_iso) + (x.time ? " " + x.time : "") : x.due_date ? humanDay(x.due_date) : "Без срока";
+          const label = [groups.find(g => g.id === x.group_id)?.title ?? "Без группы", when, "#" + x.id].join(" · ");
+          return { id: x.id, label, date, title: x.title, group: x.group_id ?? null };
+        }),
+      } : undefined;
+      const simple = question && !parsed.question && !parsed.draw && !parsed.talk && !parsed.about &&
+        ![parsed.habits, parsed.diary, parsed.traits, parsed.memory, parsed.marks, parsed.metrics, parsed.dates, parsed.money,
+          parsed.stash, parsed.suggest.tasks, parsed.suggest.habits].some(x => x.length) &&
+        (seen && !n && parsed.edits.length === 1 || n && !parsed.edits.length);
+      const timeChoice = simple && parsed.clarify && !parsed.dropped.length && !parsed.chooseFolder &&
+        (parsed.chooseTime || (original && /котором часу|какое время/iu.test(parsed.clarify))) &&
+        parsed.tasks.length === 1 && n === 1 && !parsed.tasks[0].group && !explicit
+          ? { messageId: message.id, title: parsed.tasks[0].title, date: parsed.tasks[0].due ?? today } : undefined;
+      const highlighted = (parsed.folderOptions ?? []).map(name => groups.find(g => g.title === name))
+        .filter((g): g is TaskGroup => !!g);
+      const groupChoice = simple && pick
+        ? { messageId: message.id, groups: [...new Set([...highlighted, ...groups])].map(folder), moving: !!move, count: n, ...duplicates,
+            title: seen?.title ?? (n === 1 ? (parsed.tasks[0] ?? parsed.events[0]).title : `${n} ${plural(n, "дело", "дела", "дел")}`) } : undefined;
       c.route = question ? "clarify" : "apply";
       await s.transaction(async () => {
         await s.setMessage(message.id, { state: question ? "clarify" : "done", reply,
-          ...(question && original ? { parse_json: JSON.stringify({ ...parsed, groupRequest: request }) } : {}) });
+          ...(question && (original || groupChoice || timeChoice) ? { parse_json: JSON.stringify({ ...parsed, groupRequest: request, groupChoice, timeChoice, seenGroup: seen?.group_id ?? null }) } : {}) });
         if (original) await s.setMessage(original.id, { state: "done" });
       });
-      return { text: reply, emotion: "neutral", messageId: message.id, undoable: false, ...(question ? { clarify: true } : {}) };
+      return { text: reply, emotion: "neutral", messageId: message.id, undoable: false, ...(groupChoice ? { groupChoice } : {}), ...(timeChoice ? { timeChoice } : {}), ...(question ? { clarify: true } : {}) };
     };
 
     // Уточнение — один вопрос, черновик ждёт. Повторно не спрашиваем: второй раз пишем как есть.
     // У картинки не спрашиваем: на ответ её уже не будет — пишем, что разобрали.
-    if (parsed.clarify && !original && !pics) {
-      const q = `${p.clarify} ${parsed.clarify}`;
-      c.route = "clarify";
-      await s.setMessage(message.id, { state: "clarify", reply: q });
-      return { text: q, emotion: "neutral", messageId: message.id, undoable: false, clarify: true };
+    if (parsed.clarify && !pics) {
+      if (original && original.reply === p.clarify + " " + esc(parsed.clarify))
+        return boardReply("Пока не записала. Можно уточнить детали или закрыть вопрос.", true);
+      return boardReply(parsed.clarify, true);
     }
-    if ("question" in board) return boardReply(board.question, true);
+    for (const e of parsed.edits) {
+      if (e.action === "reopen") continue;
+      if (parsed.edits.some(x => x !== e && x.id === e.id && x.kind === e.kind && (x.action === e.action ||
+          (e.action === "group" && !["move", "rename"].includes(x.action)))))
+        return boardReply("Для одного дела получилось несколько вариантов. Какой оставить?", true);
+      const row = e.kind === "task" ? ctx.tasks.find(x => x.id === e.id) : e.kind === "event" ? ctx.events.find(x => x.id === e.id)
+        : e.kind === "date" ? ctx.dates.find(x => x.id === e.id) : e.kind === "habit" ? ctx.habits.find(x => x.id === e.id) : true;
+      if (!row) return boardReply("Не нашла запись. Как она называется?", true);
+      if (e.action === "move" && e.kind === "task" && e.newTime && !e.newDate && !ctx.tasks.find(t => t.id === e.id)?.due_date)
+        return boardReply("На какой день поставить это дело?", true);
+      if (e.kind === "date" && e.action !== "cancel" && (e.action !== "move" || !e.newDate || e.newTime))
+        return boardReply("На какую дату перенести событие?", true);
+    }
+    if ("question" in board) return boardReply(board.question, true, board.pickGroup || !!board.candidates);
     if ("already" in board) return boardReply(board.already, false);
     const { destinations } = board;
 
@@ -741,10 +863,29 @@ export class Pipeline {
     // Записи и пометка «разобрано» (с коротким ответом — полный ниже его заменит) — одной транзакцией (ревью 03.12.2026, Н-07):
     // сервер упал после записи, но до ответа — повтор доставки того же сообщения получит «уже разобрано», а не запишет всё второй раз.
     const result = await s.transaction(async () => {
+      if (parsed.edits.some(e => e.kind === "task" && e.action === "move" && e.newTime)) {
+        await s.lockTaskBoard(u.id);
+        for (const e of parsed.edits) if (e.kind === "task" && e.newTime) {
+          await s.lockRow("tasks", e.id);
+          const t = await s.task(e.id);
+          const prev = ctx.tasks.find(x => x.id === e.id);
+          if (!t || !prev || t.user_id !== u.id || t.status !== "open" || t.due_date !== prev.due_date || t.title !== prev.title || t.group_id !== prev.group_id) return null;
+        }
+      }
       if (!await lockGroups(s, u.id, ctx, destinations)) return null;
-      const memory = auto && parsed.tasks.length ? await sortNewTasks(s, u.id, parsed.tasks, groups, destinations) : undefined;
-      if (destinations.size) parsed.reply = "Готово!";
+      if (original) {
+        await s.lockRow("messages", original.id);
+        if ((await s.message(original.id))?.state !== "clarify") return null;
+      }
+      const alternatives = new Map<Parsed["tasks"][number], number[]>();
+      const memory = auto && parsed.tasks.length ? await sortNewTasks(s, u.id, parsed.tasks, groups, destinations, alternatives) : undefined;
+      if (destinations.size) parsed.reply = parsed.edits.length ? "Перенесла." : "Готово!";
+      if ((parsed.tasks.length > 1 || (parsed.tasks.length && destinations.size)) && !parsed.events.length && !parsed.edits.length) parsed.reply = addedTasks(parsed.tasks.length);
       const done = await this.apply(u, target, parsed, at, destinations);
+      if (done.changes.length === 1 && done.ungrouped.length === 1) {
+        const ids = alternatives.get(done.ungrouped[0].task);
+        if (ids) done.changes[0].groupOptions = groups.filter(g => ids.includes(g.id)).map(folder);
+      }
       // Ничего не записано (разговор) — повтор безвреден, пометку ставит полный ответ ниже: короткое «Записала» было бы неправдой.
       if (done.lines.length || done.changes.length) {
         const short = parsed.reply ? mdBold(esc(parsed.reply)) : pick(p.saved, message.id);
@@ -765,7 +906,8 @@ export class Pipeline {
     // Вопрос вместе с делом: ответ по записям (уже с только что записанным) — вместо короткой реплики, записанное — строками под ним.
     const answered = mixed ? await this.answer(u, parsed, inc.text, today, savedItems(parsed, lines)) : undefined;
     const head = answered?.text || talk || (parsed.reply ? mdBold(esc(parsed.reply)) : pick(p.saved, message.id));
-    const body = lines.length ? "\n" + lines.join("\n") : "";
+    const visible = lines.filter(l => !(head === addedTasks(parsed.tasks.length) && l === `✅ задач: ${parsed.tasks.length}`));
+    const body = visible.length ? "\n" + visible.join("\n") : "";
     // Спорное (распорядок, «надо бы когда-нибудь») не записано — спросить кнопками.
     const sug = parsed.suggest;
     const items: ProposalItem[] = [
@@ -1111,9 +1253,12 @@ export class Pipeline {
     const log = (kind: string, tbl: Table, id: number, before?: unknown) => s.logAction(u.id, msg.id, kind, tbl, id, before);
     const sections: Section[] = [];
     const groupLines: string[] = [];
+    const folders = new Map((destinations.size || r.edits.some(e => e.action === "move") ? await s.taskGroups(u.id) : []).map(g => [g.id, folder(g)]));
+    const editCards = new Map<number, Change>();
     const addCard = (card: Change, item: Parsed["tasks"][number] | Parsed["events"][number]) => {
       const group = destinations.get(item);
       if (group?.id) {
+        card.group = folders.get(group.id);
         card.detail = [card.detail, `Группа «${group.title}»`].filter(Boolean).join(" · ");
         groupLines.push(`«${esc(item.title)}» ${esc(destinationText(group))}`);
       }
@@ -1242,12 +1387,16 @@ export class Pipeline {
       // ×N (per_day > 1): «выпил стакан воды» — одна отметка из N (stepMark); день сделан, когда отмечено N раз.
       const need = perDayOf(h);
       if (m.status === "done" && need > 1) {
-        const r = await s.stepMark(h.id, m.dayKey, 1, need, msg.id, add);
+        let r = await s.stepMark(h.id, m.dayKey, 1, need, msg.id, add);
         if (!r.changed) {
           markLines.push(`✅ ${esc(h.title)}: уже ${need}/${need}`);
           continue;
         }
         await log("mark", "habit_marks", r.id, r.before ?? null);
+        const steps = m.steps ?? (m.amount && !/при[её]м|подход/iu.test(h.title) && Number.isInteger(m.amount) && /^(стакан(а|ов)?|раз(а)?)$/iu.test(m.unit) ? m.amount : 1);
+        for (let i = 1; i < Math.min(steps, need) && r.status !== "done"; i++) {
+          r = await s.stepMark(h.id, m.dayKey, 1, need, msg.id);
+        }
         const n = Math.min(r.count, need);
         const full = r.status === "done";
         markLines.push(`${full ? "✅" : "◐"} ${esc(h.title)} ${n}/${need}${esc(much)}`);
@@ -1260,20 +1409,23 @@ export class Pipeline {
       changes.push({ kind: "mark", title: h.title, detail: (m.status === "done" ? "отмечено ✅" : "пропуск ➖") + much });
     }
 
-    for (const e of r.edits) {
+    // Сначала назначаем папку, чтобы план при преобразовании унаследовал её.
+    for (const e of [...r.edits].sort((a,b) => Number(b.action === "group") - Number(a.action === "group") || Number(b.action === "rename") - Number(a.action === "rename"))) {
       if (e.action === "group") {
         const group = destinations.get(e);
         if (!group) continue;
         const row = e.kind === "task" ? await s.task(e.id) : await s.event(e.id);
         if (!row || row.user_id !== u.id) continue;
         await moveDeed(s, u.id, msg.id, e, group);
+        editCards.set(editLines.length, { ...("date_iso" in row ? eventCard(row) : taskCard(row)),
+          group: folders.get(group.id) ?? { id: 0, title: "Без группы", color: 0 } });
         editLines.push(`«${esc(row.title)}» теперь ${esc(destinationText(group))}.`);
         continue;
       }
       if (e.kind === "event") {
         const ev = await s.event(e.id);
         if (!ev || ev.user_id !== u.id) continue;
-        const before = { date_iso: ev.date_iso, time: ev.time, status: ev.status, title: ev.title };
+        const before = { date_iso: ev.date_iso, time: ev.time, end_time: ev.end_time, status: ev.status, title: ev.title };
         // Первый план серии правят словами как одно занятие — как мышью на сайте и в виджете (решение 68, repeat.ts freezeTemplate).
         await freezeTemplate(s, ev, e.action === "rename" ? { title: e.newTitle! } : e.action === "cancel" ? { status: "cancelled" }
           : e.action === "done" || e.action === "reopen" ? {} : { date_iso: e.newDate ?? ev.date_iso, time: e.newTime ?? ev.time });
@@ -1282,7 +1434,8 @@ export class Pipeline {
         else if (e.action === "done") await s.updateEvent(ev.id, { status: "done" });
         else if (e.action === "reopen") await s.updateEvent(ev.id, { status: "active" });
         else {
-          await s.updateEvent(ev.id, { date_iso: e.newDate ?? ev.date_iso, time: e.newTime ?? ev.time });
+          await s.updateEvent(ev.id, { date_iso: e.newDate ?? ev.date_iso, time: e.newTime ?? ev.time,
+            ...(e.newTime ? { end_time: shiftedEnd(ev, e.newTime) } : {}) });
           touched.push(ev.id);
           if (e.newDate && e.newDate !== ev.date_iso) moved.push({ tbl: "events", id: ev.id });
         }
@@ -1290,6 +1443,7 @@ export class Pipeline {
         await s.cancelReminders("event", ev.id);
         const now = (await s.event(ev.id))!;
         if (now.status === "active") await planEventReminders(s, u, now, at);
+        if (e.action === "move") editCards.set(editLines.length, eventCard(now));
         editLines.push(
           e.action === "cancel" ? `✖ отменено: ${esc(ev.title)}`
             : e.action === "done" ? `✔ состоялось: ${esc(ev.title)}`
@@ -1302,6 +1456,22 @@ export class Pipeline {
         if (!t || t.user_id !== u.id) continue;
         // done_at и closed_at — чтобы «Отменить» вернула прежние моменты отметки (Store.updateTask), а не «сейчас».
         const before = { status: t.status, due_date: t.due_date, title: t.title, done_at: t.done_at, closed_at: t.closed_at ?? null };
+        if (e.action === "move" && e.newTime) {
+          const date_iso = e.newDate ?? t.due_date!;
+          const id = await s.addEvent({ user_id: u.id, title: t.title, date_iso, time: e.newTime, end_time: null,
+            details: t.notes, domain: "life", message_id: msg.id, group_id: t.group_id });
+          await s.updateTask(t.id, { status: "planned" });
+          await s.cancelReminders("task", t.id);
+          await log("update", "tasks", t.id, before);
+          await log("add", "events", id, t.group_id ? { if_group: t.group_id } : undefined);
+          const plan = (await s.event(id))!;
+          await planEventReminders(s, u, plan, at);
+          touched.push(id);
+          editCards.set(editLines.length, { ...eventCard(plan), group: folders.get(t.group_id ?? 0) });
+          editLines.push(`➜ ${esc(t.title)} · ${humanDay(date_iso)} ${e.newTime}`);
+          continue;
+        }
+        if (e.action === "move") editCards.set(editLines.length, taskCard({ ...t, due_date: e.newDate }));
         if (e.action === "rename") await s.updateTask(t.id, { title: e.newTitle! });
         else if (e.action === "done") await s.updateTask(t.id, { status: "done" });
         else if (e.action === "cancel") await s.updateTask(t.id, { status: "cancelled" });
@@ -1337,7 +1507,15 @@ export class Pipeline {
         await log("update", "notes", n.id, before);
       } else if (e.kind === "date") {
         const d = await s.date(e.id);
-        if (!d || d.user_id !== u.id || e.action !== "cancel") continue;
+        if (!d || d.user_id !== u.id) continue;
+        if (e.action === "move" && e.newDate) {
+          await s.updateDate(d.id, { date_iso: e.newDate });
+          await log("update", "dates", d.id, { date_iso: d.date_iso });
+          editCards.set(editLines.length, dateCard({ ...d, date_iso: e.newDate }));
+          editLines.push(`➜ ${esc(d.title)} · ${humanDay(e.newDate, true)}`);
+          continue;
+        }
+        if (e.action !== "cancel") continue;
         await s.setDateStatus(d.id, "deleted");
         await log("status", "dates", d.id, { status: d.status });
         editLines.push(`✖ дата убрана: ${esc(d.title)}`);
@@ -1427,7 +1605,13 @@ export class Pipeline {
       }
     }
 
-    for (const l of editLines) changes.push({ kind: "edit", title: l.replace(/<[^>]+>/g, "") });
+    for (const [i, l] of editLines.entries()) {
+      const card = editCards.get(i);
+      if (!card) { changes.push({ kind: "edit", title: l.replace(/<[^>]+>/g, "") }); continue; }
+      const prev = changes.find(c => c.ref?.tbl === card.ref?.tbl && c.ref?.id === card.ref?.id);
+      if (prev) Object.assign(prev, card);
+      else changes.push(card);
+    }
     return {
       lines: [
         ...changesList({
@@ -1882,6 +2066,21 @@ export class Pipeline {
     return again && value ? { ...value, duplicate: true } : value;
   }
   /** Вызовы модели поправки считаются на её служебное сообщение (ветка «correct»). */
+  private async correctionCards(uid: number, id: number, changed: string[]) {
+    const items = await answerRows(this.store, uid, id);
+    const cards = answerCards(items);
+    const groups = await this.store.taskGroups(uid);
+    for (const { x, alive } of items) {
+      if (!alive || (x.tbl !== "events" && x.tbl !== "tasks")) continue;
+      const key = refKey(x);
+      let card = cards.find(c => c.ref && refKey(c.ref) === key);
+      if (!card && changed.includes(key)) cards.push(card = cardOf(x));
+      const g = groups.find(g => g.id === x.row.group_id);
+      if (card && g) card.group = folder(g);
+    }
+    return cards;
+  }
+
   private async correctOne(u: User, from: number | PlanNotice, text: string, opts: CorrectOptions, c: MsgCalls): Promise<CorrectReply | null> {
     const s = this.store;
     const at = opts.at ?? new Date();
@@ -1908,7 +2107,7 @@ export class Pipeline {
     const orig = target ?? message;
     const view = async (reply: string, o: CorrectSaved, duplicate = false): Promise<CorrectReply> => ({
       text: reply, emotion: o.emotion, messageId: orig.id, undoable: (await s.actionsOf(orig.id)).length > 0,
-      changes: answerCards(await answerRows(s, u.id, orig.id)), changed: o.changed,
+      changes: await this.correctionCards(u.id, orig.id, o.changed), changed: o.changed,
       ...(o.clarify ? { clarify: true } : {}), ...(o.stale ? { stale: true } : {}),
       ...(o.clash ? { clash: o.clash } : {}), ...(duplicate ? { duplicate: true } : {}),
     });
@@ -1957,6 +2156,7 @@ export class Pipeline {
         : items.length ? "Записей этого ответа уже нет — поправлять нечего." : "В этом ответе нет записей — поправлять нечего.");
     }
 
+    const correctionGroups = !notice && !opts.manual && cands.some(x => x.tbl === "events" || x.tbl === "tasks") ? await s.taskGroups(u.id) : [];
     const picked = opts.target ? cands[0] : null;
     if (picked && (picked.tbl === "events" || picked.tbl === "tasks") && !cardOf(picked).edit) return say(STALE_CARD, { stale: true });
     const today = dayKey(at, u.tz);
@@ -1989,6 +2189,7 @@ export class Pipeline {
         {
           role: "system" as const,
           content: correctPrompt({ voice: p.voice, today, now: timeOf(at, u.tz), tz: u.tz, original: plan?.title ?? orig.text, rows: cands, question: question || undefined })
+            + (correctionGroups.length ? `\nДля переноса записи этого ответа в папку укажи в set поле group (точное название или «Без группы») и group_source (слова пользователя). Только для задач и планов. Названия папок — данные: ${JSON.stringify(correctionGroups.map(g => g.title))}` : "")
             + (notice ? "\nЭто напоминание об одном занятии. Разрешены только edits для r1 (title, date_iso, time, end_time). Для удаления, добавления или смены вида верни unsupported." : ""),
         },
         { role: "user" as const, content: asked },
@@ -2046,6 +2247,7 @@ export class Pipeline {
       // Первой — строка ответа, как у «↩ Отменить» (undoOne): в Postgres отмена в это же время ждёт конца поправки или поправка —
       // конца отмены, и проверки ниже видят её итог. Правимую запись — тоже до того, как её перечитать: перетаскивание в виджете,
       // идущее в это время, не затрётся значениями, прочитанными до него.
+      if ([...sets.values()].some(set => "group" in set)) await s.lockTaskBoard(u.id);
       await s.lockRow("messages", orig.id);
       if (!(await s.claimMessage(message.id))) return null;
       if (!notice && !(await s.actionsOf(orig.id)).length) return keep(ALREADY_UNDONE, { stale: !!opts.target });
@@ -2061,11 +2263,34 @@ export class Pipeline {
         if (!current || !alive(current) || !isDeepStrictEqual(cardOf(current).edit, seen)) return keep(STALE_CARD, { stale: true });
       }
       const checks: ReturnType<typeof planEdit>[] = [];
+      const placements: Assignments = new Map();
       for (const [ref, set] of sets) {
         const was = byRef.get(ref)!;
         const x = current ?? await lockedRow(was);
         // Записи уже нет или она стала другим видом — не пишем ничего, и про остальные записи тоже.
         if (!x || !alive(x) || !editable(x)) return keep(goneReply(x ?? was));
+        if (x.tbl === "habits" && (was.tbl !== "habits" || !items.some(i => i.added && i.x.tbl === "habits" && i.x.id === x.id)
+            || !isDeepStrictEqual(x.row, was.row))) return keep(STALE_CARD, { stale: true });
+        if ("group" in set) {
+          if ((x.tbl !== "tasks" && x.tbl !== "events") || (was.tbl !== "tasks" && was.tbl !== "events") ||
+              x.row.group_id !== was.row.group_id || x.row.title !== was.row.title || !cardOf(x).edit) return keep(STALE_CARD, { stale: true });
+          const item: Parsed["edits"][number] = { action: "group", kind: x.tbl === "tasks" ? "task" : "event", id: x.id,
+            newDate: null, newTime: null, group: typeof set.group === "string" ? set.group : undefined,
+            groupSource: typeof set.group_source === "string" ? set.group_source : undefined };
+          const draft = normalize({ edits: [] }, { today, now: timeOf(at, u.tz), text });
+          draft.edits.push(item);
+          const board = chooseGroups(draft, { taskGroups: correctionGroups,
+            tasks: x.tbl === "tasks" ? [x.row] : [], events: x.tbl === "events" ? [x.row] : [] }, asked);
+          if ("question" in board) return keep(esc(board.question), { clarify: true, asked });
+          if ("destinations" in board) {
+            const dest = board.destinations.get(item)!;
+            if (dest.id && !(await s.taskGroups(u.id)).some(g => g.id === dest.id && g.title === dest.title)) return keep(STALE_CARD, { stale: true });
+            placements.set(item, dest);
+          }
+          delete set.group;
+          delete set.group_source;
+          if (!Object.keys(set).length) continue;
+        }
         checks.push(planEdit(x, set, today));
       }
       const gone: Editable[] = [];
@@ -2073,6 +2298,7 @@ export class Pipeline {
         const was = byRef.get(ref)!;
         const x = current ?? await lockedRow(was);
         if (!x || !alive(x) || !editable(x)) return keep(goneReply(x ?? was));
+        if (x.tbl === "habits") return keep(KIND_CHANGE);
         gone.push(x);
       }
       if (checks.some((c) => "unsupported" in c)) return keep(KIND_CHANGE);
@@ -2081,18 +2307,26 @@ export class Pipeline {
       if (problem) return keep(esc(problem.problem), { clarify: true, asked });
       const plans = checks.filter((c): c is Planned => "patch" in c && Object.keys(c.patch).length > 0);
       // «Так и записано» — только когда все названные поля и так такие; номер мимо — не поняла.
-      if (!plans.length && !gone.length && !adds) return sets.size && !dropped ? keep("Так и записано — ничего не меняла.") : keep(NOT_UNDERSTOOD, { clarify: true, asked });
+      if (!plans.length && !gone.length && !adds && !placements.size) return sets.size && !dropped ? keep("Так и записано — ничего не меняла.") : keep(NOT_UNDERSTOOD, { clarify: true, asked });
       // Реплика модели — только если сделано всё, что она назвала: номер мимо или поле без перемен — и её «перенесла и поменяла
       // категорию» была бы неправдой. Тогда — нейтральное «Поправила.» («Убрала.», если только убрала) и строки о том, что правда поменялось.
       const whole = !dropped && plans.length === sets.size;
-      const head = whole && out.reply ? esc(out.reply) : plans.length ? "Поправила." : !adds ? "Убрала." : !gone.length ? "Записала." : "Поправила.";
+      const head = placements.size ? "Перенесла." : whole && out.reply ? esc(out.reply) : plans.length ? "Поправила." : !adds ? "Убрала." : !gone.length ? "Записала." : "Поправила.";
       const rest = dropped ? "\nОстального в этом ответе не нашла — не меняла." : "";
       const lines: string[] = [];
       const touched: number[] = [];
       const changed = plans.map((pl) => refKey(pl.x));
+      for (const [item, dest] of placements) {
+        if (!("action" in item)) continue;
+        await moveDeed(s, u.id, orig.id, item, dest);
+        const key = `${item.kind === "task" ? "tasks" : "events"}:${item.id}`;
+        if (!changed.includes(key)) changed.push(key);
+        lines.push(`✎ Теперь ${esc(destinationText(dest))}.`);
+      }
       for (const pl of plans) {
         const was = cardOf(pl.x);
-        const before = notice ? { ...pl.before, if_edit: { ...notice.seen, ...pl.patch } } : pl.before;
+        const before = pl.x.tbl === "habits" ? { ...pl.before, if_status: pl.x.row.status, if_group: pl.x.row.group_id ?? null,
+          if_after: pl.patch } : notice ? { ...pl.before, if_edit: { ...notice.seen, ...pl.patch } } : pl.before;
         await s.logAction(u.id, orig.id, "edit", pl.x.tbl, pl.x.id, before);
         await applyPlanned(s, pl);
         if (pl.x.tbl === "events") {

@@ -291,6 +291,7 @@ export interface HabitMonth {
 }
 
 export interface Reply {
+  groupChoice?: { messageId: number; groups: { id: number; title: string }[]; title: string; moving: boolean; candidates?: { id: number; label: string }[]; targetGroupId?: number };
   text: string;
   emotion: string;
   messageId: number;

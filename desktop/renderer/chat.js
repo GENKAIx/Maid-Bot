@@ -193,7 +193,7 @@ async function pump() {
     const r = await maid.api("POST", m.path, m.body, obKey(m));
     outbox = outbox.filter((x) => x !== m);
     remember(m.body.text || r.heard || m.label, r);
-    say(r.text, { emotion: r.emotion, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, ms: 16000, sound: r.changes?.length ? "ding" : null, heard: r.heard, mood: heardMood(m.body?.text ?? r.heard, r), proposal: r.proposal, buttons: [...failedButtons(r), ...clashButtons(r)], stay: m.mini && collapsed, drawing: r.drawing });
+    say(r.text, { emotion: r.emotion, changes: r.changes ?? [], refs: r.refs ?? [], days: r.days ?? [], undo: r.undoable ? r.messageId : null, ms: 16000, sound: r.changes?.length ? "ding" : null, heard: r.heard, mood: heardMood(m.body?.text ?? r.heard, r), proposal: r.proposal, groupChoice: r.groupChoice, timeChoice: r.timeChoice, buttons: [...failedButtons(r), ...clashButtons(r)], stay: m.mini && collapsed, drawing: r.drawing });
     if (r.weather) wxFx(r.weather); // ответ на «какая погода?» — сцена погоды (weather.js)
     afterTyping(() => { lpOpen(r); sleepAskMount(r); }); // график записанного или ответа — в левой панели / ящике под карточкой (leftpanel.js), когда облачко допечатано
     maid.changed();
@@ -540,7 +540,7 @@ function failedButtons(r) {
     try {
       const x = await maid.api("POST", `/api/messages/${r.messageId}/${what}`);
       if (what === "note") say(x.text, { ms: 5000, sound: "ding" });
-      else say(x.text, { emotion: x.emotion, changes: x.changes ?? [], refs: x.refs ?? [], days: x.days ?? [], undo: x.undoable ? x.messageId : null, ms: 16000, sound: x.changes?.length ? "ding" : null, proposal: x.proposal, buttons: [...failedButtons(x), ...clashButtons(x)] });
+      else say(x.text, { emotion: x.emotion, changes: x.changes ?? [], refs: x.refs ?? [], days: x.days ?? [], undo: x.undoable ? x.messageId : null, ms: 16000, sound: x.changes?.length ? "ding" : null, proposal: x.proposal, groupChoice: x.groupChoice, timeChoice: x.timeChoice, buttons: [...failedButtons(x), ...clashButtons(x)] });
       maid.changed();
     } catch (e) {
       say(errText(e), { kind: "error", ms: 6000, emotion: "worried" });

@@ -50,6 +50,9 @@ const widgetTaskGroups = {
   picker: (_task, _account, _x, _y) => {},
   eventPicker: (_plan, _account, _x, _y) => {},
   reveal: (_group) => {},
+  focusReply: (_changes) => {},
+  moveSaved: (_account, _id, _g) => {},
+  paintReply: () => {},
   rows: (_options) => [],
   drop: (_drag) => {},
 };

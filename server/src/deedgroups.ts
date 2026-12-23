@@ -1,12 +1,13 @@
+import { groupAffinity } from "./grouptopics.ts";
 import type { Store, TaskGroup } from "./db.ts";
 import type { Parsed, ParseContext } from "./parse.ts";
 import { taskGroupKey, type TaskBoardEdit } from "./taskgroups.ts";
 
 type Item = Parsed["tasks"][number] | Parsed["events"][number] | Parsed["edits"][number];
-type Board = Pick<ParseContext, "tasks" | "events" | "taskGroups">;
+type Board = Pick<ParseContext, "tasks" | "events" | "taskGroups" | "sortingGroups">;
 type Destination = Pick<TaskGroup, "id" | "title">;
 export type Assignments = Map<Item, Destination>;
-type Choice = { question: string } | { already: string } | { destinations: Assignments };
+type Choice = { question: string; pickGroup?: boolean; candidates?: number[]; destination?: Destination } | { already: string } | { destinations: Assignments };
 const without = { id: 0, title: "Без группы" }; // только внутри разбора, в БД — null
 const key = (s: string) => taskGroupKey(s).replace(/ё/g, "е").replace(/^[«„“"]|[»”“"]$/gu, "");
 
@@ -39,7 +40,7 @@ function options(groups: Destination[]) {
 /** Обрабатываем только явные указания. В ответ на вопрос подходит короткое имя без слова «группа». */
 export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: string): Choice {
   const destinations = new Map<Item, Destination>();
-  const groups = ctx.taskGroups;
+  const groups = ctx.taskGroups ?? ctx.sortingGroups;
   if (!groups) return r.edits.some(e => e.action === "group") ? { question: "В какую группу перенести дело?" } : { destinations };
 
   // В диктовке «добавь в группу» теряет короткое «в». Восстанавливаем его
@@ -49,7 +50,7 @@ export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: strin
   const parts = mentioned.split(targetCue);
   // В одной просьбе о переносе модель иногда возвращает создание. Нельзя завести второй
   // экземпляр или перенести одноимённую запись без уточнения.
-  const moving = moveToGroup.test(mentioned) && (parts.length > 1 || noGroup.test(mentioned));
+  const moving = moveToGroup.test(mentioned) && (parts.length > 1 || noGroup.test(mentioned) || r.edits.some(e => e.action === "group"));
   if (moving && !r.edits.length && r.tasks.length + r.events.length === 1) {
     const proposed = r.tasks[0] ?? r.events[0];
     const tasks = ctx.tasks.filter(t => key(t.title) === key(proposed.title));
@@ -77,6 +78,8 @@ export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: strin
   const targets = parts.slice(1);
   const tail = command.split(targetCue);
   const single = items.length === 1 ? items[0] : undefined;
+  const ask = (hints = groups) => ({ question: options(hints), pickGroup: !!single || (tail.length === 2 && !moves.length &&
+    new Set(items.map(i => i.group && key(i.group)).filter(Boolean)).size <= 1) });
   let fallback = noGroup.test(text) && moves.length ? without.title : undefined;
   // Общая шапка списка действует и на пункты без group. Границу имени
   // задают кавычки, разделитель или «отдельными задачами», а не первое
@@ -98,34 +101,50 @@ export function chooseGroups(r: Parsed, ctx: Board, text: string, answer?: strin
     if (!("action" in single) && taskGroupKey(name).endsWith(" " + taskGroupKey(single.title))) {
       name = taskGroupKey(name).slice(0, -taskGroupKey(single.title).length).replace(/[,.:\s]+$/, "");
     }
-    if (!name) return { question: options(groups) };
+    if (!name) return ask();
     if (command === text.trim() || groups.some(g => key(g.title) === key(name))) fallback = name;
   }
+  const words = (s: string) => " " + key(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   const changed: string[] = [];
   for (const item of items) {
     const edit = "action" in item;
     if (!edit && !short && ((!targets.length && noGroup.test(text)) || noSorting.test(text))) continue;
     const value = short && (single || shared) ? short : item.group || fallback;
     if (!value && !edit) continue;
-    if (!value) return { question: options(groups) };
+    if (!value) return ask();
+    // Назначение по смыслу подтверждаем словами из запроса, тему самой задачи оставляем автоподбору.
+    const source = item.groupSource?.trim();
+    const evidence = source && words(mentioned).includes(words(source)) && words(source).trim().length >= 2 &&
+      (edit || !words(item.title).includes(words(source)));
+    const scope = targets.length ? targets[0] : text;
+    const named = words(scope).includes(words(value)) && (edit || !words(item.title).includes(words(value)));
+    const peers = groups.filter(g => groupAffinity(scope, g.title));
+    const alias = peers.length === 1 && key(peers[0].title) === key(value) &&
+      (edit || !groupAffinity(item.title, value));
+    if (!ctx.taskGroups && !short && !edit && !named && !evidence && !alias) continue;
     const exact = all.filter(g => taskGroupKey(g.title) === taskGroupKey(value));
     const matches = exact.length ? exact : all.filter(g => key(g.title) === key(value));
     if (matches.length !== 1) {
       const close = groups.filter(g => key(g.title).includes(key(value)));
-      return { question: options(close.length ? close : groups) };
+      return ask(close.length ? close : groups);
     }
     const group = matches[0];
     const explicit = group.id ? targets.some(fragment => namedTarget(fragment, value, groups)) : noGroup.test(mentioned);
-    if (!explicit && (!short || key(short) !== key(value))) return { question: options(groups) };
+    const other = groups.some(g => g.id !== group.id && (targets.some(f => namedTarget(f, g.title, groups)) ||
+      (!targets.length && words(scope).includes(words(g.title)) && words(g.title).includes(words(value)))));
+    const semantic = group.id && !other && (named || peers.length <= 1) && targets.length <= 1 && !targets[0]?.match(quotedName) &&
+      !/(?:^|\s)не\s+(?:в|к|во)\s/iu.test(mentioned) && (evidence || alias || (!targets.length && named));
+    if (!short && (noSorting.test(text) || (noGroup.test(text) && group.id && items.length === 1))) return ask();
+    if (!explicit && !semantic && (!short || key(short) !== key(value))) return ask();
     if (edit) {
       const rows = item.kind === "task" ? ctx.tasks : ctx.events;
       const seen = rows.find(t => t.id === item.id);
-      if (!seen || r.edits.some(other => other !== item && other.kind === item.kind && other.id === item.id)) {
+      if (!seen || r.edits.some(other => other !== item && other.kind === item.kind && other.id === item.id && other.action !== "move" && other.action !== "rename")) {
         return { question: "Какое открытое дело перенести? Нужно одно название." };
       }
       const same = rows.filter(t => key(t.title) === key(seen.title));
       if (same.length > 1 && !new RegExp(`#${item.id}(?!\\d)`).test(mentioned)) {
-        return { question: `Есть несколько дел «${seen.title}». Какое перенести? ${same.slice(0, 4).map(t =>
+        return { candidates: same.map(t => t.id), destination: group, question: `Есть несколько дел «${seen.title}». Какое перенести? ${same.slice(0, 4).map(t =>
           `#${t.id} ${groups.find(g => g.id === t.group_id)?.title ?? without.title}${"date_iso" in t ? " " + t.date_iso + " " + (t.time ?? "") : t.due_date ? " " + t.due_date : ""}`).join(", ")}.` };
       }
       if ((seen.group_id ?? null) === (group.id || null)) changed.push(`«${seen.title}» уже ${destinationText(group)}.`);
