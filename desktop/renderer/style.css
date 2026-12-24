@@ -1288,23 +1288,25 @@ body.quick { background: transparent; margin: 0; overflow: hidden; }
 }
 
 /* Линия группы проходит по оси отметок, даже когда у привычки нет часа. */
-.w .list li.mem { --node: 8px; --link: color-mix(in srgb, var(--group-color) 65%, transparent); border-radius: 4px; }
+.w .list li.mem { --node: 8px; border-radius: 4px; }
 .w .list li.mem.next-up .h-tm:not(.past) { color: color-mix(in srgb, var(--accent) 70%, white); font-weight: 650; }
 .w .list li.mem.next-up .mark:not(.multi) { border-color: var(--group-ink); }
 .w .list li.mem.next-up:not(.leaving):hover { background: #ffffff0d; }
-/* Обе половины соединения рисуем только перед привычкой. Над кнопкой ± остаётся просвет. */
+/* Геометрия двух половин учитывает переносы текста и высоту строки курса. */
 .w .list li.mem + li.mem.habit:not(.arrive)::before,
 .w .list li.mem:has(+ li.mem.habit):not(.leaving, .hp-sweep)::after {
-  content: ""; position: absolute; left: 7.5px; pointer-events: none;
-  border-left: 1px solid var(--link);
+  position: absolute; pointer-events: none;
 }
 .w .list li.mem + li.mem.habit:not(.arrive)::before { top: -3px; bottom: calc(50% + var(--node)); }
 .w .list li.mem:has(+ li.mem.habit):not(.leaving, .hp-sweep)::after { top: calc(50% + var(--node)); bottom: 0; }
-/* Зелёная часть заканчивается у следующего кружка сегодняшней привычки.
-   Две половины учитывают переносы текста и высоту строки курса. */
-.w .list li.mem.hm-linked:has(+ li.mem):not(.leaving, .hp-sweep)::after,
-.w .list li.mem.hm-linked + li.mem:not(.arrive)::before {
-  border-left: none; left: 7px; width: 2px; background: var(--accent-2); transform-origin: top;
+/* Сегодня — только между галочками. От минуса вниз — отдельная линия будущих дней. */
+.w .list li.mem.hm-linked:has(+ li.mem.habit:not(.later)):not(.leaving, .hp-sweep)::after,
+.w .list li.mem.hm-linked + li.mem.habit:not(.later, .arrive)::before {
+  content: ""; left: 7px; width: 2px; background: var(--accent-2); transform-origin: top;
+}
+.w .list li.mem:has(+ li.mem.habit.later)::after,
+.w .list li.mem + li.mem.habit.later::before {
+  content: ""; left: 7.5px; border-left: 1px solid var(--link);
 }
 /* Переезжает только контур. Центр совпадает с отметкой и у многострочной привычки. */
 .w .list li.mem .hm-band { position: absolute; inset: 0; pointer-events: none; }

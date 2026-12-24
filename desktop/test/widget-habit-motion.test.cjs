@@ -50,25 +50,63 @@ function fixture() {
   return { data, mark, render };
 }
 
-test("Линия, скольжение, огонёк и курс появляются один раз и переживают опрос", () => {
+test("Скольжение, огонёк и курс появляются один раз, линия ждёт вторую галочку", () => {
   const f = fixture();
   f.render();
   f.mark();
   const [a, b, c] = f.render();
-  assert.ok(a.classList.has("hm-linked") && a.classList.has("hm-draw"));
+  assert.ok(!a.classList.has("hm-linked") && !a.classList.has("hm-draw"));
   assert.equal(b.band.props["--hm-y"], "-25px");
   assert.ok(a.fire.classList.has("hm-flash"));
   assert.equal(c.fill.props["--hm-from"], "40%");
   const [da, db, dc] = f.render({ elapsed: 125 });
-  assert.equal(da.props["--hm-out"], "-125ms");
+  assert.ok(!da.classList.has("hm-linked"));
   assert.equal(db.band.props["--hm-delay"], "-125ms");
   assert.equal(dc.fill.props["--hm-delay"], "-125ms");
   const [la, lb, lc] = f.render({ elapsed: 800 });
-  assert.ok(la.classList.has("hm-linked") && !la.classList.has("hm-draw"));
+  assert.ok(!la.classList.has("hm-linked") && !la.classList.has("hm-draw"));
   assert.ok(!la.fire.classList.size && !lb.band && !lc.fill.classList.size);
 });
 
-test("При отмене зелёный участок уходит, блик и вспышка не проигрываются в обратную сторону", () => {
+test("Обе очередности отметок замыкают пару один раз, снятие любой галочки убирает линию", () => {
+  for (const first of [0, 1]) {
+    const f = fixture();
+    const habits = f.data.habits;
+    habits[first].status = "done";
+    assert.ok(!f.render()[0].classList.has("hm-linked"));
+    habits[1 - first].status = "done";
+    const [a, b] = f.render();
+    assert.ok(a.classList.has("hm-linked") && a.classList.has("hm-draw"));
+    assert.equal(b.props["--hm-in"], "180ms");
+    const [during, end] = f.render({ elapsed: 125 });
+    assert.equal(during.props["--hm-out"], "-125ms");
+    assert.equal(end.props["--hm-in"], "55ms");
+    const [after] = f.render({ elapsed: 310 });
+    assert.ok(after.classList.has("hm-linked") && !after.classList.has("hm-draw"));
+    habits[first].status = null;
+    assert.ok(!f.render()[0].classList.has("hm-linked"));
+  }
+});
+
+test("Кольцо 2/3 и пропуск разрывают линию, третья отметка замыкает обе стороны", () => {
+  const f = fixture();
+  const [, middle, last] = f.data.habits;
+  f.mark();
+  last.group_id = 7;
+  Object.assign(middle, { need: 3, count: 2 });
+  for (const status of [null, "skipped"]) {
+    middle.status = status;
+    assert.ok(f.render().every(row => !row.classList.has("hm-linked")));
+  }
+  Object.assign(middle, { count: 3, status: "done" });
+  const rows = f.render();
+  assert.ok(rows.slice(0, 2).every(row => row.classList.has("hm-linked") && row.classList.has("hm-draw")));
+  assert.ok(!rows[2].classList.has("hm-linked"));
+  last.group_id = 8;
+  assert.ok(!f.render()[1].classList.has("hm-linked"));
+});
+
+test("При отмене блик и вспышка не проигрываются в обратную сторону", () => {
   const f = fixture();
   f.render();
   f.mark();
@@ -89,6 +127,7 @@ test("Готовое состояние, новый день, раскрытие
     const f = fixture();
     if (mode !== "initial") f.render();
     f.mark();
+    f.data.habits[1].status = "done";
     if (mode === "day") f.data.day = "2026-12-15";
     if (mode === "reopen") f.render({ open: false });
     const [a, b, c] = f.render({ reduce: mode === "reduce" });

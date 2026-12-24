@@ -333,8 +333,10 @@ const dayData = (g, marks = {}) => ({ day: DAY, habits: (g?.members ?? [11, 12, 
   check(![...dark, ...light].some((v) => noTok.includes(v)), "цвета групп — только токенами");
   // Соединение состоит из двух половин. Перед кнопкой ± не должно быть ни одной.
   const link = src.css.match(/([^{}]+)\{[^{}]*border-left: 1px solid var\(--link\);/);
-  check(link && link[1].includes("li.mem + li.mem.habit:not(.arrive)::before") &&
-    link[1].includes("li.mem:has(+ li.mem.habit)"), "соединяем строки только перед привычкой, без линии над ±");
+  check(link && link[1].includes("li.mem + li.mem.habit.later::before") &&
+    link[1].includes("li.mem:has(+ li.mem.habit.later)"), "тонкая линия только у других дней, без линии над ±");
+  check(src.css.includes("li.mem.hm-linked:has(+ li.mem.habit:not(.later))") &&
+    src.css.includes("li.mem.hm-linked + li.mem.habit:not(.later, .arrive)::before"), "зелёные половины только у пары галочек");
   check(/li\.mem:is\(\.other-days, \.habit\.later\) \{ --link: #b4adcb75;/.test(src.css) &&
     !/li\.mem[^{]*\{[^}]*dashed/.test(src.css), "от минуса до последней точки идёт сплошная приглушённая линия");
   check(src.css.includes(".w .list .group-icon { color: var(--group-color);") &&

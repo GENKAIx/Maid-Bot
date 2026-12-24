@@ -2283,14 +2283,12 @@ h3.cat-h { margin: 24px 0 6px; font-size: 17px; font-weight: 650; }
 .wv-mem:has(+ .wv-later)::after, .wv-mem + .wv-later::before { left: 7.5px; border-left: 1px solid var(--later-link); }
 /* Подсвечиваем две половины одного отрезка подряд. Кнопка других дней и будущие занятия в линию прогресса не входят. */
 .wv-mem:has(+ .wd-habit)::after, .wv-mem + .wd-habit::before {
-  left: 7px; width: 2px;
-  background: linear-gradient(var(--accent-2) 0 0) top center / 2px 0% no-repeat,
-    linear-gradient(color-mix(in srgb, var(--group-color) 65%, transparent) 0 0) top center / 1px 100% no-repeat;
+  left: 7px; width: 2px; background: var(--accent-2); transform: scaleY(0); transform-origin: top;
 }
-.wv-mem.hdone:has(+ .wd-habit)::after, .wv-mem.hdone + .wd-habit::before { background-size: 2px 100%, 1px 100%; }
+.wv-mem.hdone:has(+ .wd-habit.hdone)::after, .wv-mem.hdone + .wd-habit.hdone::before { transform: scaleY(1); }
 @media (prefers-reduced-motion: no-preference) {
-  .wv-mem.hdone:has(+ .wd-habit)::after { transition: background-size .17s ease-in; }
-  .wv-mem.hdone + .wd-habit::before { transition: background-size .26s ease-out .17s; }
+  .wv-mem.hdone:has(+ .wd-habit.hdone)::after { transition: transform .18s linear; }
+  .wv-mem.hdone + .wd-habit.hdone::before { transition: transform .25s ease-out .18s; }
 }
 .wv-list li.wv-other { min-height: 20px; font-size: .92em; color: var(--muted); }
 /* Зазор включён в высоту раскрываемого списка, чтобы при сворачивании не оставалось пустой строки. */

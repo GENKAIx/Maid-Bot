@@ -125,7 +125,10 @@ function habitMotionAfter(was) {
     if (!h) continue;
     const done = group ? h.closed : h.status === "done";
     const next = li.nextElementSibling;
-    const link = done && li.matches(".mem:not(.leaving)") && next?.matches("li.mem.habit:not(.later)") ? habitFlipKey(next) : null;
+    // Соединяем только соседние галочки. Частичный повтор и пропуск разрывают линию.
+    const neighbor = done && li.matches(".mem:not(.leaving)") && next?.matches("li.mem.habit:not(.later, .leaving)") ? habitFlipKey(next) : null;
+    const other = neighbor && habits.get(Number(neighbor));
+    const link = other?.status === "done" && other.group_id === h.group_id ? neighbor : null;
     if (link) li.classList.add("hm-linked");
     const bar = li.querySelector(".cm-bar i");
     const meter = bar ? stats(h) : null;
@@ -137,7 +140,10 @@ function habitMotionAfter(was) {
     if (!old || old.group !== row.group) continue;
 
     if (link) {
-      row.draw = habitMotionCue(old.draw, null, link, !old.done, now, 430);
+      // Пара может замкнуться с любого конца, в том числе с двух сторон новой галочки.
+      const previous = was.rows.get(link);
+      const draw = !old.done || (previous?.group === row.group && !previous?.done);
+      row.draw = habitMotionCue(old.draw, null, link, draw, now, 430);
       if (row.draw) {
         li.classList.add("hm-draw");
         li.style.setProperty("--hm-out", `${row.draw.at - now}ms`);

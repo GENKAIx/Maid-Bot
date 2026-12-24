@@ -831,6 +831,12 @@ test("лёгкие группы в копиях виджета сохраняю�
   assert.match(site, /\.wv-mem\[data-next\] \.wv-mtm:not\(\.past\)/);
 });
 
+test("обе копии виджета соединяют только соседние галочки с двух сторон", () => {
+  const site = read("../styles.css");
+  assert.match(site, /\.wv-mem:has\(\+ \.wd-habit\)::after, \.wv-mem \+ \.wd-habit::before \{[^}]*transform: scaleY\(0\)/);
+  assert.match(site, /\.wv-mem\.hdone:has\(\+ \.wd-habit\.hdone\)::after, \.wv-mem\.hdone \+ \.wd-habit\.hdone::before \{ transform: scaleY\(1\)/);
+});
+
 test("другие дни в обеих копиях виджета: разрыв над кнопкой, тонкая сплошная линия под ней", () => {
   const site = read("../styles.css");
   assert.match(site, /\.wv-mem \+ \.wv-mem:not\(\.wv-other\)::before \{[^}]*content: ""/);
