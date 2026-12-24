@@ -552,6 +552,11 @@ export function markTimesOf(h: HabitRow, marks: MarkRow[], today: string, tz: st
 }
 
 export async function habitStats(store: Store, u: User, h: HabitRow, today: string): Promise<HabitStats & { mark_times: MarkTimes }> {
+  return (await habitStatsWithMarks(store, u, h, today)).stats;
+}
+
+/** Для интерактивного графика: вид точки и проверка seen берутся из одного снимка. Сырые строки остаются на сервере. */
+export async function habitStatsWithMarks(store: Store, u: User, h: HabitRow, today: string) {
   const from = h.start_date < addDays(today, -1830) ? addDays(today, -1830) : h.start_date;
   const yearFrom = addDays(today, -380);
   const marks = (await store.marksOf(u.id, from < yearFrom ? from : yearFrom, addDays(today, 7))).filter((m) => m.habit_id === h.id);
@@ -566,5 +571,6 @@ export async function habitStats(store: Store, u: User, h: HabitRow, today: stri
     if (m?.status === "part") return { ...c, k: "part" as const, p: Math.round((dayCount(m, need) / need) * 100) / 100 };
     return c;
   });
-  return { ...st, every: everyOf(h), every_from: h.every_from ?? h.start_date, mark_times: markTimesOf(h, marks, today, u.tz, u.habit_first) };
+  const stats = { ...st, every: everyOf(h), every_from: h.every_from ?? h.start_date, mark_times: markTimesOf(h, marks, today, u.tz, u.habit_first) };
+  return { stats, byDay };
 }

@@ -60,8 +60,8 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal(p.streak, undefined, "серии «N подряд» нет (решение владельца 07.12.2026)");
       assert.equal(p.chart?.todayFrom, null, "ничего не «бежит» и не вспыхивает");
       assert.equal(p.chart?.points.length, 14);
-      assert.deepEqual(p.chart?.points.at(-1), { day: today, v: 0, k: "today" }, "сегодня — «ещё не отмечено», не «нет»");
-      assert.deepEqual(p.chart?.points.at(-6), { day: addDays(today, -5), v: 0, k: "skip" }, "пропуск — свой вид");
+      assert.deepEqual(p.chart?.points.at(-1), { day: today, v: 0, k: "today", seen: { status: null, count: 0 } }, "сегодня — «ещё не отмечено», не «нет»");
+      assert.deepEqual(p.chart?.points.at(-6), { day: addDays(today, -5), v: 0, k: "skip", seen: { status: "skipped", count: 0 } }, "пропуск — свой вид");
       assert.deepEqual(p.numbers.map((x) => x.label), ["Рекорд", "За 30 дней"]);
       assert.deepEqual(p.habit, {
         id, due: true, next: addDays(today, 1), status: null, count: 0, need: 1, days: "1234567", every: 1, every_from: null, start_date: addDays(today, -20), end_date: null,
@@ -69,18 +69,30 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
         yesterday: { day: addDays(today, -1), status: "done", count: 1, need: 1, auto: false },
       });
 
+      const oldest = p.chart!.points[0];
+      assert.deepEqual(oldest.seen, { status: null, count: 0 });
+      const body = { day: oldest.day, status: "done", seen: oldest.seen };
+      assert.equal((await call("POST", `/api/habits/${id}/mark`, body)).status, 200);
+      assert.equal((await call("POST", `/api/habits/${id}/mark`, { ...body, status: "skipped" })).status, 409);
+      const refreshed = (await call<{ panel: Panel }>("GET", `/api/habits/${id}/panel`)).json.panel;
+      assert.deepEqual(refreshed.chart!.points[0].seen, { status: "done", count: 1 });
+      assert.equal(refreshed.habit?.status, null);
+      assert.equal((await call("POST", `/api/habits/${id}/unmark`, { day: oldest.day, seen: refreshed.chart!.points[0].seen })).status, 200);
+
       // ×N: «2 из 3» — доля в точке и счёт в habit.
       const multi = await add({ title: "Вода", per_day: 3 });
       await call("POST", `/api/habits/${multi}/mark`, { day: addDays(today, -1), step: 1 });
       await call("POST", `/api/habits/${multi}/mark`, { day: addDays(today, -1), step: 1 });
       await call("POST", `/api/habits/${multi}/mark`, { step: 1 });
       const m = (await call<{ panel: Panel }>("GET", `/api/habits/${multi}/panel`)).json.panel;
-      assert.deepEqual(m.chart?.points.at(-2), { day: addDays(today, -1), v: 0, k: "part", p: 0.67 });
+      assert.deepEqual(m.chart?.points.at(-2), { day: addDays(today, -1), v: 0, k: "part", p: 0.67, seen: { status: null, count: 2 } });
       assert.deepEqual([m.habit?.count, m.habit?.need, m.habit?.status], [1, 3, null]);
 
       // Цикл «каждые 3 дня» с началом сегодня: сегодня её день, следующий — через 3 дня.
       const cyc = await add({ title: "Растяжка", every: 3, start_date: today });
-      const c = (await call<{ panel: Panel }>("GET", `/api/habits/${cyc}/panel`)).json.panel.habit!;
+      const cycle = (await call<{ panel: Panel }>("GET", `/api/habits/${cyc}/panel`)).json.panel;
+      assert.equal(cycle.chart!.points.filter(pt => pt.seen).length, 1, "дни до начала без кнопок");
+      const c = cycle.habit!;
       assert.deepEqual([c.due, c.next, c.every, c.every_from], [true, addDays(today, 3), 3, today]);
 
       // Ряд «Вчера» (решение 80): пусто вчера — status null; минус полуночи — skipped и auto; отметили (здесь — сайтом) — done; началась сегодня — null.

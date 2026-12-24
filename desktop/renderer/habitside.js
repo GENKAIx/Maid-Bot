@@ -1,6 +1,6 @@
 // Привычка в левой панели виджета (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html, решение владельца
 // 07.12.2026). Щелчок по названию привычки или по серой строке «не её день» — слева её панель «руками» (без таймера; ✕, Esc или
-// повторный щелчок закрывают): две недели точками, «Рекорд», «За 30 дней», ряд «Сегодня» и строки «Напоминания», «Дни и срок» —
+// повторный щелчок закрывают): две недели точками, «Рекорд», «За 30 дней», ряды «Вчера» и «Сегодня», строки «Напоминания», «Дни и срок» —
 // щелчок по строке открывает окошко рядом с панелью, как «Время» и «Повторять…» у плана. Вид панели — leftpanel.js lpHabitHtml,
 // данные — GET /api/habits/:id/panel (server/src/panel.ts habitPanel calm). Левые панели выключены («Часы планов: выкл») —
 // щелчок ведёт на сайт, как раньше.
@@ -8,7 +8,7 @@
 // отметили с телефона, переименовали на сайте, наступила полночь; привычки нет в списке (удалили, закончили) — панель уходит
 // молча. Кнопки шлют seen — что было видно у дня: отметили в другом месте — сервер отказывает, панель показывает как сейчас.
 // Ряд «Вчера» (решение 80, пересмотр решения 78): пока вчера не отмечено — кружок и «Пропустить» (×N — кольцо и «−1»), после
-// своей отметки — итог и «↩» (POST /api/habits/:id/restore: вернёт прежнюю строку дня, и минус полуночи). Рина здесь молчит:
+// своей отметки — итог и «Вернуть» (POST /api/habits/:id/restore: вернёт прежнюю строку дня, и минус полуночи). Рина здесь молчит:
 // ни позы, ни «вижу-вижу», ошибка — строкой «Не получилось» в панели; отказ сервера (409) — панель перечитана, как сейчас.
 // Файл грузится последним из частей виджета: всё, что он зовёт, уже объявлено (renderer-backrefs.cjs — новых обратных нет).
 
@@ -61,10 +61,12 @@ async function hsFetch(id, open) {
 }
 
 /** Свежая панель с сервера: своя отметка вчера (yRes) переходит со старой, если день тот же (сменился день — сброс); кольцо ×N
- *  для ряда «Вчера» рисуется здесь (habitRing объявлен позже leftpanel.js). */
+ *  для обоих дней рисуется здесь (habitRing объявлен позже leftpanel.js). */
 function hsDecorate(panel, was) {
   const y = panel.habit?.yesterday;
   if (was?.yRes && y && was.habit?.yesterday?.day === y.day) panel.yRes = was.yRes;
+  const h = panel.habit;
+  if (h?.due && h.need > 1) panel.tRing = habitRing(Math.min(h.count, h.need), h.need);
   if (y && y.need > 1) panel.yRing = habitRing(Math.min(y.count, y.need), y.need);
 }
 
@@ -100,16 +102,28 @@ $("#modePanel").addEventListener("click", (e) => {
   const b = e.target.closest("[data-hact]");
   if (!b || b.disabled || lpHabitOpenId() == null) return;
   const p = lp.steps[0];
+  if (p.busy) return;
   const act = b.dataset.hact;
+  if (act === "point") return hsPoint(p, b);
   if (act === "rem") return hsRemind(p, b);
   if (act === "days") return hsDays(p, b);
   if (act === "plus" || act === "minus") return hsStep(p, act === "plus" ? 1 : -1);
   const y = p.habit.yesterday;
   if (act === "yundo") return hsRestore(p);
+  if (act === "yunmark" && y) return hsMark(p, "unmark", b, y.day);
   if (act === "ydone" || act === "yskip") return hsMark(p, act === "ydone" ? "done" : "skip", b, y?.day);
   if (act === "yplus" || act === "yminus") return hsMark(p, act === "yplus" ? "plus" : "minus", b, y?.day);
   hsMark(p, act, b);
 });
+
+/** Клик по точке не переносит дату на сегодня. У ×N каждый щелчок меняет счёт только на один. */
+function hsPoint(p, btn) {
+  const pt = p.chart.points.find(x => x.day === btn.dataset.day);
+  if (!pt?.seen || pt.v == null || pt.day > p.chart.today || p.busy || habitPending.get(p.habit.id)?.n) return;
+  const done = pt.seen.status === "done";
+  const act = p.habit.need > 1 ? (done ? "minus" : "plus") : (done ? "unmark" : "done");
+  return hsMark(p, act, btn, pt.day, pt.seen);
+}
 
 /** Панель ждёт ответа: кнопки стоят (busy), «Сделано» не показывается, пока сервер не ответил и панель не перечитана
  *  (иначе второй щелчок ушёл бы по старому виду). */
@@ -134,13 +148,14 @@ function hsHush(id, day) {
 /** Отказ сервера «уже поменяли в другом месте» и подобные (409): не ошибка связи — перечитать и показать, как сейчас. */
 const hsStale = (e) => e?.status === 409 || /в другом месте|Нечего отменять|больше нет|уже заверш|ещё не началась/.test(errText(e));
 
-/** «Сделано», «Пропустить», «Снять отметку» (×1), ряд «Вчера» (day — вчера; plus/minus — шаг ×N за вчера): звук и опыт, как
+/** «Сделано», «Пропустить», «Снять отметку» (×1), ряд «Вчера» (day — дата точки или вчера): звук и опыт, как
  *  у кружка в списке, а Рина молчит (решение 80); day — тот, что показан в панели; seen — что на нём было видно (старая кнопка
- *  ничего не переписывает). Вчера: ответ undo — в p.yRes, по нему «↩» (hsRestore). Ошибка — строкой «Не получилось» (p.err). */
-async function hsMark(p, act, btn, yDay) {
-  const hb = p.habit, id = hb.id, day = yDay ?? p.chart?.today ?? data.day;
-  const y = yDay ? hb.yesterday : null;
-  const seen = y ? { status: y.status, count: y.count } : { status: hb.status, count: hb.count };
+ *  ничего не переписывает). Вчера: ответ undo — в p.yRes, по нему «Вернуть» (hsRestore). Ошибка — строкой «Не получилось» (p.err). */
+async function hsMark(p, act, btn, selectedDay, snapshot) {
+  const hb = p.habit, id = hb.id, day = selectedDay ?? p.chart?.today ?? data.day;
+  const y = hb.yesterday?.day === day ? hb.yesterday : null;
+  const { status, count } = snapshot ?? y ?? hb;
+  const seen = { status, count };
   const need = y ? y.need : hb.need;
   const fills = act === "done" || (act === "plus" && seen.count + 1 >= need);
   let xpBack = null;
@@ -155,8 +170,9 @@ async function hsMark(p, act, btn, yDay) {
     else if (act === "plus" || act === "minus") r = await habitPost(id, "mark", { day, step: act === "plus" ? 1 : -1, seen });
     else r = await habitPost(id, "mark", { day, status: act === "done" ? "done" : "skipped", seen });
     if (xpBack) xpSent();
-    if (y && r?.undo) p.yRes = { s: r.status ?? null, undo: r.undo, seen: { status: r.status ?? null, count: r.count ?? 0 }, xp: fills };
-    if (fills) habitDoneAt.set(id, Date.now());
+    if (y && act === "unmark") p.yRes = null;
+    else if (y && r?.undo) p.yRes = { s: r.status ?? null, undo: r.undo, seen: { status: r.status ?? null, count: r.count ?? 0 }, xp: fills };
+    if (fills && day === data?.day) habitDoneAt.set(id, Date.now());
     if (act !== "unmark") hsHush(id, day);
     maid.changed();
   } catch (err) {

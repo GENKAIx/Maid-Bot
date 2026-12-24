@@ -163,7 +163,7 @@ function lpSummaryButton(p) {
 
 // --- привычка, открытая щелчком (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html, 07.12.2026) ---
 // Щелчок по названию привычки или по серой строке «не её день» (habitside.js) открывает её здесь «руками»: две недели точками,
-// «Рекорд», «За 30 дней», ряд «Сегодня» (Сделано · Пропустить / Снять отметку / «− 2 из 3 +»), строки «Напоминания» и
+// «Рекорд», «За 30 дней», ряды «Вчера» и «Сегодня», строки «Напоминания» и
 // «Дни и срок» — щелчок открывает окошко рядом (habitside.js). Строки расписания и «N подряд» нет (решение владельца 07.12.2026).
 // Данные — поле habit панели с сервера (panel.ts habitPanel calm). Кнопки — data-hact, их ловит habitside.js.
 const LP_ICON_BELL = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3l1-1ZM6.6 14a1.6 1.6 0 0 0 2.8 0"/></svg>`;
@@ -191,55 +191,53 @@ function lpSchedText(hb) {
 function lpRemindText(hb) {
   return hb.quiet ? "выключены" : hb.times.length ? hb.times.join(", ") : `${hb.ask} · общее`;
 }
-/** Ряд «Сегодня»: что можно сделать с сегодняшним днём. busy — запрос в пути: кнопки стоят, «Сделано» не показывается раньше ответа. */
-function lpHabitToday(hb, busy) {
-  const dis = busy ? " disabled" : "";
-  if (!hb.due) {
-    const wd = hb.next ? LP_WD[new Date(`${hb.next}T12:00:00Z`).getUTCDay()] : "";
-    return `<div class="lp-today lp-tnote">Сегодня не по расписанию${hb.next ? ` · следующий раз ${wd}, ${lpShortDay(hb.next)}` : ""}</div>`;
-  }
-  const unmark = (text) => `<button type="button" class="lp-b" data-hact="unmark"${dis}>${text}</button>`;
-  if (hb.status === "skipped") return `<div class="lp-today"><span class="lp-tstate">Пропущено</span>${unmark("Снять отметку")}</div>`;
-  if (hb.need > 1) {
-    const step = `<span class="lp-tstep"><button type="button" class="lp-b" data-hact="minus" aria-label="Снять одну отметку"${hb.count && !busy ? "" : " disabled"}>−</button>`
-      + `<b>${hb.count} из ${hb.need}</b><button type="button" class="lp-b" data-hact="plus" aria-label="Отметить ещё раз"${hb.status === "done" || busy ? " disabled" : ""}>+</button></span>`;
-    return `<div class="lp-today">${step}${hb.count ? "" : `<button type="button" class="lp-b" data-hact="skip"${dis}>Пропустить</button>`}</div>`;
-  }
-  if (hb.status === "done") return `<div class="lp-today"><span class="lp-tstate done">${LP_ICON_TICK}Сделано</span>${unmark("Снять отметку")}</div>`;
-  return `<div class="lp-today"><button type="button" class="lp-b main" data-hact="done"${dis}>${LP_ICON_TICK}Сделано</button><button type="button" class="lp-b" data-hact="skip"${dis}>Пропустить</button></div>`;
-}
-/** Ряд «Вчера» (решение 80, пересмотр решения 78): пока вчера не отмечено (или стоит минус полуночи, auto) — кружок «сделано»
- *  и «Пропустить» (×N — кольцо «+1», «−1»); после своей отметки (p.yRes) — итог и «↩». Отметили вчера где-то ещё, а своей
- *  отметки нет, — ряда нет. Позавчера и раньше — только точки. Кольцо ×N — p.yRing (рисует habitside.js: habitRing позже). */
 const LP_ICON_MINUS = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg>`;
-function lpHabitYest(p, busy) {
-  const y = p.habit.yesterday, res = p.yRes;
-  if (!y || !(res || y.status === null || y.auto)) return "";
-  const dis = busy ? " disabled" : "";
-  const title = esc(p.title);
-  const undo = `<button type="button" class="al-un" data-hact="yundo" title="Снять отметку за вчера" aria-label="Снять отметку за вчера: ${title}"${dis}>↩</button>`;
+/** Одинаковая сетка для обоих дней. У вчерашней отметки есть точная отмена, включая минус полуночи. */
+function lpHabitRow(p, yesterday) {
+  const d = yesterday ? p.habit.yesterday : p.habit;
+  if (!d || (yesterday ? d.status && !d.auto && !p.yRes : !d.due)) return "";
+  const label = yesterday ? "Вчера" : "Сегодня";
+  const prefix = yesterday ? "y" : "";
+  const dis = p.busy ? " disabled" : "";
+  const button = (act, text, tip = text) => `<button type="button" class="lp-b" data-hact="${act}" aria-label="${label}: ${tip}"${dis}>${text}</button>`;
+  const undo = yesterday && p.yRes?.undo ? button("yundo", "Вернуть", "Вернуть прежнюю отметку") : "";
+  const multi = d.need > 1;
+  const count = d.need >= 10 ? `${d.count}/${d.need}` : `${d.count} из ${d.need}`;
   let row;
-  if (y.status && !y.auto) {
-    const done = y.status === "done";
-    row = `<span class="al-ki al-${y.need > 1 ? "n" : "h"} ${done ? "al-d" : "al-x"}" aria-hidden="true">${done ? LP_ICON_TICK : LP_ICON_MINUS}</span>`
-      + `<span class="lp-tstate${done ? " done" : ""}">${done ? (y.need > 1 ? `${y.count} из ${y.need}` : "сделано") : "пропуск"}</span>${res?.undo ? undo : ""}`;
-  } else if (y.need > 1) {
-    row = `<button type="button" class="al-ki al-n" data-hact="yplus" title="+1" aria-label="Отметить вчера ещё раз: ${title}"${dis}>${p.yRing ?? ""}</button>`
-      + `<span class="lp-tstate">${y.count} из ${y.need}</span>`
-      + (y.count ? `<button type="button" class="lp-b" data-hact="yminus"${dis}>−1</button>` : `<button type="button" class="lp-b" data-hact="yskip"${dis}>Пропустить</button>`)
-      + (res?.undo ? undo : "");
+  if (d.status && !d.auto) {
+    const done = d.status === "done";
+    row = `<span class="al-ki al-h ${done ? "al-d" : "al-x"}" aria-hidden="true">${done ? LP_ICON_TICK : LP_ICON_MINUS}</span>`
+      + `<span class="lp-tstate${done ? " done" : ""}">${done ? (multi ? count : "Сделано") : "Пропущено"}</span>`
+      + (undo || button(prefix + (done && multi ? "minus" : "unmark"), "Снять", "Снять отметку"));
   } else {
-    row = `<button type="button" class="al-ki al-h" data-hact="ydone" title="Сделано" aria-label="Сделано вчера: ${title}"${dis}></button>`
-      + `<button type="button" class="lp-b" data-hact="yskip"${dis}>Пропустить</button>`;
+    const tip = multi ? "Добавить повтор" : "Отметить выполнение";
+    const ring = yesterday ? p.yRing : p.tRing;
+    row = `<button type="button" class="al-ki ${multi ? "al-n" : "al-h"}" data-hact="${prefix}${multi ? "plus" : "done"}" title="${tip}" aria-label="${label}: ${tip}"${dis}>${multi ? ring ?? "" : ""}</button>`
+      + (multi ? `<span class="lp-tstate">${count}</span>` : "")
+      + (d.count ? button(prefix + "minus", "−1", "Снять один повтор") + undo : button(prefix + "skip", "Пропустить"));
   }
-  return `<div class="lp-today lp-yest"><span class="lp-ylab">Вчера</span>${row}</div>`;
+  return `<div class="lp-today${yesterday ? " lp-yest" : ""}"><span class="lp-ylab">${label}</span>${row}</div>`;
+}
+
+/** Прозрачные кнопки занимают всю ширину ячейки над точкой SVG. У дней отдыха и старого ответа без seen кнопок нет. */
+function lpHabitGraph(p) {
+  const buttons = p.chart.points.map(pt => {
+    if (!pt.seen || pt.v == null) return "<span></span>";
+    const { status, count } = pt.seen;
+    const multi = p.habit.need > 1;
+    const action = status === "done" ? (multi ? "Снять один повтор" : "Снять отметку") : multi ? "Добавить повтор" : "Отметить";
+    const state = status === "skipped" ? "пропуск" : multi ? `${count} из ${p.habit.need}` : status === "done" ? "сделано" : "нет отметки";
+    const tip = esc(`${lpDayName(pt.day)}, ${state}. ${action}`);
+    return `<button type="button" data-hact="point" data-day="${esc(pt.day)}" aria-label="${tip}" title="${tip}"${p.busy ? ` aria-disabled="true"` : ""}></button>`;
+  }).join("");
+  return `<div class="lp-graph lp-history" role="group" aria-label="${esc(lpChartLabel(p))}">${lpChartSvg(p.chart, { h: 44 })}`
+    + `<div class="lp-hit-days">${buttons}</div></div>`;
 }
 function lpHabitHtml(p) {
   const hb = p.habit;
   const row = (act, icon, label, value) => `<button type="button" class="lp-hrow" data-hact="${act}" title="${esc(`${label}: ${value}`)}">${icon}<span>${label}</span><em>${esc(value)}</em>${LP_ICON_CHEV}</button>`;
   return `<div class="lp-period">${esc(lpPeriod(p.period.from, p.period.to))}</div>`
-    + `<div class="lp-graph" role="img" aria-label="${esc(lpChartLabel(p))}">${lpChartSvg(p.chart, { h: 44 })}</div>`
-    + lpNumsHtml(p) + lpHabitYest(p, Boolean(p.busy)) + lpHabitToday(hb, Boolean(p.busy))
+    + lpHabitGraph(p) + lpNumsHtml(p) + lpHabitRow(p, true) + lpHabitRow(p, false)
     + (p.err ? `<div class="al-err" role="alert">Не получилось</div>` : "") // запрос не прошёл (решение 80: без облачка Рины)
     + `<div class="lp-hrows">${row("rem", LP_ICON_BELL, "Напоминания", lpRemindText(hb))}${row("days", LP_ICON_CAL, "Дни и срок", lpSchedText(hb))}</div>`;
 }
@@ -288,6 +286,7 @@ function lpDraw(dir = 0) {
   box.title = folded && !p.alarm ? "Щелчок — развернуть панель" : "";
   box.setAttribute("aria-label", lp.steps.length > 1 ? `Шаг ${lp.i + 1} из ${lp.steps.length}: ${p.title}` : p.title);
   const old = box.querySelector(".lp-page");
+  const focusedDay = p.habit && old?.contains(document.activeElement) && document.activeElement?.getAttribute("data-day");
   const scroll = !dir && old ? old.scrollTop : 0; // перерисовка на месте (отметка, сверка) не сбрасывает прокрутку
   const page = document.createElement("div");
   page.className = `lp-page${dir ? (dir > 0 ? " in-next" : " in-prev") : ""}${p.alarm || (p.habit && !folded) ? " hab" : ""}`;
@@ -308,6 +307,7 @@ function lpDraw(dir = 0) {
   } else old?.remove();
   pages.append(page);
   if (scroll) page.scrollTop = scroll;
+  if (focusedDay) page.querySelector(`[data-hact="point"][data-day="${focusedDay}"]`)?.focus({ preventScroll: true });
   lpStyle(box);
   lpQueueH(box);
   lpSize();

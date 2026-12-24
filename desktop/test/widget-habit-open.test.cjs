@@ -56,22 +56,22 @@ const v = (p) => ctx.lpHabitHtml(p);
 const base = v(pan());
 check(/Рекорд/.test(base) && /26 из 30/.test(base), "нет «Рекорд» и «За 30 дней»");
 check(!/подряд|lp-streak/.test(base), "серия «N подряд» в панели, открытой щелчком");
-check(/data-hact="done"[^>]*>[^]*?Сделано<\/button><button type="button" class="lp-b" data-hact="skip"[^>]*>Пропустить/.test(base), "нет «Сделано · Пропустить»");
+check(/lp-ylab">Сегодня<[^]*al-ki al-h" data-hact="done"[^]*data-hact="skip"[^>]*>Пропустить/.test(base), "сегодня — нет кружка или пропуска");
 check(/data-hact="rem"[^]*Напоминания<\/span><em>08:00<\/em>/.test(base) && /data-hact="days"[^]*Дни и срок<\/span><em>Каждый день<\/em>/.test(base), "нет строк «Напоминания 08:00» и «Дни и срок · Каждый день»");
 check(/lp-dot-c skip/.test(base) && /url\(#lpHatch\)|id="lpHatch"/.test(base) && /пропуск/.test(base), "пропуск не серой штриховкой");
 check(/lp-dot-c part/.test(base) && /lp-dot-part/.test(base) && /отмечено 67 %/.test(base), "«2 из 3» без дуги доли");
 check(/lp-dot-c todo today/.test(base) && /ещё не отмечено/.test(base) && !/сег[^<]*<\/text>[^]*: нет</.test(base.slice(base.lastIndexOf("<circle"))), "сегодня «нет» вместо «ещё не отмечено»");
 check(!/#e|red|#f00|#ff4/i.test((css.match(/\.lp-dot-c\.skip[^\n]*\n[^\n]*\n[^\n]*/) ?? [""])[0]), "в пропуске красный (решение 13)");
-check(/lp-tstate done">[^]*?Сделано<\/span>[^]*data-hact="unmark"[^>]*>Снять отметку/.test(v(pan({ habit: hb({ status: "done", count: 1 }) }))), "сделано — нет «Снять отметку»");
+check(/lp-tstate done">Сделано<[^]*data-hact="unmark"[^>]*>Снять/.test(v(pan({ habit: hb({ status: "done", count: 1 }) }))), "нет отмены сегодняшней отметки");
 check(/Пропущено<\/span>[^]*data-hact="unmark"/.test(v(pan({ habit: hb({ status: "skipped" }) }))), "пропущено — нет «Снять отметку»");
 const multi = v(pan({ habit: hb({ need: 3, count: 2 }) }));
-check(/data-hact="minus"[^>]*>−<\/button><b>2 из 3<\/b><button[^>]*data-hact="plus"[^>]*>\+/.test(multi) && !/data-hact="skip"/.test(multi), "×N: нет «− 2 из 3 +»");
-check(/data-hact="plus"[^>]*disabled/.test(v(pan({ habit: hb({ need: 3, count: 3, status: "done" }) }))), "×N набрано — «+» не стоит");
-check(/data-hact="minus"[^>]*disabled/.test(v(pan({ habit: hb({ need: 3, count: 0 }) }))), "×N без отметок — «−» не стоит");
+check(/data-hact="plus"[^]*2 из 3[^]*data-hact="minus"/.test(multi) && !/data-hact="skip"/.test(multi), "×N: нет кольца, счёта или −1");
+check(!/data-hact="plus"/.test(v(pan({ habit: hb({ need: 3, count: 3, status: "done" }) }))), "×N набрано — доступен плюс");
+check(!/data-hact="minus"/.test(v(pan({ habit: hb({ need: 3, count: 0 }) }))), "×N без отметок — доступен минус");
 const off = v(pan({ habit: hb({ due: false, next: "2026-12-11" }) }));
-check(/Сегодня не по расписанию · следующий раз пт, 11 дек/.test(off) && !/data-hact="done"/.test(off), "не её день — нет «следующий раз», или есть «Сделано»");
+check(!/Сегодня не по расписанию|следующий раз|data-hact="done"|lp-ylab">Сегодня/.test(off), "день вне расписания: лишняя подпись или кнопка");
 check((v(pan({ busy: true })).match(/disabled/g) ?? []).length >= 2, "запрос в пути — кнопки не стоят");
-// Ряд «Вчера» (решение 80): виден, пока вчера не отмечено (и при минусе полуночи); отмечено где-то ещё — нет; позавчера — только точки.
+// Ряд «Вчера» (решение 80): виден, пока вчера не отмечено (и при минусе полуночи); отмечено где-то ещё — нет; позавчера — кнопка в истории без отдельной строки.
 const yv = (y, o = {}) => v(pan({ habit: hb({ yesterday: y }), ...o }));
 const Y0 = "2026-12-06";
 check(/lp-yest[^]*Вчера[^]*data-hact="ydone"[^]*data-hact="yskip"[^>]*>Пропустить/.test(yv({ day: Y0, status: null, count: 0, need: 1, auto: false })), "вчера не отмечено — нет ряда «Вчера» с кружком и «Пропустить»");
@@ -79,7 +79,7 @@ check(/data-hact="ydone"/.test(yv({ day: Y0, status: "skipped", count: 0, need: 
 check(!/lp-yest/.test(yv({ day: Y0, status: "done", count: 1, need: 1, auto: false })), "вчера отмечено — ряд «Вчера» всё равно есть");
 check(!/lp-yest/.test(yv(null)), "вчера не по расписанию — ряд «Вчера» есть");
 check(/data-hact="yplus"[^]*data-ring[^]*1 из 3[^]*data-hact="yminus"/.test(yv({ day: Y0, status: null, count: 1, need: 3, auto: false }, { yRing: `<svg data-ring="1/3"></svg>` })), "×N вчера: нет кольца и «−1»");
-check(lpYestDays(yv({ day: Y0, status: null, count: 0, need: 1, auto: false })) === 1, "позавчера и раньше — тоже кнопки");
+check(lpYestDays(yv({ day: Y0, status: null, count: 0, need: 1, auto: false })) === 1, "позавчера и раньше — лишние строки");
 function lpYestDays(html) { return (html.match(/class="lp-today lp-yest"/g) ?? []).length; }
 check(ctx.lpSchedText({ days: "135", every: 1, end_date: "2026-12-28" }) === "Пн, Ср, Пт · до 28 дек", "расписание «Пн, Ср, Пт · до 28 дек»");
 check(ctx.lpSchedText({ days: "1234567", every: 2, end_date: null }) === "Через день" && ctx.lpSchedText({ days: "1234567", every: 3, end_date: null }) === "Каждые 3 дня"
@@ -219,7 +219,7 @@ async function sim() {
   const ym = calls.find((c) => c[0] === "POST");
   check(ym?.[1] === "/api/habits/7/mark" && ym[2].day === Y && ym[2].status === "done" && JSON.stringify(ym[2].seen) === JSON.stringify({ status: "skipped", count: 0 }), "вчера: кружок без дня вчера или seen минуса { skipped, 0 }");
   check(s.lp.steps[0].yRes?.undo === 55 && !said.length, "вчера: нет своей отметки для «↩» или Рина заговорила");
-  check(/data-hact="yundo"/.test(ctx.lpHabitHtml(s.lp.steps[0])) && /сделано/.test(ctx.lpHabitHtml(s.lp.steps[0])), "вчера после отметки: нет итога и «↩»");
+  check(/data-hact="yundo"/.test(ctx.lpHabitHtml(s.lp.steps[0])) && /Сделано/.test(ctx.lpHabitHtml(s.lp.steps[0])), "вчера после отметки: нет итога и «↩»");
   s.reply = (m) => (m === "POST" ? { text: "ok", status: "skipped", count: 0, need: 1, auto: true } : { panel: yp({ status: "skipped", auto: true }) });
   calls.length = 0;
   await s.hsRestore(s.lp.steps[0]); await flush();
@@ -228,6 +228,19 @@ async function sim() {
   check(!s.lp.steps[0].yRes && /data-hact="ydone"/.test(ctx.lpHabitHtml(s.lp.steps[0])), "«↩» вчера: кружок не вернулся");
 
   // Окошки: только изменённое.
+  // Отметка за давний день берёт снимок именно его, а не вчера или сегодня.
+  const history = pan({ habit: hb({ need: 3, count: 0 }) });
+  const point = history.chart.points[3];
+  point.seen = { count: 2, status: null };
+  s.lp = { folded: false, steps: [history] };
+  const button = { dataset: { day: point.day } };
+  calls.length = 0;
+  await s.hsPoint(history, { dataset: { day: days[5] } });
+  check(!calls.length, "день отдыха отправил отметку");
+  check(ctx.lpHabitHtml(history).includes(`data-day="${point.day}"`), "нет кнопки для прошлого дня");
+  await s.hsPoint(history, button);
+  check(calls[0][2].day === point.day && calls[0][2].seen.count === 2 && calls[0][2].step === 1, "клик по дуге — неверная дата, шаг или счёт");
+  check(!history.yRes && !s.lp.steps[0].yRes, "история попала в отмену за вчера");
   const h0 = hb();
   check(JSON.stringify(s.hsRemindBody(h0, { on: true, times: ["08:00"] }).body) === "{}", "ничего не меняли — что-то шлём");
   check(JSON.stringify(s.hsRemindBody(h0, { on: false, times: ["08:00"] }).body) === JSON.stringify({ quiet: true }), "выключить — не quiet:true");

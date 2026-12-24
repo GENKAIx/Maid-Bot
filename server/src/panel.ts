@@ -1,5 +1,5 @@
 import type { MetricRow, MoneyRow, Store, User } from "./db.ts";
-import { dayCount, dueOn, everyOf, habitMonth, habitStats, markClosed, perDayOf, seenOf, timesOf } from "./habits.ts";
+import { dueOn, everyOf, habitMonth, habitStatsWithMarks, perDayOf, seenOf, timesOf } from "./habits.ts";
 import type { Change } from "./pipeline.ts";
 import { NIGHT_START, type SleepDay } from "./sleeptime.ts";
 import { foldSleep, metricsWithSleep, sleepRange } from "./sleepday.ts";
@@ -16,7 +16,7 @@ export type PanelFmt = "hm" | "int" | "rub" | "kg" | "x10" | "dec";
 /** a, b — ночь сна (только «полосы ночей»): отбой и подъём в часах от 18:00 накануне (0..24). Нет — времени в записи нет.
  *  k, p — точка привычки, не сделанная (v 0): skip — пропуск (серая штриховка, решение 13), part — отмечено не всё (p — доля
  *  0..1), today — сегодня, ещё не отмечено (не «нет»). Нет k — день прошёл без отметки. */
-export interface PanelPoint { day: string; v: number | null; a?: number; b?: number; more?: [number, number][]; k?: "skip" | "part" | "today"; p?: number }
+export interface PanelPoint { day: string; v: number | null; a?: number; b?: number; more?: [number, number][]; k?: "skip" | "part" | "today"; p?: number; seen?: Pick<ReturnType<typeof seenOf>, "status" | "count"> }
 /** Привычка, открытая щелчком в виджете (вариант В ревью docs/review/ревью-привычка-в-левой-панели-2026-12-07.html): всё, что
  *  нужно ряду «Сегодня» и строкам «Напоминания», «Дни и срок». due — сегодня её день; next — ближайший её день после
  *  сегодня (null — в ближайшие 60 дней нет); status, count, need — сегодняшняя отметка (как в /api/today); days, every,
@@ -271,7 +271,7 @@ export async function moneyPanel(s: Store, u: User, today: string, fresh: number
 export async function habitPanel(s: Store, u: User, habitId: number, today: string, { calm = false } = {}): Promise<Panel | null> {
   const h = await s.habit(habitId);
   if (!h || h.user_id !== u.id) return null;
-  const st = await habitStats(s, u, h, today);
+  const { stats: st, byDay: marks } = await habitStatsWithMarks(s, u, h, today);
   const cells = new Map(st.year.map((c) => [c.day, c] as const));
   const from = addDays(today, -13);
   const points = daysOf(today, 14).map((day): PanelPoint => {
@@ -296,19 +296,24 @@ export async function habitPanel(s: Store, u: User, habitId: number, today: stri
   if (!calm) return { ...base, streak: { from: doneToday ? Math.max(0, st.streak - 1) : st.streak, to: st.streak, best: st.best } };
   const need = perDayOf(h);
   const y = addDays(today, -1);
-  const marks = await s.marksOf(u.id, y, today);
-  const mark = marks.find((m) => m.habit_id === h.id && m.day_key === today);
+  const current = seenOf(marks.get(today), need);
   const live = { ...h, status: "active" };
+  // Доля дуги округлена. Для кнопок в истории нужен точный снимок дня, включая автоматический пропуск.
+  for (const point of points) {
+    if (point.v == null || !dueOn(live, point.day)) continue;
+    const { status, count } = seenOf(marks.get(point.day), need);
+    point.seen = { status, count };
+  }
   const yesterday = y >= h.start_date && dueOn(live, y)
-    ? { day: y, need, ...seenOf(marks.find((m) => m.habit_id === h.id && m.day_key === y), need) }
+    ? { day: y, need, ...seenOf(marks.get(y), need) }
     : null;
   let next: string | null = null;
   for (let i = 1; i <= 60 && !next; i++) if (dueOn(live, addDays(today, i))) next = addDays(today, i);
   return {
     ...base,
     habit: {
-      id: h.id, due: dueOn(live, today), next, status: markClosed(mark) ? (mark!.status as "done" | "skipped") : null,
-      count: dayCount(mark, need), need, days: h.days, every: everyOf(h),
+      id: h.id, due: dueOn(live, today), next, status: current.status,
+      count: current.count, need, days: h.days, every: everyOf(h),
       every_from: everyOf(h) > 1 ? h.every_from ?? h.start_date : null, start_date: h.start_date, end_date: h.end_date,
       times: timesOf(h), quiet: Boolean(h.quiet), ask: u.habit_first, yesterday,
     },

@@ -2350,27 +2350,31 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
 .lp-dot-c.today { stroke: var(--text); stroke-width: 1.5; }
 .lp-dot-c.flash { animation: lpFlash .5s cubic-bezier(.3, 1.4, .5, 1) .45s both; }
 @keyframes lpFlash { from { transform: scale(.6); fill: rgba(255, 255, 255, .06); } 60% { transform: scale(1.15); } }
-/* Привычка, открытая щелчком (habitside.js, leftpanel.js lpHabitHtml): ряд «Сегодня», строки «Напоминания» и «Дни и срок».
-   Не помещается в высоту карточки — прокручивается внутри, а не обрезается. Главная кнопка — тёмный вариант акцента (ревью Д-09). */
+/* Привычка, открытая щелчком (habitside.js, leftpanel.js lpHabitHtml): ряды «Вчера» и «Сегодня», строки «Напоминания» и «Дни и срок».
+   Не помещается в высоту карточки — прокручивается внутри, а не обрезается. */
 .lp-page.hab { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
 .lp-page.hab .lp-graph { flex: none; }
 .lp-today { display: flex; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); flex: none; }
-.lp-b { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 30px; padding: 0 10px; border: 0;
-  border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+.lp-b { flex: none; width: 90px; height: 30px; margin-left: auto; padding: 0 4px; border: 0;
+  border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
   transition: background .15s; }
 .lp-b:hover:not(:disabled) { background: rgba(255, 255, 255, .14); }
-.lp-b.main { background: color-mix(in oklab, var(--accent) 52%, #1d1830); color: #fff; }
-.lp-b.main:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 64%, #1d1830); }
 .lp-b:disabled { opacity: .45; cursor: default; }
 .lp-b:focus-visible, .lp-hrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.lp-b svg, .lp-tstate svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.lp-tstate { flex: 1; display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-.lp-tstate + .lp-b { flex: none; }
+.lp-tstate { flex: 1; font-variant-numeric: tabular-nums; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .lp-tstate.done { color: var(--accent-2); }
-.lp-tstep { flex: 1; display: flex; align-items: center; gap: 6px; }
-.lp-tstep .lp-b { flex: none; width: 30px; padding: 0; font-size: 16px; }
-.lp-tstep b { flex: 1; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
-.lp-tnote { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.lp-history { position: relative; }
+.lp-hit-days { position: absolute; inset: 0 0 18%; display: flex; }
+.lp-hit-days > * { flex: 1; min-width: 0; }
+.lp-hit-days button { padding: 0; background: transparent; border: 0; position: relative; cursor: pointer; border-radius: 6px; }
+.lp-hit-days button[aria-disabled] { cursor: progress; }
+.lp-hit-days button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lp-hit-days button:not([aria-disabled]):hover::after, .lp-hit-days button:focus-visible::after {
+  content: ""; position: absolute; width: 100%; aspect-ratio: 1; left: 0; top: 50%; transform: translateY(-50%);
+  border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--accent-2); background: color-mix(in srgb, var(--accent-2) 12%, transparent); }
+.lp-today .lp-ylab { flex: none; width: 54px; font-size: 12px; color: var(--muted); }
+.lp-today .al-ki { width: 28px; height: 30px; margin: 0; }
+.lp-today .lp-b:has(+ .lp-b), .lp-today .lp-b + .lp-b { width: auto; min-width: 28px; padding: 0 5px; margin: 0; }
 .lp-hrows { display: grid; flex: none; }
 .lp-hrow { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 2px; border: 0; border-top: 1px solid rgba(255, 255, 255, .06);
   background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
@@ -2436,7 +2440,7 @@ body.widget ::-webkit-scrollbar-thumb:active { background: rgba(180, 156, 255, .
    и ✕. Ряд (решение 99) — слева время, срок, счёт или итог. Справа название, «↩» и значок под центром ✕. Под раскрытым рядом справа
    [Перенести] [Пропустить] [✕]. Значок: круг — привычка, квадрат — задача, круг с фиолетовой рамкой — план, кольцо — ×N; сделано —
    зелёная заливка с галочкой, «понятно» — фиолетовая, пропуск и удалено — бледный с минусом. Ряд «Вчера» панели привычки —
-   те же значок и «↩» (.lp-yest). Никаких style= в разметке (CSP). */
+   тот же значок и «Вернуть» (.lp-yest). Никаких style= в разметке (CSP). */
 .al-head { gap: 6px; }
 .al-head .lp-x { position: relative; }
 .al-head .lp-x .al-countdown {
@@ -2520,8 +2524,6 @@ button.al-ki:disabled { cursor: default; opacity: .5; }
   padding: 0 10px; background: var(--brand); color: #fff; font: inherit; font-size: 12px; font-weight: 600; }
 .al-close:hover { background: color-mix(in srgb, var(--brand), white 10%); }
 .al-close .al-countdown { transform: rotate(-90deg); border-radius: 50%; box-shadow: inset 0 0 0 1.5px #ffffff42; stroke-width: 2.5; pointer-events: none; }
-.lp-yest .lp-ylab { flex: none; width: 52px; font-size: 12px; color: var(--muted); }
-.lp-yest .lp-tstate { flex: 1; }
 .lp-srows { display: flex; flex-direction: column; gap: 5px; }
 .lp-srow { display: grid; grid-template-columns: 20px 1fr 56px; align-items: center; gap: 7px; min-height: 30px; animation: lpRowIn .38s cubic-bezier(.3, 1.3, .5, 1) both; }
 .lp-srow:nth-child(2) { animation-delay: .11s; } .lp-srow:nth-child(3) { animation-delay: .22s; } .lp-srow:nth-child(4) { animation-delay: .33s; }
