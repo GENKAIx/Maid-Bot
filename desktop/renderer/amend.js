@@ -22,7 +22,8 @@ function amendKey(ref) {
 function amendMerge(oldCards, reply) {
   const old = oldCards ?? [];
   if (!Array.isArray(reply?.changes)) return old.slice();
-  const copy = (c, flags) => ({ kind: c.kind, title: c.title, detail: c.detail, ref: c.ref, ...(c.edit && { edit: c.edit }), ...flags });
+  const copy = (c, flags) => ({ kind: c.kind, title: c.title, detail: c.detail, ref: c.ref, ...(c.edit && { edit: c.edit }),
+    ...(c.view && { view: c.view }), ...(c.group && { group: c.group }), ...flags });
   const fresh = new Map();
   for (const c of reply.changes) {
     const k = amendKey(c?.ref);
@@ -120,6 +121,7 @@ const AMEND_ICONS = {
   name: "M14 5l5 5M4 15 16 3a1.5 1.5 0 0 1 2 0l3 3a1.5 1.5 0 0 1 0 2L9 20l-6 1Z",
   rina: "M4 16.5v-10A3.5 3.5 0 0 1 7.5 3H13m7 9v2.5a3.5 3.5 0 0 1-3.5 3.5H10l-6 3.2v-4.7 M15 6c2.6-.4 3.5-1.6 4-4 .4 2.4 1.4 3.6 4 4-2.6.4-3.6 1.6-4 4-.5-2.4-1.4-3.6-4-4ZM8 13l3-3 2 2 2-2",
   undo: "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3",
+  forward: "M4 12h16m-6-6 6 6-6 6",
   skip: "M4 5l11 7-11 7Z M20 5v14",
   revert: "M4 4v6h6M4 10a8.6 8.6 0 1 1 .8 6.7",
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7",
@@ -359,6 +361,10 @@ function amendShow(run, was, merged, r, manual = null) {
   // Карточки: изменившиеся — прокрутка с паузой между карточками, ушедшие — зачёркнуты, новые — въезжают в конец.
   const cards = $("#bubbleCards");
   const prev = new Map(was.map((c) => [amendKey(c.ref), c]));
+  const rail = merged.length > 1;
+  const common = rail && merged[0].group && merged.every(c => c.group?.id === merged[0].group.id);
+  const header = [...cards.children].find(el => el.classList.contains("folder-badge"));
+  if (header && !common) header.remove();
   const find = (k) => [...cards.querySelectorAll(".card[data-ref]")].find((x) => x.dataset.ref === k);
   let step = 0;
   for (const c of merged) {
@@ -375,7 +381,7 @@ function amendShow(run, was, merged, r, manual = null) {
       continue;
     }
     if (!el) {
-      const add = bubbleCard(c);
+      const add = bubbleCard(c, { rail, common: common && !!header });
       add.classList.add("amend-new");
       add.style.animationDelay = `${at}ms`;
       const last = [...cards.querySelectorAll(".card:not(.day)")].at(-1);
@@ -392,9 +398,27 @@ function amendShow(run, was, merged, r, manual = null) {
       maid.openSection(sectionOf(c));
     };
     const old = prev.get(k) ?? c;
-    const title = el.querySelector(".card-title");
-    let detail = el.querySelector(".card-detail");
-    if (!detail && c.detail) {
+    if (c.changed && c.edit && old.edit && c.kind === "event" && (old.edit.date_iso !== c.edit.date_iso ||
+        old.edit.time !== c.edit.time || old.edit.end_time !== c.edit.end_time)) {
+      const day = old.edit.date_iso === c.edit.date_iso ? c.edit.date_iso : undefined;
+      const when = card => day ? [card.edit.time, card.edit.end_time].filter(Boolean).join("–") || "весь день" : amendCardDetail(card);
+      c.view = { type: "move", day, before: when(old), after: when(c) };
+    } else if (c.changed && c.kind === "task" && c.edit && old.edit && old.edit.due_date !== c.edit.due_date) {
+      c.view = { type: "move", before: amendCardDetail(old) || "Без срока", after: amendCardDetail(c) || "Без срока" };
+    }
+    // У открытки, недели, чека и папки несколько полей. Обновляем их вместе,
+    // иначе поправка попадает в первую плашку и оставляет старые значения в остальных.
+    const rebuild = el.dataset.layout && (rail !== (el.dataset.layout === "rail") ||
+      (!rail && (c.view || old.view || c.group || old.group || el.dataset.layout !== "line")) ||
+      (rail && (c.group || old.group)));
+    if (rebuild) {
+      const fresh = bubbleCard(c, { rail, common: common && !!header });
+      el.dataset.layout = fresh.dataset.layout;
+      el.innerHTML = fresh.innerHTML;
+    }
+    const title = !rebuild && el.querySelector(".card-title");
+    let detail = !rebuild && el.querySelector(".card-detail");
+    if (!rebuild && !detail && c.detail) {
       detail = document.createElement("span");
       detail.className = "card-detail";
       el.querySelector(".card-body")?.append(detail);
@@ -403,11 +427,6 @@ function amendShow(run, was, merged, r, manual = null) {
     const quiet = !c.changed || still;
     if (title) amendRollTo(title, old.title ?? "", c.title ?? "", at, quiet);
     if (detail) amendRollTo(detail, amendCardDetail(old), amendCardDetail(c), at, quiet);
-    if (c.changed && c.group) {
-      el.querySelector(".folder-badge")?.remove();
-      const badge = bubbleCard(c).querySelector(".folder-badge");
-      if (badge) el.querySelector(".card-body")?.append(badge);
-    }
     if (!c.changed) continue;
     el.classList.remove("amend-lit");
     void el.offsetWidth;
@@ -439,8 +458,8 @@ function amendShow(run, was, merged, r, manual = null) {
         autoBtn = btn;
         btn.dataset.wait = String(x.auto * 1000);
       } else {
-        btn.className = "main";
-        btn.textContent = x.text;
+        btn.className = "main card-forward";
+        btn.innerHTML = amendIcon("forward") + esc(x.text.replace(/^➜ /, ""));
       }
       btn.onclick = () => {
         b.dataset.ask = "";

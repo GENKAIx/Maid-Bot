@@ -38,6 +38,7 @@ export interface TasksAll extends TaskGroupsData {
   grouped_events?: EventRow[];
   grouped_events_more?: boolean;
   planned_count?: number;
+  overdue_count?: number;
   status: TaskFilter;
   today: string;
   more: boolean;
@@ -146,7 +147,7 @@ export function boardPlans(data: TasksAll | null, cat: string | null, q: string)
   for (const e of data.grouped_events) {
     if (!e.group_id || !groups.has(e.group_id)) continue;
     const done = e.status === "done";
-    if (!done && (e.status !== "active" || e.date_iso < data.today)) continue;
+    if (!done && e.status !== "active") continue;
     const key = done ? "closed" : "open";
     counts[key]++;
     if (data.status !== "all" && data.status !== key) continue;
@@ -159,7 +160,8 @@ export function boardPlans(data: TasksAll | null, cat: string | null, q: string)
 }
 
 export function planWhen(e: EventRow, today: string) {
-  const day = e.date_iso === today ? "сегодня" : e.date_iso === addDays(today, 1) ? "завтра" : dayText(e.date_iso, today);
+  const day = e.date_iso === today ? "сегодня" : e.date_iso === addDays(today, 1) ? "завтра" :
+    e.date_iso === addDays(today, -1) ? "вчера" : dayText(e.date_iso, today);
   return { day, time: e.time ? e.time + (e.end_time ? "–" + e.end_time : "") : "" };
 }
 

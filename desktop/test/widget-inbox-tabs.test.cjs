@@ -253,7 +253,7 @@ check(/\.ib-tabs button\.on \{ background: #4b3f72;/.test(css) && /\.ib-toast \{
 // Здесь — настоящий pollNotices из widget.js на той же ленте: отвеченный вопрос не кладётся и не говорится.
 const wsrc = widget;
 ctx.amendHeld = () => false;
-ctx.noticeDetails = (n) => ({ text: ctx.ibShown(n), label: "", block: "", less: null });
+ctx.noticeDetails = (n) => ({ text: ctx.ibShown(n), label: "", block: "" });
 const poll = wsrc.match(/\nasync function pollNotices\(\) \{[^]*?\n\}\r?\n/);
 check(Boolean(poll), "в widget.js нет pollNotices");
 let feed = [];
@@ -264,7 +264,7 @@ check(Boolean(noticeSrc), "в widget.js нет NOTICE_EV / noticeMood");
 // Письмо — облачком через sayNotice (метка, «Пора», серия привычки — свои проверки в widget-bubblekind.test.cjs).
 const sayNoticeSrc = wsrc.match(/\nfunction sayNotice\([^]*?\n\}\r?\n/)?.[0] ?? "";
 check(Boolean(sayNoticeSrc), "в widget.js нет sayNotice");
-vm.runInContext(`let lastNotice = 1, napping = false; const noticeLabel = () => "", poraHero = () => null, lessButton = () => null, failFlush = () => {};${sayNoticeSrc}${noticeSrc}${poll?.[0] ?? ""};globalThis.t2 = { pollNotices, set napping(v) { napping = v; } };`, ctx);
+vm.runInContext(`let lastNotice = 1, napping = false; const noticeLabel = () => "", poraHero = () => null, failFlush = () => {};${sayNoticeSrc}${noticeSrc}${poll?.[0] ?? ""};globalThis.t2 = { pollNotices, set napping(v) { napping = v; } };`, ctx);
 const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня сделали? (серия 3 🔥)", emotion: "neutral", kind: "habit", buttons: [{ text: "Да", data: `habit:9:${day}:done` }] });
 (async () => {
   ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "none" }];

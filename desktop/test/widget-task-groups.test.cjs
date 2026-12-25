@@ -28,6 +28,21 @@ function setup() {
   return { ctx, data, groups: ctx.widgetTaskGroups, calls };
 }
 
+test("Метка закрытой папки учитывает скрытые задачи и самый старый план", () => {
+  const { ctx, data, groups } = setup();
+  data.day = "2026-12-25";
+  ctx.daysFrom = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
+  const options = { openTasks: [{ id: 8, group_id: 23, due_date: "2026-12-26" }], shownTasks: [], finishedTasks: [], visibleDone: [],
+    plans: [{ id: 9, group_id: 23, date_iso: "2026-12-23" }], planItem: () => "план" };
+  assert.match(groups.rows(options)[1], /tg-deadline over/);
+  options.plans[0].date_iso = "2026-12-24";
+  assert.match(groups.rows(options)[1], /tg-deadline yesterday/);
+  options.plans = [];
+  assert.match(groups.rows(options)[1], /tg-deadline near/);
+  options.openTasks[0].due_date = null;
+  assert.doesNotMatch(groups.rows(options)[1], /tg-deadline/);
+});
+
 test("Один номер у плана и задачи, разные группы, выполненный план остаётся в счёте", () => {
   const { groups } = setup();
   const options = { openTasks: [{ id: 8, group_id: 23 }], shownTasks: [{}], finishedTasks: [], visibleDone: [],

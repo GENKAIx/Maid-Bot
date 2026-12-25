@@ -379,12 +379,12 @@ test("общий Send: у письма группы нет «Реже такое
   const feed: string[] = [];
   const { send } = makeSend({
     store: { addNotice: async (_id: number, _t: string, _e: string, b: string) => void feed.push(b), pruneNotices: async () => undefined } as never,
-    push: { send: async (_u, _t, _e, buttons, less) => { got.push({ where: `push:${less}`, buttons }); return 1; } },
+    push: { send: async (_u, _t, _e, buttons) => { got.push({ where: "push", buttons }); return 1; } },
     telegram: async (_u, _t, _e, buttons) => void got.push({ where: "tg", buttons }),
   });
   const bs = groupButtons(gid, DAY, [{ id: ids[0], title: "Вода" }]);
   await send({ ...u, chat_id: "100" } as User, "🔁 Утро — 1 привычка: вода.", "neutral", bs, "note");
-  assert.deepEqual(got.map((g) => g.where).sort(), ["push:null", "tg"]);
+  assert.deepEqual(got.map((g) => g.where).sort(), ["push", "tg"]);
   assert.deepEqual(data(got.find((g) => g.where === "tg")!.buttons), data(bs), "к письму группы дописано «Реже такое»");
   assert.deepEqual(JSON.parse(feed[0]).map((b: Button) => b.data), data(bs));
   await store.close();

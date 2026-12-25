@@ -1057,6 +1057,12 @@ ALTER TABLE task_groups ADD COLUMN icon TEXT NOT NULL DEFAULT 'folder';
 ALTER TABLE habit_groups ADD COLUMN icon TEXT NOT NULL DEFAULT 'folder';
 ALTER TABLE users ADD COLUMN ungrouped_icon TEXT NOT NULL DEFAULT 'folder';
 `,
+  // Шаг 66. Старым планам не приписываем время последней правки. У ручной даты час неизвестен.
+  `
+ALTER TABLE events ADD COLUMN done_at TEXT;
+ALTER TABLE events ADD COLUMN done_day TEXT;
+ALTER TABLE tasks ADD COLUMN done_day TEXT;
+`,
 ];
 
 /** Номер схемы, которую знает этот код (последний шаг MIGRATIONS). База с бо́льшим номером не открывается (SchemaTooNew). */
@@ -1281,6 +1287,8 @@ export interface DiaryRow {
   created_at: string;
 }
 export interface EventRow {
+  done_at?: string | null;
+  done_day?: string | null;
   id: number;
   user_id: number;
   title: string;
@@ -1325,6 +1333,7 @@ export interface TaskRow {
   message_id: number | null;
   created_at: string;
   done_at: string | null;
+  done_day?: string | null;
   /** Когда закрыли (сделано, отменено, не буду, сбежал); null — открыта. */
   closed_at?: string | null;
   /** Место в своём порядке (перетащили в виджете), меньше — выше; null — не расставляли (новая — над расставленными). */
@@ -2418,17 +2427,29 @@ export class Store {
     const t = now();
     const grouped = e.group_id != null;
     return this.insert(
-      `INSERT INTO events (user_id, title, date_iso, time, end_time, details, domain, status, message_id, created_at, updated_at, repeat, series, remind${grouped ? ", group_id" : ""})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${grouped ? ", ?" : ""})`,
+      `INSERT INTO events (user_id, title, date_iso, time, end_time, details, domain, status, message_id, created_at, updated_at, repeat, series, remind, done_at, done_day${grouped ? ", group_id" : ""})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${grouped ? ", ?" : ""})`,
       e.user_id, e.title, e.date_iso, e.time, e.end_time, e.details, e.domain, e.status ?? "active", e.message_id, t, t, e.repeat ?? "", e.series ?? null, e.remind ?? "",
+      e.status === "done" ? e.done_at ?? t : null, e.status === "done" ? e.done_day ?? null : null,
       ...(grouped ? [e.group_id] : []),
     );
   }
   event(id: number): Promise<EventRow | undefined> {
     return this.get<EventRow>("SELECT * FROM events WHERE id = ?", id);
   }
-  async updateEvent(id: number, patch: Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time" | "details" | "status" | "repeat" | "series" | "remind">>) {
-    for (const [k, v] of Object.entries(patch)) {
+  async updateEvent(id: number, patch: Partial<Pick<EventRow, "title" | "date_iso" | "time" | "end_time" | "details" | "status" | "repeat" | "series" | "remind" | "done_at" | "done_day">>) {
+    const { status, done_at, done_day, ...fields } = patch;
+    if (status) {
+      const stamp = now();
+      if (status === "done" && done_at === undefined) {
+        await this.run(`UPDATE events SET done_at = CASE WHEN status = 'done' THEN done_at ELSE ? END,
+          done_day = CASE WHEN status = 'done' THEN done_day ELSE NULL END, status = 'done', updated_at = ? WHERE id = ?`, stamp, stamp, id);
+      } else {
+        await this.run("UPDATE events SET done_at = ?, done_day = ?, status = ?, updated_at = ? WHERE id = ?",
+          status === "done" ? done_at ?? null : null, status === "done" ? done_day ?? null : null, status, stamp, id);
+      }
+    }
+    for (const [k, v] of Object.entries(fields)) {
       await this.run(`UPDATE events SET ${k} = ?, updated_at = ? WHERE id = ?`, v as never, now(), id);
     }
   }
@@ -2511,12 +2532,31 @@ export class Store {
          WHERE g.id = t.group_id AND g.user_id = t.user_id AND g.active = 1))`, userId, ...ids);
   }
   /** Планы на доске. При тех же условиях считаем всю группу в taskGroupViews. */
-  groupedEvents(userId: number, today: string, done: boolean, limit: number): Promise<EventRow[]> {
+  async overdueCount(userId: number, today: string) {
+    const row = await this.get<{ n: number }>(
+      `SELECT (SELECT COUNT(*) FROM tasks WHERE user_id = ? AND status = 'open' AND due_date < ?)
+        + (SELECT COUNT(*) FROM events WHERE user_id = ? AND status = 'active' AND date_iso < ?) AS n`, userId, today, userId, today);
+    return Number(row!.n);
+  }
+  overdueGroupPlans(userId: number, today: string): Promise<EventRow[]> {
+    return this.all("SELECT * FROM events WHERE user_id = ? AND group_id IS NOT NULL AND status = 'active' AND date_iso < ? ORDER BY date_iso DESC, time, id", userId, today);
+  }
+  // Для общей вкладки нужны и дела без группы, включая планы прошлых дней.
+  ledger(userId: number) {
+    return this.all<{ kind: "task" | "plan"; id: number; title: string; group_id: number | null; due: string | null;
+      time: string | null; end_time: string | null; status: string; done_at: string | null; done_day: string | null }>(
+      `SELECT 'task' AS kind, id, title, group_id, due_date AS due, NULL AS time, NULL AS end_time, status, done_at, done_day
+         FROM tasks WHERE user_id = ? AND status IN ('open','done')
+       UNION ALL
+       SELECT 'plan', id, title, group_id, date_iso, time, end_time, status, done_at, done_day
+         FROM events WHERE user_id = ? AND status IN ('active','done')`, userId, userId);
+  }
+  groupedEvents(userId: number, _today: string, done: boolean, limit: number): Promise<EventRow[]> {
     const dir = done ? "DESC" : "ASC";
     return this.all(
-      `SELECT * FROM events WHERE user_id = ? AND group_id IS NOT NULL AND status = ?${done ? "" : " AND date_iso >= ?"}
+      `SELECT * FROM events WHERE user_id = ? AND group_id IS NOT NULL AND status = ?
        ORDER BY date_iso ${dir}, COALESCE(time, '99:99') ${dir}, id ${dir} LIMIT ?`,
-      userId, done ? "done" : "active", ...(done ? [] : [today]), limit);
+      userId, done ? "done" : "active", limit);
   }
   async taskGroupViews(user: Pick<User, "id" | "ungrouped_icon">, today: string) {
     const userId = user.id;
@@ -2526,8 +2566,8 @@ export class Store {
       `SELECT group_id, status, COUNT(*) AS n FROM tasks WHERE user_id = ? AND status IN ('open','done') GROUP BY group_id, status
        UNION ALL
        SELECT group_id, CASE WHEN status = 'active' THEN 'open' ELSE 'done' END, COUNT(*) FROM events
-       WHERE user_id = ? AND group_id IS NOT NULL AND (status = 'done' OR (status = 'active' AND date_iso >= ?))
-       GROUP BY group_id, status`, userId, userId, today);
+       WHERE user_id = ? AND group_id IS NOT NULL AND status IN ('active', 'done')
+       GROUP BY group_id, status`, userId, userId);
     const counts = new Map<number | null, { open: number; done: number }>();
     for (const r of rows) {
       const count = counts.get(r.group_id) ?? { open: 0, done: 0 };
@@ -2608,20 +2648,22 @@ export class Store {
   // done_at и closed_at в patch — только вместе со status: прежние моменты отметки, которые возвращает «Отменить» (журнал правки
   // мышью помнит их, api/plans.ts POST /api/tasks/:id) — иначе отмена «Вернуть» сделанной задачи ставила бы ей отметку «сейчас»
   // и итоги задач (taskstats.ts) переносили бы её в сегодняшний день.
-  async updateTask(id: number, patch: Partial<Pick<TaskRow, "title" | "due_date" | "status" | "priority" | "notes" | "category" | "done_at" | "closed_at" | "kept_at">>, at?: Date) {
-    const { done_at: doneAt, closed_at: closedAt, ...rest } = patch;
+  async updateTask(id: number, patch: Partial<Pick<TaskRow, "title" | "due_date" | "status" | "priority" | "notes" | "category" | "done_at" | "done_day" | "closed_at" | "kept_at">>, at?: Date) {
+    const { done_at: doneAt, done_day: doneDay, closed_at: closedAt, ...rest } = patch;
     await this.patchRow("tasks", id, rest, ["title", "due_date", "status", "priority", "notes", "category", "kept_at"]);
     if (patch.status) {
       const when = at ? at.toISOString() : now();
-      await this.run("UPDATE tasks SET done_at = ? WHERE id = ?", patch.status !== "done" ? null : doneAt !== undefined ? doneAt : when, id);
+      await this.run("UPDATE tasks SET done_at = ?, done_day = ? WHERE id = ?", patch.status !== "done" ? null : doneAt !== undefined ? doneAt : when, patch.status === "done" ? doneDay ?? null : null, id);
       await this.run("UPDATE tasks SET closed_at = ? WHERE id = ?", patch.status === "open" ? null : closedAt !== undefined ? closedAt : when, id);
     }
   }
   /** Задачи, закрытые как сделанные в промежутке [from, to) — «сделано сегодня» у виджета. */
-  doneTasksBetween(userId: number, from: Date, to: Date): Promise<TaskRow[]> {
+  doneTasksBetween(userId: number, from: Date, to: Date, day?: string): Promise<TaskRow[]> {
+    const range = "done_at >= ? AND done_at < ?";
+    const match = day ? `((done_day IS NULL AND ${range}) OR done_day = ?)` : range;
     return this.all<TaskRow>(
-      "SELECT * FROM tasks WHERE user_id = ? AND status = 'done' AND done_at >= ? AND done_at < ? ORDER BY done_at",
-      userId, from.toISOString(), to.toISOString(),
+      `SELECT * FROM tasks WHERE user_id = ? AND status = 'done' AND ${match} ORDER BY done_at`,
+      userId, from.toISOString(), to.toISOString(), ...(day ? [day] : []),
     );
   }
   openTasks(userId: number): Promise<TaskRow[]> {
@@ -2809,7 +2851,7 @@ export class Store {
   tasksTable(userId: number, which: "open" | "closed" | "all", limit: number): Promise<TaskRow[]> {
     const st = which === "open" ? ["open"] : which === "closed" ? TASK_CLOSED : ["open", ...TASK_CLOSED];
     return this.all<TaskRow>(
-      `SELECT id, user_id, title, priority, category, due_date, notes, status, message_id, created_at, done_at, closed_at, pos, group_id FROM tasks
+      `SELECT id, user_id, title, priority, category, due_date, notes, status, message_id, created_at, done_at, done_day, closed_at, pos, group_id FROM tasks
        WHERE user_id = ? AND status IN (${st.map(() => "?").join(", ")}) ORDER BY created_at DESC, id DESC LIMIT ?`,
       userId, ...st, limit,
     );
@@ -2838,8 +2880,8 @@ export class Store {
   }
   /** Строки для итогов задач (taskstats.ts): все задачи человека, в любом статусе (что идёт в «добавлено», решает
    *  taskstats.ts ADDED_STATUSES), только поля счёта. */
-  taskStatRows(userId: number): Promise<Pick<TaskRow, "id" | "status" | "category" | "due_date" | "created_at" | "done_at">[]> {
-    return this.all("SELECT id, status, category, due_date, created_at, done_at FROM tasks WHERE user_id = ? ORDER BY id", userId);
+  taskStatRows(userId: number): Promise<Pick<TaskRow, "id" | "status" | "category" | "due_date" | "created_at" | "done_at" | "done_day">[]> {
+    return this.all("SELECT id, status, category, due_date, created_at, done_at, done_day FROM tasks WHERE user_id = ? ORDER BY id", userId);
   }
 
   // --- заметки «на потом» ---

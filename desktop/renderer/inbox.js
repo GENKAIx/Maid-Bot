@@ -5,9 +5,8 @@
 //   💌 mail  — письма: утро, «что завтра», итог дня, предупреждения о погоде;
 //   ⚙ update — вышла новая версия программы (не письмо: состояние обновления присылает главный процесс, updates.js).
 // ⏰ с 07.12.2026 (решение 80) открывает панель дел слева «Вчера · Сегодня» (alarmside.js); список в облачке ниже — запасной путь.
-// Значка нет, пока в разделе пусто; больше одного — число на значке. Щелчок: одно оповещение — горничная говорит его с
-// кнопками; несколько — список в облачке, щелчок по строке открывает её. У писем иначе: сразу последнее письмо, «ещё N не
-// прочитано» и кнопка «Прочитать все письма» — она открывает «Историю» в полной версии и гасит значок.
+// Значка нет, пока в разделе пусто; больше одного — число на значке. Одно оповещение открывается сразу.
+// Письма листаем от свежих к старым прямо в облачке.
 // Игровое предупреждение прочитано и при ручном открытии из ⚠. Общие правила — кнопка, ✕ или наведение на облачко без кнопок.
 // Письма хранятся здесь же (localStorage) и переживают перезапуск; хвосты берутся из данных дня. Грузится до widget.js.
 // Напоминания (24.11.2026): у каждого свой день (вопрос про привычку — день из кнопки, план — день начала). В списке —
@@ -454,12 +453,12 @@ function softReminder(n, opened = false) {
   showSoftReminder(info, { notice: n.id, ms: opened ? 0 : 14000, mood: rinaMood(opened ? "notice_open_buttons" : "notice_buttons") });
   return true;
 }
-function openNotice(n, extra = []) {
+function openNotice(n) {
   if (ibOpenPlan && ibPlanKey(n)) return ibOpenPlan(n, n.emotion, true);
   if (softReminder(n, true)) return;
   const own = startButtons(n);
-  const { text, label, block, less } = ibOpenDetails?.(n) ?? { text: ibShown(n) };
-  say(text, { label, block, buttons: [...own, ...extra, ...(less ? [less] : [])], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
+  const { text, label, block } = ibOpenDetails?.(n) ?? { text: ibShown(n) };
+  say(text, { label, block, buttons: [...own, ...mailButtons(n)], emotion: n.emotion, ms: 0, notice: n.id, mood: own.length ? rinaMood("notice_open_buttons") : null });
   // Через ⚠ человек сам открыл предупреждение. Автоматический показ идёт отдельно через sayNotice.
   if (n.kind === "game") {
     const b = $("#bubble");
@@ -593,20 +592,24 @@ function openItem(it) {
   else if (it.update) openUpdate(it.update);
   else openNotice(it.notice);
 }
-// Письма: последнее — сразу, с числом непрочитанных; «Прочитать все письма» — в «Историю» полной версии (отбор «Письма дня»).
-function openMail(items) {
-  const rest = items.length - 1;
-  const readAll = {
-    text: "💌 Прочитать все письма",
-    run: () => {
-      inbox = inbox.filter((n) => noticeGroup(n) !== "mail");
+// Одинаковая навигация при получении письма и при открытии из ящика.
+// Кнопка в say отмечает прочитанным текущее письмо. Соседа ищем заново после синхронизации.
+function mailButtons(n) {
+  if (noticeGroup(n) !== "mail") return [];
+  const remaining = () => groupItems("mail").filter(item => item.notice.id !== n.id);
+  if (!remaining().length) return [];
+  return [
+    { text: "Все письма", mailNav: "all", run: () => {
+      inbox = inbox.filter(item => noticeGroup(item) !== "mail");
       saveInbox();
       drawInbox();
       maid.openSection("/history/daily");
-    },
-  };
-  openNotice(items[0].notice, rest ? [readAll] : []);
-  if (rest) $("#bubbleText").insertAdjacentHTML("afterbegin", `<span class="tail-count">ещё ${rest} не прочитано</span>`);
+    } },
+    { text: "Следующее письмо →", mailNav: "next", run: () => {
+      const next = remaining()[0];
+      if (next) openNotice(next.notice);
+    } },
+  ];
 }
 function openGroup(id) {
   // ⏰ — панель дел слева (alarmside.js alOpen), даже когда записей нет (тогда закрывает открытую); false — старый путь.
@@ -615,7 +618,7 @@ function openGroup(id) {
   const items = groupItems(id);
   if (!g || !items.length) return;
   maid.track?.("widget.inbox");
-  if (id === "mail") return openMail(items);
+  if (id === "mail") return openNotice(items[0].notice);
   if (items.length === 1) return openItem(items[0]);
   openList(g, items);
 }

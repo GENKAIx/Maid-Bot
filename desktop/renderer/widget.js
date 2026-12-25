@@ -53,9 +53,13 @@ function dueTag(t) {
   const n = daysFrom(data.day, t.due_date);
   const [, m, d] = t.due_date.split("-").map(Number);
   // Текст — готовый с сервера (due_text, К-05 шаг 2), без него — по тем же правилам здесь; цвет — по дню.
-  const text = typeof t.due_text === "string" ? t.due_text : n === -1 ? "вчера" : n === -2 ? "позавчера" : n === 0 ? "сегодня" : n === 1 ? "завтра"
+  const text = typeof t.due_text === "string" ? t.due_text : n === -1 ? "вчера" : n === 0 ? "сегодня" : n === 1 ? "завтра"
     : n > 1 && n < 7 ? WD_SHORT[wdOf(t.due_date)] : `${d} ${MONTH_SHORT[m - 1]}`;
-  return `<span class="due${n < 0 ? " over" : n === 0 ? " today" : ""}" title="Срок: ${esc(humanDay(t.due_date))}">${esc(text)}</span>`;
+  return `<span class="due ${dueClass(n)}" title="Срок: ${esc(humanDay(t.due_date))}">${esc(n < -1 ? pastLabel(t.due_date) : text)}</span>`;
+}
+function pastLabel(date) {
+  const [year, month, day] = date.split("-").map(Number);
+  return `${day} ${MONTH_SHORT[month - 1]}${year === Number(data.day.slice(0, 4)) ? "" : " " + year}`;
 }
 // Одна запись — дальше решает виджет (решение 57, 03.12.2026): план на ближайшие TASK_WAKE дней, которого нет в ленте сверху
 // (без часа или со временем дальше суток), стоит в «Задачах» первыми строками с меткой «завтра 15:00» / «пт». Дальше
@@ -67,14 +71,14 @@ function dueTag(t) {
 function soonPlans(plans, day, inFeed, near = (_e) => false, grouped = (_e) => false) {
   return (plans ?? []).filter((e) => {
     const n = daysFrom(day, e.date_iso);
-    return n >= 0 && n <= TASK_WAKE && (!e.status || e.status === "active")
+    return (n >= 0 || grouped(e)) && n <= TASK_WAKE && (!e.status || e.status === "active")
       && (grouped(e) || (!inFeed(e) && (near(e) || (n >= 1 && !e.repeat && e.series == null))));
   });
 }
 function planTag(e) {
   const n = daysFrom(data.day, e.date_iso);
-  const d = n === 0 ? "сегодня" : n === 1 ? "завтра" : WD_SHORT[wdOf(e.date_iso)];
-  return `<span class="due" title="План: ${esc(humanDay(e.date_iso))}${e.time ? ` в ${esc(e.time)}` : ""}">${esc(e.time ? `${d} ${e.time}` : d)}</span>`;
+  const d = n < -1 ? pastLabel(e.date_iso) : n === -1 ? "вчера" : n === 0 ? "сегодня" : n === 1 ? "завтра" : WD_SHORT[wdOf(e.date_iso)];
+  return `<span class="due ${dueClass(n)}" title="План: ${esc(humanDay(e.date_iso))}${e.time ? ` в ${esc(e.time)}` : ""}">${esc(e.time ? `${d} ${e.time}` : d)}</span>`;
 }
 // План проснулся (решение 57): вчера был дальше TASK_WAKE дней, сегодня встал в «Задачи» — блик, как у задачи, и горничная
 // говорит «Уже скоро «…» — через 7 дней» (не «вспомнила»: про план не забывали, просто он близко). Кто спал — в localStorage («maid.planSleeping»), так видно и после перезапуска.
@@ -124,7 +128,7 @@ const KIND = {
 
 // Куда ведёт карточка записи из облачка: раздел приложения (веб-приложение в главном окне).
 function sectionOf(c, day = data?.day) {
-  if (c.kind === "diary") return /^Здоровье/.test(c.title) ? "/health" : `/diary/${day ?? ""}`.replace(/\/$/, "");
+  if (c.kind === "diary") return /^Здоровье/.test(c.title) ? "/health" : `/diary/${c.view?.day ?? day ?? ""}`.replace(/\/$/, "");
   return { event: "/plans", task: "/plans", date: "/plans", money: "/stats/money", metric: "/health", habit: "/habits", mark: "/habits", trait: "/profile", note: "/notes" }[c.kind] ?? "/";
 }
 
@@ -544,7 +548,7 @@ $("#body").addEventListener("dblclick", (e) => {
 // ПКМ по плану недели в «Задачах» — меню плана, как в ленте и в панели (clock.js openPlanMenu).
 $("#body").addEventListener("contextmenu", (e) => {
   const li = e.target.closest("li.soon-plan");
-  const ev = li && [...(data?.events ?? []), ...(data?.upcoming ?? [])].find((x) => x.id === Number(li.dataset.pid));
+  const ev = li && [...(data?.events ?? []), ...(data?.upcoming ?? []), ...(data?.grouped_overdue ?? [])].find((x) => x.id === Number(li.dataset.pid));
   if (!ev) return;
   e.preventDefault();
   openPlanMenu(ev, li, e.clientX, e.clientY);
@@ -597,7 +601,7 @@ $("#body").addEventListener("click", async (e) => {
   }
   const soonLi = e.target.closest("li.soon-plan");
   if (soonLi) {
-    const e2 = [...(data?.events ?? []), ...(data?.upcoming ?? [])].find((x) => x.id === Number(soonLi.dataset.pid));
+    const e2 = [...(data?.events ?? []), ...(data?.upcoming ?? []), ...(data?.grouped_overdue ?? [])].find((x) => x.id === Number(soonLi.dataset.pid));
     if (!e2) return;
     const box = e.target.closest("[data-plan]");
     if (box) {

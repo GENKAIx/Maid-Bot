@@ -192,32 +192,32 @@ test("«Реже такое»: выбор ставит именно его, «О
   await store.close();
 });
 
-test("Send: «Реже такое» — в Telegram своим рядом, в push — выбор без «Через 30 мин», в ленте — нет; у плана и привычки — нет", async () => {
+test("Send и Deliver: письма без кнопок частоты в Telegram, push и ленте", async () => {
   const store = await Store.open(":memory:");
   const u = await store.createUser({ login: "s", passwordHash: "x", tz: "UTC" });
-  const tg: Button[][] = [], pushed: (string | null | undefined)[] = [];
-  const { send } = makeSend({
+  const tg: Button[][] = [], pushed: Button[][] = [];
+  const { send, deliver } = makeSend({
     store,
-    push: { send: async (_u, _t, _e, _b, less) => (pushed.push(less), 1) },
+    push: { send: async (_u, _t, _e, b) => (pushed.push(b ?? []), 1) },
     telegram: async (_u, _t, _e, b) => void tg.push(b ?? []),
   });
   const me = { ...u, chat_id: "55" };
   await send(me, "☀️ Доброе утро", "happy", undefined, "morning");
-  await send(me, "☂ Через час дождь", "neutral", undefined, "other");
+  await deliver(me, "☂ Через час дождь", "neutral", undefined, "other");
   await send(me, "⏰ Пора: Врач", "neutral", undefined, "plan");
   await send(me, "🔁 Зарядка — сегодня сделали?", "neutral", [{ text: "✅ Да", data: "habit:1:2030-05-10:done" }], "habit");
-  assert.deepEqual(tg.map((b) => b.map((x) => x.data)), [["less:morning"], ["less:rain"], [], ["habit:1:2030-05-10:done"]]);
-  assert.deepEqual(pushed, ["morning", "rain", null, null]);
+  assert.deepEqual(tg.map((b) => b.map((x) => x.data)), [[], [], [], ["habit:1:2030-05-10:done"]]);
+  assert.deepEqual(pushed, tg);
   // Вопрос «Записать в профиль?» (pipeline.onAbout, вид note, кнопки you:) — без «Реже такое»: списком он не выключается.
   await send(me, "Записать в профиль: город Пермь?", "neutral", [{ text: "✅ Да", data: "you:offer:y1" }, { text: "✖ Нет", data: "you:offer:n1" }], "note");
   assert.deepEqual(tg.at(-1)!.map((x) => x.data), ["you:offer:y1", "you:offer:n1"]);
-  assert.equal(pushed.at(-1), null);
+  assert.deepEqual(pushed.at(-1), tg.at(-1));
   assert.ok((await store.noticesAll(u.id, 10)).every((n) => !n.buttons.includes("less:")), "в ленту кнопка не пишется");
-  // Push: у письма без кнопок — сразу выбор; у итога с оценкой — тоже; у закономерности — свои кнопки, без выбора.
+  // В уведомлении остаются только собственные действия письма.
   const push = new Push(store, keys);
-  assert.deepEqual(push.buttons(u, [], new Date(), "morning").map((b) => b.data), ["less:morning:off"]);
-  assert.deepEqual(push.buttons(u, [{ text: "1", data: "rate:2030-05-10:1" }], new Date(), "evening").map((b) => b.data), ["less:evening:off"]);
-  assert.deepEqual(push.buttons(u, [{ text: "✅", data: "trait:3:yes" }], new Date(), "note").map((b) => b.data), ["trait:3:yes", "snooze"]);
+  assert.deepEqual(push.buttons(u, []), []);
+  assert.deepEqual(push.buttons(u, [{ text: "1", data: "rate:2030-05-10:1" }]), []);
+  assert.deepEqual(push.buttons(u, [{ text: "✅", data: "trait:3:yes" }]).map((b) => b.data), ["trait:3:yes", "snooze"]);
   assert.deepEqual(push.buttons(u, []), [], "письмо без вида — без кнопок, как раньше");
   await store.close();
 });
@@ -255,8 +255,8 @@ test("API: /api/me и /api/settings — виды писем и погода ут
     assert.equal(off.status, 200);
     assert.equal((await call("/api/me", undefined, token)).json.letters.tomorrow, "off");
     assert.equal((await call("/api/letters/less", { data: "habit:1:2030-01-01:done" }, token)).status, 400);
-    // Push: «Не присылать» без входа, в ответе — подписанная «↩ Отменить».
-    const act = push.sign(u.id, push.buttons(u, [], new Date(), "date"));
+    // Ранее доставленный push: «Не присылать» без входа, в ответе — подписанная «↩ Отменить».
+    const act = push.sign(u.id, lessChoices("date"));
     const r = await call("/api/push/act", { act, action: 1 });
     assert.equal(r.status, 200);
     assert.equal(lettersOf((await store.user(u.id))!).date, "week");
@@ -358,12 +358,13 @@ test("бот: «🔕 Реже такое» — своим рядом; выбор
   try {
     await tg.send(u, "Итог дня", "proud", [{ text: "1", data: "rate:2030-05-10:1" }, { text: "🔕 Реже такое", data: "less:evening" }]);
     const sentMsg = calls.filter((c) => c.method === "sendMessage" || c.method === "sendPhoto").at(-1);
-    assert.deepEqual(kbOf(sentMsg), [["rate:2030-05-10:1"], ["less:evening"]]);
-    keyboard = sentMsg!.payload.reply_markup.inline_keyboard;
+    assert.deepEqual(kbOf(sentMsg), [["rate:2030-05-10:1"]]);
+    // Старая кнопка в уже отправленном сообщении.
+    keyboard = [...sentMsg!.payload.reply_markup.inline_keyboard, [{ text: "Реже такое", callback_data: "less:evening" }]];
     await press("less:evening");
     assert.deepEqual(keyboard.map((r) => r.map((b: any) => b.callback_data)), [["rate:2030-05-10:1"], ["less:evening:off", "less:evening:back"]]);
     await press("less:evening:back");
-    assert.deepEqual(keyboard.map((r) => r.map((b: any) => b.callback_data)), [["rate:2030-05-10:1"], ["less:evening"]]);
+    assert.deepEqual(keyboard.map((r) => r.map((b: any) => b.callback_data)), [["rate:2030-05-10:1"]]);
     await press("less:evening");
     const a = await press("less:evening:off");
     assert.match(String(a.text), /Итог дня больше не присылаю/);

@@ -87,10 +87,9 @@ export async function letterAllowed(store: Pick<Store, "lastNoticeAt">, u: Lette
 // less:<вид>              — Telegram и виджет: показать выбор (ничего не меняет);
 // less:<вид>:off|week     — выбор; ставит именно его (не переключает): старая кнопка не перевернёт выбор, сделанный на сайте;
 // less:<вид>:u:<было>:<стало> — «Отменить»: вернуть «было», только если сейчас ещё «стало» (поменяли где-то ещё — не трогаем);
-// less:<вид>:back         — Telegram: убрать выбор, вернуть «Реже такое».
+// less:<вид>:back         — Telegram: убрать выбор со старого сообщения.
 export const LESS = /^less:([a-z]+)(?::(off|week|back|u:(on|week|off):(on|week|off)))?$/;
 
-export const lessButton = (k: LetterKind): Button => ({ text: "🔕 Реже такое", data: `less:${k}` });
 /** Выбор после «Реже такое»: «Не присылать» и, где имеет смысл, «Раз в неделю». */
 export const lessChoices = (k: LetterKind): Button[] => [
   { text: "🔕 Не присылать", data: `less:${k}:off` },

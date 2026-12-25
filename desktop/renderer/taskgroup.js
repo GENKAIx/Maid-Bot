@@ -1,6 +1,9 @@
 // Группы задач в раскрытом виджете. Отбор дня и настройку «Сколько задач видно» выполняет panel.js до группировки.
 // В меню ПКМ и при переносе мышью используем один снимок исходной группы до начала действия.
 const tgKey = (id) => `tg-${data.account}-${id}`;
+function dueClass(n) {
+  return n < -1 ? "over" : n === -1 ? "yesterday" : n <= 1 ? "near" : "";
+}
 function tgList() {
   // Виртуальная группа разделяет отрицательные и неотрицательные позиции. Тот же порядок в меню.
   const list = [...data.task_groups];
@@ -13,12 +16,22 @@ widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, ta
   plans = [], planItem, donePlans = [], donePlanItem, showDonePlans }) => {
   const groups = new Map(tgList().map((g) => [g.id, { g, open: [], done: [], more: 0, pending: 0, finished: 0 }]));
   const of = (t) => groups.get(t.group_id) ?? groups.get(0);
-  for (const e of plans) of(e).open.push(planItem(e));
+  // Считаем и строки за пределами «Показать ещё», но не анимацию ухода после отметки.
+  const nearest = new Map();
+  function noteDue(row, date) {
+    const bucket = of(row);
+    if (date && (!nearest.has(bucket) || date < nearest.get(bucket))) nearest.set(bucket, date);
+  }
+  for (const e of plans) {
+    noteDue(e, e.date_iso);
+    of(e).open.push(planItem(e));
+  }
   for (const [i, t] of openTasks.entries()) {
     const group = of(t);
     if (i < shownTasks.length) group.open.push(taskItem(t));
     else group.more++;
     if (leavingRows.get(`t${t.id}`)?.gone) group.pending++;
+    else noteDue(t, t.due_date);
   }
   for (const t of visibleDone) of(t).done.push(doneItem(t));
   for (const e of donePlans) {
@@ -29,7 +42,14 @@ widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, ta
   // Как в заголовке «Задачи» в panel.js. Сделанное сегодня учитываем даже при скрытых строках.
   // Пока доступно «Вернуть», задача ещё в openTasks. После keepDone она только в finishedTasks.
   for (const t of finishedTasks) of(t).finished++;
-  return [...groups.values()].map(({ g, open, done, more, pending, finished }) => {
+  return [...groups.values()].map(bucket => {
+    const { g, open, done, more, pending, finished } = bucket;
+    const n = nearest.has(bucket) ? daysFrom(data.day, nearest.get(bucket)) : Infinity;
+    const tip = n < -1 ? "Просрочено на два дня или больше" : n === -1 ? "Есть дело за вчера" : n <= 1 ? "Есть дело на сегодня или завтра" : "";
+    const path = n < -1 ? "M12 7v6m0 4v.1" : "M12 6v6l4 2";
+    const badge = tip ? `<svg class="tg-deadline ${dueClass(n)}" aria-hidden="true" viewBox="0 0 24 24">`
+      + (n < 0 ? `<circle cx="12" cy="12" r="9"/><path d="${path}"/>`
+        : '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/>') + "</svg>" : "";
     const closed = !!folded[tgKey(g.id)];
     const total = open.length + more + finished;
     const count = finished + pending;
@@ -42,10 +62,10 @@ widgetTaskGroups.rows = ({ openTasks, shownTasks, finishedTasks, visibleDone, ta
     const left = total - count;
     const progress = total ? `<span class="tg-count${left ? "" : " full"}" title="Выполнено сегодня ${count} из ${total}">`
       + (left ? left : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8l4 4 8-8"/></svg>') + "</span>" : "";
-    const label = esc(g.title + (total ? left ? `. Осталось ${left}` : ". Всё готово" : ""));
+    const label = esc(g.title + (total ? left ? `. Осталось ${left}` : ". Всё готово" : "") + (tip ? ". " + tip : ""));
     return `<li class="task-group ${tgClass(g)}" data-tg="${g.id}">`
-      + `<button type="button" class="tg-head" data-tg-toggle="${g.id}" aria-expanded="${!closed}" aria-controls="tg-rows-${g.id}" aria-label="${label}" title="${hint}">`
-      + `${groupIcon(g.icon)}<span class="t">${esc(g.title)}</span>${progress}</button>`
+      + `<button type="button" class="tg-head" data-tg-toggle="${g.id}" aria-expanded="${!closed}" aria-controls="tg-rows-${g.id}" aria-label="${label}" title="${tip ? tip + '. ' : ''}${hint}">`
+      + `${groupIcon(g.icon)}<span class="t">${esc(g.title)}</span>${badge}${progress}</button>`
       + `<div class="tg-slide" id="tg-rows-${g.id}"${closed ? " inert" : ""}><div><ul class="list">${rows || `<li class="tg-empty">${empty}</li>`}</ul></div></div></li>`;
   });
 };

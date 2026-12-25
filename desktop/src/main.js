@@ -1601,7 +1601,7 @@ function dataChanged(from) {
   if (mainWin && !mainWin.isDestroyed() && mainWin.webContents !== from && !mainWin.isLocal) mainWin.webContents.send("app:data-changed");
   for (const w of [widget, quick]) if (w && !w.isDestroyed() && w.webContents !== from) w.webContents.send("data", null);
 }
-// «⭐ Оформить подписку» (widget.js payButtons, quick.js): открыть счёт Telegram в системе. Ссылка — из последнего 402
+// «⭐ Оформить подписку» (quick.js): открыть счёт Telegram в системе. Ссылка — из последнего 402
 // или свежая с сервера; открывается только https://t.me/…. Ответ окну — "" или текст, почему не открылось.
 ipcMain.handle("pay-open", async (e) => {
   let url = lastPay && Date.now() - lastPay.at < PAY_FRESH_MS ? lastPay.url : null;

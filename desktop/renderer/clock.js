@@ -567,7 +567,8 @@ async function setPlanStatus(id, status, known, ifSlot = null) {
   try {
     const body = ifSlot ? { status, if_active: true, if_slot: ifSlot }
       : status === "active" && known?.status === "done" ? { status, if_done: true }
-      : status === "done" && known?.group_id ? { status, if_active: true } : { status };
+      : status === "done" && known?.group_id ? { status, if_active: true,
+        if_slot: { date_iso: known.date_iso, time: known.time ?? null, end_time: known.end_time ?? null } } : { status };
     result = await maid.api("POST", `/api/events/${id}`, body);
   } catch (err) {
     planDone.delete(id);

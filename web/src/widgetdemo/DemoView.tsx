@@ -49,12 +49,27 @@ function Maid({ pose }: { pose: string }) {
 }
 
 /** Карточка записи — разметка bubbleCard из desktop/renderer/bubble.js: значок вида, «Вид название», подробность второй строкой. */
-function CardRow({ c, i }: { c: Card; i: number }) {
-  const [icon, name] = CARD_KIND[c.kind];
+const cardIcons = { event: "plans", task: "check", habit: "repeat", date: "features", diary: "diary", note: "notes",
+  memory: "profile", trait: "profile", metric: "stats", money: "money", mark: "check", edit: "edit" };
+function CardRow({ c, i, rail }: { c: Card; i: number; rail: boolean }) {
+  const week = !rail && c.kind === "habit";
+  const quote = !rail && (c.kind === "diary" || c.kind === "trait");
+  const value = !rail && c.kind === "metric";
+  const steps = !rail && c.kind === "mark" && c.detail;
   return (
-    <div className={cx("wd-card", `k-${c.kind}`, c.flash && "flash")} style={{ animationDelay: `${160 + i * 140}ms` }}>
-      <span className="wd-card-icon">{icon}</span>
-      <div className="wd-card-body"><b>{name}</b> {c.title}{c.detail && <em>{c.detail}</em>}</div>
+    <div title={CARD_KIND[c.kind][1]} className={cx("wd-card", `k-${c.kind}`, rail && "rail", c.flash && "flash")} style={{ animationDelay: `${160 + i * 140}ms` }}>
+      {!week && !quote && !steps && <span className="wd-card-icon"><Icon name={cardIcons[c.kind]} size={15} /></span>}
+      <div className="wd-card-body">
+        {c.time && <em className="wd-time">{c.time}</em>}
+        {value && <strong>{c.detail}</strong>}
+        <b>{quote ? `«${c.title}»` : c.title}</b>
+        {week && <div className="wd-week">{["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map((day, i) =>
+          <span key={day} className={(c.days ?? "1234567").includes(String(i + 1)) ? "chosen" : ""}>{day}</span>)}</div>}
+        {steps && <div className="wd-step" />}
+        {c.annual && <div className="wd-repeat"><em>{c.annual}</em><em>Каждый год</em></div>}
+        {c.detail && !value && <em>{c.detail}</em>}
+        {c.sum && <div className="wd-sum">Сегодня <strong>{c.sum}</strong></div>}
+      </div>
     </div>
   );
 }
@@ -134,7 +149,7 @@ function Bub({ b, still, hit, bubRef }: { b: Bubble; still: boolean; hit: string
         <div className="wd-note">{ex.note}</div>
       </div>}
       {ex?.kind === "made" && <div className="wd-block"><div className="wd-pills"><span>{ex.text}</span></div></div>}
-      {b.cards && <div className="wd-cards">{b.cards.map((c, i) => <CardRow key={`${c.title}|${c.detail ?? ""}`} c={c} i={i} />)}</div>}
+      {b.cards && <div className="wd-cards">{b.cards.map((c, i, cards) => <CardRow key={`${c.title}|${c.detail ?? ""}`} c={c} i={i} rail={cards.length > 1} />)}</div>}
       {!b.hero && (actions.length > 0 || !saved && (b.undo || b.close)) && <div className="wd-acts">
         {!saved && b.close !== false && <span className={cx("ghost life", b.undo && "timed")} data-k="bub:x">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="life-ring" cx="12" cy="12" r="10" /><path className="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7" /></svg>

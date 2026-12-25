@@ -13,11 +13,11 @@ import { humanDay } from "./time.ts";
 /** Обрезать длинное для карточки: «…» на конце. */
 export const clip = (t: string, n = 90) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 
-export function diaryCard(d: Pick<DiaryRow, "id" | "section" | "topic" | "text">): Change {
+export function diaryCard(d: Pick<DiaryRow, "id" | "section" | "topic" | "text" | "day_key">): Change {
   const sec = SECTIONS[d.section as Section] ?? d.section;
   return {
     kind: "diary", title: `${sec}${d.section === "health" && d.topic ? " · " + (HEALTH_TOPICS[d.topic] ?? d.topic) : ""}`, detail: clip(d.text),
-    ref: { tbl: "diary", id: d.id },
+    ref: { tbl: "diary", id: d.id }, view: { type: "quote", day: d.day_key },
   };
 }
 
@@ -42,14 +42,17 @@ export const noteCard = (n: Pick<NoteRow, "id" | "shelf" | "title" | "note">): C
 });
 
 export const dateCard = (d: Pick<DateRow, "id" | "title" | "date_iso" | "yearly">): Change =>
-  ({ kind: "date", title: d.title, detail: `${humanDay(d.date_iso, true)}${d.yearly ? ", каждый год" : ""}`, ref: { tbl: "dates", id: d.id } });
+  ({ kind: "date", title: d.title, detail: `${humanDay(d.date_iso, true)}${d.yearly ? ", каждый год" : ""}`, ref: { tbl: "dates", id: d.id },
+    view: { type: "date", day: d.date_iso, yearly: !!d.yearly } });
 
 export const metricCard = (m: Pick<MetricRow, "id" | "key" | "label" | "value" | "unit">): Change =>
-  ({ kind: "metric", title: m.label, detail: metricLine([m]).replace(/^[^:]*:\s*/, ""), ref: { tbl: "metrics", id: m.id } });
+  ({ kind: "metric", title: m.label, detail: metricLine([m]).replace(/^[^:]*:\s*/, ""), ref: { tbl: "metrics", id: m.id },
+    view: { type: "value", key: m.key, value: m.value, unit: m.unit } });
 
-export const moneyCard = (m: Pick<MoneyRow, "id" | "kind" | "amount" | "currency" | "category" | "note">): Change => ({
+export const moneyCard = (m: Pick<MoneyRow, "id" | "day_key" | "kind" | "amount" | "currency" | "category" | "note">): Change => ({
   kind: "money", title: m.note || m.category || (m.kind === "income" ? "Доход" : "Расход"), detail: moneyLine(m).replace(/<[^>]+>/g, ""),
   ref: { tbl: "money", id: m.id },
+  view: { type: "receipt", day: m.day_key, category: m.category, amount: m.amount, currency: m.currency, income: m.kind === "income" },
 });
 
 export const memoryCard = (m: Pick<MemoryRow, "id" | "subject" | "text">): Change =>
@@ -68,5 +71,7 @@ export function habitCard(h: Pick<HabitRow, "id" | "title" | "days" | "times" | 
     kind: "habit", title: h.title,
     detail: `${scheduleText(h)}${many}${times.length ? " · " + times.join(", ") : h.quiet ? " · без напоминаний" : ""}`,
     ref: { tbl: "habits", id: h.id },
+    ...((h.every ?? 1) > 1 ? {} : { view: { type: "week" as const, days: h.days, times, quiet: !!h.quiet,
+      perDay: h.per_day ?? 1, end: h.end_date } }),
   };
 }

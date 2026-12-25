@@ -33,9 +33,6 @@ test("Итог из почты и при доставке — совет, оце
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/__ipc/invoke") {
       const { channel, args: [method, endpoint, body] } = req.postDataJSON();
-      if (channel === "api" && endpoint === "/api/letters/less") {
-        return route.fulfill({ json: { value: { text: "Как часто присылать итог дня?", buttons: [{ text: "Не присылать", data: "less:evening:off" }] } } });
-      }
       if (channel === "api" && /^\/api\/(summary|rate)/.test(endpoint)) {
         requests.push([method, endpoint]);
         if (endpoint === "/api/rate") {
@@ -51,6 +48,32 @@ test("Итог из почты и при доставке — совет, оце
   });
   await page.goto(rig.url, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => data?.account === 98);
+  // Письма в автоматическом облачке, листание от свежих к старым, последняя кнопка закрывает.
+  await page.evaluate(() => {
+    setCollapsed(true);
+    const letters = [
+      { id: 16, kind: "morning", text: "Доброе утро!" },
+      { id: 17, kind: "tomorrow", text: "Завтра в 15:00 тренировка." },
+      { id: 18, kind: "weather", text: "С 15:00 гололёд. Лучше никуда не выходить без нужды." },
+    ];
+    letters.forEach(n => inboxAdd(n));
+    sayNotice(letters[2]);
+  });
+  const next = page.getByText("Следующее письмо →", { exact: true });
+  await next.waitFor();
+  const bubble = page.locator("#bubble:not(.hidden):not(.typing)");
+  await bubble.waitFor();
+  if (process.env.WIDGET_MAIL_SHOT) await bubble.screenshot({ path: process.env.WIDGET_MAIL_SHOT, animations: "disabled" });
+  assert.equal(await page.locator(".mail-nav").evaluate(e => e.scrollWidth <= e.clientWidth && e.clientHeight <= 34), true);
+  assert.doesNotMatch(await bubble.innerText(), /Реже такое|не прочитано/);
+  await next.click();
+  await page.locator('#bubble[data-notice="17"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => groupItems("mail").map(x => x.notice.id)), [17, 16]);
+  await next.click();
+  await page.locator('#bubble[data-notice="16"]').waitFor();
+  assert.equal(await next.count(), 0);
+  await bubble.locator("[data-i=close]").click();
+  assert.equal(await page.evaluate(() => groupItems("mail").length), 0);
   const thanks = page.locator("#bubbleActions [data-evening]");
   const side = page.locator("#modePanel:not(.hidden)");
   await page.evaluate(n => { setCollapsed(true); sayNotice(n); }, mail);
@@ -58,7 +81,7 @@ test("Итог из почты и при доставке — совет, оце
   assert.match(await side.textContent(), /Оценка недели8,3\/10/);
   assert.match(await page.locator("#bubbleText").textContent(), /одну привычку/);
   assert.equal(await thanks.textContent(), "Спасибо");
-  assert.equal(await page.locator("#bubbleActions .less").count(), 1);
+  assert.equal(await page.locator("#bubbleActions .less").count(), 0);
   assert.equal(await page.locator("#bubbleActions .life").count(), 0);
   if (process.env.WIDGET_EVENING_SHOT) await page.screenshot({ path: process.env.WIDGET_EVENING_SHOT, animations: "disabled" });
   await side.locator('[data-tab="week"]').click();
@@ -67,12 +90,17 @@ test("Итог из почты и при доставке — совет, оце
   await side.waitFor({ state: "hidden" });
   assert.deepEqual(requests, [["GET", "/api/summary?day=" + day]]);
   assert.doesNotMatch(await page.evaluate(() => eveningHint("🔁 привычки 0 из 0")), /Все привычки/);
-  await page.evaluate(n => openNotice(n), mail);
+  await page.evaluate(n => {
+    inboxAdd({ id: 19, text: "С 15:00 гололёд.", kind: "weather", at: Date.now(), buttons: [] });
+    inboxAdd(n);
+    openGroup("mail");
+  }, mail);
   await side.waitFor();
-  await page.locator("#bubbleActions .less").click();
-  await page.getByText("Как часто присылать итог дня?").waitFor();
+  await page.getByText("Следующее письмо →", { exact: true }).click();
   await side.waitFor({ state: "hidden" });
-  await page.getByText("Не надо", { exact: true }).click();
+  await page.locator('#bubble[data-notice="19"]').waitFor();
+  assert.equal(await page.locator(".mail-nav").count(), 0);
+  await page.locator("#bubbleActions [data-i=close]").click();
 
   const question = { ...mail, id: 21, text: "<b>Итог дня, 18 декабря, Пт</b>\n✔ 4 задачи\n\nБерём паузу после встречи.\n\nКак прошёл день?",
     buttons: Array.from({ length: 10 }, (_, i) => ({ data: "rate:" + day + ":" + (i + 1), text: String(i + 1) })) };

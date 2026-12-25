@@ -3,6 +3,7 @@ import { readFold, saveFold, toggleFold } from "../habitgroup";
 import { Icon } from "../icons";
 import { GroupIcon } from "../GroupIcon";
 import { TaskBox } from "../taskdone";
+import { dateLabel, urgency } from "../taskledger";
 import { buckets, type LOOSE_GROUP, withLoose } from "../taskgroups";
 import { type boardPlans, canEdit, canReopen, planWhen, statusChips, type TaskItem } from "../tasksview";
 import type { EventRow, TaskGroup, TaskGroupsData, TaskRow } from "../types";
@@ -48,7 +49,9 @@ export function TaskBoard({ groups, rows, plans, ungrouped, api, today, closing,
         {open && t.priority === "high" && <span className="high" aria-label="Важная"><Icon name="flag" size={15} /></span>}
         {t.title}
       </button>
-      {metadata.map(c => <span key={c.text} className={`tgroup-due ${c.tone}`}>{c.text}</span>)}
+      {open && t.due_date
+        ? <span className={"tgroup-due " + urgency(t.due_date, today)}>{dateLabel(t.due_date, today)}</span>
+        : metadata.map(c => <span key={c.text} className={`tgroup-due ${c.tone}`}>{c.text}</span>)}
       {open && <button type="button" className="ghost tgroup-icon" aria-label={`Действия · ${t.title}`} disabled={!canMove}
         onClick={e => api.menu(e, idsFor(t), selected ? undefined : () => onEdit(t))}><Icon name="more" size={19} /></button>}
     </div>;
@@ -68,7 +71,7 @@ export function TaskBoard({ groups, rows, plans, ungrouped, api, today, closing,
       <button type="button" className="tgroup-name" disabled={!movable} onClick={() => onPlan(e)} aria-label={`План · ${e.title} · ${day} ${time}`}>
         <span className="tgroup-plan"><Icon name="plans" size={15} /></span>{e.title}
       </button>
-      <span className={`tgroup-due${!done && e.date_iso === today ? " accent" : ""}`}>{day}{time && <> <span className="tgroup-time">{time}</span></>}</span>
+      <span className={"tgroup-due " + (done ? "" : urgency(e.date_iso, today))}>{day}{time && <> <span className="tgroup-time">{time}</span></>}</span>
       {!done && <button type="button" className="ghost tgroup-icon" disabled={busy} title="Изменить план и группу"
         aria-label={`Изменить план и группу · ${e.title}`} onClick={() => onPlan(e)}><Icon name="edit" size={16} /></button>}
     </div>;
@@ -77,6 +80,10 @@ export function TaskBoard({ groups, rows, plans, ungrouped, api, today, closing,
   function card(group: TaskGroup | typeof LOOSE_GROUP) {
     const { id, title, color } = group, items = lists.get(id)!;
     const events = selected ? undefined : plans.get(id);
+    const dates = [...(events?.active ?? []).map(e => e.date_iso),
+      ...items.flatMap(t => t.status === "open" && !closing.has(t.id) && t.due_date ? [t.due_date] : [])];
+    const first = dates.sort()[0];
+    const badge = first && urgency(first, today);
     const g = "style" in group ? group : undefined;
     const movable = !busy && groups.length > 0;
     const closed = fold.has(foldId(id));
@@ -94,6 +101,9 @@ export function TaskBoard({ groups, rows, plans, ungrouped, api, today, closing,
           onPointerDown={e => { if (movable) begin(e, { group }); }}>
           <Icon name="chevron-right" size={16} /><GroupIcon icon={total?.icon} open={!closed} size={18} />
           <span className="grow">{title}</span>
+          {badge && <span className={badge} title={dateLabel(first, today)} aria-label={"Срок · " + dateLabel(first, today)}>
+            <Icon name={badge === "near" ? "plans" : badge === "late" ? "overdue" : "clock"} size={15} />
+          </span>}
           <small title="Выполнено дел в группе из общего числа">{count}</small>
         </button>
         {!selected && <button type="button" className="ghost tgroup-icon" aria-label={`Добавить задачу · ${title}`} title="Добавить задачу"

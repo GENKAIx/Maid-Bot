@@ -2,8 +2,8 @@
 // Проверка на маленьком http-сервере, без Electron (как login-stale.test.cjs): 402 — не «вход устарел» (ключ и вход остаются,
 // loginStale не ставится), текст — с невидимой меткой U+2063, ссылка — в lastPay, и только https://t.me/….
 // Виджет (widget.js): payNeed узнаёт такой ответ, errText метку снимает, очередь убирает записанное сервером (вторая метка U+2064 —
-// не записано: голос остаётся в очереди) и даёт кнопку оплаты;
-// main открывает счёт сам (pay-open) — только проверенную ссылку.
+// не записано: голос остаётся в очереди) и даёт кнопку условий тарифа.
+// Из быстрой записи main открывает счёт сам (pay-open) — только проверенную ссылку.
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
@@ -88,7 +88,7 @@ server.listen(0, "127.0.0.1", async () => {
   check(pumpSrc.indexOf("if (offline(e))") < pumpSrc.indexOf("payNeed(e)"), "pump: сначала «нет связи», потом подписка");
   const helpers = ["offline", "errText", "payNeed", "unsaved", "loginGone", "savedNote", "whyOf", "obKey", "obTy", "OB_OTHER"].map((x) => widget.match(new RegExp(`\\nconst ${x} = .*`))[0]).join("\n");
   async function runPump(error, items = 1) {
-    const box = vm.createContext({ setTimeout, said: [], changed: 0, payButtons: () => [{ text: "⭐ Оформить подписку" }] });
+    const box = vm.createContext({ setTimeout, said: [], changed: 0, payButtons: () => [{ text: "Условия подписки" }] });
     vm.runInContext(`${helpers}
       let outbox = [], pumping = false, amendFlying = false, loadFail = "", lastJson = "", collapsed = false, obAcct = null, data = null;
       const maid = { api: async () => { throw ERR; }, changed: () => { changed++; } };
@@ -104,7 +104,7 @@ server.listen(0, "127.0.0.1", async () => {
   }
   const saved402 = await runPump(ipcErr("\u2063Пробная неделя закончилась"));
   check(saved402.left.length === 0, "pump: 402, текст записан заметкой — из очереди убрано");
-  check(saved402.said.at(-1).text === "Пробная неделя закончилась" && saved402.said.at(-1).o.buttons[0].text === "⭐ Оформить подписку", "pump: облачко с кнопкой оплаты");
+    check(saved402.said.at(-1).text === "Пробная неделя закончилась" && saved402.said.at(-1).o.buttons[0].text === "Условия подписки", "pump: облачко с условиями тарифа");
   check(saved402.changed === 1, "pump: данные перечитаны");
   const voice402 = await runPump(ipcErr("\u2063\u2064Пробная неделя закончилась"));
   check(voice402.left.length === 1 && voice402.left[0].state === "failed", "pump: 402 без записи (голос) — осталось в очереди «не отправлено»");
@@ -117,7 +117,10 @@ server.listen(0, "127.0.0.1", async () => {
   const note429 = await runPump(ipcErr("На сегодня лимит разбора исчерпан — завтра продолжу как обычно.\n\n📝 Это сообщение записала заметкой."));
   check(note429.left.length === 0, "pump: 429, а текст записан заметкой — из очереди убрано");
   const btns = widget.match(/\nfunction payButtons\(\) \{[^]*?\n\}\n/)[0];
-  check(btns.includes("maid.openPay()") && !/https?:/.test(btns), "кнопка: открывает main, адреса в окне нет");
+  const paths = [];
+  const tariff = vm.runInNewContext(btns + "; payButtons()[0]", { maid: { openSection: p => paths.push(p) } });
+  tariff.run();
+  check(tariff.tariff && tariff.text === "Условия подписки" && paths.join() === "/settings/app", "кнопка открывает условия в программе до оплаты");
 
   // Быстрая запись: та же метка — текст и кнопка оплаты.
   check(/if \(msg\.startsWith\("\\u2063"\)\) \{[^]*maid\.openPay\(\)/.test(quick), "быстрая запись: кнопка оплаты на 402");

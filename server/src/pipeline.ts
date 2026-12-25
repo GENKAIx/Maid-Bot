@@ -14,6 +14,7 @@ import { undoTaskBoard } from "./taskgroups.ts";
 import { asksForGroup, chooseGroups, destinationText, lockGroups, moveDeed, type Assignments } from "./deedgroups.ts";
 import { canOffer, createOfferedGroup, currentOffer, groupIdea, groupPreview, sortNewTasks, type GroupOffer } from "./autogroups.ts";
 import { persona, pick, type Emotion } from "./personas.ts";
+import { lettersOf } from "./letters.ts";
 import { prompt } from "./prompts.ts";
 import { changesList, esc, mdBold, upcomingDates, wholeSentences } from "./report.ts";
 import { addDays, dayKey, humanDay, timeOf, zonedToUtc } from "./time.ts";
@@ -79,6 +80,15 @@ export interface Change {
   ref?: { tbl: Table; id: number };
   /** Для ручной правки открытой задачи или активного плана. При сохранении сверяется с текущей записью. */
   edit?: EditSnapshot;
+  /** Только для отрисовки в облачке. Старые клиенты по-прежнему читают title и detail. */
+  view?:
+    | { type: "week"; days: string; times: string[]; quiet: boolean; perDay: number; end: string | null }
+    | { type: "steps"; day: string; count: number; total: number; amount: string }
+    | { type: "date"; day: string; yearly: boolean }
+    | { type: "quote"; day: string }
+    | { type: "value"; key: string; value: number; unit: string }
+    | { type: "receipt"; day: string; category: string; amount: number; currency: string; income: boolean }
+    | { type: "move"; before: string; after: string; day?: string };
 }
 
 /** Задача, которая уже есть и о которой ответ («Эта задача уже в списке, под номером #102: «…»», правка задачи словами):
@@ -905,7 +915,15 @@ export class Pipeline {
       : undefined;
     // Вопрос вместе с делом: ответ по записям (уже с только что записанным) — вместо короткой реплики, записанное — строками под ним.
     const answered = mixed ? await this.answer(u, parsed, inc.text, today, savedItems(parsed, lines)) : undefined;
-    const head = answered?.text || talk || (parsed.reply ? mdBold(esc(parsed.reply)) : pick(p.saved, message.id));
+    // У открытки уже есть название и дата. Не подменяем ответ на вопрос или сообщение о других действиях.
+    const annual = inc.source === "desktop" && !mixed && !parsed.talk && !parsed.about && parsed.dates.length === 1
+      && parsed.dates[0].yearly && changes.length === 1 && changes[0].kind === "date" && lines.length === 1
+      && !parsed.suggest.tasks.length && !parsed.suggest.habits.length;
+    const head = annual ? pick(lettersOf(u).date === "on" ? [
+      "Теперь буду напоминать каждый год.", "Каждый год напомню заранее.", "Буду напоминать об этом каждый год.",
+      "Взяла на заметку. Напомню и в следующем году!", "Теперь это наша ежегодная традиция. Я напомню!",
+    ] : ["Отметила в календаре на каждый год.", "Записала с ежегодным повтором.", "Теперь эта дата есть в календаре на каждый год."], message.id)
+      : answered?.text || talk || (parsed.reply ? mdBold(esc(parsed.reply)) : pick(p.saved, message.id));
     const visible = lines.filter(l => !(head === addedTasks(parsed.tasks.length) && l === `✅ задач: ${parsed.tasks.length}`));
     const body = visible.length ? "\n" + visible.join("\n") : "";
     // Спорное (распорядок, «надо бы когда-нибудь») не записано — спросить кнопками.
@@ -1265,6 +1283,10 @@ export class Pipeline {
       changes.push(card);
     };
     const editLines: string[] = [];
+    const renamed = (before: string, after: string) => {
+      editCards.set(editLines.length, { kind: "edit", title: "Новое название", detail: `${before} → ${after}`,
+        view: { type: "move", before, after } });
+    };
     const moved: FarRef[] = []; // перенесённые словами планы и задачи (и снова открытые) — для строки «⏳» (farNote)
     const edited: number[] = []; // задачи, поправленные словами и оставшиеся в списке, — ссылкой под ответом (TaskRef)
     const markLines: string[] = [];
@@ -1275,7 +1297,7 @@ export class Pipeline {
       const id = await s.addDiary(u.id, d.dayKey, d.section, d.text, msg.id, d.topic);
       await log("add", "diary", id);
       sections.push(d.section);
-      changes.push(diaryCard({ id, section: d.section, topic: d.topic, text: d.text }));
+      changes.push(diaryCard({ id, section: d.section, topic: d.topic, text: d.text, day_key: d.dayKey }));
     }
     if (r.summary) await log("add", "diary", await s.addDiary(u.id, r.dayKey, "summary", r.summary, msg.id));
     if (r.tags.length) await log("add", "diary", await s.addDiary(u.id, r.dayKey, "tags", r.tags.join(", "), msg.id));
@@ -1365,7 +1387,7 @@ export class Pipeline {
         note: m.note, message_id: msg.id,
       });
       await log("add", "money", id);
-      changes.push(moneyCard({ id, ...m }));
+      changes.push(moneyCard({ id, ...m, day_key: m.dayKey }));
     }
     for (const h of r.habits) {
       const row = { title: h.title, days: h.days, times: JSON.stringify(h.times), start_date: h.start, end_date: h.end, per_day: h.perDay ?? 1, every: h.every ?? 1 };
@@ -1400,13 +1422,15 @@ export class Pipeline {
         const n = Math.min(r.count, need);
         const full = r.status === "done";
         markLines.push(`${full ? "✅" : "◐"} ${esc(h.title)} ${n}/${need}${esc(much)}`);
-        changes.push({ kind: "mark", title: h.title, detail: `${full ? "отмечено ✅" : "отмечено"} ${n}/${need}${much}` });
+        changes.push({ kind: "mark", title: h.title, detail: `${full ? "отмечено ✅" : "отмечено"} ${n}/${need}${much}`,
+          view: { type: "steps", day: m.dayKey, count: n, total: need, amount: much } });
         continue;
       }
       const { id, before } = await s.markHabit(h.id, m.dayKey, m.status, msg.id, add, need);
       await log("mark", "habit_marks", id, before ?? null);
       markLines.push(`${m.status === "done" ? "✅" : "➖"} ${esc(h.title)}${esc(much)}`);
-      changes.push({ kind: "mark", title: h.title, detail: (m.status === "done" ? "отмечено ✅" : "пропуск ➖") + much });
+      changes.push({ kind: "mark", title: h.title, detail: (m.status === "done" ? "отмечено ✅" : "пропуск ➖") + much,
+        view: { type: "steps", day: m.dayKey, count: m.status === "done" ? 1 : 0, total: need, amount: much } });
     }
 
     // Сначала назначаем папку, чтобы план при преобразовании унаследовал её.
@@ -1425,11 +1449,14 @@ export class Pipeline {
       if (e.kind === "event") {
         const ev = await s.event(e.id);
         if (!ev || ev.user_id !== u.id) continue;
-        const before = { date_iso: ev.date_iso, time: ev.time, end_time: ev.end_time, status: ev.status, title: ev.title };
+        const before = { date_iso: ev.date_iso, time: ev.time, end_time: ev.end_time, status: ev.status, done_at: ev.done_at, done_day: ev.done_day, title: ev.title };
         // Первый план серии правят словами как одно занятие — как мышью на сайте и в виджете (решение 68, repeat.ts freezeTemplate).
         await freezeTemplate(s, ev, e.action === "rename" ? { title: e.newTitle! } : e.action === "cancel" ? { status: "cancelled" }
           : e.action === "done" || e.action === "reopen" ? {} : { date_iso: e.newDate ?? ev.date_iso, time: e.newTime ?? ev.time });
-        if (e.action === "rename") await s.updateEvent(ev.id, { title: e.newTitle! });
+        if (e.action === "rename") {
+          await s.updateEvent(ev.id, { title: e.newTitle! });
+          renamed(ev.title, e.newTitle!);
+        }
         else if (e.action === "cancel") await s.updateEvent(ev.id, { status: "cancelled" });
         else if (e.action === "done") await s.updateEvent(ev.id, { status: "done" });
         else if (e.action === "reopen") await s.updateEvent(ev.id, { status: "active" });
@@ -1443,7 +1470,13 @@ export class Pipeline {
         await s.cancelReminders("event", ev.id);
         const now = (await s.event(ev.id))!;
         if (now.status === "active") await planEventReminders(s, u, now, at);
-        if (e.action === "move") editCards.set(editLines.length, eventCard(now));
+        if (e.action === "move") {
+          const sameDay = ev.date_iso === now.date_iso;
+          const when = (row: typeof ev) => [sameDay ? "" : humanDay(row.date_iso, true),
+            row.time ? [row.time, row.end_time].filter(Boolean).join("–") : "весь день"].filter(Boolean).join(" ");
+          editCards.set(editLines.length, { ...eventCard(now), view: { type: "move",
+            day: sameDay ? now.date_iso : undefined, before: when(ev), after: when(now) } });
+        }
         editLines.push(
           e.action === "cancel" ? `✖ отменено: ${esc(ev.title)}`
             : e.action === "done" ? `✔ состоялось: ${esc(ev.title)}`
@@ -1455,7 +1488,7 @@ export class Pipeline {
         const t = await s.task(e.id);
         if (!t || t.user_id !== u.id) continue;
         // done_at и closed_at — чтобы «Отменить» вернула прежние моменты отметки (Store.updateTask), а не «сейчас».
-        const before = { status: t.status, due_date: t.due_date, title: t.title, done_at: t.done_at, closed_at: t.closed_at ?? null };
+        const before = { status: t.status, due_date: t.due_date, title: t.title, done_at: t.done_at, done_day: t.done_day, closed_at: t.closed_at ?? null };
         if (e.action === "move" && e.newTime) {
           const date_iso = e.newDate ?? t.due_date!;
           const id = await s.addEvent({ user_id: u.id, title: t.title, date_iso, time: e.newTime, end_time: null,
@@ -1471,8 +1504,13 @@ export class Pipeline {
           editLines.push(`➜ ${esc(t.title)} · ${humanDay(date_iso)} ${e.newTime}`);
           continue;
         }
-        if (e.action === "move") editCards.set(editLines.length, taskCard({ ...t, due_date: e.newDate }));
-        if (e.action === "rename") await s.updateTask(t.id, { title: e.newTitle! });
+        if (e.action === "move") editCards.set(editLines.length, { ...taskCard({ ...t, due_date: e.newDate }),
+          view: { type: "move", before: t.due_date ? humanDay(t.due_date, true) : "Без срока",
+            after: e.newDate ? humanDay(e.newDate, true) : "Без срока" } });
+        if (e.action === "rename") {
+          await s.updateTask(t.id, { title: e.newTitle! });
+          renamed(t.title, e.newTitle!);
+        }
         else if (e.action === "done") await s.updateTask(t.id, { status: "done" });
         else if (e.action === "cancel") await s.updateTask(t.id, { status: "cancelled" });
         else if (e.action === "reopen") await s.updateTask(t.id, { status: "open" });
@@ -1499,6 +1537,7 @@ export class Pipeline {
           editLines.push(`↺ снова на полке «${shelf}»: ${esc(n.title)}`);
         } else if (e.action === "rename") {
           await s.updateNote(n.id, { title: e.newTitle! });
+          renamed(n.title, e.newTitle!);
           editLines.push(`✎ переименовано: ${esc(n.title)} → ${esc(e.newTitle!)}`);
         } else if (e.action === "move" && e.newShelf) {
           await s.updateNote(n.id, { shelf: e.newShelf });
@@ -1559,6 +1598,7 @@ export class Pipeline {
         const before = { if_status: h.status, if_group: h.group_id ?? null, status: h.status, title: h.title, times: ownOf(h).times, quiet: ownOf(h).quiet, own_remind: Number(h.own_remind ?? 1) };
         if (e.action === "rename") {
           await s.updateHabit(h.id, { title: e.newTitle! });
+          renamed(h.title, e.newTitle!);
           editLines.push(`✎ переименовано: ${esc(h.title)} → ${esc(e.newTitle!)}`);
         } else {
           const times = e.newTimes ?? [];
@@ -1608,7 +1648,7 @@ export class Pipeline {
     for (const [i, l] of editLines.entries()) {
       const card = editCards.get(i);
       if (!card) { changes.push({ kind: "edit", title: l.replace(/<[^>]+>/g, "") }); continue; }
-      const prev = changes.find(c => c.ref?.tbl === card.ref?.tbl && c.ref?.id === card.ref?.id);
+      const prev = card.ref && changes.find(c => c.ref?.tbl === card.ref?.tbl && c.ref?.id === card.ref?.id);
       if (prev) Object.assign(prev, card);
       else changes.push(card);
     }
@@ -1783,6 +1823,17 @@ export class Pipeline {
         const restore = a.kind === "edit" && before;
         // Поправка убрала деньги, показатель или дневник (removeRow) — вернуть: снять пометку deleted.
         const unremove = restore && "deleted" in before;
+        if (before?.if_mark && (a.tbl === "events" || a.tbl === "tasks")) {
+          await s.lockRow(a.tbl, a.row_id);
+          const row = a.tbl === "events" ? await s.event(a.row_id) : await s.task(a.row_id);
+          const snapshot = row && [row.status, row.done_at, ...("date_iso" in row ? [row.date_iso, row.time, row.end_time] : [row.due_date])];
+          if (!row || row.user_id !== u.id || !isDeepStrictEqual(before.if_mark, snapshot)) {
+            await s.markUndone(a.id);
+            unchanged++;
+            continue;
+          }
+          delete before.if_mark;
+        }
         if (a.tbl === "diary") await (unremove ? s.setDiaryDeleted(a.row_id, false) : restore ? s.updateDiary(a.row_id, before) : s.setDiaryDeleted(a.row_id, true));
         else if (a.tbl === "events") {
           // Созданный план уже отметили или перенесли в другую группу — старая кнопка не должна

@@ -91,7 +91,7 @@ ${src ?? ""}; this.t = { poraHero, durText, PORA_SNOOZE_MIN, morningParse };`, c
 
 // Ошибка с повтором: «Повторить» — главной, «нет связи» — в очередь и повтор, когда pollNotices прошёл (решение владельца 44).
 {
-  // До конца failFlush (К-03: раздел теперь в failq.js, «Реже такое» и письма — в notices.js).
+  // До конца failFlush (К-03: раздел теперь в failq.js, письма — в notices.js).
   const src = widget.match(/\n\/\/ --- ошибка с повтором[^]*?\nasync function failFlush\(\) \{\n[^]*?\n\}\n/)?.[0];
   check(Boolean(src), "в widget.js нет блока «ошибка с повтором»");
   const said = [];

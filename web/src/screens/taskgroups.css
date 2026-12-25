@@ -32,9 +32,9 @@ button.tgroup-heading {
   min-height: 47px; font-size: 15px; font-weight: 700; border: none; background: none;
   padding: 9px 10px 9px 12px; overflow-wrap: anywhere; color: var(--text);
 }
-.tgroup-heading svg:first-child { color: var(--muted); transition: transform .24s; }
-.tgroup-heading[aria-expanded=true] svg:first-child { transform: rotate(90deg); }
-.tgroup-heading:hover svg:first-child, .tgroup-heading svg + svg, .tgroup-heading small, .tgroup-sample svg { color: var(--tg-color); }
+.tgroup-heading > svg:first-child { color: var(--muted); transition: transform .24s; }
+.tgroup-heading[aria-expanded=true] > svg:first-child { transform: rotate(90deg); }
+.tgroup-heading:hover > svg:first-child, .tgroup-heading svg + svg, .tgroup-heading small, .tgroup-sample svg { color: var(--tg-color); }
 .tgroup-heading small { font-size: 13px; font-variant-numeric: tabular-nums; }
 button.ghost.tgroup-icon { display: grid; place-items: center; padding: 0; width: 32px; height: 32px; flex: none; color: var(--muted); border-radius: 8px; }
 button.ghost.tgroup-icon:hover { color: var(--text); background: color-mix(in srgb, var(--muted) 17%, transparent); }

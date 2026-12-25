@@ -33,7 +33,7 @@ export async function widgetState(store: Store, u: User, now = new Date()): Prom
   ];
   const done: WidgetItem[] = [
     ...habits.filter((d) => d.status === "done").map((d): WidgetItem => [`h${d.habit.id}`, d.habit.title, 1]),
-    ...all.filter((t) => t.status === "done" && t.done_at && dayKey(new Date(t.done_at), u.tz) === today)
+    ...all.filter((t) => t.status === "done" && t.done_at && (t.done_day ?? dayKey(new Date(t.done_at), u.tz)) === today)
       .map((t): WidgetItem => [`t${t.id}`, t.title, 1 | (t.priority === "high" ? 2 : 0)]),
   ];
   return fitState(open, done, now.getTime());

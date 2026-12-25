@@ -105,6 +105,8 @@ function widgetTasks(day: string, extra: Record<string, unknown> = {}) {
     pick(widget, /\nconst serverOrder = [^]*?;\n/, "serverOrder в widget.js"),
     pick(widget, /\nconst taskSort = .*/, "taskSort в widget.js"),
     pick(widget, /\nfunction dueTag\(t\) \{[^]*?\n\}\n/, "dueTag в widget.js"),
+    pick(read("desktop", "renderer", "taskgroup.js"), /\nfunction dueClass\(n\) \{[^]*?\n\}\n/, "dueClass в taskgroup.js"),
+    pick(widget, /\nfunction pastLabel\(date\) \{[^]*?\n\}\n/, "pastLabel в widget.js"),
     "this.w = { taskOrder, taskSort, dueTag, dueWhen, taskWake };",
   ].join("\n");
   const ctx = vm.createContext({ data: { day, tasks: [] }, wokeFresh: () => false, taskPosWait: new Map(), plural: desk.plural, esc: (x: string) => x, humanDay: (x: string) => x, ...extra });

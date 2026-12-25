@@ -4,7 +4,7 @@ import { RepeatSpec, freezeTemplate, habitScheduleOf, hasTemplate, headSpec, ser
 import { REMIND_MAX_MIN, planEventReminders, remindText } from "../scheduler.ts";
 import type { EventRow, Store, User } from "../db.ts";
 import { diaryPlans } from "../diaryfate.ts";
-import { addDays, isTime } from "../time.ts";
+import { addDays, isTime, zonedToUtc } from "../time.ts";
 import { HttpError, readJson, parseBody, Day, norm } from "./http.ts";
 import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 import { trashGroup } from "./habitgroups.ts";
@@ -132,6 +132,12 @@ async function lockedEvent(store: Store, uid: number, id: number, board: boolean
 export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { req, p, q, m, u, today } = r;
   const { store, pipeline } = c;
+  // Ручная дата относится к местному календарю. Начало суток служит границей для выборок по UTC.
+  function completion(day: string | undefined, status?: string) {
+    if (!day) return {};
+    if (status !== "done" || day > today) throw new HttpError(400, "выберите день выполнения не позже сегодняшнего");
+    return { done_day: day, done_at: zonedToUtc(day, "00:00", u.tz).toISOString() };
+  }
   if (m === "GET" && p === "/api/events") return store.eventsBetween(u.id, q("from") ?? today, q("to") ?? addDays(today, 30));
   // Планы и важные даты для эмодзи календаря «Дневника» (решение 86, diaryfate.ts diaryPlans): по умолчанию — этот месяц.
   if (m === "GET" && p === "/api/diary/plans") {
@@ -208,34 +214,46 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       notes: z.string().trim().max(TASK_NOTES_MAX).optional(), if_status: z.string().max(20).optional(),
       // Уборка списка (решение 87): «Оставить» — kept_at = сейчас (STALE.keptDays дней не попадает в отбор), false — снять.
       kept: z.boolean().optional(),
+      done_day: Day.optional(), if_due: Day.nullable().optional(), if_stamp: z.string().nullable().optional(),
     }), await readJson(req));
-    const { if_status: ifStatus, kept, ...fields } = b;
-    const patch = { ...fields, ...(kept !== undefined ? { kept_at: kept ? new Date().toISOString() : null } : {}) };
-    const t = await store.task(Number(task[1]));
-    if (!t || t.user_id !== u.id || t.status === "purged") throw new HttpError(404, "нет задачи");
-    if (!Object.keys(patch).length) throw new HttpError(400, "нужно status, due_date, title, category, priority, notes или kept");
-    if (ifStatus !== undefined && ifStatus !== t.status) throw new HttpError(409, "задачу уже изменили в другом месте");
-    // Старая кнопка или облачко (виджет, push) по задаче, которую уже убрали где-то ещё: закрыть её из корзины или из плана
-    // нельзя — иначе она «воскресает» сделанной (01.12.2026, сверка синхронизации). Вернуть из корзины — status open.
-    if (t.status === "planned") throw new HttpError(409, "задача уже стала планом");
-    if ((t.status === "deleted" || t.status === "cancelled") && b.status && b.status !== "open" && b.status !== t.status)
-      throw new HttpError(409, "задача уже удалена — вернуть её можно в «Корзине»");
-    // В журнал отмены: «Отменить» (и «Вернуть» после удаления) откатывает правку мышью.
-    // Журнал помнит только тронутые поля (и моменты отметки, если меняется статус): отмена переименования не возвращает статус —
-    // задачу, отмеченную после переименования где-то ещё, старая «Отменить» не открывает; отмена «Вернуть» возвращает прежний done_at.
-    const what = b.status === "deleted" ? "🗑" : b.status === "done" ? "✓" : b.status || b.title || b.category !== undefined || b.priority || b.notes !== undefined ? "✎"
-      : kept === true && b.due_date === undefined ? "📌" : kept === false && b.due_date === undefined ? "✎" : "↪"; // снять отметку — не «Оставлена»
-    // «📌 Оставлена в списке: …» — в журнале видно, что это «Оставить» уборки, а не перенос.
-    const label = what === "📌" ? `📌 Оставлена в списке: ${t.title}` : `${what} ${t.title}`;
-    const before: Record<string, unknown> = {};
-    for (const k of Object.keys(patch) as (keyof typeof patch)[]) before[k] = t[k];
-    if ("kept_at" in patch) before.kept_at = t.kept_at ?? null; // отмена «Оставить» снимает отметку (null), а не пропускает поле
-    if (patch.status) Object.assign(before, { done_at: t.done_at, closed_at: t.closed_at ?? null });
-    const undo = await pipeline.manual(u, label, async (log) => {
-      await log("tasks", t.id, before);
-      await store.updateTask(t.id, patch);
+    const { if_status: ifStatus, kept, if_due, if_stamp, ...fields } = b;
+    const patch = { ...fields, ...completion(b.done_day, b.status), ...(kept !== undefined ? { kept_at: kept ? new Date().toISOString() : null } : {}) };
+    return store.transaction(async () => {
+      if (!(await store.lockTaskPlacements(u.id, [Number(task[1])])).size) throw new HttpError(404, "нет задачи");
+      const t = await store.task(Number(task[1]));
+      if (!t || t.user_id !== u.id || t.status === "purged") throw new HttpError(404, "нет задачи");
+      if (!Object.keys(patch).length) throw new HttpError(400, "нужно status, due_date, title, category, priority, notes или kept");
+      if (ifStatus !== undefined && ifStatus !== t.status) throw new HttpError(409, "задачу уже изменили в другом месте");
+      if ((if_due !== undefined && if_due !== t.due_date) || (if_stamp !== undefined && if_stamp !== t.done_at))
+        throw new HttpError(409, "срок или отметка уже изменились");
+      if (b.done_day && t.status !== "open" && !(t.status === "done" && ifStatus === "done" && if_stamp !== undefined))
+        throw new HttpError(409, "задачу уже закрыли");
+      // Старая кнопка или облачко (виджет, push) по задаче, которую уже убрали где-то ещё: закрыть её из корзины или из плана
+      // нельзя — иначе она «воскресает» сделанной (01.12.2026, сверка синхронизации). Вернуть из корзины — status open.
+      if (t.status === "planned") throw new HttpError(409, "задача уже стала планом");
+      if ((t.status === "deleted" || t.status === "cancelled") && b.status && b.status !== "open" && b.status !== t.status)
+        throw new HttpError(409, "задача уже удалена — вернуть её можно в «Корзине»");
+      // В журнал отмены: «Отменить» (и «Вернуть» после удаления) откатывает правку мышью.
+      // Журнал помнит только тронутые поля (и моменты отметки, если меняется статус): отмена переименования не возвращает статус —
+      // задачу, отмеченную после переименования где-то ещё, старая «Отменить» не открывает; отмена «Вернуть» возвращает прежний done_at.
+      const what = b.status === "deleted" ? "🗑" : b.status === "done" ? "✓" : b.status || b.title || b.category !== undefined || b.priority || b.notes !== undefined ? "✎"
+        : kept === true && b.due_date === undefined ? "📌" : kept === false && b.due_date === undefined ? "✎" : "↪"; // снять отметку — не «Оставлена»
+      // «📌 Оставлена в списке: …» — в журнале видно, что это «Оставить» уборки, а не перенос.
+      const label = what === "📌" ? `📌 Оставлена в списке: ${t.title}` : `${what} ${t.title}`;
+      const before: Record<string, unknown> = {};
+      for (const k of Object.keys(patch) as (keyof typeof patch)[]) before[k] = t[k];
+      if ("kept_at" in patch) before.kept_at = t.kept_at ?? null; // отмена «Оставить» снимает отметку (null), а не пропускает поле
+      if (patch.status) Object.assign(before, { done_at: t.done_at, done_day: t.done_day ?? null, closed_at: t.closed_at ?? null });
+      const undo = await pipeline.manual(u, label, async (log) => {
+        await store.updateTask(t.id, patch);
+        if (if_stamp !== undefined) {
+          const after = (await store.task(t.id))!;
+          before.if_mark = [after.status, after.done_at, after.due_date];
+        }
+        await log("tasks", t.id, before);
+      });
+      return { ...(await store.task(t.id)), undo };
     });
-    return { ...(await store.task(t.id)), undo };
   }
 
   // Задача становится планом (ПКМ по задаче в виджете → «Задать время» или «Повторять…»): план с тем же названием на её день
@@ -333,6 +351,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     if (evGroup) parseBody(z.object({ group_id: GroupId, if_group: GroupId }).strict(), body);
     const b = parseBody(z.object({
       status: z.enum(["active", "done", "cancelled"]).optional(),
+      done_day: Day.optional(), if_stamp: z.string().nullable().optional(),
       date: Day.optional(),
       time: Time.nullable().optional(),
       end_time: Time.nullable().optional(),
@@ -345,11 +364,12 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       // Обратная отметка с доски и из виджета не должна вернуть удалённое в другом месте.
       if_done: z.literal(true).optional(),
       // Галочка свёрнутого виджета относится к дате и времени, которые человек видел на карточке.
-      if_slot: z.object({ date_iso: Day, time: Time, end_time: Time.nullable() }).optional(),
+      if_slot: z.object({ date_iso: Day, time: Time.nullable(), end_time: Time.nullable() }).optional(),
       group_id: GroupId.optional(), if_group: GroupId.optional(),
     }), body);
     const fields = Boolean(b.status || b.date || b.time !== undefined || b.title || b.remind !== undefined);
-    if (b.if_done && (b.status !== "active" || b.if_active)) throw new HttpError(400, "if_done только для снятия отметки");
+    const mark = completion(b.done_day, b.status);
+    if (b.if_done && ((b.status !== "active" && !b.done_day) || b.if_active)) throw new HttpError(400, "if_done только для изменения отметки");
     if (!fields && b.group_id === undefined) throw new HttpError(400, "нужно status, date, time, title, remind или group_id");
     if ((b.group_id === undefined) !== (b.if_group === undefined) || (b.group_id !== undefined && b.status)) {
       throw new HttpError(400, "перенос требует group_id и if_group без смены статуса");
@@ -360,6 +380,9 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       const e = await lockedEvent(store, u.id, id, b.group_id !== undefined);
       if (e.status === "purged") throw new HttpError(404, "нет плана");
       if (b.if_done && e.status !== "done") throw new HttpError(409, "план уже изменился в другом месте");
+      if (b.if_stamp !== undefined && b.if_stamp !== e.done_at) throw new HttpError(409, "отметку уже изменили");
+      if (b.done_day && e.status !== "active" && !(b.if_done && b.if_stamp !== undefined))
+        throw new HttpError(409, "план уже закрыт");
       if (b.group_id !== undefined) {
         if (e.status !== "active" || e.group_id !== b.if_group) throw new HttpError(409, "план уже изменился в другом месте");
         await checkEventGroup(store, u.id, b.group_id);
@@ -379,7 +402,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
         // Журнал читается в обратном порядке. Сначала отменяем перенос с блокировкой доски,
         // потом время и напоминания. if_status защищает от снятия чужой отметки.
-        if (fields) await log("events", e.id, { status: e.status, date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, remind: e.remind ?? "", if_status: b.status ?? e.status });
+        if (fields && b.if_stamp === undefined) await log("events", e.id, { status: e.status, ...(b.status ? { done_at: e.done_at, done_day: e.done_day } : {}), date_iso: e.date_iso, time: e.time, end_time: e.end_time, title: e.title, remind: e.remind ?? "", if_status: b.status ?? e.status });
         // Одна правка не меняет шаблон серии, даже если передвинули первое занятие.
         await freezeTemplate(store, e, { title: b.title, date_iso: b.date, time: b.time, remind: b.remind, status: b.status,
           group_id: b.group_id !== e.group_id ? b.group_id : undefined });
@@ -393,6 +416,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
         // Перенос в группу сам по себе не должен менять даже отложенный сигнал.
         if (!fields) return;
         await store.updateEvent(e.id, {
+          ...mark,
           ...(b.title ? { title: b.title } : {}),
           ...(b.remind !== undefined ? { remind: b.remind } : {}),
           ...(b.status ? { status: b.status } : {}),
@@ -402,6 +426,13 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
         });
         await store.cancelReminders("event", e.id);
         const now = (await store.event(e.id))!;
+        if (b.if_stamp !== undefined) await log("events", e.id, {
+          if_mark: [now.status, now.done_at, now.date_iso, now.time, now.end_time],
+          ...(b.status ? { status: e.status, done_at: e.done_at, done_day: e.done_day } : {}),
+          ...(b.date ? { date_iso: e.date_iso } : {}),
+          ...(b.time !== undefined ? { time: e.time, end_time: e.end_time } : {}),
+          ...(b.title ? { title: e.title } : {}), ...(b.remind !== undefined ? { remind: e.remind } : {}),
+        });
         if (now.status === "active") await planEventReminders(store, u, now, new Date());
       });
       return { ...(await store.event(e.id))!, undo };

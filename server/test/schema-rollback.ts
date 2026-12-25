@@ -1,6 +1,9 @@
 // Для тестов обновления старых баз, которые начинают с текущей схемы и возвращают её на нужный шаг.
 // Откатываем последние шаги в одном месте, включая индексы на удаляемых столбцах SQLite.
 export const DROP_AFTER_64 = `
+ALTER TABLE events DROP COLUMN done_at;
+ALTER TABLE events DROP COLUMN done_day;
+ALTER TABLE tasks DROP COLUMN done_day;
 ALTER TABLE users DROP COLUMN ungrouped_icon;
 ALTER TABLE habit_groups DROP COLUMN icon;
 ALTER TABLE task_groups DROP COLUMN icon;

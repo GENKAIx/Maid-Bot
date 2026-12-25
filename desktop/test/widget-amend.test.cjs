@@ -423,7 +423,7 @@ const flush = () => new Promise((r) => setImmediate(r));
       emotion: "worried", messageId: 12, undoable: true, changes: [{ ...evB, detail: "21 ноября, Сб 18:00" }, moB], changed: ["events:501"],
       clash: { eventId: 501, withId: 77, shiftTo: "19:30" } });
     const labels = acts.children.map((x) => x.textContent);
-    check(!acts.children.some((x) => /^\d+$/.test(x.dataset.i ?? "")) && labels[0] === "Оставить" && labels[1] === "➜ Сдвинуть на 19:30", `кнопки наложения после поправки: ${labels.join(" | ")}`);
+    check(!acts.children.some((x) => /^\d+$/.test(x.dataset.i ?? "")) && labels[0] === "Оставить" && labels[1] === "Сдвинуть на 19:30", `кнопки наложения после поправки: ${labels.join(" | ")}`);
     check(text.textContent === "Перенесла на 18:00.\n⚠ В 18:00 у тебя уже «Йога». Сдвинуть на 19:30?", `текст облачка с новым наложением: ${text.textContent}`);
     const autoCall = calls.filter((c) => c.startAuto).at(-1);
     check(autoCall?.startAuto === acts.children[0] && autoCall.wait === 10000, "у нового «Оставить» не запущено самонажатие");

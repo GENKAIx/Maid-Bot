@@ -4,7 +4,7 @@
 
 /** Вид карточки записи в облачке — как KIND в desktop/renderer/widget.js (значок и название берутся оттуда же, см. CARD_KIND). */
 export type CardKind = "diary" | "event" | "task" | "date" | "memory" | "metric" | "money" | "habit" | "mark" | "edit" | "trait" | "note";
-export interface Card { kind: CardKind; title: string; detail?: string; flash?: boolean }
+export interface Card { kind: CardKind; title: string; detail?: string; flash?: boolean; days?: string; time?: string; annual?: string; sum?: string }
 /** Значок и название вида карточки — дословно KIND из desktop/renderer/widget.js. */
 export const CARD_KIND: Record<CardKind, [string, string]> = {
   diary: ["📓", "Дневник"], event: ["📅", "План"], task: ["✅", "Задача"], date: ["🎂", "Дата"], memory: ["🧠", "Память"],
@@ -78,10 +78,10 @@ export const DEMOS: Record<string, Demo> = {
   plans3: { sc: "repeat" },
   plans4: { sc: "clash" },
   plans5: { sc: "remind" },
-  plans6: { say: "день рождения мамы 3 мая", rep: "Записала.", cards: [{ kind: "date", title: "День рождения мамы", detail: "3 мая, каждый год" }] },
+  plans6: { say: "день рождения мамы 3 мая", rep: "Теперь буду напоминать каждый год.", cards: [{ kind: "date", title: "День рождения мамы", annual: "3 мая" }] },
   plans7: { sc: "reschedule" },
   // Привычки
-  habits0: { say: "зарядка по будням в 7:30", pose: "done", rep: "Завела привычку.", cards: [{ kind: "habit", title: "Зарядка", detail: "по будням, напоминание в 7:30" }], fx: [["habit", "Зарядка", { time: "7:30" }]] },
+  habits0: { say: "зарядка по будням в 7:30", pose: "done", rep: "Завела привычку.", cards: [{ kind: "habit", title: "Зарядка", days: "12345", time: "7:30" }], fx: [["habit", "Зарядка", { time: "7:30" }]] },
   habits1: { say: "хочу пить воду 8 раз в день", pose: "done", rep: "Завела привычку.", cards: [{ kind: "habit", title: "Пить воду", detail: "8 раз в день" }], fx: [["habit", "Пить воду", { need: 8 }]] },
   habits2: { say: "хочу 30 дней пить витамины", pose: "done", rep: "Завела привычку.", cards: [{ kind: "habit", title: "Витамины", detail: "30 дней" }], fx: [["habit", "Витамины", { course: 30 }]] },
   habits3: { say: "зарядку сделал", pre: [["habit", "Зарядка"]], pose: "done", rep: "Отметила.", cards: [{ kind: "mark", title: "Зарядка", detail: "сегодня сделано" }], fx: [["htick", "Зарядка"]], lp: "hmark" },
@@ -98,7 +98,7 @@ export const DEMOS: Record<string, Demo> = {
   stats1: { say: "лёг в 1:00, встал в 9:00", rep: "Записала.", cards: [metric("Сон", "8 часов")], lp: "sleep8" },
   stats2: { say: "вес 74,5", rep: "Записала.", cards: [metric("Вес", "74,5 кг")], lp: "weight" },
   stats3: { say: "прошёл 9000 шагов", rep: "Записала.", cards: [metric("Шаги", "9000")] },
-  stats4: { say: "такси 450", rep: "Записала.", cards: [{ kind: "money", title: "Такси", detail: "450 ₽, транспорт" }], lp: "spend" },
+  stats4: { say: "такси 450", rep: "Записала.", cards: [{ kind: "money", title: "Такси", detail: "транспорт", sum: "−450 ₽" }], lp: "spend" },
   stats8: { say: "сколько я играл на этой неделе?", pose: "neutral", rep: "За неделю в играх 9 часов.", lp: "games" },
   // Рина
   rina0: { sc: "morning" },

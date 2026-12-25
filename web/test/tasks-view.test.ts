@@ -33,10 +33,11 @@ test("Планы в группах живут отдельно от одноим
     grouped_events: [event, done, { ...event, id: 10, date_iso: "2026-12-05" }, { ...event, id: 11, group_id: null },
       { ...event, id: 12, group_id: 18 }, { ...event, id: 13, status: "cancelled" }] };
   const open = boardPlans(list, null, "УТЕНОК басс");
-  assert.deepEqual(open.counts, { open: 1, closed: 1 });
-  assert.deepEqual(open.cards.get(3), { active: [event], done: [] });
+  const late = list.grouped_events![2];
+  assert.deepEqual(open.counts, { open: 2, closed: 1 });
+  assert.deepEqual(open.cards.get(3), { active: [event, late], done: [] });
   assert.deepEqual(boardPlans({ ...list, status: "closed" }, null, "").cards.get(3), { active: [], done: [done] });
-  assert.deepEqual(boardPlans({ ...list, status: "all" }, null, "").cards.get(3), { active: [event], done: [done] });
+  assert.deepEqual(boardPlans({ ...list, status: "all" }, null, "").cards.get(3), { active: [event, late], done: [done] });
   assert.equal(boardPlans(list, "Дом", "").cards.size, 0);
   assert.equal(boardPlans(list, null, "иной текст").cards.size, 0);
   // Отметили в другом месте — с доски открытых план исчез, задача с тем же id по-прежнему открыта.

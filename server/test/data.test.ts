@@ -964,24 +964,25 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal(plain.group_id, null);
       const done = await call("events", { title: "Съездить в кассу", date: yesterday, time: "16:00", group_id });
       await call(`events/${done.id}`, { status: "done" });
-      await call("events", { title: "Вчерашний", date: yesterday, time: "17:00", group_id });
+      const late = await call("events", { title: "Вчерашний", date: yesterday, time: "17:00", group_id });
       const gone = await call("events", { title: "Экскурсия", date: tomorrow, group_id });
       await call(`events/${gone.id}`, { status: "cancelled" });
       const counts = async (path: string) => {
         const view = await call(path);
         assert.deepEqual(view.ungrouped_tasks, { open: 2, done: 0 }, "план без группы не участвует в счёте задач");
-        assert.deepEqual(view.task_groups.map((g: J) => [g.id, g.open, g.done]), [[group_id, 3, 1]], path);
+        assert.deepEqual(view.task_groups.map((g: J) => [g.id, g.open, g.done]), [[group_id, 4, 1]], path);
         return view;
       };
       await counts("task-groups");
       const widget = await counts("today");
       assert.equal(widget.event_groups, true);
+      assert.deepEqual(widget.grouped_overdue.map((e: J) => e.id), [late.id]);
       assert.equal(widget.events.find((e: J) => e.id === train.id).group_id, group_id);
       const board = await counts("tasks/all");
       assert.equal(board.event_groups, true);
       assert.equal(board.grouped_events_more, false);
       assert.deepEqual(board.grouped_events.map((e: J) => [e.id, e.group_id, e.status, e.time]),
-        [[train.id, group_id, "active", "09:30"], [done.id, group_id, "done", "16:00"]]);
+        [[late.id, group_id, "active", "17:00"], [train.id, group_id, "active", "09:30"], [done.id, group_id, "done", "16:00"]]);
       assert.deepEqual((await call("tasks/all?status=closed")).grouped_events, board.grouped_events);
       await call(`events/${train.id}`, { status: "done", if_active: true });
       assert.deepEqual((await call("today")).grouped_events_done.map((e: J) => e.id), [train.id]);
@@ -996,12 +997,52 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
       assert.equal(withPlan.planned_count, 1);
       const back = await call(`events/${planned.id}/task`, {});
       assert.deepEqual([back.group_id, back.due_date, back.status], [group_id, tomorrow, "open"]);
-      assert.deepEqual((await counts("tasks/all")).grouped_events.map((e: J) => e.id), [train.id, done.id]);
+      assert.deepEqual((await counts("tasks/all")).grouped_events.map((e: J) => e.id), [late.id, train.id, done.id]);
       assert.deepEqual(await store.pendingReminders("event", planned.id), []);
       await undo(back);
       const restored = (await store.event(planned.id))!;
       assert.deepEqual([restored.status, restored.group_id, restored.time, restored.end_time], ["active", group_id, "16:00", "16:45"]);
       await counts("task-groups");
+    } finally { server.close(); await store.close(); }
+  });
+
+  test(`${kind}: просроченные дела — обе записи, день выполнения, отмена и устаревшие кнопки`, async () => {
+    const { store, server, call, undo } = await groupApi();
+    try {
+      const today = dayKey(new Date(), TZ), due = addDays(today, -80), day = addDays(today, -1);
+      const group_id = (await call("task-groups", { title: "Поездка" })).id;
+      const e = await call("events", { title: "Билет", date: due, time: "09:00", group_id });
+      const t = await call("tasks", { title: "Рюкзак", due_date: due });
+      const other = await store.ensureUser("333", "Другой", TZ);
+      await store.addEvent({ user_id: other.id, title: "Чужой", date_iso: due, time: null, end_time: null, details: "", domain: "", message_id: null });
+      const ep = `events/${e.id}`, tp = `tasks/${t.id}`;
+      const mark = { status: "done", done_day: day, if_stamp: null };
+      assert.equal((await call("tasks/ledger")).rows.length, 2);
+      assert.deepEqual((await call("today")).grouped_overdue.map((p: J) => p.id), [e.id]);
+      await call(ep, { ...mark, done_day: addDays(today, 1) }, 400);
+      await call(tp, { ...mark, if_due: today }, 409);
+      const plan = await call(ep, { ...mark, if_active: true });
+      const task = await call(tp, { ...mark, if_due: due, if_status: "open" });
+      assert.deepEqual((await call("today")).grouped_overdue, []);
+      for (const row of (await call("tasks/ledger")).rows)
+        assert.deepEqual([row.status, row.due, row.done_day], ["done", due, day]);
+      assert.equal((await call(`tasks/stats?from=${day}&to=${day}`)).days[0].done, 1);
+      const all = await call("tasks/stats?from=all");
+      assert.deepEqual([all.from, all.range.done, all.range.added], [day, 1, 1]);
+      assert.deepEqual(all.dayparts, { morning: 0, day: 0, evening: 0, night: 0 });
+      await call(ep, { ...mark, if_active: true }, 409);
+      const edit = await call(ep, { ...mark, if_done: true, if_stamp: plan.done_at, done_day: due });
+      await undo(edit);
+      assert.equal((await store.event(e.id))?.done_at, plan.done_at);
+      assert.equal((await store.event(e.id))?.done_day, day);
+      await undo(plan);
+      await undo(task);
+      assert.equal((await store.event(e.id))?.done_at, null);
+      assert.equal((await store.task(t.id))?.done_at, null);
+      assert.equal((await call("today")).grouped_overdue[0].time, "09:00");
+      await call(ep, { date: today, if_active: true });
+      assert.deepEqual((await call("today")).grouped_overdue, []);
+      await call(ep, { ...mark, if_slot: { date_iso: due, time: "09:00", end_time: null } }, 409);
     } finally { server.close(); await store.close(); }
   });
 
@@ -1127,7 +1168,7 @@ for (const [kind, open] of Object.entries(BACKENDS)) {
     assert.deepEqual(await store.taskCategories(u.id), [{ name: "Дом", n: 2 }, { name: "Покупки", n: 1 }, { name: "Работа", n: 1 }]);
     const stat = await store.taskStatRows(u.id);
     assert.deepEqual(stat.map((r) => r.id), [a, b, c, d, f, g, e, x, p], "итоги видят всё записанное — и корзину, и стёртые");
-    assert.deepEqual(Object.keys(stat[0]).sort(), ["category", "created_at", "done_at", "due_date", "id", "status"]);
+    assert.deepEqual(Object.keys(stat[0]).sort(), ["category", "created_at", "done_at", "done_day", "due_date", "id", "status"]);
     assert.ok(stat.find((r) => r.id === c)!.done_at);
 
     // Категория правится; done_at/closed_at вместе со статусом — прежние моменты (отмена «Вернуть»), без них — «сейчас».

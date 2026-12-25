@@ -1,5 +1,5 @@
 // Письма Рины в облачке (К-03, вынесено из widget.js как есть): опрос ленты /api/notices (pollNotices), показ письма
-// (sayNotice) с позой и кнопками (noticeMood, startButtons), «Реже такое» (less…), утренний план, «⏰ Пора» с «+10 мин»,
+// (sayNotice) с позой и кнопками (noticeMood, startButtons), утренний план, «⏰ Пора» с «+10 мин»,
 // вопрос о привычке. Грузится перед widget.js.
 
 // Вид письма с сервера → анимация (набор Рины): утренний план и «завтра» — свиток, вечерний итог — отчёт; с кнопками —
@@ -20,35 +20,6 @@ function startButtons(n) {
   return [{ text: "Ок", run: () => { reactEv("notice_ok"); ackStarted(n); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
 }
 
-// «Реже такое» под письмом Рины (ревью И-01, решение 64). Вид — как на сервере (server/src/letters.ts letterOf): непогода — weather,
-// старые письма о дожде — «other» с ☂ в начале. Напоминание о плане, вопрос о привычке и прочее — без неё. Кнопка серая, вопросом письмо
-// не делает. Выбор — POST /api/letters/less: те же less:…, что в Telegram и push; ответ сервера — с «↩ Отменить».
-const LESS_KINDS = ["morning", "tomorrow", "evening", "date", "game", "note"];
-function lessKind(n) {
-  // Вопрос «Записать в профиль?» (кнопки you:) — ответ на своё сообщение, списком не выключается: без «Реже такое».
-  if ((n?.buttons ?? []).some((x) => /^you:/.test(x.data ?? ""))) return "";
-  if (n?.kind === "weather") return "rain";
-  if (LESS_KINDS.includes(n?.kind)) return n.kind;
-  return (!n?.kind || n.kind === "other") && /^\s*☂/.test(n?.text ?? "") ? "rain" : "";
-}
-function lessButton(n) {
-  const k = lessKind(n);
-  return k ? { text: "Реже такое", less: true, run: () => lessRun(`less:${k}`) } : null;
-}
-// Шаг «Реже такое»: сервер отвечает выбором («Не присылать», «Раз в неделю») — к нему «Не надо»; выбор — итогом и «↩ Отменить».
-async function lessRun(data) {
-  try {
-    const r = await maid.api("POST", "/api/letters/less", { data });
-    const step = /^less:[a-z]+$/.test(data);
-    const buttons = (r?.buttons ?? []).map((b) => ({ text: b.text, run: () => lessRun(b.data) }));
-    if (step) buttons.push({ text: "Не надо", run: () => {} });
-    say(r?.text || "Готово", { buttons, ms: step ? 0 : 8000 });
-    if (r?.changed) maid.changed();
-  } catch (e) {
-    say(errText(e), { kind: "error", ms: 6000 });
-  }
-}
-
 /** Письмо с сервера — облачком. У привычек только напоминание, у «Пора» — план с крупным временем. */
 function sayNotice(n, emotion = n.emotion) {
   if (ibPlanKey(n)) return showPlanNotice(n, emotion);
@@ -57,17 +28,17 @@ function sayNotice(n, emotion = n.emotion) {
   const am = n.kind === "morning" ? morningParse(n.text) : null;
   if (am) {
     const buttons = [{ text: "Открыть день ←", run: plansTodayShow }, { text: "Всё письмо", run: () => say(ibShown(n), {
-      label: noticeLabel(n), buttons: [lessButton(n)].filter(Boolean), notice: n.id, ms: 20000,
+      label: noticeLabel(n), buttons: mailButtons(n), notice: n.id, ms: 20000,
     }) }];
-    return say(am.phrase, { label: noticeLabel(n), block: am.block, buttons, emotion, ms: 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+    return say(am.phrase, { label: noticeLabel(n), block: am.block, buttons: [...buttons, ...mailButtons(n)], emotion, ms: 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
   }
   const buttons = startButtons(n);
-  const { text, label, block, less } = noticeDetails(n);
-  say(text, { label, block, buttons: less ? [...buttons, less] : buttons, emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
+  const { text, label, block } = noticeDetails(n);
+  say(text, { label, block, buttons: [...buttons, ...mailButtons(n)], emotion, ms: buttons.length ? 0 : 20000, sound: "hey", mood: noticeMood(n, buttons), notice: n.id });
 }
 ibOpenDetails = noticeDetails;
 function noticeDetails(n) {
-  return { text: ibShown(n), label: noticeLabel(n), less: lessButton(n) };
+  return { text: ibShown(n), label: noticeLabel(n) };
 }
 /** Утреннее письмо (server/src/morning.ts morningText) → { phrase, block }: «Доброе утро! Сегодня 3 плана и 1 задача.», строки
  *  «10:00 Созвон» (до трёх, дальше «ещё N»), пилюли — первая задача на сегодня и погода «☁ +4°». Не похоже на утро — null. */

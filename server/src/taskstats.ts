@@ -78,7 +78,7 @@ export interface TaskStats {
   /** Отрезок дней, по которому считаны days, weekdays, dayparts, categories и range (from=all — с первой задачи). */
   from: string;
   to: string;
-  /** День первой записанной задачи из тех, что идут в «добавлено» (null — задач нет): «Всё» и «с <месяца>». */
+  /** Первая запись или более ранняя ручная отметка выполнения (null — задач нет). */
   first: string | null;
   /** TASK_STAT_MONTHS месяцев, от старого к текущему (последний — текущий, идёт): сделано и добавлено. Месяц раньше first — нули. */
   months: { month: string; done: number; added: number }[];
@@ -113,12 +113,16 @@ export interface TaskStats {
   calendar: { from: string; to: string; days: { day: string; done: number }[] };
 }
 
-type StatRow = Pick<TaskRow, "id" | "status" | "category" | "due_date" | "created_at" | "done_at">;
+type StatRow = Pick<TaskRow, "id" | "status" | "category" | "due_date" | "created_at" | "done_at" | "done_day">;
 
 /** Итоги задач по строкам задач человека (Store.taskStatRows). from/to — местные дни, from ≤ to. */
 export function taskStatsOf(rows: StatRow[], tz: string, today: string, from: string | "all", to: string): TaskStats {
   const created = rows.filter((r) => ADDED_STATUSES.includes(r.status)).map((r) => ({ r, day: localDay(r.created_at, tz) }));
-  const first = created.reduce<string | null>((m, x) => (x.day && (!m || x.day < m) ? x.day : m), null);
+  const first = created.reduce<string | null>((m, { day, r }) => {
+    const marked = r.status === "done" && r.done_at && r.done_day;
+    const earliest = marked && (!day || marked < day) ? marked : day;
+    return earliest && (!m || earliest < m) ? earliest : m;
+  }, null);
   let start = from === "all" ? first ?? to : from;
   if (start > to) start = to;
   if (daysBetween(start, to) > TASK_RANGE_MAX_DAYS) start = addDays(to, -TASK_RANGE_MAX_DAYS);
@@ -129,7 +133,7 @@ export function taskStatsOf(rows: StatRow[], tz: string, today: string, from: st
       const at = new Date(r.done_at!);
       if (Number.isNaN(at.getTime())) return null;
       const p = localParts(at, tz);
-      return { r, day: dayKey(at, tz), hour: p.hh, added: localDay(r.created_at, tz) };
+      return { r, day: r.done_day ?? dayKey(at, tz), hour: p.hh, added: localDay(r.created_at, tz) };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
@@ -160,7 +164,7 @@ export function taskStatsOf(rows: StatRow[], tz: string, today: string, from: st
     dayAt.get(x.day)!.done++;
     range.done++;
     weekdays[(weekdayOf(x.day) + 6) % 7]++;
-    dayparts[daypartOf(x.hour)]++;
+    if (!x.r.done_day) dayparts[daypartOf(x.hour)]++;
     const c = x.r.category.trim();
     cats.set(c, (cats.get(c) ?? 0) + 1);
   }

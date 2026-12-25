@@ -1037,10 +1037,12 @@ test("копия — как программа: подсказка строки 
   assert.match(out, /class="wv-row wv-hero"[^>]*><i><\/i><span><span[^>]*>Врач<\/span><em>через 50 мин<\/em><\/span><b>11:30<\/b>/);
   // Карточка записи: значок вида, название вида, название записи и подробность второй строкой (bubble.js, bubbleCard).
   const card = html(finalState("words0"));
-  assert.match(card, /<span class="wd-card-icon">📅<\/span><div class="wd-card-body"><b>План<\/b> Врач<em>завтра в 15:00<\/em><\/div>/);
+  assert.match(card, /<span class="wd-card-icon"><svg.*<\/svg><\/span><div class="wd-card-body"><b>Врач<\/b><em>завтра в 15:00<\/em><\/div>/);
+  assert.match(html(finalState("plans6")), /<b>День рождения мамы<\/b>.*<em>3 мая<\/em><em>Каждый год<\/em>/);
+  assert.equal(html(finalState("habits0")).match(/class="chosen"/g)?.length, 5);
   assert.match(card, /data-k="bub:more".*life-ring.*Закрыть/);
   assert.doesNotMatch(card, /↩ Отменить|поправить этот ответ…/);
-  assert.match(html(finalState("tasks2")), /<b>Отметка<\/b> Купить хлеб/);
+  assert.match(html(finalState("tasks2")), /title="Отметка".*<b>Купить хлеб<\/b>/);
   // Знаки меню — текстом, как в desktop/renderer/clock.js.
   const clock = readFileSync(new URL("../../desktop/renderer/clock.js", import.meta.url), "utf8"), engine = read("engine.ts");
   for (const item of ["🔁 Создать серию планов…", "🕒 Задать время", "↪ Перенести…", "⧉ Копия на завтра", "✎ Переименовать", "✓ Сделано", "× Удалить задачу", "🕒 Изменить время", "⌀ Убрать время", "✓ Состоялось", "× Убрать из планов"]) {
@@ -1067,12 +1069,13 @@ test("копия — как программа: подсказка строки 
   const cardBox = "{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 9px; border-radius: 10px; background: #f3f1f8;";
   assert.ok(prog.includes(`\n.card ${cardBox}`), "карточка записи в программе");
   assert.ok(demo.includes(`.wd .wd-card ${cardBox}`), "карточка записи в копии");
-  assert.ok(prog.includes(".card-body { font-size: 12.5px; line-height: 1.3; min-width: 0; }"));
-  assert.ok(demo.includes(".wd .wd-card-body { font-size: 12.5px; line-height: 1.3; min-width: 0; }"));
-  assert.ok(prog.includes(".card-detail { display: block; color: #6b6680; font-size: 11.5px; }"));
-  assert.ok(demo.includes(".wd .wd-card-body em { display: block; font-style: normal; color: #6b6680; font-size: 11.5px; }"));
-  const colorOf = (css: string, sel: string) => css.match(new RegExp(`${sel.replace(/[.\\-]/g, "\\$&")}[^{}]*\\{ border-color: (#[0-9a-f]{6}); \\}`))?.[1];
-  for (const [k, c] of Object.entries({ event: "#3d8fe0", task: "#2fa86e", habit: "#2fa86e", mark: "#2fa86e", money: "#e98a2e", date: "#e0566a", memory: "#a29db2", edit: "#b4430b" })) {
+  const heading = "{ display: block; font-size: 13px; font-weight: 630; line-height: 1.32; }";
+  assert.ok(prog.includes(".card-title " + heading));
+  assert.ok(demo.includes(".wd .wd-card-body b " + heading));
+  assert.match(prog, /\.card-detail,[^{]+\{[^}]*color: #564879; background: #e8e4f6;/);
+  assert.match(demo, /\.wd-card-body em \{[^}]*color: #564879; background: #e8e4f6;/);
+  const colorOf = (css: string, sel: string) => css.match(new RegExp(`${sel.replace(/[.\\-]/g, "\\$&")}[^{}]*\\{ --kind: (#[0-9a-f]{6}); \\}`))?.[1];
+  for (const [k, c] of Object.entries({ event: "#3d8fe0", task: "#2fa86e", habit: "#8762da", mark: "#2fa86e", money: "#e98a2e", date: "#e0566a", memory: "#a29db2", edit: "#b4430b" })) {
     assert.equal(colorOf(prog, `.card.k-${k}`), c, `программа: цвет карточки ${k}`);
     assert.equal(colorOf(demo, `.wd-card.k-${k}`), c, `копия: цвет карточки ${k}`);
   }

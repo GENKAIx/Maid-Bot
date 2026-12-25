@@ -1,7 +1,7 @@
 // Оповещения у горничной (inbox.js, tails.js) без Electron и браузера.
 // 17.11.2026: значки летали россыпью, одинаковые нельзя было отличить, а о хвостах горничная спрашивала сама, перебивая
 // работу. Теперь четыре значка в ряд (будильник, важное, даты, письма) с числом, несколько оповещений — списком, хвосты
-// лежат под будильником и сами не всплывают, у писем — последнее письмо и «Прочитать все письма» в «Историю».
+// лежат под будильником и сами не всплывают, у писем — последнее письмо и «Все письма» в «Историю».
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -47,7 +47,7 @@ const ctx = vm.createContext({
     said.push({ text, o });
     bubble.dataset.notice = String(bubble.pinned ?? o.notice ?? "");
   },
-  startButtons: (x) => x.buttons ?? [],
+  startButtons: (x) => x.buttons ?? [], rinaMood: () => null,
   askTail: (t) => asked.push(t.id),
   maid: { openSection: (p) => opened.push(p), installUpdate: () => opened.push("install") },
   esc: (s) => String(s), humanDay: (d) => d, placeBubble() {}, fitBubble() {},
@@ -101,7 +101,7 @@ check(t.groupItems("warn").length === 2 && saved(7), "список важног�
 t.openItem(t.groupItems("warn").find((it) => it.key === "n7"));
 check(t.groupItems("warn").map((it) => it.key).join() === "n6" && !saved(7) && saved(6), "после открытия игры в списке остались неверные строки");
 
-// Письма: последнее, «ещё N не прочитано», кнопка в «Историю».
+// Письма: от свежих к старым, затем переход в «Историю».
 t.inboxAdd({ id: 3, text: "☀️ Доброе утро", emotion: "happy", buttons: [], kind: "morning" });
 t.openGroup("mail");
 check(said.at(-1).text === "☀️ Доброе утро" && said.at(-1).o.buttons.length === 0, "у единственного письма лишняя кнопка");
@@ -110,15 +110,21 @@ t.inboxAdd({ id: 5, text: "🌙 Завтра", emotion: "neutral", buttons: [], 
 t.openGroup("mail");
 const mail = said.at(-1);
 check(mail.text === "🌙 Завтра" && mail.o.notice === 5, "письма открываются не с последнего");
-check(/ещё 2 не прочитано/.test(nodes["#bubbleText"].html), "нет строки «ещё N не прочитано»");
-const all = mail.o.buttons.find((b) => /Прочитать все письма/.test(b.text));
-check(!!all, "нет кнопки «Прочитать все письма»");
+const next = mail.o.buttons.find(b => b.mailNav === "next");
+check(next?.text === "Следующее письмо →", "нет перехода к следующему письму");
+t.inboxRead(5); // say снимает текущее письмо перед вызовом run
+next?.run();
+const second = said.at(-1);
+check(second.o.notice === 4 && saved(3) && saved(4) && !saved(5), "переход пропустил письмо или погасил остальные");
+check(second.o.buttons.some(b => b.data?.startsWith("rate:")), "нет кнопки оценки");
+const all = second.o.buttons.find(b => b.mailNav === "all");
+check(!!all, "нет кнопки «Все письма»");
 all?.run();
-check(opened.at(-1) === "/history/daily", "«Прочитать все письма» ведёт не в «Историю»");
-check(t.groupItems("mail").length === 0 && t.groupItems("warn").length === 1 && t.groupItems("alarm").length === 3, "«Прочитать все письма» погасила не только письма");
+check(opened.at(-1) === "/history/daily", "«Все письма» ведёт не в «Историю»");
+check(t.groupItems("mail").length === 0 && t.groupItems("warn").length === 1 && t.groupItems("alarm").length === 3, "«Все письма» погасила не только письма");
 // У других разделов такой кнопки нет.
 t.openGroup("warn");
-check(!said.at(-1).o.buttons.some((b) => /Прочитать все/.test(b.text)), "кнопка «Прочитать все письма» есть не только у писем");
+check(!said.at(-1).o.buttons.some(b => b.mailNav), "кнопка «Все письма» есть не только у писем");
 check(saved(6), "открытие обычного наблюдения погасило его сразу");
 
 // После закрытия соседней строки в списке осталась одна игра. Отмена «Прочитать все» возвращает её без открытия.

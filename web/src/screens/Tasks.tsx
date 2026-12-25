@@ -16,6 +16,7 @@ import { PlanEditSheet } from "./PlanEdit";
 import { MonthChart, WeekdayBars } from "./TaskCharts";
 import { TaskEditSheet } from "./TaskEdit";
 import { TaskBoard } from "./TaskBoard";
+import { TaskLedger } from "./TaskLedger";
 import { useTaskGroups } from "./TaskGroups";
 import { GroupIcon } from "../GroupIcon";
 import { boardOrder, taskGroupColor } from "../taskgroups";
@@ -103,6 +104,7 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [plan, setPlan] = useState<EventRow | null>(null);
   const [board, setBoard] = useState<boolean | null>(null);
+  const [ledger, setLedger] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -222,11 +224,15 @@ export function Tasks({ version, onChanged }: { version: number; onChanged: () =
   const bars = stats ? monthBars(stats.months, stats.first, months) : [];
   const when = stats ? whenView(stats.weekdays, stats.dayparts) : null;
   const visible = picked ? selectable : shown;
+  if (ledger) return <TaskLedger groups={groups ?? []} version={version} onChanged={onChanged} onBack={() => setLedger(false)} />;
 
   return (
     <div className="screen tk">
       <div className="tk-head">
         <h2 className="tk-h">Задачи</h2>
+        {!picked && <button className="btn" disabled={locked || adding} onClick={() => setLedger(true)}>
+          <Icon name="clock" size={17} />Просроченные {list?.overdue_count ?? ""}
+        </button>}
         <a className="btn tk-go" href="/plans/tasks/stats" onClick={go("/plans/tasks/stats")}><Icon name="stats" size={18} />Подробная статистика</a>
         {(picked || selectable.length > 0) && (
           <button type="button" className="btn tk-choose" aria-pressed={!!picked} disabled={locked || adding}

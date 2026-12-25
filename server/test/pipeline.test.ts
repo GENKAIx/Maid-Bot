@@ -112,7 +112,9 @@ test("правка по номеру: перенос плана перестав
     { edits: [{ action: "move", kind: "event", id: 1, new_date: "2026-11-11", new_time: "16:00" }], summary: "s" },
   ]);
   await pipe.handle({ user: u, ...msg("завтра в 12 созвон", "10") });
-  await pipe.handle({ user: u, ...msg("созвон перенесли на среду 16:00", "11") });
+  const moved = await pipe.handle({ user: u, ...msg("созвон перенесли на среду 16:00", "11") });
+  const view = moved.changes?.[0].view;
+  assert.ok(view?.type === "move" && view.before.endsWith("12:00") && view.after.endsWith("16:00"));
   const ev = (await store.event(1))!;
   assert.equal(ev.date_iso, "2026-11-11");
   assert.equal(ev.time, "16:00");
@@ -127,6 +129,28 @@ test("ошибка модели — сообщение сохраняется, �
   await pipe.handle({ user: u, ...msg("болит голова", "20") });
   assert.equal((await store.message(r1.messageId))?.state, "done");
   assert.equal((await store.diaryOf(u.id, "2026-11-08")).filter((d) => d.section === "health").length, 1);
+});
+
+test("облачко: ежегодная открытка, выключенные письма, разовая дата и неделя привычки", async () => {
+  const date = { title: "День рождения Ани", date_iso: "2001-03-12", type: "birthday" };
+  const { u, pipe } = await setup([
+    { dates: [date], reply: "Записала день рождения Ани." },
+    { dates: [{ ...date, title: "День рождения Коли" }] },
+    { dates: [{ ...date, title: "Выставка", date_iso: "2027-03-12", type: "other", yearly: false }], reply: "Будет выставка." },
+    { habits: [{ title: "Читать", days: "135", times: ["22:30"] }] },
+  ]);
+  const send = (text: string, id: string, user = u) => pipe.handle({ ...msg(text, id), source: "desktop", user });
+  const annual = await send("12 марта день рождения Ани", "one");
+  assert.deepEqual(annual.changes?.[0].view, { type: "date", day: "2001-03-12", yearly: true });
+  assert.match(annual.text.split("\n")[0], /напом/i);
+  assert.doesNotMatch(annual.text.split("\n")[0], /Ани/);
+  const quiet = await send("12 марта день рождения Коли", "two", { ...u, letters: "date:off" });
+  assert.doesNotMatch(quiet.text, /напом/i);
+  const once = await send("12 марта выставка", "three");
+  assert.equal(once.text.split("\n")[0], "Будет выставка.");
+  assert.deepEqual(once.changes?.[0].view, { type: "date", day: "2027-03-12", yearly: false });
+  const week = await send("Читать по пн ср пт", "four");
+  assert.deepEqual(week.changes?.[0].view, { type: "week", days: "135", times: ["22:30"], quiet: false, perDay: 1, end: null });
 });
 
 test("годовая дата повторяется и напоминает за 7 дней один раз", async () => {
@@ -397,6 +421,7 @@ test("переименовать задачу словами — rename с new_t
   const r = await p2.handle({ user: u, ...msg("переименуй врач в стоматолог", "rn1") });
   assert.equal((await store.task(t))!.title, "стоматолог");
   assert.match(r.text, /переименовано/);
+  assert.deepEqual(r.changes?.[0].view, { type: "move", before: "врач", after: "стоматолог" });
   await pipe.undo(u);
   assert.equal((await store.task(t))!.title, "врач");
 });

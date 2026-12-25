@@ -32,7 +32,7 @@ function taskRefCard(r) {
   const el = document.createElement("button");
   el.type = "button";
   el.dataset.refTask = String(r.id);
-  el.innerHTML = `<span class="card-icon">↗</span><span class="card-body">${esc(r.title)}</span>`;
+  el.innerHTML = `<svg class="card-glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10M9 10l3 3 9-9"/></svg><span class="card-body">${esc(r.title)}</span>`;
   taskRefMark(el, r, taskRefAlive(r.id));
   el.onclick = () => {
     if (goToTask(r.id)) return hideBubble();

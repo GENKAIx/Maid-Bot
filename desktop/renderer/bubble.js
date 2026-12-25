@@ -100,11 +100,46 @@ function mountFolderChoice(cards, choice) {
   cards.appendChild(box);
   cards.scrollTop = 0;
 }
-function bubbleCard(c) {
-  const [icon, name] = KIND[c.kind] ?? ["•", c.kind];
+// Контурные значки интерфейса. Названия и реплики всегда остаются текстом.
+function cardGlyph(key) {
+  const paths = {
+    event: "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h1m5 0h1",
+    task: "M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10M9 10l3 3 9-9",
+    diary: "M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15",
+    edit: "m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4",
+    right: "m9 6 6 6-6 6",
+    arrow: "M4 12h16m-6-6 6 6-6 6",
+    check: "m5 12 4 4 10-10",
+    date: "M3 20v-8h18v8zM3 15q2.25 3 4.5 0 2.25 3 4.5 0 2.25 3 4.5 0 2.25 3 4.5 0M7 12V8m5 4V8m5 4V8M7 5V4m5 1V3m5 2V4",
+    memory: "M12 19c-2 3-7 1-7-2-4-1-3-7 0-7C3 6 7 3 9 4q2-2 3 1 1-3 3-1c2-1 6 2 4 6 3 0 4 6 0 7 0 3-5 5-7 2V5M7 14q3 0 3 3m7-3q-3 0-3 3M5 10l2 1m12-1-2 1",
+    metric: "M4 20V4m0 16h17M8 16v-4m5 4V6m5 10V9",
+    money: "M19 7V4L5 6q-2 .2-2 2v10q0 2 2 2h16V8H5M21 12h-5a2 2 0 0 0 0 4h5",
+    habit: "M4 10V8a3 3 0 0 1 3-3h13l-3-3M20 5l-3 3M20 14v2a3 3 0 0 1-3 3H4l3-3m-3 3 3 3",
+    mark: "M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9ZM8 12l3 3 5-6",
+    trait: "M12 2l8 3v6q0 6-8 11-8-5-8-11V5zM8 12l3 3 5-6",
+    note: "M4 3h16v12l-6 6H4zM14 21v-6h6M8 8h8m-8 4h4",
+    star: "m12 2 3 6.4 7 1-5 5 1 7-6-3.3-6 3.3 1-7-5-5 7-1z",
+    warn: "M11 4Q12 2 13 4L22 19Q23 21 21 21H3Q1 21 2 19ZM12 10v4m0 3v.1",
+    ref: "M5 19 19 5M6 5h13v13",
+    moon: "M20.5 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.5 14Z",
+    pin: "M9 3h7v3l-1 1 2 6 2 2H5l2-2 2-6-1-1V3zm3 12v6",
+    receipt: "M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2zM9 9h6m-6 5h6",
+    spark: "M12 2c1 7 3 9 10 10-7 1-9 3-10 10-1-7-3-9-10-10 7-1 9-3 10-10Z",
+  };
+  return `<svg class="card-glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key] || paths.note}"/></svg>`;
+}
+
+function cardDay(day) {
+  if (day === data?.day) return "Сегодня";
+  const date = humanDay(day).split(",")[0];
+  return data?.day?.slice(0, 4) === day.slice(0, 4) ? date : date + " " + day.slice(0, 4);
+}
+
+function bubbleCard(c, { rail = false, common = false } = {}) {
+  const name = KIND[c.kind]?.[1] ?? c.kind;
   const el = document.createElement("div");
   el.className = `card k-${c.kind} go`;
-  el.title = "Открыть в приложении";
+  el.title = `${name} · Открыть в приложении`;
   const ref = amendKey(c.ref);
   if (ref) el.dataset.ref = ref;
   el.onclick = () => {
@@ -112,7 +147,69 @@ function bubbleCard(c) {
     maid.openSection(sectionOf(c));
   };
   const detail = amendCardDetail(c);
-  el.innerHTML = `<span class="card-icon">${icon}</span><span class="card-body"><b>${esc(name)}</b> <span class="card-title">${esc(c.title)}</span>${detail ? `<span class="card-detail">${esc(detail)}</span>` : ""}${c.group ? folderBadge(c.group) : ""}</span>`;
+  const title = (s) => `<span class="card-title">${esc(s)}</span>`;
+  const badge = (s) => s ? `<span class="card-detail">${esc(s)}</span>` : "";
+  const meta = (s) => s ? `<span class="card-meta">${esc(s)}</span>` : "";
+  const row = (a, b) => `<span class="card-pair">${a}${b}</span>`;
+  const folder = c.group && !common ? folderBadge(c.group) : "";
+  const v = c.view;
+  const heading = title(c.title);
+  let icon = "", body = heading + badge(detail), layout = "line";
+  // Несколько записей всегда образуют одну ленту. В ней оставляем полную подпись сервера.
+  if (rail) {
+    layout = "rail";
+    icon = c.kind;
+    body += folder;
+  } else if (v?.type === "move") {
+    layout = "move";
+    body = heading + `<span class="card-shift">${v.day ? meta(cardDay(v.day)) : ""}<s>${esc(v.before)}</s>${cardGlyph("arrow")}${badge(v.after)}</span>` + folder;
+  } else if (c.kind === "task" && folder) {
+    layout = "file";
+    body = folder + `<span class="card-sheet">${body}</span>`;
+  } else if (v?.type === "week") {
+    layout = "week";
+    const days = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map((day, i) =>
+      `<span${v.days.includes(String(i + 1)) ? ' class="chosen"' : ""}>${day}</span>`).join("");
+    const info = [!v.times.length && v.quiet && "Без напоминаний", v.perDay > 1 && `×${v.perDay} в день`,
+      v.end && (v.end === data?.day ? "Последний день" : `до ${cardDay(v.end)}`)].filter(Boolean).join(" · ");
+    body = row(heading, badge(v.times.join(", "))) + `<span class="card-week" aria-label="${esc(detail)}">${days}</span>` + meta(info);
+  } else if (v?.type === "steps") {
+    layout = "steps";
+    const bars = Array.from({ length: Math.min(v.total, 12) }, (_, i) => `<i${i < v.count ? ' class="filled"' : ""}></i>`);
+    body = row(heading, badge(v.count ? `${v.count} из ${v.total}` : "Пропуск"))
+      + `<span class="card-steps" aria-hidden="true">${bars.join("")}</span>` + meta(cardDay(v.day) + v.amount);
+  } else if (v?.type === "date") {
+    layout = "greet";
+    const day = humanDay(v.day).split(",")[0];
+    body = cardGlyph("spark") + heading + row(badge(v.yearly ? day : day + " " + v.day.slice(0, 4)), badge(v.yearly ? "Каждый год" : ""));
+  } else if (c.kind === "diary") {
+    layout = "quote";
+    body = title(`«${detail || c.title}»`) + (v?.day ? badge(cardDay(v.day)) : "") + (detail ? meta(c.title) : "");
+  } else if (c.kind === "note") {
+    layout = "sticky";
+    icon = "pin";
+    body = heading + meta(detail);
+  } else if (v?.type === "value") {
+    layout = "value";
+    const sleep = v.key === "sleep_hours" && v.unit === "ч";
+    const value = sleep ? dur(v.value * 3600) : [v.value.toLocaleString("ru-RU"), v.unit].filter(Boolean).join(" ");
+    body = row(`<strong>${esc(value)}</strong>`, heading + cardGlyph(sleep ? "moon" : "metric"));
+  } else if (v?.type === "receipt") {
+    layout = "receipt";
+    const sum = (v.income ? "+" : "−") + v.amount.toLocaleString("ru-RU", { maximumFractionDigits: 8 }) + " " + (v.currency === "RUB" ? "₽" : v.currency);
+    body = row(cardGlyph("receipt"), heading) + (v.category !== c.title ? meta(v.category) : "")
+      + row(badge(cardDay(v.day)), `<strong>${esc(sum)}</strong>`);
+  } else if (c.kind === "trait") {
+    layout = "quote";
+    body = c.title === "Обращение" && detail
+      ? meta("Теперь Рина скажет") + title(`«Доброе утро, ${detail}!»`)
+      : meta("Рина о вас") + title(`«${c.title}»`) + meta(detail);
+  } else {
+    icon = c.kind;
+    body += folder;
+  }
+  el.dataset.layout = layout;
+  el.innerHTML = (icon ? `<span class="card-icon">${cardGlyph(icon)}</span>` : "") + `<span class="card-body">${body}</span>`;
   return el;
 }
 // Отмена из меню и из старых ответов без карточек идёт по исходному сообщению.
@@ -167,12 +264,22 @@ async function lpSummaryFetch(thanks) {
 }
 
 // Основное действие справа. Индекс data-i указывает на исходную команду и не зависит от её места в строке.
-function bubbleButtons(buttons, { plan, notice, undo, weighty, changes }) {
+function bubbleButtons(buttons, { plan, notice, undo, weighty, changes, links = false }) {
   if (plan?.note) return amendFooter(plan);
   if (buttons[0]?.ack) return `<button class="main reminder-ok" data-i="close">${esc(buttons[0].text)}</button>`;
+  const close = weighty ? '<button class="ghost life" data-i="close" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>' : "";
+  const mail = buttons.findIndex(x => x.mailNav);
+  if (mail >= 0) {
+    // Собственные действия письма (утренний план, звёзды и «Спасибо») остаются отдельным рядом.
+    const actions = mail ? bubbleButtons(buttons.slice(0, mail), { plan, notice, undo, weighty, changes, links }) : "";
+    return actions + `<div class="mail-nav">${mail ? "" : close}<button class="ghost" data-i="${mail}" title="Отметить все письма прочитанными и открыть историю">${esc(buttons[mail].text)}</button><button class="${mail ? "" : "main"}" data-i="${mail + 1}">${esc(buttons[mail + 1].text)}</button></div>`;
+  }
   const evening = buttons.find(x => x.evening);
   const rows = buttons.map((x, i) => {
     if (x.evening) return "";
+    if (x.tariff) return `<button class="card-tariff" data-i="${i}">${cardGlyph("star")}${esc(x.text)}${cardGlyph("right")}</button>`;
+    if (x.explain) return `<button class="card-action" data-i="${i}">${cardGlyph(x.glyph)}<span>${esc(x.text)}<span class="card-meta">${esc(x.explain)}</span></span></button>`;
+    if (x.text?.startsWith("➜ Сдвинуть")) return `<button class="main card-forward" data-i="${i}">${cardGlyph("arrow")}${esc(x.text.slice(2))}</button>`;
     if (x.auto) return `<button class="auto" data-i="${i}" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">${esc(x.text)}</span></button>`;
     if (/^rate:/.test(x.data ?? "")) return `<button class="rate-star" data-i="${i}" title="${esc(x.text)} из 10" aria-label="Оценить день на ${esc(x.text)} из 10"><img src="../assets/star.png" alt="" draggable="false" /></button>`;
     const label = notice ? x.text.replace(/^(?:✅|✖|⏰)\s*/u, "") : x.text;
@@ -181,12 +288,12 @@ function bubbleButtons(buttons, { plan, notice, undo, weighty, changes }) {
   if (evening) return rows.join("") + `<button class="main reminder-ok" data-i="close" data-evening="${esc(evening.evening)}">${esc(evening.text)}</button>`;
   const back = undo ? '<button data-i="undo">↩ Отменить</button>' : "";
   if (amendRun || plan) return rows.join("") + amendFooter(plan);
+  if (buttons.some(x => x.tariff || x.explain) || (links && !rows.length)) return rows.join("") + amendFooter(null, back);
   // Одноразовые действия (вернуть удалённое, отменить перенос) не конкурируют с закрытием.
   if (!rows.length && (undo || notice || changes.length)) return amendFooter(null, back);
   if (!undo && rows.length === 1 && (buttons[0].less || /^↩ (?:Вернуть|Отменить)$/.test(buttons[0].text))) {
     return amendFooter(null, rows[0]);
   }
-  const close = weighty ? '<button class="ghost life" data-i="close" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="life-ring" cx="12" cy="12" r="10"/><path class="x" d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg></button>' : "";
   return rows.join("") + back + close;
 }
 
@@ -256,7 +363,8 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   const fxOn = fxAllow && marked !== text && !proposal && plain.length <= WORDFX_LONG;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   // В личном названии даже <b> — часть текста. HTML Telegram сюда не попадает.
-  const format = buttons[0]?.ack ? esc : (s) => planRows(tgHtml(s));
+  const format = buttons[0]?.ack ? esc : (s) => planRows(tgHtml(s)).replace(/\n⚠ (.+)$/, (all, line) =>
+    ask && !proposal ? `<span class="card-alert">${cardGlyph("warn")}${line}</span>` : all);
   const mark = buttons[0]?.taskMark;
   // Длинный список сразу можно листать. Не заставляем ждать печати всех строк и не создаём узел на каждую букву.
   const longTaskList = mark?.titles.length > 1 && plain.length - mark.start > WORDFX_LONG;
@@ -290,8 +398,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   cards.scrollTop = 0;
   if (changes.some(c => c.group)) widgetTaskGroups.focusReply(changes);
   changes.forEach((c, i) => {
-    const el = bubbleCard(c);
-    if (common) el.querySelector(".folder-badge")?.remove();
+    const el = changes.length > 1 ? bubbleCard(c, { rail: true, common }) : bubbleCard(c);
     el.style.animationDelay = `${late + 160 + i * 140}ms`;
     cards.appendChild(el);
     typeTimers.push(setTimeout(() => play("pop"), late + 160 + i * 140));
@@ -332,7 +439,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   for (const d of days) {
     const el = document.createElement("button");
     el.className = "card day";
-    el.textContent = "📅 " + humanDay(d).split(",")[0];
+    el.innerHTML = cardGlyph("event") + esc(humanDay(d).split(",")[0]) + cardGlyph("ref");
     el.onclick = () => maid.openSection(`/diary/${d}`); // день дневника — в полной версии на ПК, не в браузере
     cards.appendChild(el);
   }
@@ -369,19 +476,19 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   const weighty = !!(drawing || changes.length || taskRefsOf(refs).length || days.length || undo || notice || buttons.some((x) => !x.auto) || plain.length > 140 || (ms === 0 && text !== "…"));
   const acts = $("#bubbleActions");
   acts.innerHTML = proposal?.group ? proposalGroupButtons(proposal, undo) : proposal
-    ? (proposal.remind ? `<button class="prop-yes" data-p="remind">✅ ${esc(proposal.remind.label)}</button>` : "")
-      + `<button class="prop-yes" data-p="add">✅ ${esc(proposal.add)}</button>`
-      + `<button class="prop-no" data-p="decline" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">Не надо</span></button>`
+    ? `<button class="prop-no" data-p="decline" title="Пока курсор на облачке — ждёт"><span class="fill"></span><span class="lbl">Не надо</span></button>`
+      + (proposal.remind ? `<button class="prop-yes" data-p="remind">${cardGlyph("check")}${esc(proposal.remind.label)}</button>` : "")
+      + `<button class="prop-yes main" data-p="add">${cardGlyph("check")}${esc(proposal.add)}</button>`
       + (undo ? `<button data-i="undo">↩ Отменить</button>` : "")
-    : bubbleButtons(buttons, { plan, notice, undo, weighty, changes });
+    : bubbleButtons(buttons, { plan, notice, undo, weighty, changes, links: !!(days.length || taskRefsOf(refs).length) });
   // Напоминание из ящика (inbox.js): любая кнопка или ✕ — прочитано; без кнопок — если курсор задержался на облачке.
   if (groupChoice) {
     const rest = cards.querySelector("[data-rest]");
     if (rest) acts.prepend(rest);
   }
   b.dataset.notice = notice ?? "";
-  // «Реже такое» (less) вопросом не считается: письмо с ней ведёт себя, как письмо без кнопок.
-  const asks = buttons.filter((x) => !x.less);
+  // Второстепенная кнопка «Не надо» и навигация по письмам не превращают сообщение в вопрос.
+  const asks = buttons.filter((x) => !x.less && !x.mailNav);
   b.dataset.choices = asks.length ? "1" : ""; // вопрос с кнопками: щелчок по горничной закрывает, но не читает (maidClick)
   if (groupChoice || timeChoice) b.dataset.choices = "1";
   b.dataset.ask = bubbleAsk(buttons); // о чём вопрос: ответили галочкой в списке — облачко закроется (answeredInList)
@@ -453,7 +560,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
           await shown;
           // Пока летели звёзды, человек мог закрыть итог или открыть другое письмо.
           if (!btn.isConnected || b.classList.contains("hidden") || account !== data?.account) return;
-          const follow = thanks && lp?.steps[0]?.evening ? buttons.filter(x => x.evening || x.less) : [];
+          const follow = thanks && lp?.steps[0]?.evening ? buttons.filter(x => x.evening || x.mailNav) : [];
           say(r.text, { ms: 5000, mood: rinaMood(rateEv(Number(m[2]))), buttons: follow });
         } else hideBubble();
       } catch (e) {
@@ -466,13 +573,14 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
   b.dataset.failq = queued ? "1" : "";
   // Ряд оценки и выбор интервала живут по своим правилам. У вопроса крестик закрывает его без ответа.
   const thanks = acts.querySelector("[data-evening]");
-  const main = thanks ?? acts.querySelector(":scope > button[data-i]:not(.ghost):not(.rate-star):not(.auto):not([data-i=undo])");
+  const main = thanks ?? acts.querySelector(":scope > button[data-i]:not(.ghost,.rate-star,.auto,.card-action,.card-tariff,[data-i=undo])");
   if (main) {
     main.classList.add("main");
     if (!thanks && (notice || retry) && !buttons[0]?.ack && !acts.querySelector(".rate-star,.auto,.answer-footer")) {
       const close = acts.querySelector("[data-i=close]");
       if (close) { close.classList.add("choice-close"); acts.prepend(close); }
-      acts.append(main);
+      const nav = acts.querySelector(".mail-nav");
+      if (nav) nav.before(main); else acts.append(main);
     }
   }
   // Превращение облачка (bubblefx.js) — если слова с характером в этой реплике не играют; линии уныния — у каждой грустной.

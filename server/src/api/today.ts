@@ -62,6 +62,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     overnight: range.filter((e) => e.date_iso !== today && e.status === "active" && e.time && e.end_time && e.end_time <= e.time && e.end_time !== "00:00"),
     plan_progress: { done: plans.length - events.length, total: plans.length },
     grouped_events_done: plans.filter(e => e.status === "done" && e.group_id != null),
+    grouped_overdue: await store.overdueGroupPlans(u.id, today),
     persona: u.persona,
     // Номер аккаунта: очередь виджета ПК помнит, чей текст ждёт отправки, и после входа в другой аккаунт сама его не шлёт
     // (desktop/renderer/widget.js obAcct, ревью 03.12.2026).
@@ -114,7 +115,7 @@ export async function todayJson(store: Store, u: User, now = new Date()) {
     // Сколько заметок «на потом» ждёт на каждой полке: подсказки над строкой чата виджета ПК (desktop hints.js).
     notes: noteCounts(await store.notesOf(u.id)),
     // Сделанные сегодня (где угодно: виджет, телефон, Telegram) — виджет показывает их внизу и считает в настроение дня.
-    done_today: (await store.doneTasksBetween(u.id, zonedToUtc(today, "00:00", u.tz), zonedToUtc(addDays(today, 1), "00:00", u.tz)))
+    done_today: (await store.doneTasksBetween(u.id, zonedToUtc(today, "00:00", u.tz), zonedToUtc(addDays(today, 1), "00:00", u.tz), today))
       .map((t) => ({ id: t.id, title: t.title, done_at: t.done_at, ...(t.group_id == null ? {} : { group_id: t.group_id }) })),
     dates: upcomingDates(await store.activeDates(u.id), today, 30).map((d) => ({ ...d.row, on: d.on, inDays: d.inDays, age: d.age })),
     // Опыт и уровень (profile.ts xpOf): полоса опыта в шапке виджета ПК — один запрос с тремя COUNT (по оглавлениям шага 54).

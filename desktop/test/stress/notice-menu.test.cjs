@@ -190,7 +190,8 @@ test("напоминания в Chrome: три точки, Ок, повтор, �
   await screenshot("morning");
   assert.doesNotMatch(await actions.innerText(), /Реже такое/);
   await actions.getByText("Всё письмо", { exact: true }).click();
-  await actions.getByText("Реже такое", { exact: true }).waitFor();
+  await actions.getByText("Закрыть", { exact: true }).waitFor();
+  assert.doesNotMatch(await actions.innerText(), /Реже такое/);
   await actions.locator("[data-i=close]").click();
 
   // Серверные команды доступны в панели ⏰. В облачко они не попадают.

@@ -351,7 +351,7 @@ export async function tasksPanel(s: Store, u: User, today: string, at: Date): Pr
   // С запасом в сутки по обе стороны: день считается по часовому поясу человека.
   const rows = await s.doneTasksBetween(u.id, new Date(at.getTime() - (DAYS + 1) * 86_400_000), new Date(at.getTime() + 86_400_000));
   const count = new Map<string, number>();
-  for (const t of rows) if (t.done_at) { const d = dayKey(new Date(t.done_at), u.tz); count.set(d, (count.get(d) ?? 0) + 1); }
+  for (const t of rows) if (t.done_at) { const d = t.done_day ?? dayKey(new Date(t.done_at), u.tz); count.set(d, (count.get(d) ?? 0) + 1); }
   const points = daysOf(today, DAYS).map((day) => ({ day, v: count.get(day) ?? 0 }));
   const week = points.reduce((a, p) => a + (p.v ?? 0), 0);
   const base: Panel = {
@@ -434,7 +434,7 @@ export async function summaryPanel(s: Store, u: User, today: string, at: Date, t
   const tasks = new Map<string, number>();
   for (const t of await s.doneTasksBetween(u.id, new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000), new Date(at.getTime() + 86_400_000))) {
     if (!t.done_at) continue;
-    const d = dayKey(new Date(t.done_at), u.tz);
+    const d = t.done_day ?? dayKey(new Date(t.done_at), u.tz);
     if (d >= from && d <= today) tasks.set(d, (tasks.get(d) ?? 0) + 1);
   }
   // Привычки по дням: сколько шло и сколько сделано (сетка месяца — та же, что у сайта).

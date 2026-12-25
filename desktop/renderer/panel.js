@@ -701,7 +701,7 @@ function render() {
   const inFeed = new Set(sec.next ? [...shown, ...loose.plans, ...(missed ? [missed] : [])].map((e) => e.id) : []);
   // У дела в группе два представления одной записи: расписание и строка внутри группы.
   const near = (e) => Boolean(e.time) && minutesUntil(e) <= NEXT_WINDOW * 60 && (e.date_iso !== data.day || planInWindow(e));
-  const soon = sec.tasks ? soonPlans([...data.events, ...data.upcoming], data.day, (e) => inFeed.has(e.id), near, grouped)
+  const soon = sec.tasks ? soonPlans([...data.events, ...data.upcoming, ...(data.grouped_overdue ?? [])], data.day, (e) => inFeed.has(e.id), near, grouped)
     .filter((e) => !planDone.has(e.id)) : [];
   const donePlans = sec.tasks ? (data.grouped_events_done ?? []).filter(grouped) : [];
   if (sec.tasks) notePlanWakes(soon, data.upcoming);

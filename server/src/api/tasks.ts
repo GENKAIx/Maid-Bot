@@ -13,6 +13,10 @@ import { NEXT, type ApiCtx, type ApiReq } from "./ctx.ts";
 export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   const { p, q, m, u, today } = r;
   const { store } = c;
+  if (m === "GET" && p === "/api/tasks/ledger") {
+    const rows = await store.ledger(u.id);
+    return { today, rows: rows.map(row => ({ ...row, done_day: row.done_day ?? localDay(row.done_at, u.tz) })) };
+  }
   // Общий срок: клиент присылает только строки с изменившимся днём. Один журнал и одна отмена на весь выбор.
   if (m === "POST" && p === "/api/tasks/due") {
     const { tasks, due_date } = parseBody(z.object({
@@ -50,7 +54,7 @@ export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
         id: t.id, title: t.title, category: t.category, priority: t.priority, due_date: t.due_date, notes: t.notes, status: t.status,
         pos: t.pos ?? null, group_id: t.group_id ?? null, created_at: t.created_at, done_at: t.done_at, closed_at: t.closed_at ?? null,
         added_day: added, ...addedLabel(added, today),
-        done_day: localDay(t.done_at, u.tz), closed_day: localDay(t.closed_at ?? null, u.tz),
+        done_day: t.done_day ?? localDay(t.done_at, u.tz), closed_day: localDay(t.closed_at ?? null, u.tz),
         due_text: open && t.due_date ? dueLabel(t.due_date, today) : null,
         overdue: open && t.due_date !== null && t.due_date < today,
       };
@@ -64,7 +68,7 @@ export async function tasksRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       status, today, tasks, more: rows.length > TASK_LIST_MAX, limit: TASK_LIST_MAX,
       grouped_events: [...active.slice(0, TASK_LIST_MAX), ...done.slice(0, TASK_LIST_MAX)],
       grouped_events_more: active.length > TASK_LIST_MAX || done.length > TASK_LIST_MAX,
-      counts, planned_count: planned, categories: await store.taskCategories(u.id),
+      counts, planned_count: planned, overdue_count: await store.overdueCount(u.id, today), categories: await store.taskCategories(u.id),
       ...await store.taskGroupViews(u, today),
     };
   }

@@ -13,7 +13,7 @@ const PAGE = 50;
 /** Письмо длиннее — свёрнуто до «Показать целиком» (утренний список, итог дня). */
 const LONG = 320;
 
-/** start — отбор из адреса (/history/daily): так виджет открывает «Прочитать все письма». */
+/** start — отбор из адреса (/history/daily): так виджет открывает «Все письма». */
 export function History({ version, filter: start }: { version: number; filter?: string }) {
   const [filter, setFilter] = useState(HISTORY_FILTERS.some((f) => f.id === start) ? start! : "all");
   const [page, setPage] = useState<Page | null>(null);

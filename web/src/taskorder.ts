@@ -37,11 +37,12 @@ export function taskListOrder(tasks: TaskRow[], day: string): TaskRow[] {
   return taskRuleOrder(tasks, day);
 }
 
-/** Метка срока справа в строке: «вчера», «позавчера», «сегодня», «завтра», день недели в пределах недели, дальше — «12 нояб». */
+/** Метка срока справа в строке: «вчера», «сегодня», «завтра», день недели в пределах недели, дальше — «12 нояб». */
 export function dueLabel(due: string, day: string): string {
   const n = daysFrom(day, due);
   const [, m, d] = due.split("-").map(Number);
-  return n === -1 ? "вчера" : n === -2 ? "позавчера" : n === 0 ? "сегодня" : n === 1 ? "завтра"
+  if (n < -1) return `${d} ${MONTH_SHORT[m - 1]}` + (due.slice(0, 4) === day.slice(0, 4) ? "" : " " + due.slice(0, 4));
+  return n === -1 ? "вчера" : n === 0 ? "сегодня" : n === 1 ? "завтра"
     : n > 1 && n < 7 ? WD_SHORT[parts(due).date.getDay()] : `${d} ${MONTH_SHORT[m - 1]}`;
 }
 

@@ -527,12 +527,12 @@ export async function removeRow(s: Store, x: Editable): Promise<Record<string, u
       const one = e?.repeat && e.series == null;
       if (e && one) await freezeTemplate(s, e, { status: "cancelled" });
       await s.updateEvent(x.id, { status: one ? "cancelled" : "deleted" });
-      return { status: x.row.status };
+      return { status: x.row.status, done_at: e?.done_at, done_day: e?.done_day };
     }
     case "tasks":
       await s.updateTask(x.id, { status: "deleted" });
       // и моменты отметки: «Отменить» вернёт сделанной её прежний done_at (Store.updateTask), итоги задач не сдвинутся.
-      return { status: x.row.status, done_at: x.row.done_at, closed_at: x.row.closed_at ?? null };
+      return { status: x.row.status, done_at: x.row.done_at, done_day: x.row.done_day, closed_at: x.row.closed_at ?? null };
     case "notes":
       await s.updateNote(x.id, { status: "deleted" });
       return { status: x.row.status };

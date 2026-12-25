@@ -135,12 +135,9 @@ const loginGone = (e) => /^вход устарел/.test(String(e?.message ?? e)
 const savedNote = (e) => !unsaved(e) && /записала заметкой/.test(String(e?.message ?? e));
 // Почему не ушло — строкой в плашке очереди: «нет связи с сервером», «сервер не ответил», «сбой на сервере» или слова сервера.
 const whyOf = (e) => { const t = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "").replace(/^\u2063?\u2064?/, "").trim().replace(/\.$/, ""); return /^сервер \d+$/.test(t) ? "сбой на сервере" : /^[А-ЯЁ][а-яё]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t || "сбой на сервере"; };
-// Кнопка под таким ответом: счёт Telegram открывает main (pay-open, только https://t.me/…), не окно.
+// В облачке сначала открываем «Тариф» в настройках программы. Переход к оплате — уже оттуда.
 function payButtons() {
-  return [{ text: "⭐ Оформить подписку", run: async () => {
-    const fail = await maid.openPay().catch((e) => errText(e));
-    if (fail) say(fail, { ms: 6000, emotion: "worried" });
-  } }];
+  return [{ text: "Условия подписки", tariff: true, run: () => maid.openSection("/settings/app") }];
 }
 
 function sendChat() {
@@ -546,7 +543,10 @@ function failedButtons(r) {
       say(errText(e), { kind: "error", ms: 6000, emotion: "worried" });
     }
   };
-  return [{ text: "🔁 Повторить", run: () => act("retry") }, { text: "📝 Оставить заметкой", run: () => act("note") }];
+  return [
+    { text: "Повторить", explain: "Разобрать сообщение ещё раз", glyph: "habit", run: () => act("retry") },
+    { text: "Оставить заметкой", explain: "Сохранить текст как есть", glyph: "note", run: () => act("note") },
+  ];
 }
 // Сказал то, чего лучше было не говорить (сервер пометил ответ эмоцией awkward), или сам просит забыть — «стирает память».
 const UNSAY = /(?<![а-яё])((?<!не )забудь|я этого не говорил|я ничего не говорил|(ты|вы) (этого|ничего) не слышал|сделай(те)? вид,? что|этого разговора не было|проехали|зря (я )?(это )?(сказал|написал|ляпнул)|ляпнул[аи]? лишн|сболтнул|не стоило (мне )?(это(го)? )?говорить|никому не (говори|рассказывай))/i;

@@ -35,7 +35,7 @@ $("#body").addEventListener("pointerdown", (ev) => {
   }
   const eventRow = ev.target.closest("li.soon-plan");
   if (eventRow && data?.event_groups && data.task_groups?.length && !ev.target.closest("button")) {
-    const plan = [...data.events, ...data.upcoming].find(e => e.id === Number(eventRow.dataset.pid));
+    const plan = [...data.events, ...data.upcoming, ...(data.grouped_overdue ?? [])].find(e => e.id === Number(eventRow.dataset.pid));
     if (plan) taskDrag = { ...start, plan: { id: plan.id, group_id: plan.group_id ?? null }, li: eventRow };
     return;
   }

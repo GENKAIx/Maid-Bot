@@ -27,6 +27,8 @@ try {
     ev(13, day, "14:00", { group_id: 2, status: "done" }), ev(14, "2026-12-11", "15:00", { group_id: 2 })];
   const grouped = ctx.f(assigned, day, () => true, () => true, e => e.group_id === 2);
   check(grouped.length === 1 && grouped[0].id === 11, "в группе остаётся ближайший активный план даже при показе в расписании");
+  const old = [ev(20, "2024-12-01", "09:00", { group_id: 2 }), ev(21, "2026-12-02", "09:00")];
+  check(ctx.f(old, day, () => false, () => true, e => e.group_id === 2).map(x => x.id).join() === "20", "из прошлых дней остаются только планы в группе");
   const up = [
     ev(1, "2026-12-04", null), // завтра без часа — в «Задачах»
     ev(2, "2026-12-04", "09:00"), // завтра в 9 — в ленте (inFeed)
@@ -52,7 +54,7 @@ try {
 
 const render = widget.match(/\nfunction render\(\) \{[^]*?\n\}\r?\n/)?.[0] ?? "";
 check(/const inFeed = new Set\(sec\.next \? \[\.\.\.shown, \.\.\.loose\.plans, \.\.\.\(missed \? \[missed\] : \[\]\)\]/.test(render)
-  && render.includes("soonPlans([...data.events, ...data.upcoming], data.day, (e) => inFeed.has(e.id), near, grouped)"),
+  && render.includes("soonPlans([...data.events, ...data.upcoming, ...(data.grouped_overdue ?? [])], data.day, (e) => inFeed.has(e.id), near, grouped)"),
   "в «Задачи» идёт не всё, чего нет в ленте сверху");
 // Проснулся план (был дальше недели) — блик и горничная говорит.
 check(/function notePlanWakes\(soon, upcoming\)[^]*?maid\.planSleeping[^]*?Уже скоро «/.test(widget) && /notePlanWakes\(soon, data\.upcoming\)/.test(render), "проснувшийся план приходит молча");

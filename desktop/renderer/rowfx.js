@@ -230,7 +230,7 @@ function tgMotionBefore(tasks, plans, groupIds) {
   if (!cfg.sections.tasks || !Array.isArray(data.task_groups)) return null;
   const section = $("#section-tasks");
   const old = tgFrames.get(section);
-  const frame = { day: data.day, account: data.account, owners: tgOwners(data.tasks, [...data.events, ...data.upcoming]), cue: null };
+  const frame = { day: data.day, account: data.account, owners: tgOwners(data.tasks, [...data.events, ...data.upcoming, ...(data.grouped_overdue ?? [])]), cue: null };
   if (!old || old.day !== frame.day || old.account !== frame.account || !groupIds.size || !tgCanAnimate(section)) return frame;
   const to = tgTransfers(old.owners, tgOwners(tasks, plans), groupIds);
   const now = performance.now();
