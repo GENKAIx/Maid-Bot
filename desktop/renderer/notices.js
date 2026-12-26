@@ -14,7 +14,7 @@ function startButtons(n) {
   // День письма, в том числе при открытии из ящика после полуночи. «Спасибо» не ставит оценку.
   if (n.kind === "evening") return [...(n.buttons ?? []), { text: "Спасибо", evening: ibDay(n) }];
   // «⏰ Позже» у вопроса за прошлый день не показываем (решение 80): отложить можно только сегодняшний.
-  if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^(?:habit|hgroup):\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) : n.buttons;
+  if (n.buttons?.length) return ibDay(n) < ibToday() ? n.buttons.filter((b) => !/^(?:habit|hgroup):\d+:\d{4}-\d{2}-\d{2}:later(?::r\d+)?$/.test(b.data ?? "")) : n.buttons;
   if (!/^⏰ Пора:/.test(n.text)) return [];
   // «Ок» подтверждает получение напоминания. «+10 мин» повторяет его без переноса плана.
   return [{ text: "Ок", run: () => { reactEv("notice_ok"); ackStarted(n); } }, { text: "+10 мин", run: () => poraSnooze(n) }];
@@ -163,6 +163,12 @@ async function pollNotices() {
       // Первый запрос — только запомнить, где мы; старое не показываем.
       lastNotice = rows[0]?.id ?? 0;
       return true;
+    }
+    // Опрос дня идёт отдельно. После сна ПК письмо может прийти раньше отметки
+    // с телефона. Сверяем счёт один раз на всю пачку, до сдвига lastNotice.
+    if (rows.some(ibRepeat)) {
+      const fresh = await load();
+      if (fresh !== true) return fresh;
     }
     for (const n of rows.reverse()) {
       lastNotice = Math.max(lastNotice, n.id);

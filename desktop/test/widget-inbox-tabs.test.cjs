@@ -101,10 +101,13 @@ const askWalk = (id, day, when) => add(id, "🔁 Гулять — сегодня
 askWalk(81, "2026-11-23", at("2026-11-23", 23));
 ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "none" }];
 t.inboxTidy();
-check(!t.inbox.some((x) => x.id === 81), "привычку отметили сегодня — вчерашний вопрос о ней ушёл из ящика");
+check(t.inbox.some((x) => x.id === 81), "сегодняшняя отметка не должна закрывать вчерашний вопрос");
+ctx.data.habits[0].yesterday = "done";
+t.inboxTidy();
 // Сегодня ещё не отмечали — вчерашний вопрос остаётся, но в списке и в облачке он про «вчера», а не про «сегодня».
 check(t.inboxAdd({ id: 82, text: "🔁 Гулять — сегодня сделали?", kind: "habit", buttons: [{ text: "Да", data: "habit:9:2026-11-23:done" }] }) === false && !t.inbox.some((x) => x.id === 82),
-  "вопрос за вчера о привычке, отмеченной сегодня, лёг в ящик при поступлении");
+  "вчерашний вопрос после вчерашней отметки попал в ящик");
+ctx.data.habits[0].yesterday = "none";
 ctx.data.habits[0].status = null;
 askWalk(82, "2026-11-23", at("2026-11-23", 23));
 t.inboxTidy();
@@ -268,11 +271,12 @@ vm.runInContext(`let lastNotice = 1, napping = false; const noticeLabel = () => 
 const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня сделали? (серия 3 🔥)", emotion: "neutral", kind: "habit", buttons: [{ text: "Да", data: `habit:9:${day}:done` }] });
 (async () => {
   ctx.data.habits = [{ id: 9, title: "Гулять", status: "done", yesterday: "none" }];
+  ctx.data.habits[0].yesterday = "done";
   let before = said.length;
   feed = [walkNote(301, "2026-11-23")];
   await ctx.t2.pollNotices();
-  check(!t.inbox.some((x) => x.id === 301), "вопрос за вчера пришёл после сегодняшней отметки — и лёг в ящик");
-  check(said.length === before, `вопрос за вчера пришёл после сегодняшней отметки — и всплыл облачком: ${said.at(-1)?.t}`);
+  check(!t.inbox.some((x) => x.id === 301), "вопрос за вчера пришёл после вчерашней отметки — и лёг в ящик");
+  check(said.length === before, `вопрос за вчера пришёл после вчерашней отметки — и всплыл облачком: ${said.at(-1)?.t}`);
   feed = [walkNote(302, "2026-11-24")];
   await ctx.t2.pollNotices();
   check(!t.inbox.some((x) => x.id === 302) && said.length === before, "вопрос за сегодня пришёл после отметки — и показан");
@@ -282,6 +286,7 @@ const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня
   check(!t.inbox.some((x) => x.id === 303) && said.length === before, "отвеченный вопрос показан ночью");
   // Не отмечено ни вчера, ни сегодня: вчерашний вопрос приходит, но в облачке он про «вчера» — кнопки отмечают вчерашний день.
   ctx.data.habits[0].status = null;
+  ctx.data.habits[0].yesterday = "none";
   feed = [walkNote(304, "2026-11-23")];
   await ctx.t2.pollNotices();
   check(t.inbox.some((x) => x.id === 304), "неотвеченный вчерашний вопрос не лёг в ящик");
@@ -328,10 +333,31 @@ const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня
   t.inboxTidy();
   check(!has(312) && !t.inboxAdd(walkNote(313, day)), "после отключения напоминаний остался вопрос");
 
-  // Вчера один ответ пришёл за вчера, другой за сегодня. До последнего ответа письмо группы остаётся.
+  // Напоминание привязано к одному повтору. Отметили с телефона — и старое облачко, и строка уходят.
+  const part = (id, repeat) => ({ ...walkNote(id, day), buttons: [{ data: `habit:9:${day}:done:r${repeat}` }] });
+  Object.assign(ctx.data.habits[0], { quiet: 0, count: 0, times: ["09:00", "15:00", "21:00"] });
+  let syncs = 0;
+  ctx.load = async () => { syncs++; ctx.data.habits[0].count = 1; return true; };
+  feed = [part(3202, 2), part(3201, 1)];
+  await ctx.t2.pollNotices();
+  check(syncs === 1 && !has(3201) && has(3202), "письма после сна ПК не сверены с отметкой на телефоне");
+  ctx.obTy = () => false;
+  ctx.reminderClock = () => "12:00";
+  check(ctx.reminderText(part(3202, 2)).time === null, "в дневном вопросе назван будущий час");
+  ctx.reminderClock = () => "15:00";
+  check(ctx.reminderText(part(3202, 2)).time === "15:00", "в свой час у повтора нет времени");
+  bubbleEl.dataset = { ask: `h:9:${day}`, notice: "3202" };
+  bubbleHidden = false;
+  ctx.data.habits[0].count = 2;
+  t.inboxTidy();
+  check(!has(3202) && bubbleHidden && t.inboxAdd(part(3203, 3)), "после 2/3 прежнее напоминание осталось или пропал третий повтор");
+  ctx.data.habits[0].status = "done";
+  t.inboxTidy();
+
+  // Ответ за сегодня не закрывает вчерашнее письмо группы.
   const group = { id: 1, due: true, remind: "together", members: [8, 9], left: [9], need: 0 };
   const letter = (id, d) => ({ id, kind: "habit", text: "Привычки", buttons: [
-    { data: `habit:8:${d}:done` }, { data: `habit:9:${d}:done` }, { data: `hgroup:1:${d}:all` },
+    { data: `habit:8:${d}:done` }, { data: `habit:9:${d}:done:r1` }, { data: `hgroup:1:${d}:all` },
   ] });
   ctx.data.habit_groups = [group];
   ctx.data.habits = [{ id: 9, group_id: 1, in_letter: true, status: null }];
@@ -339,7 +365,10 @@ const walkNote = (id, day) => ({ id, text: "🔁 Гулять — сегодня
   check(t.inboxAdd(letter(314, y)), "первая отметка погасила всё вчерашнее письмо группы");
   ctx.data.habits[0].status = "done";
   t.inboxTidy();
-  check(!has(314) && !t.inboxAdd(letter(315, y)), "вчерашнее письмо с отметками за оба дня осталось в ящике");
+  check(has(314), "сегодняшняя отметка погасила вчерашнее письмо группы");
+  ctx.data.habits_yesterday[1] = { id: 9, status: "done" };
+  t.inboxTidy();
+  check(!has(314) && !t.inboxAdd(letter(315, y)), "вчерашнее письмо осталось после отметок за вчера");
   ctx.data.habits[0].status = null;
   group.over = true;
   check(!t.inboxAdd(letter(316, day)), "уже засчитанная группа снова спросила при доставке письма");

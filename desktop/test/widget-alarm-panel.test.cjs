@@ -872,7 +872,27 @@ async function sim() {
   check(mail() === "1,2,6" && A.al.ses.ids.length === 3, "устаревшие вопросы остались в ящике или в итоге");
   s.data.habits[0].status = "done";
   await sync("answered-today");
-  check(row(H1).res?.s === "covered" && tabN("y") === 1, "вчерашний вопрос остался после отметки сегодня");
+  check(!row(H1).res && tabN("y") === 2, "сегодняшняя отметка закрыла вчерашний вопрос");
+  s.lpClose({ quiet: true });
+
+  // Сегодня достаточно отметить текущий повтор. Следующий приходит отдельным письмом в свой час.
+  setup();
+  const timed = (id, repeat) => ({ ...q(id, T, 2), buttons: [{ data: `habit:2:${T}:done:r${repeat}` }] });
+  A.inbox.find((n) => n.id === 4).buttons = timed(4, 2).buttons;
+  A.open(); await flush(); tab("t");
+  s.reply = () => ({ status: null, count: 2, need: 3, undo: 102 });
+  await tap(H2, "mark");
+  check(row(H2).res?.s === "partial" && tabN("t") === 1 && /2 из 3/.test(rowTop(H2)), "второй повтор не закрыл свой вопрос");
+  s.reply = () => ({ status: null, count: 1, need: 3 });
+  await tap(H2, "undo");
+  check(!row(H2).res && row(H2).count === 1, "отмену повтора потеряли");
+  row(H2).hold = 0;
+  s.data.habits[1].count = 2;
+  await sync("second-elsewhere");
+  check(row(H2).res?.ext && tabN("t") === 1, "отметка 2/3 с телефона не убрала вопрос");
+  addN(timed(400, 3), at(T, 21));
+  await sync("third-time");
+  check(!row(H2).res && row(H2).repeat === 3 && tabN("t") === 2, "следующее письмо не открыло строку");
   s.lpClose({ quiet: true });
 
   // В частично разобранном письме скрываются только получившие ответ и перешедшие на своё время.

@@ -71,7 +71,7 @@ function hgLetterOf(n) {
   const bs = n?.buttons ?? [];
   const m = bs.map((b) => HG_BTN.exec(b.data ?? "")).find(Boolean);
   if (!m) return null;
-  const ids = bs.map((b) => /^habit:(\d+):\d{4}-\d{2}-\d{2}:done$/.exec(b.data ?? "")).filter(Boolean).map((x) => Number(x[1]));
+  const ids = bs.map((b) => /^habit:(\d+):\d{4}-\d{2}-\d{2}:done(?::r\d+)?$/.exec(b.data ?? "")).filter(Boolean).map((x) => Number(x[1]));
   return { gid: Number(m[1]), day: m[2], ids, later: bs.some((b) => /^hgroup:\d+:\d{4}-\d{2}-\d{2}:later$/.test(b.data ?? "")) };
 }
 /** Кого письмо группы ещё спрашивает сегодня: неотмеченные привычки группы, которых спрашивает письмо (in_letter; привычка со

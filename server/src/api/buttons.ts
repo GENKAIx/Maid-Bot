@@ -34,18 +34,18 @@ export async function runButton(c: ApiCtx, u: User, data: string, all: string[])
       throw new HttpError(400, (e as Error).message);
     }
   }
-  const HABIT = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):(done|skipped|later)$/;
-  const habit = data.match(HABIT);
+  const habit = data.match(HABIT_DATA);
+  const repeat = Number(habit?.[4]) || undefined;
   // «⏰ Позже» из уведомления, показанного до 28.11.2026 (подпись живёт 36 ч): в push выбора времени нет — откладываем на те же
   // 30 минут, что новая кнопка «⏰ Через 30 мин» (s30). Раньше тут был только текст habitLater, и вопрос не откладывался.
-  if (habit?.[3] === "later") return (await pipeline.habitSnooze(u, Number(habit[1]), habit[2], { in: Push.snoozeMinutes })).text;
-  if (habit) return pipeline.markHabit(u, Number(habit[1]), habit[2], habit[3] as "done" | "skipped", "push");
+  if (habit?.[3] === "later") return (await pipeline.habitSnooze(u, Number(habit[1]), habit[2], { in: Push.snoozeMinutes }, undefined, repeat)).text;
+  if (habit && (habit[3] === "done" || habit[3] === "skipped")) return pipeline.markHabit(u, Number(habit[1]), habit[2], habit[3], "push", repeat);
   // Шаг «Позже»: в push это «⏰ Через 30 мин» (s30; под полночь — s15, push.ts buttons); s<мин> / t<ЧЧММ> понимаем так же, как бот.
-  const step = data.match(HABIT_DATA)?.slice(1);
+  const step = habit?.slice(1);
   if (step && /^[st]\d+$/.test(step[2])) {
     const when = step[2][0] === "s" ? { in: Number(step[2].slice(1)) } : { at: `${step[2].slice(1, 3)}:${step[2].slice(3)}` };
     if ("at" in when && !isTime(when.at)) throw new HttpError(400, "неизвестная кнопка");
-    return (await pipeline.habitSnooze(u, Number(step[0]), step[1], when)).text;
+    return (await pipeline.habitSnooze(u, Number(step[0]), step[1], when, undefined, repeat)).text;
   }
   // Письмо группы привычек (groupletter.ts): «Всё сделано» — отметить все неотмеченные (pipeline.markGroup: чужую отметку не
   // переписывает, удалённую группу не воскрешает); отложить — «⏰ Через 30 мин» (s30 / s15, push.ts buttons), later — те же 30 минут.
@@ -69,12 +69,12 @@ export async function runButton(c: ApiCtx, u: User, data: string, all: string[])
   if (data === "snooze") {
     const rest = all.filter((d) => d !== "snooze");
     // Вопрос про привычку с общей «snooze» — только из уведомлений, показанных до 28.11.2026 (теперь у него свой шаг s30).
-    if (rest.some((d) => HABIT.test(d))) {
+    if (rest.some((d) => HABIT_DATA.test(d))) {
       const buttons: Button[] = rest.map((d) => {
-        const h = d.match(HABIT);
+        const h = d.match(HABIT_DATA);
         return { text: h ? (h[3] === "done" ? "✅ Да" : h[3] === "later" ? "⏰ Позже" : "✖ Нет") : d, data: d };
       });
-      const first = buttons[0]?.data.match(HABIT);
+      const first = buttons[0]?.data.match(HABIT_DATA);
       const title = first ? (await store.habit(Number(first[1])))?.title : undefined;
       await snooze(store, u, title ? `🔁 Напоминаю: ${title}` : "🔔 Напоминаю", buttons, Push.snoozeMinutes);
       return `Напомню через ${Push.snoozeMinutes} мин.`;

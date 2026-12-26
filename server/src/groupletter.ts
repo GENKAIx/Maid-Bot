@@ -1,9 +1,9 @@
 import type { HabitRow, Store, User } from "./db.ts";
 import { esc, plural } from "./format.ts";
 import { groupMembers, groupViews, type GroupView } from "./habitgroups.ts";
-import { habitsDue, isAutoMinus } from "./habits.ts";
+import { dayCount, habitsDue, isAutoMinus, perDayOf } from "./habits.ts";
 import { PERSONAS } from "./personas.ts";
-import { leadText, type Button, type SnoozeOptions } from "./scheduler.ts";
+import { leadText, repeatSuffix, type Button, type SnoozeOptions } from "./scheduler.ts";
 import { dayKey } from "./time.ts";
 
 // Письмо группы привычек (шаг 60, «Напоминания: одним письмом»): одно письмо вместо вопроса о каждой привычке. Здесь — что в нём
@@ -45,7 +45,7 @@ export interface GroupLetter {
   title: string;
   view: GroupView | null;
   all: Pick<HabitRow, "id" | "title">[];
-  ask: Pick<HabitRow, "id" | "title">[];
+  ask: (Pick<HabitRow, "id" | "title"> & { repeat?: number })[];
   apart?: boolean;
 }
 
@@ -61,7 +61,11 @@ export async function groupLetter(store: Store, u: User, gid: number, day: strin
   if (!view || !view.due) return { ...gone(g.title), view };
   const due = habitsDue(groupMembers(habits, gid, today), u, day, today);
   const all = due.filter((h) => h.in_letter).map((h) => ({ id: h.id, title: h.title }));
-  const ask = all.filter((h) => view.left.includes(h.id));
+  const ask = due.filter((h) => h.in_letter && view.left.includes(h.id)).map((h) => {
+    const need = perDayOf(h);
+    const repeat = need > 1 ? dayCount(marks.find((m) => m.habit_id === h.id), need) + 1 : undefined;
+    return { id: h.id, title: h.title, ...(repeat && { repeat }) };
+  });
   const open = !view.over && ask.length > 0;
   const base = { gid, day, title: g.title, view, all, ask };
   if (open) return { open, why: null, ...base };
@@ -117,9 +121,9 @@ const short = (t: string, max = 28) => (t.length > max ? `${t.slice(0, max - 1)}
 
 /** Кнопки письма: по одной на каждую неотмеченную привычку (существующий формат habit:ID:день:done), «Всё сделано»
  *  (hgroup:GID:день:all) и «⏰ Позже» (later; later = false — до полуночи не успеть и 15 минут). */
-export function groupButtons(gid: number, day: string, ask: Pick<HabitRow, "id" | "title">[], later = true): Button[] {
+export function groupButtons(gid: number, day: string, ask: GroupLetter["ask"], later = true): Button[] {
   return [
-    ...ask.map((h) => ({ text: `✅ ${short(h.title)}`, data: `habit:${h.id}:${day}:done` })),
+    ...ask.map((h) => ({ text: `✅ ${short(h.title)}`, data: `habit:${h.id}:${day}:done${repeatSuffix(h.repeat)}` })),
     { text: "Всё сделано", data: `hgroup:${gid}:${day}:all` },
     ...(later ? [{ text: "⏰ Позже", data: `hgroup:${gid}:${day}:later` }] : []),
   ];

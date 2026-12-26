@@ -82,9 +82,18 @@ export async function habitsRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
     const h = await store.habit(Number(mark[1]));
     const refused = h && h.user_id === u.id ? markRefusal(h, b.day ?? today) : null;
     if (refused) throw new HttpError(409, refused);
-    if (h && h.user_id === u.id && b.seen) await checkSeen(h, b.day ?? today, b.seen);
-    if (b.step === undefined && b.status === "later") return { text: await pipeline.habitLater(u, Number(mark[1]), b.day ?? today) };
-    const { text, undo, said } = await pipeline.markHabitWeb(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"));
+    if (b.step === undefined && b.status === "later") {
+      if (h && h.user_id === u.id && b.seen) await checkSeen(h, b.day ?? today, b.seen);
+      return { text: await pipeline.habitLater(u, Number(mark[1]), b.day ?? today) };
+    }
+    const save = () => pipeline.markHabitWeb(u, Number(mark[1]), b.day ?? today, b.step ?? (b.status as "done" | "skipped"));
+    const seen = b.seen;
+    const { text, undo, said } = h && h.user_id === u.id && seen ? await store.transaction(async () => {
+      // Та же блокировка, что у кнопки повтора в Telegram и push. Между сверкой и записью счёт не изменится.
+      await store.lockRow("habits", h.id);
+      await checkSeen(h, b.day ?? today, seen);
+      return save();
+    }) : await save();
     // Что теперь у дня: count из need, status — закрыт ли день (null — не отмечен или отмечено не всё). undo — номер сообщения
     // отметки (null — ничего не записано): «↩» панели дел и панели привычки шлёт его в /restore (решение 80).
     const now = h && h.user_id === u.id ? (await store.marksOf(u.id, b.day ?? today, b.day ?? today)).find((x) => x.habit_id === h.id) : undefined;

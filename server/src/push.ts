@@ -88,10 +88,10 @@ export class Push {
     }
     if (!own.some((b) => b.data.startsWith("habit:"))) return [...own, { text: `⏰ Через ${SNOOZE_MIN} мин`, data: "snooze" }];
     return own.flatMap((b) => {
-      const later = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):later$/.exec(b.data);
+      const later = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):later(:r\d+)?$/.exec(b.data);
       if (!later) return [b];
       const step = snoozeOptions(u, later[2], now).steps.filter((x) => x <= SNOOZE_MIN).at(-1);
-      return step ? [{ text: `⏰ Через ${step} мин`, data: `habit:${later[1]}:${later[2]}:s${step}` }] : [];
+      return step ? [{ text: `⏰ Через ${step} мин`, data: `habit:${later[1]}:${later[2]}:s${step}${later[3] ?? ""}` }] : [];
     });
   }
 

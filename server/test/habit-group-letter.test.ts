@@ -434,11 +434,15 @@ test("реплика закрытия группы: четыре характе�
   }
   // Отметка за вчера группу «закрывает» молча; ×N — реплика только когда норма набрана.
   {
-    const { store, u, ids, habit, pipe } = await setup(undefined, { tz, titles: ["Вода"] });
+    const { store, u, gid, ids, habit, pipe } = await setup(undefined, { tz, titles: ["Вода"] });
     assert.equal(await pipe.markHabit(u, ids[0], addDays(day, -1), "done", "web"), "✅ Отмечено: Вода");
     const cups = await habit("Стаканы", { per_day: 2 });
     await pipe.markHabit(u, ids[0], day, "done", "web");
+    const button = async () => groupButtons(gid, day, (await groupLetter(store, u, gid, day)).ask)[0].data;
+    assert.equal(await button(), `habit:${cups}:${day}:done:r1`);
     assert.equal(await pipe.markHabit(u, cups, day, 1, "web"), "◐ Стаканы: 1/2");
+    await pipe.markHabit(u, cups, day, "done", "telegram", 1);
+    assert.equal(await button(), `habit:${cups}:${day}:done:r2`);
     assert.equal(await pipe.markHabit(u, cups, day, 1, "web"), "✅ Стаканы: 2/2 — на сегодня всё\n„Утро“: 2 из 2, всё сделано.");
     await store.close();
   }

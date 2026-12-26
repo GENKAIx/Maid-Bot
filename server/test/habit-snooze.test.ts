@@ -8,6 +8,8 @@ import { createBot } from "../src/bot.ts";
 import { config } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { PgDriver } from "../src/driver.ts";
+import { copyKey, copySettled } from "../src/settled.ts";
+import { Push } from "../src/push.ts";
 import { Pipeline } from "../src/pipeline.ts";
 import {
   HABIT_DATA, SNOOZE_STEPS, Scheduler, habitButtons, habitLaterRows, habitPickRows, snoozeOptions, type Button,
@@ -39,6 +41,63 @@ async function setup(open: () => Promise<Store>) {
   const scheduler = () => new Scheduler(store, null, async (_u, text, _e, buttons, kind) => void (buttons?.some((b) => b.data.startsWith("habit:")) && sent.push({ text, buttons, kind })));
   return { store, u, hid, sent, sch: scheduler(), scheduler, pipe: new Pipeline(store, async () => "{}") };
 }
+
+for (const [db, open] of Object.entries(BACKENDS)) test(`×N: отметка закрывает свой час и его копии, но не следующий (${db})`, async () => {
+  const { store, u, hid, sent, sch, pipe } = await setup(open);
+  try {
+    await store.updateHabit(hid, { times: '["12:00","23:00"]', per_day: 2 }, DAY);
+    const buttons = habitButtons(hid, DAY, true, 1);
+    const key = copyKey("", buttons);
+    assert.equal(await copySettled(store, u, key), false);
+    const push = new Push(store, { publicKey: "", privateKey: "", subject: "" });
+    assert.equal(push.buttons(u, buttons, at("11:30"))[1].data, `habit:${hid}:${DAY}:s30:r1`);
+    const opt = snoozeOptions(u, DAY, at("11:30"));
+    for (const b of [...habitLaterRows(hid, DAY, opt, 1), ...habitPickRows(hid, DAY, opt.hours, 1)].flat())
+      assert.equal(b.data.match(HABIT_DATA)?.[4], "1");
+    assert.ok((await pipe.habitSnooze(u, hid, DAY, { in: 30 }, at("11:15"), 1)).ok);
+    await pipe.markHabitWeb(u, hid, DAY, 1);
+    assert.equal((await store.pendingReminders("habit", hid)).length, 0);
+    assert.equal(await copySettled(store, u, key), true);
+    assert.equal((await pipe.habitSnooze(u, hid, DAY, { in: 30 }, at("11:25"), 1)).ok, false);
+    await pipe.markHabit(u, hid, DAY, "done", "push", 1);
+    await pipe.markHabit(u, hid, DAY, "skipped", "telegram", 1);
+    await sch.tick(at("11:45"));
+    await sch.tick(at("12:00"));
+    assert.equal(sent.length, 0);
+    await sch.tick(at("23:00"));
+    assert.equal(sent.length, 1);
+    const second = sent.at(-1)?.buttons;
+    assert.equal(second?.[0].data, `habit:${hid}:${DAY}:done:r2`);
+    const key2 = copyKey("", second);
+    assert.notEqual(key, key2);
+    assert.equal(await copySettled(store, u, key2), false);
+    const replies = await Promise.all(["telegram", "push"].map((source) => pipe.markHabit(u, hid, DAY, "done", source, 2)));
+    assert.equal(replies.filter((text) => text.includes("неактуально")).length, 1, "на две кнопки одного повтора нужна одна отметка");
+    assert.equal(await copySettled(store, u, key2), true);
+    assert.equal((await store.marksOf(u.id, DAY, DAY))[0].status, "done");
+  } finally { await store.close(); }
+});
+
+test("×3: две ранние отметки, отложенный первый вопрос и третий час", async () => {
+  const { store, u, hid, sent, sch, pipe } = await setup(BACKENDS.sqlite);
+  try {
+    await store.updateHabit(hid, { times: '["09:00","15:00","21:00"]', per_day: 3 }, DAY);
+    await sch.tick(at("09:00"));
+    assert.equal(sent.length, 1);
+    assert.ok((await pipe.habitSnooze(u, hid, DAY, { in: 30 }, at("09:01"))).ok);
+    await store.stepMark(hid, DAY, 1, 3, null); // из другого канала, без отмены таймера
+    await store.stepMark(hid, DAY, 1, 3, null);
+    await sch.tick(at("09:31"));
+    await sch.tick(at("15:00"));
+    assert.equal(sent.length, 1);
+    await sch.tick(at("21:00"));
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].buttons?.[0].data, `habit:${hid}:${DAY}:done:r3`);
+    await pipe.markHabitWeb(u, hid, DAY, 1);
+    await sch.tick(at("23:00"));
+    assert.equal(sent.length, 2);
+  } finally { await store.close(); }
+});
 
 test("варианты «Позже»: что не успевает до 00:00 — скрыто; кнопки и колбэки", () => {
   const u = { tz: TZ };

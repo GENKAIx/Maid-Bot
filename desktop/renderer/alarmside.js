@@ -135,6 +135,10 @@ function alBuild() {
   const add = (r, noticeId) => {
     const was = byKey.get(r.key);
     if (was) {
+      if (r.repeat && r.repeat !== was.repeat) {
+        // Следующий час наступил при ещё открытой панели.
+        Object.assign(was, r, { res: null, undo: null, hold: 0 });
+      }
       if (!r.letter) was.letter = null; // отдельный вопрос не зависит от зачёта группы
       if (noticeId != null && !was.noticeIds.includes(noticeId)) was.noticeIds.push(noticeId);
       return;
@@ -183,7 +187,7 @@ function alBuild() {
       if (day < Y || day > today) continue;
       const h = alHabitDay(id, day);
       if (!h) continue;
-      add({ key: `h:${id}:${day}`, k: h.need > 1 ? "n" : "h", tab: day === today ? "t" : "y", day, id, title: h.title, when: alTime(n), need: h.need, count: h.count, seen: alSeenOf(h) }, n.id);
+      add({ key: `h:${id}:${day}`, k: h.need > 1 ? "n" : "h", tab: day === today ? "t" : "y", day, id, title: h.title, when: alTime(n), need: h.need, count: h.count, seen: alSeenOf(h), repeat: day === today ? ibRepeat(n) : 0 }, n.id);
       continue;
     }
     const pk = ibPlanKey(n);
@@ -408,6 +412,7 @@ function alFootHtml() {
 function alResText(r) {
   const { s, ext, to } = r.res;
   if (s === "covered") return "учтено";
+  if (s === "partial") return `${r.count} из ${r.need}`;
   if (ext) return s === "moved" ? "перенесено" : s === "deleted" ? "удалено" : s === "skipped" || s === "failed" ? "пропуск" : "с телефона";
   if (s === "done") return r.k === "p" ? "состоялся" : "сделано";
   if (s === "seen") return "понятно";
@@ -421,8 +426,8 @@ function alRowHtml(r) {
   const title = esc(r.title);
   let ki;
   if (s) {
-    const st = s === "done" ? "al-d" : s === "seen" || s === "covered" ? "al-s" : "al-x";
-    ki = `<span class="al-ki al-${r.k} ${st}" aria-hidden="true">${s === "done" || s === "seen" || s === "covered" ? AL_TICK : s === "moved" ? "" : AL_MINUS}</span>`;
+    const st = s === "done" ? "al-d" : s === "seen" || s === "covered" || s === "partial" ? "al-s" : "al-x";
+    ki = `<span class="al-ki al-${r.k} ${st}" aria-hidden="true">${s === "done" || s === "seen" || s === "covered" || s === "partial" ? AL_TICK : s === "moved" ? "" : AL_MINUS}</span>`;
   } else {
     const tip = r.id == null ? "Понятно" : AL_TIP[r.k];
     ki = `<button type="button" class="al-ki al-${r.k}" data-al="mark" title="${tip}" aria-label="${tip}: ${title}"${r.busy ? " disabled" : ""}>${r.k === "n" ? habitRing(r.count, r.need) : ""}</button>`;
@@ -555,6 +560,11 @@ async function alDo(row, act) {
     if (Number.isInteger(r?.count)) row.count = r.count;
     const full = seen.status === "done";
     if (full) { popTone(2); xpGain(null, "habit"); xpSent(); } else popTone(act === "mark" ? 1 : -3, { vol: 0.15, soft: true });
+    if (row.repeat && !full && act === "mark" && row.count >= row.repeat) {
+      row.undo = null;
+      row.res = { s: "partial", undo: r?.undo ?? null, seen };
+      return;
+    }
     if (row.k === "n" && !full && seen.status !== "skipped") return void (row.undo = r?.undo ? { undo: r.undo, seen, removed: act === "minus" } : null);
     row.undo = null;
     row.res = { s: seen.status ?? "done", undo: r?.undo ?? null, seen };
@@ -707,6 +717,7 @@ function alSyncRow(row) {
     row.need = h.need;
     row.seen = alSeenOf(h);
     if (h.status && !h.auto) row.res = { s: h.status, ext: true };
+    else if (row.repeat && row.count >= row.repeat) row.res = { s: "partial", ext: true };
     else if (ibHabitSettled(row.id, row.day, row.letter?.gid) || hgLetterSettled(row.letter)) row.res = { s: "covered", ext: true };
     return;
   }
@@ -736,7 +747,11 @@ function alMidnight() {
   }
   al.ses.ids = al.ses.ids.filter((k) => !gone.has(k));
   for (const r of al.rows) {
-    if (r.tab === "t") r.tab = "y";
+    if (r.tab === "t") {
+      r.tab = "y";
+      r.repeat = 0;
+      if (r.res?.s === "partial") r.res = null;
+    }
     if (r.k === "f") r.k = "p";
     if (r.k === "t" && !r.res && r.due < data.day) r.when = `срок ${tailWhen(r.due)}`;
   }

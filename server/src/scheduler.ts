@@ -1,7 +1,7 @@
 import { BACKUP_AT, BACKUP_WINDOW_MIN } from "./backup.ts";
 import { letterAllowed, letterOf } from "./letters.ts";
 import type { EventRow, HabitRow, ReminderRow, Store, User } from "./db.ts";
-import { dueOn, habitLine, habitsDue, habitsOfDay, markClosed, markRefusal, timesOf } from "./habits.ts";
+import { dayCount, perDayOf, dueOn, habitLine, habitsDue, habitsOfDay, markClosed, markRefusal, timesOf } from "./habits.ts";
 import { groupViews, recordGroupDays } from "./habitgroups.ts";
 import { groupButtons, groupLetter, groupLetterText, groupOf, groupSettled } from "./groupletter.ts";
 import { asUser, errLine, type LlmCall } from "./llm.ts";
@@ -61,10 +61,10 @@ export type Send = (u: User, text: string, emotion: Emotion, buttons?: Button[],
  *  Старые клиенты (виджеты 0.1.96/97, старые сообщения Telegram с «⏳ Ещё нет») шлют тот же later: виджет получает прежний ответ
  *  habitLater, Telegram — второй шаг. В push на месте «Позже» — «⏰ Через 30 мин» (шаг s30, push.ts buttons); later из старого
  *  push-уведомления откладывает на те же 30 минут (api/buttons.ts runButton). */
-export const habitButtons = (habitId: number, day: string, later = true): Button[] => [
-  { text: "✅ Да", data: `habit:${habitId}:${day}:done` },
-  ...(later ? [{ text: "⏰ Позже", data: `habit:${habitId}:${day}:later` }] : []),
-  { text: "✖ Нет", data: `habit:${habitId}:${day}:skipped` },
+export const habitButtons = (habitId: number, day: string, later = true, repeat?: number): Button[] => [
+  { text: "✅ Да", data: `habit:${habitId}:${day}:done${repeatSuffix(repeat)}` },
+  ...(later ? [{ text: "⏰ Позже", data: `habit:${habitId}:${day}:later${repeatSuffix(repeat)}` }] : []),
+  { text: "✖ Нет", data: `habit:${habitId}:${day}:skipped${repeatSuffix(repeat)}` },
 ];
 
 /** На сколько минут можно отложить вопрос про привычку (второй шаг «Позже»): «15 мин», «30 мин», «1 ч», «2 ч». */
@@ -72,7 +72,10 @@ export const SNOOZE_STEPS = [15, 30, 60, 120];
 /** Колбэк кнопок вопроса про привычку (в Telegram не длиннее 64 байт): done / skipped / later; второй шаг — s<минут> (через столько
  *  от нажатия), pick (сетка часов), t<ЧЧММ> (к этому времени сегодня), back (вернуть первый ряд), step (из сетки часов — обратно
  *  ко второму шагу: не later, чтобы «←» не считался новым нажатием «Позже»). */
-export const HABIT_DATA = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):(done|skipped|later|back|pick|step|s\d{1,4}|t\d{4})$/;
+export const HABIT_DATA = /^habit:(\d+):(\d{4}-\d{2}-\d{2}):(done|skipped|later|back|pick|step|s\d{1,4}|t\d{4})(?::r([1-9]|1[0-2]))?$/;
+// Номер следующей отметки на момент вопроса. Кнопки старых писем без номера по-прежнему читаются.
+export const repeatSuffix = (repeat?: number) => repeat ? `:r${repeat}` : "";
+export const habitRepeat = (buttons?: Button[]) => Number(buttons?.find(b => b.data.startsWith("habit:"))?.data.match(HABIT_DATA)?.[4]) || undefined;
 /** Отложить вопрос можно только сегодня: за прошедший или будущий день — почему нельзя, иначе null. */
 export function snoozeDayRefusal(day: string, today: string): string | null {
   if (day < today) return "Этот день уже закончился — отложить нельзя.";
@@ -96,21 +99,21 @@ export function snoozeOptions(u: Pick<User, "tz">, day: string, now = new Date()
   return { steps: SNOOZE_STEPS.filter((x) => m + x < 1440), hours, now: t };
 }
 /** Второй шаг «Позже» рядами: подходящие из «15 мин | 30 мин | 1 ч | 2 ч», потом «Выбрать» (если остались полные часы) и «←». */
-export function habitLaterRows(habitId: number, day: string, opt: SnoozeOptions): Button[][] {
-  const at = (x: string) => `habit:${habitId}:${day}:${x}`;
+export function habitLaterRows(habitId: number, day: string, opt: SnoozeOptions, repeat?: number): Button[][] {
+  const at = (x: string) => `habit:${habitId}:${day}:${x}${repeatSuffix(repeat)}`;
   return [
     opt.steps.map((x) => ({ text: leadText(x), data: at(`s${x}`) })),
     [...(opt.hours.length ? [{ text: "Выбрать", data: at("pick") }] : []), { text: "←", data: at("back") }],
   ].filter((r) => r.length);
 }
 /** «Выбрать» в Telegram: полные часы, что остались сегодня, по четыре в ряд, и «←» (обратно ко второму шагу). */
-export function habitPickRows(habitId: number, day: string, hours: string[]): Button[][] {
+export function habitPickRows(habitId: number, day: string, hours: string[], repeat?: number): Button[][] {
   const rows: Button[][] = [];
   hours.forEach((h, i) => {
     if (i % 4 === 0) rows.push([]);
-    rows.at(-1)!.push({ text: h, data: `habit:${habitId}:${day}:t${h.replace(":", "")}` });
+    rows.at(-1)!.push({ text: h, data: `habit:${habitId}:${day}:t${h.replace(":", "")}${repeatSuffix(repeat)}` });
   });
-  return [...rows, [{ text: "←", data: `habit:${habitId}:${day}:step` }]];
+  return [...rows, [{ text: "←", data: `habit:${habitId}:${day}:step${repeatSuffix(repeat)}` }]];
 }
 /** День вопроса про привычку из его кнопок (habit:ID:день:…; у письма группы — и hgroup:GID:день:…) или undefined. */
 export function habitDayOf(buttons: Button[] | undefined): string | undefined {
@@ -227,8 +230,9 @@ export async function habitAnswered(store: Store, buttons: Button[] | undefined)
   const h = await store.habit(Number(m[1]));
   // in_letter — привычку теперь спрашивает письмо её группы («одним письмом»): отдельный вопрос о ней больше не нужен.
   if (!h || markRefusal(h, m[2]) || !dueOn(h, m[2]) || h.quiet || h.in_letter) return true;
-  // Отмечено не всё (×N, part) — день не закрыт: вопрос ещё нужен.
-  return (await store.marksOf(h.user_id, m[2], m[2])).some((x) => x.habit_id === h.id && markClosed(x));
+  const mark = (await store.marksOf(h.user_id, m[2], m[2])).find((x) => x.habit_id === h.id);
+  const repeat = habitRepeat(buttons), need = perDayOf(h);
+  return markClosed(mark) || (repeat != null && (repeat > need || dayCount(mark, need) + 1 !== repeat));
 }
 
 /** Письмо с кнопками решения (закономерность trait:ID, вопрос «добавить?» prop:ID), отложенное «⏰ Через 30 мин» или тихими
@@ -448,7 +452,7 @@ export class Scheduler {
     }
     for (const x of others) await this.store.markReminder(x.id, "cancelled");
     // Отложенный «Позже» вопрос: кнопки — по часам отправки (сервер мог опоздать, и 15 минут до полуночи уже не успеть).
-    if (r.ref_kind === "habit" && day) buttons = habitButtons(r.ref_id, day, snoozeOptions(u, day, now).steps.length > 0);
+    if (r.ref_kind === "habit" && day) buttons = habitButtons(r.ref_id, day, snoozeOptions(u, day, now).steps.length > 0, habitRepeat(buttons));
     // Письмо группы — текст и кнопки заново, по тому, что отмечено сейчас: отложенное — с остатком («Утро: 2 из 4. Осталось: …»),
     // придержанное тихими часами — первое письмо, если с тех пор ничего не отметили.
     let text = r.text;
@@ -553,16 +557,21 @@ export class Scheduler {
     if (!rows.length) return;
     for (const d of await habitsOfDay(this.store, u, today, undefined, rows)) {
       if (d.status || d.habit.quiet) continue;
-      for (const t of habitAskTimes(u, d.times)) {
+      // Отметки закрывают часы по порядку. Если часов меньше, чем повторов,
+      // последний вопрос (в том числе единственный поздний) напоминает об остатке.
+      const repeat = d.need > 1 ? d.count + 1 : undefined;
+      const times = habitAskTimes(u, d.times);
+      for (const [i, t] of times.entries()) {
+        if (i < d.count && i < times.length - 1) continue;
         if (!this.due(u, t, now, HABIT_LATE_MIN)) continue;
         // Отложили («⏰ Позже») — вопрос придёт тогда (напоминание ref_kind "habit"). Второй вопрос в habit_last (его добавил
         // habitAskTimes) он заменяет, если отложили на это время или позже; вопрос в своё время привычки — только если отложили
         // ровно на ту же минуту (не два вопроса разом). Ключ once не тратим: передумают — этот вопрос ещё придёт в своё окно.
         const last = t === u.habit_last && !d.times.includes(t);
-        if (await this.snoozedPast(u, "habit", d.habit.id, today, t, !last)) continue;
+        if (await this.snoozedPast(u, "habit", d.habit.id, today, t, !last, repeat)) continue;
         await this.onceTry(`habit:${d.habit.id}:${today}:${t}`, async () => {
           const later = snoozeOptions(u, today, now).steps.length > 0;
-          await this.say(u, now, habitQuestion(d.habit.title, d.streak), "neutral", habitButtons(d.habit.id, today, later), "habit");
+          await this.say(u, now, habitQuestion(d.habit.title, d.streak), "neutral", habitButtons(d.habit.id, today, later, repeat), "habit");
         });
       }
     }
@@ -571,10 +580,14 @@ export class Scheduler {
   /** Есть отложенный вопрос (ждёт или уже ушёл) про эту привычку на этот день — на время t или позже, до конца дня
    *  (exact — ровно на t). Конец дня — по местному дню (dayKey), а не через UTC: в поясах, где летнее время начинается
    *  в полночь, «00:00 завтра» не существует. */
-  private async snoozedPast(u: User, kind: "habit" | "hgroup", refId: number, day: string, t: string, exact = false) {
+  private async snoozedPast(u: User, kind: "habit" | "hgroup", refId: number, day: string, t: string, exact = false, repeat?: number) {
     const from = zonedToUtc(day, t, u.tz);
     const to = new Date(from.getTime() + (exact ? 60_000 : 26 * 3600_000));
-    return (await this.store.liveReminders(kind, refId, from, to)).some((r) => dayKey(new Date(r.due_at), u.tz) === day);
+    return (await this.store.liveReminders(kind, refId, from, to)).some((r) => {
+      if (dayKey(new Date(r.due_at), u.tz) !== day) return false;
+      const target = kind === "habit" && /:r(\d+)"/.exec(r.buttons)?.[1];
+      return !target || Number(target) === repeat;
+    });
   }
 
   /** Письмо группы привычек («Напоминания: одним письмом», groupletter.ts): в час группы (нет его — общий habit_first) — одно

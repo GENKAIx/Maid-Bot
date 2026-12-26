@@ -7,7 +7,7 @@ import type { DrawCall } from "./draw.ts";
 import { asUser, errLine, extractJson, llmErrorCode } from "./llm.ts";
 import { droppedLine } from "./log-redact.ts";
 import { buildPrompt, normalize, type Parsed, type Section } from "./parse.ts";
-import { depMarks, dropStrayMinuses, fitMark, markKey, everyOf, finishPatch, habitBefore, habitFinished, habitsDue, habitsOfDay, isAutoMinus, markClosed, markRefusal, ownOf, perDayOf, rawHabit, reopenPatch, scheduleText } from "./habits.ts";
+import { dayCount, dueOn, depMarks, dropStrayMinuses, fitMark, markKey, everyOf, finishPatch, habitBefore, habitFinished, habitsDue, habitsOfDay, isAutoMinus, markClosed, markRefusal, ownOf, perDayOf, rawHabit, reopenPatch, scheduleText } from "./habits.ts";
 import { GROUP_LINKED, GROUP_MAX, GROUP_MAX_HABITS, fullGroupOf, groupFullLine, groupMembers, groupViewOf, liveIn, marksByHabit, afterNow, ownKey, pauseKey, syncGroupPauses, syncPause, ungroupLeft, ungroupPatch, type GroupView } from "./habitgroups.ts";
 import { groupButtons, groupClosedSay, groupLetter, groupLetterText, groupShutText } from "./groupletter.ts";
 import { undoTaskBoard } from "./taskgroups.ts";
@@ -2415,8 +2415,14 @@ export class Pipeline {
 
   /** Отметить привычку кнопкой (уведомление, приложение). Отменяется, как сообщение. act: done / skipped — как раньше (у ×N
    *  «done» — одна отметка, как step 1); 1 — ещё одна отметка, -1 — снять последнюю (или пропуск). */
-  async markHabit(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source = "button"): Promise<string> {
-    const r = await this.markHabitOne(u, habitId, day, act, source);
+  async markHabit(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source = "button", repeat?: number): Promise<string> {
+    // Одна кнопка на двух устройствах не должна поставить две отметки.
+    const save = () => this.markHabitOne(u, habitId, day, act, source, repeat);
+    const r = repeat ? await this.store.transaction(async () => {
+      // Строки дня перед первой отметкой ещё нет. Блокируем саму привычку до проверки счёта.
+      await this.store.lockRow("habits", habitId);
+      return save();
+    }) : await save();
     this.changed(u);
     return r.text;
   }
@@ -2526,7 +2532,7 @@ export class Pipeline {
     this.changed(u);
     return r;
   }
-  private async markHabitOne(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source: string): Promise<{ text: string; undo: number | null; said?: string | null }> {
+  private async markHabitOne(u: User, habitId: number, day: string, act: "done" | "skipped" | 1 | -1, source: string, repeat?: number): Promise<{ text: string; undo: number | null; said?: string | null }> {
     const s = this.store;
     const h = await s.habit(habitId);
     if (!h || h.user_id !== u.id) return { text: "Нет такой привычки.", undo: null };
@@ -2536,7 +2542,10 @@ export class Pipeline {
     const need = perDayOf(h);
     // По одной отметке (шаг 42): +1 / −1, и «сделал» у ×N. Обычная привычка с «done» — как раньше (markHabit целиком).
     const step = act === 1 || act === -1 ? act : act === "done" && need > 1 ? 1 : null;
-    const was = step ? (await s.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id) : undefined;
+    const was = step || repeat ? (await s.marksOf(u.id, day, day)).find((x) => x.habit_id === h.id) : undefined;
+    if (repeat && (!dueOn(h, day) || repeat > need || repeat !== dayCount(was, need) + 1 || markClosed(was))) {
+      return { text: "Это напоминание уже неактуально.", undo: null };
+    }
     const of = (n: number) => (need > 1 ? ` ${Math.min(n, need)}/${need}` : "");
     // Быстрый ответ без записи; что стало у дня, считает stepMark в транзакции (два нажатия сразу не дадут оба «2/3»).
     if (step === 1 && was?.status === "done") return { text: `${h.title} — уже отмечено${of(need)}.`, undo: null };
@@ -2571,11 +2580,13 @@ export class Pipeline {
     const said = closedNow ? await groupClosedSay(s, u, Number(h.group_id), day).catch(() => null) : null;
     if (said) text += `\n${said}`;
     await s.setMessage(message.id, { state: "done", reply: text });
-    // Отложенный на этот день вопрос («⏰ Позже») больше не нужен, когда день закрыт (сделано целиком или пропуск); отмечено не всё —
-    // вопрос остаётся. Отметку словами в чате ловит сам планировщик (habitAnswered). Снятый так «Позже» после −1 (день снова открыт)
-    // не возвращается — так задумано: обычные вопросы по расписанию идут дальше (habitAnswered смотрит markClosed).
+    // «Позже» относится к конкретному повтору. Отменяем его сразу, в том числе при отметке на сайте.
     const closed = r.changed && (act === "skipped" || (step === null && act === "done") || (step === 1 && full));
-    if (closed) for (const x of await s.pendingReminders("habit", h.id)) if (/habit:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] === day) await s.markReminder(x.id, "cancelled");
+    if (r.changed) for (const x of await s.pendingReminders("habit", h.id)) {
+      if (/habit:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] !== day) continue;
+      const target = /:r(\d+)"/.exec(x.buttons)?.[1];
+      if (closed || (target && Number(target) !== n + 1)) await s.markReminder(x.id, "cancelled");
+    }
     // Отложенное письмо группы — тоже, когда спрашивать им больше не о чем (группа засчитана или всё отмечено).
     if (closed && h.group_id != null) {
       const waiting = (await s.pendingReminders("hgroup", Number(h.group_id))).filter((x) => /hgroup:\d+:(\d{4}-\d{2}-\d{2}):/.exec(x.buttons)?.[1] === day);
@@ -2587,7 +2598,7 @@ export class Pipeline {
   /** «⏰ Позже» → «15 мин» / «1 ч» / «Выбрать»…: тот же вопрос придёт снова в это время (напоминание ref_kind "habit", планировщик);
    *  отложить ещё раз можно сколько угодно — остаётся последнее. Только сегодня, позже, чем сейчас, и до 00:00 (у человека);
    *  отмеченную, чужую, удалённую или завершённую — нет (ok: false, text — почему). at — ЧЧ:ММ, на когда поставлено. */
-  async habitSnooze(u: User, habitId: number, day: string, when: { in: number } | { at: string }, now = new Date()): Promise<{ ok: boolean; text: string; at?: string }> {
+  async habitSnooze(u: User, habitId: number, day: string, when: { in: number } | { at: string }, now = new Date(), repeat?: number): Promise<{ ok: boolean; text: string; at?: string }> {
     const s = this.store;
     const h = await s.habit(habitId);
     if (!h || h.user_id !== u.id) return { ok: false, text: "Нет такой привычки." };
@@ -2598,14 +2609,15 @@ export class Pipeline {
     if (gone) return { ok: false, text: gone };
     const d = (await habitsOfDay(s, u, day, today)).find((x) => x.habit.id === h.id);
     // Сегодня не по расписанию или привычка тихая (без вопросов) — вопрос и не придёт, откладывать нечего.
-    if (!d || d.habit.quiet) return { ok: false, text: `${h.title} — сегодня не спрашиваю.` };
+    if (!d || d.habit.quiet || d.habit.in_letter) return { ok: false, text: `${h.title} — сегодня не спрашиваю.` };
+    if (repeat && (repeat !== d.count + 1 || repeat > d.need)) return { ok: false, text: "Это напоминание уже неактуально." };
     if ((await s.marksOf(u.id, day, day)).some((m) => m.habit_id === h.id && markClosed(m))) return { ok: false, text: `${h.title} — уже отмечено.` };
     // Через N минут — от начала текущей минуты: «напомню в 15:30» и приходит в 15:30.
     const due = "in" in when ? new Date(Math.floor(now.getTime() / 60_000) * 60_000 + when.in * 60_000) : zonedToUtc(day, when.at, u.tz);
     const at = timeOf(due, u.tz);
     if (due <= now || ("at" in when && when.at <= timeOf(now, u.tz))) return { ok: false, text: "Это время уже прошло — выберите позже." };
     if (dayKey(due, u.tz) !== day) return { ok: false, text: "До 00:00 уже не успеть — выберите время раньше." };
-    const buttons = habitButtons(h.id, day, snoozeOptions(u, day, due).steps.length > 0);
+    const buttons = habitButtons(h.id, day, snoozeOptions(u, day, due).steps.length > 0, d.need > 1 ? d.count + 1 : undefined);
     // Последнее «Позже» заменяет прежнее — одной транзакцией: два нажатия разом (виджет и Telegram) не оставят двух вопросов.
     await s.transaction(async () => {
       await s.cancelReminders("habit", h.id);

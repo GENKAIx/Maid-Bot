@@ -19,13 +19,13 @@ import {
 import { Billing, billingSecret, TERMS_TEXT, type StarsApi } from "./billing.ts";
 import { setSignupsOpen, signupsEnvClosed, signupsOpenNow, tariffs } from "./tariffs.ts";
 import type { Store, User } from "./db.ts";
-import { habitLine, habitsOfDay, markClosed, markRefusal } from "./habits.ts";
+import { dayCount, perDayOf, habitLine, habitsOfDay, markClosed, markRefusal } from "./habits.ts";
 import type { Pipeline, Proposal, Reply } from "./pipeline.ts";
 import { PERSONAS, type Emotion } from "./personas.ts";
 import { escAttr } from "./format.ts";
 import { datesText, esc, memoryText, plansText, tasksText, todayText } from "./report.ts";
 import {
-  HABIT_DATA, RATE, habitButtons, habitLaterRows, habitPickRows, rateDay, replanEvents, snoozeDayRefusal, snoozeOptions, type Button, type Scheduler,
+  HABIT_DATA, RATE, habitButtons, repeatSuffix, habitLaterRows, habitPickRows, rateDay, replanEvents, snoozeDayRefusal, snoozeOptions, type Button, type Scheduler,
   type Send,
 } from "./scheduler.ts";
 import { dayKey, isTime } from "./time.ts";
@@ -311,7 +311,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     const data = ctx.callbackQuery?.data ?? "";
     // У вопроса про привычку в счёт — одно нажатие на ответ: «Да», «Нет», «Позже»; шаги «Позже» (время, «Выбрать», «←») — нет.
     // У письма группы в счёт — только «Всё сделано».
-    const button = /^habit:.*:(back|pick|step|s\d+|t\d+)$/.test(data) || /^hgroup:.*:(?!all$)[a-z0-9]+$/.test(data) ? undefined : BUTTON_FEATURES[data.split(":")[0]];
+    const button = /^habit:.*:(back|pick|step|s\d+|t\d+)(:r\d+)?$/.test(data) || /^hgroup:.*:(?!all$)[a-z0-9]+$/.test(data) ? undefined : BUTTON_FEATURES[data.split(":")[0]];
     if (button) countFeature(u, "telegram", button);
   }
 
@@ -486,7 +486,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     if (!list.length) return ctx.reply("На сегодня привычек нет. Напишите, например: «каждый день в 8 утра зарядка, 30 дней».");
     const kb = new InlineKeyboard();
     // ×N (шаг 42): кнопка — одна отметка, в подписи сколько уже из скольких.
-    for (const d of list) if (!d.status) kb.text(`✅ ${d.habit.title}${d.need > 1 ? ` ${d.count}/${d.need}` : ""}`.slice(0, 60), `habit:${d.habit.id}:${today}:done`).row();
+    for (const d of list) if (!d.status) kb.text(`✅ ${d.habit.title}${d.need > 1 ? ` ${d.count}/${d.need}` : ""}`.slice(0, 60), `habit:${d.habit.id}:${today}:done${repeatSuffix(d.need > 1 ? d.count + 1 : undefined)}`).row();
     await ctx.reply(`<b>Привычки сегодня</b>\n${list.map(habitLine).join("\n")}`, { parse_mode: "HTML", reply_markup: kb });
   });
 
@@ -657,6 +657,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
   // s<мин> и t<ЧЧММ> — отложить. Ответ — всплывашкой, клавиатура снимается (как у отметки). До полуночи уже ничего не успеть:
   // на later (первое нажатие, и старое «⏳ Ещё нет») — прежний ответ habitLater, на шаги — почему нельзя (день кончился и т. п.).
   bot.callbackQuery(HABIT_DATA, async (ctx) => {
+    const repeat = Number(ctx.match[4]) || undefined;
     const u = await userOf(ctx);
     if (!u) return ctx.answerCallbackQuery();
     const [, idText, day, act] = ctx.match;
@@ -670,14 +671,17 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
       await show(rows);
     };
     if (act === "done" || act === "skipped") {
-      await popup(await pipeline.markHabit(u, id, day, act, "telegram"));
+      await popup(await pipeline.markHabit(u, id, day, act, "telegram", repeat));
       // Кнопка привычки в письме группы: письмо не закрывается, а правится — остаток и оставшиеся кнопки (или «всё уже отмечено»).
       const grp = groupOf(keyboardOf(ctx));
       if (grp) return void (await redrawGroup(u, ctx, grp.gid, grp.day));
       return void (await close());
     }
     const h = await store.habit(id);
-    const marked = async () => (await store.marksOf(u.id, day, day)).some((m) => m.habit_id === id && markClosed(m));
+    const marked = async () => {
+      const m = (await store.marksOf(u.id, day, day)).find((m) => m.habit_id === id);
+      return markClosed(m) || (repeat && h && (repeat > perDayOf(h) || dayCount(m, perDayOf(h)) + 1 !== repeat));
+    };
     const refused = !h || h.user_id !== u.id ? "Нет такой привычки." : markRefusal(h, day) ?? ((await marked()) ? `${h.title} — уже отмечено.` : null);
     const opt = snoozeOptions(u, day, now);
     if (refused || !opt.steps.length) {
@@ -685,16 +689,16 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
       await popup(why);
       return void (await close());
     }
-    if (act === "later" || act === "step") return void (await step(habitLaterRows(id, day, opt)));
-    if (act === "back") return void (await step([habitButtons(id, day)]));
-    if (act === "pick") return void (await step(opt.hours.length ? habitPickRows(id, day, opt.hours) : habitLaterRows(id, day, opt)));
+    if (act === "later" || act === "step") return void (await step(habitLaterRows(id, day, opt, repeat)));
+    if (act === "back") return void (await step([habitButtons(id, day, true, repeat)]));
+    if (act === "pick") return void (await step(opt.hours.length ? habitPickRows(id, day, opt.hours, repeat) : habitLaterRows(id, day, opt, repeat)));
     const when = act[0] === "s" ? { in: Number(act.slice(1)) } : { at: `${act.slice(1, 3)}:${act.slice(3)}` };
-    if ("at" in when && !isTime(when.at)) return void (await step(habitLaterRows(id, day, opt)));
-    const r = await pipeline.habitSnooze(u, id, day, when, now);
+    if ("at" in when && !isTime(when.at)) return void (await step(habitLaterRows(id, day, opt, repeat)));
+    const r = await pipeline.habitSnooze(u, id, day, when, now, repeat);
     await popup(r.text);
     // Не вышло (время прошло, до полуночи не успеть) — второй шаг с тем, что ещё можно; уже отмечено — клавиатура снимается.
     if (r.ok || (await marked())) await close();
-    else await show(habitLaterRows(id, day, opt));
+    else await show(habitLaterRows(id, day, opt, repeat));
   });
 
   /** Кнопки сообщения, под которым нажали (data), — узнать письмо группы по его клавиатуре. */
@@ -706,7 +710,7 @@ export function createBot(store: Store, pipeline: Pipeline, scheduler: () => Sch
     return Boolean(m && ("photo" in m || "caption" in m));
   };
   /** Что сейчас в письме группы — одной строкой: по ней видно, менять ли копию в Telegram (счёт и кто остался). */
-  const groupSig = (l: GroupLetter) => (l.open ? `${l.view!.done}/${l.view!.total}:${l.ask.map((h) => h.id).join(",")}` : l.why === "empty" ? `e${l.view!.done}/${l.view!.total}:${l.apart ? 1 : 0}` : "");
+  const groupSig = (l: GroupLetter) => (l.open ? `${l.view!.done}/${l.view!.total}:${l.ask.map((h) => `${h.id}${repeatSuffix(h.repeat)}`).join(",")}` : l.why === "empty" ? `e${l.view!.done}/${l.view!.total}:${l.apart ? 1 : 0}` : "");
   /** Копию письма ещё помнить: оно спрашивает или в нём никого не осталось, а группа не закрыта (закроют — письмо поправится). */
   const groupAlive = (l: GroupLetter) => l.open || l.why === "empty";
   /** Привести сообщение-письмо группы к тому, что отмечено сейчас (одна запись — много копий): ещё есть о чём спрашивать — текст

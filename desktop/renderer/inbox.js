@@ -130,7 +130,7 @@ function ibPlanEvent(n) {
 }
 const ibPlanThread = (n) => n.eventId != null ? `event:${n.eventId}` : ibPlanKey(n);
 
-/** Есть ответ на вопрос? Вчерашний вопрос гасит и сегодняшняя отметка, обратное неверно. Вчерашняя привычка может
+/** Есть ответ на вопрос? Сверяем только тот день, про который спрашивали. Вчерашняя привычка может
  *  не входить в сегодняшнее расписание. Минус полуночи и часть повторов ×N не закрывают вопрос. */
 function habitAnswered(id, day) {
   if (!data?.day) return false;
@@ -138,7 +138,6 @@ function habitAnswered(id, day) {
   const h = data.habits?.find((x) => x.id === id);
   if (day === data.day) return marked(h);
   if (day !== ibPrevDay(data.day)) return false;
-  if (marked(h)) return true;
   if (Array.isArray(data.habits_yesterday)) return marked(data.habits_yesterday.find((x) => x.id === id));
   return h?.yesterday === "done" || h?.yesterday === "skipped"; // сервер до решения 80
 }
@@ -246,18 +245,27 @@ function ibHabitSettled(id, day, group = null) {
   // Участник со своим временем получает отдельный вопрос даже после зачёта группы.
   return group == null ? Boolean(h.in_letter) : h.in_letter === false || (h.group_id != null && h.group_id !== group);
 }
+// У одиночного письма ×N кнопки содержат номер повтора. У старых писем номера нет.
+function ibRepeat(n) {
+  return Number(n.buttons?.find((b) => b.data?.startsWith("habit:"))?.data.match(/:r(\d+)$/)?.[1]) || 0;
+}
 function ibSettled(n) {
   if (typeof data === "undefined" || !data?.day || !Array.isArray(data.habits)) return false;
   // Письмо группы привычек (кнопки hgroup:…) отвечено по правилу группы (habitgroup.js hgLetterSettled: группа засчитана, всё
-  // отмечено, пауза, не её день, уже не «одним письмом», группы нет), а не по первой отмеченной привычке. Вчерашнее письмо
-  // уходит и тогда, когда все его привычки отметили сегодня (как у одиночного вопроса).
+  // отмечено, пауза, не её день, уже не «одним письмом», группы нет), а не по первой отмеченной привычке. Сверяем день письма.
   if (n.buttons?.some((b) => /^hgroup:/.test(b.data ?? ""))) {
     const l = hgLetterOf(n);
     if (!l || l.day > data.day) return false;
     return hgLetterSettled(l) || (l.ids.length > 0 && l.ids.every((id) => ibHabitSettled(id, l.day, l.gid)));
   }
   const m = n.buttons?.map((b) => /^habit:(\d+):(\d{4}-\d{2}-\d{2}):/.exec(b.data ?? "")).find(Boolean);
-  return Boolean(m && ibHabitSettled(Number(m[1]), m[2]));
+  if (!m) return false;
+  const id = Number(m[1]), day = m[2];
+  if (ibHabitSettled(id, day)) return true;
+  const repeat = ibRepeat(n);
+  if (!repeat || day > data.day) return false;
+  const h = (day === data.day ? data.habits : data.habits_yesterday)?.find((x) => x.id === id);
+  return Boolean(h && (repeat > (h.need ?? 1) || repeat !== (h.count ?? 0) + 1));
 }
 // Новое напоминание с сервера: в ящик и сразу сказать (если вы тут — прочитаете сразу). Вопрос о привычке, которую уже отметили
 // (он пришёл позже отметки: ПК спал, отметили в Telegram), в ящик не кладётся — ответ false, и говорить его не надо (pollNotices).
@@ -289,7 +297,7 @@ function inboxRead(id) {
   drawInbox();
 }
 // Данные дня обновились: привычку уже отметили (в Telegram, в окне, в списке задач) — напоминание о ней больше не нужно;
-// вчерашний вопрос уходит и тогда, когда эту привычку отметили сегодня (ibSettled);
+// каждый повтор и день сверяются отдельно (ibSettled);
 // число хвостов под будильником тоже могло измениться. Новый день: напоминания старше вчерашнего гаснут; повторы об одном
 // плане склеиваются (могли накопиться до 0.1.87); закрытые хвосты, которых больше нет, забываются.
 function inboxTidy() {
@@ -416,7 +424,7 @@ function reminderText(n) {
     const raw = String(n.text ?? "").replace(/^🔁\s*/, "").replace(/\s*— (сегодня|вчера) сделали\?.*$/, "");
     const current = h && row(h);
     const at = day === ibToday() && current?.times?.length ? habitTime(current) : null;
-    const time = at && /^([01]\d|2[0-3]):[0-5]\d$/.test(at) && at >= reminderClock() ? at : null;
+    const time = at && /^([01]\d|2[0-3]):[0-5]\d$/.test(at) && (current.need > 1 ? at === reminderClock() : at >= reminderClock()) ? at : null;
     const key = yesterday ? "softYesterday" : !time ? "softHabit" : obTy() ? "softHabitTimeTy" : "softHabitTime";
     return { text: current?.title || ibUnesc(raw), key, time,
       label: "Привычка", ask: h ? `h:${h.id}:${day}` : "" };

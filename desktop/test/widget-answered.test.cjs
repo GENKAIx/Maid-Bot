@@ -105,7 +105,7 @@ ${fn("bubbleAsk")}\n${fn("answeredInList")}\n${fn("askSettled")}\nthis.ask = bub
   ctx.data.habits_yesterday = [{ id: 6, status: "skipped", auto: true }];
   show("h:6:2026-11-16");
   ctx.settled();
-  check(said.length === 1 && read[0] === 41, "после сегодняшней отметки и обновления остался вчерашний вопрос");
+  check(!said.length && bubble.dataset.ask === "h:6:2026-11-16", "сегодняшняя отметка закрыла вчерашнее облачко");
   show("t:9", "");
   bubble.dataset.askDue = "2026-11-16";
   ctx.settled();
