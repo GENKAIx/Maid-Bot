@@ -151,7 +151,7 @@ export function MiniWidget({ plans, clock, day, habitDone, habitTotal, children 
   const { current, ahead, countdown, group } = schedule(plans, clock);
   const label = !total ? miniDayPhrase(day, MINI_EMPTY)
     : full ? miniDayPhrase(day, MINI_DONE)
-    : !current && !countdown && clock < "11:00" ? "Доброе утро ☀" : "Дела на сегодня";
+    : !current && !countdown && clock < "11:00" ? "Доброе утро" : "Дела на сегодня";
   return (
     <div className="wv-mini">
       <span className="mc">{clock}</span>

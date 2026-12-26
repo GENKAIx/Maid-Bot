@@ -243,7 +243,7 @@ function miniView(part, { plan, done, total, now }) {
   const line1 = total === 0 ? miniPhrase(MINI_EMPTY, data.day)
     : done === total ? miniPhrase(MINI_DONE, data.day)
     : part === "night" ? "Спокойной ночи"
-    : part === "morning" ? "Доброе утро ☀" : "Дела на сегодня";
+    : part === "morning" ? "Доброе утро" : "Дела на сегодня";
   const progress = quiet || part === "night" ? "" : `${done} из ${total}`;
   const next = part === "evening" || part === "night" ? miniTomorrow(now) : "";
   const lines = [...new Set([[progress, next].filter(Boolean).join(" · "), progress])].filter(Boolean);

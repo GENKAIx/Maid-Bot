@@ -224,15 +224,17 @@ function prankBasket(ctx) {
   for (const viewport of [panel.querySelector("#next"), panel.querySelector("#body")]) {
     const area = viewport.getBoundingClientRect();
     if (!area.height) continue;
-    const rows = viewport.querySelectorAll(".nx-row, .pg-item, .fold-h.folded, li.habit, .grow:not(.open), .glater:not(.open), li[data-tid], li.soon-plan, #section-tasks li.did");
+    const rows = viewport.querySelectorAll(".nx-row, .pg-item, .fold-h.folded, li.habit, .grow:not(.open), .glater:not(.open), .tg-head[aria-expanded=false], li[data-tid], li.soon-plan, #section-tasks li.did");
     for (const row of rows) {
-      if (row.closest?.("[inert]")) continue;
+      // Сценка блокирует клики по #next и #body. Пропускаем только то, что скрыто внутри них.
+      const blocked = row.closest("[inert]");
+      if (blocked && blocked !== viewport) continue;
       const r = row.getBoundingClientRect();
-      if (r.bottom < area.top || !r.height) continue;
+      if (r.bottom <= area.top || !r.height) continue;
       if (r.top >= area.bottom) break;
       const title = row.querySelector(".hero-txt, .nx-label, .nx-title, .t, .fold-t > span, .check + span");
       if (!title) continue;
-      const plan = row.matches(".nx-row:not(.nx-task), .pg-item, .soon-plan");
+      const plan = row.matches(".nx-row:not(.nx-task), .pg-item, .soon-plan, [data-fold=plans]");
       const habit = row.matches(".habit, .grow, .glater, [data-fold=habits]");
       const note = document.createElement("div");
       note.className = "tinNote " + (plan ? "planPaper" : habit ? "habitPaper" : "taskPaper");

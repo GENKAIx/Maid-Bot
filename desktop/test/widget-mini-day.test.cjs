@@ -81,7 +81,7 @@ if (ctx.view) {
   // Утро.
   ctx.data = base();
   let v = V("morning", {});
-  check(v.line1 === "Доброе утро ☀", `утро, первая строка: ${v.line1}`);
+  check(v.line1 === "Доброе утро", `утро, первая строка: ${v.line1}`);
   check(v.lines[0] === "3 из 8", `утро, вторая строка: ${v.lines[0]}`);
   const chipsOf = (view) => [...view.extra.matchAll(/data-c="([^"]+)"[^>]*><span class="mini-chip-meta"><b>([^<]+)<\/b>(?:<small>[^<]+<\/small>)?<\/span><span class="mini-chip-title">([^<]+)<\/span>/g)]
     .map((m) => `${m[1]} ${m[2]} ${m[3]}`);
