@@ -2,6 +2,73 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { serve } = require("./serve.cjs");
+const { dayKey } = require("./fake-server.cjs");
+
+test("Свёрнутая карточка убирает вопрос в момент вылета звёзд и возвращает его при сбое", {
+  skip: !process.env.WIDGET_CHROME && "Для браузерного прогона укажите WIDGET_CHROME",
+}, async t => {
+  const { chromium } = require("playwright");
+  const rig = await serve();
+  t.after(() => rig.close());
+  const { srv } = rig;
+  const now = new Date();
+  now.setHours(19, 0, 0, 0);
+  srv.shiftMs = now.getTime() - Date.now();
+  srv.reset("empty");
+  Object.assign(srv.state, { account: 98, tour_seen: true, wake_at: "07:00", bed: "23:00",
+    events: [{ id: 8, date_iso: dayKey(now), time: "22:00", status: "active", title: "Созвон" }] });
+  const browser = await chromium.launch({ executablePath: process.env.WIDGET_CHROME, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 660, height: 840 }, locale: "ru-RU" });
+  page.setDefaultTimeout(10000);
+  const writes = [];
+  let release;
+  await page.route("**/__ipc/invoke", async route => {
+    const { channel, args: [, endpoint, body] } = route.request().postDataJSON();
+    if (channel !== "api" || endpoint !== "/api/rate") return route.continue();
+    writes.push(body);
+    await new Promise(resolve => { release = resolve; });
+    await route.fulfill({ json: body.value === 10 ? { value: { text: "Спасибо!" } } : { error: "Нет связи" } });
+  });
+  await page.goto(rig.url + "?shift=" + srv.shiftMs, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => data?.account === 98);
+  const day = await page.evaluate(() => { hideBubble(); setCollapsed(true); render(); return data.day; });
+  for (const v of [2, 5, 8, 10]) {
+    await page.emulateMedia({ reducedMotion: v === 8 ? "reduce" : "no-preference" });
+    await page.locator('#miniStars [data-v="' + v + '"]').click();
+    if (v === 2 || v === 10) {
+      await page.waitForSelector(".rate-fly", { state: "attached" });
+      assert.equal(await page.locator(".mini-rate").count(), 0, "ряд исчезает до конца полёта");
+    } else {
+      await page.locator("#miniStars.rated .on").first().waitFor();
+      await page.locator(".mini-rate").waitFor({ state: "detached" });
+    }
+    await page.evaluate(() => render());
+    assert.equal(await page.locator(".mini-rate").count(), 0, "обновление во время записи не возвращает ряд");
+    assert.equal(await page.locator("#miniExtra .mini-chip").count(), 1);
+    release();
+    await page.waitForFunction(() => !miniRateBusy);
+    assert.equal(await page.locator("#miniStars .rate-star").count(), v === 10 ? 0 : 10);
+    assert.equal(await page.locator(".rate-fly").count(), 0);
+    await page.evaluate(() => hideBubble());
+  }
+  assert.deepEqual(writes, [2, 5, 8, 10].map(value => ({ day, value })));
+  // Сохранение из письма тоже сразу гасит вопрос карточки, даже пока /api/today устарел.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => data?.account === 98);
+  await page.evaluate(() => {
+    setCollapsed(true);
+    render();
+    say("Как прошёл день?", { stay: true, buttons: [{ data: "rate:" + data.day + ":10", text: "10" }] });
+  });
+  await page.locator("#miniStars").waitFor();
+  await page.locator("#bubbleActions .rate-star").click();
+  await page.waitForSelector(".rate-fly", { state: "attached" });
+  release();
+  await page.locator("#miniStars").waitFor({ state: "detached" });
+  assert.equal(writes.length, 5);
+  assert.deepEqual(await page.evaluate(() => window.__stress.errors), []);
+});
 
 test("Итог из почты и при доставке — совет, оценка недели, закрытие без оценки", {
   skip: !process.env.WIDGET_CHROME && "Для браузерного прогона укажите WIDGET_CHROME",

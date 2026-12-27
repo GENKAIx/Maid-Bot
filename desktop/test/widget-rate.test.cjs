@@ -29,15 +29,17 @@ const moods = eval(widget.match(/const MOODS = (\[[^\]]+\])/)[1]);
 check(Object.values(want).every((m) => moods.includes(m)), "у оценки настроение, которого нет среди анимаций горничной");
 
 // rateShow в песочнице: зажигает ровно v звёзд, блокирует ряд, по ступени запускает своё.
-async function run(v) {
+async function run(v, mini = false) {
   const flown = [];
+  let removed = false;
   const star = () => {
     const cls = new Set();
     const img = { getBoundingClientRect: () => ({ left: 10, top: 10, width: 20, height: 20 }), animate: () => ({ finished: Promise.resolve() }) };
     return { cls, classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c) }, querySelector: () => img };
   };
   const stars = Array.from({ length: 10 }, star);
-  const acts = { cls: new Set(), classList: { add(c) { acts.cls.add(c); } }, querySelectorAll: () => stars };
+  const acts = { cls: new Set(), classList: { add(c) { acts.cls.add(c); } }, querySelectorAll: () => stars,
+    closest: selector => mini && selector === ".mini-rate" ? { remove() { removed = true; } } : null };
   const reacted = [];
   const ctx = vm.createContext({
     $: (s) => (s === "#bubbleActions" ? acts : { getBoundingClientRect: () => ({ left: 300, top: 0, width: 100, height: 100 }) }),
@@ -46,15 +48,17 @@ async function run(v) {
     setTimeout: (f) => { f(); return 0; },
     document: {
       createElement: () => ({ style: {}, remove() {}, animate: (frames) => { flown.push(frames); return { finished: Promise.resolve() }; } }),
-      body: { appendChild() {} },
+      body: { appendChild() { if (mini) check(removed, "пустой ряд виден под летящими звёздами"); } },
     },
     innerWidth: 400, innerHeight: 500, Math, Promise,
   });
   await vm.runInContext(rinaSrc + rate + `\n;rateShow(${v})`, ctx);
+  check(removed === mini, "после оценки уходит только вопрос свёрнутой карточки");
   return { lit: stars.filter((s) => s.cls.has("on")).length, rated: acts.cls.has("rated"), flown: flown.length, reacted };
 }
 (async () => {
   const low = await run(2), mid = await run(5), high = await run(8), top = await run(10);
+  for (const v of [2, 5, 8, 10]) await run(v, true);
   check(low.rated && mid.rated && high.rated && top.rated, "ряд звёзд не блокируется после оценки");
   check(low.flown === 2 && low.lit === 0, `оценка 2: осыпаться должны две звезды и погаснуть (летит ${low.flown}, горит ${low.lit})`);
   check(mid.flown === 0 && mid.lit === 5, `оценка 5: звёзды остаются на месте зажжёнными (летит ${mid.flown}, горит ${mid.lit})`);

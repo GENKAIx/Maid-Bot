@@ -176,6 +176,8 @@ if (ctx.view) {
   ctx.setRated({ day: "2026-11-19", v: 4 });
   check(ctx.rating() === 4, "оценка, поставленная с карточки, не видна, пока данные не обновились");
   check(!/miniStars/.test(V("evening", {}).extra), "оценили с карточки — звёзды уходят сразу, не дожидаясь новых данных");
+  ctx.setRated({ account: 98, day: "2026-11-19", v: 4 });
+  check(/miniStars/.test(V("evening", {}).extra), "оценка другой учётной записи скрыла вопрос");
   ctx.setRated({ day: "2026-11-18", v: 4 });
   check(ctx.rating() === null, "вчерашняя оценка с карточки считается сегодняшней");
   ctx.setRated(null);

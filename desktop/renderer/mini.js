@@ -192,12 +192,17 @@ function miniTomorrow(now) {
   return e ? `завтра ${e.time ? `${e.time} · ` : ""}${e.title}` : "";
 }
 // Оценка дня: показатель rating_day из /api/today (тот же, что пишут звёзды облачка, Telegram и «оценка дня 7» в чате);
-// поставили с карточки, а данные ещё старые, — она (miniRated, только за тот же день).
+// Пока /api/today ещё не обновился, помним успешный ответ из карточки или облачка за этот день.
 let miniRated = null;
+function rememberDayRating(account, day, v) {
+  if (!data || account !== data.account || day !== data.day) return;
+  miniRated = { account, day, v };
+  if (!miniRateBusy) renderMini(new Date());
+}
 function dayRating() {
   const m = (data.metrics ?? []).find((x) => x.key === "rating_day");
   if (m) return Number(m.value);
-  return miniRated?.day === data.day ? miniRated.v : null;
+  return miniRated?.day === data.day && miniRated.account === data.account ? miniRated.v : null;
 }
 const MINI_EMPTY = ["Сегодня отдыхаем", "День без спешки", "Свободный день", "Сегодня спокойно",
   "Сегодня без дел", "Можно выдохнуть", "На сегодня пусто", "День в своём ритме"];
@@ -395,16 +400,19 @@ $("#miniExtra").addEventListener("click", async (ev) => {
   if (!star || !row || row.classList.contains("rated") || miniRateBusy || !data) return;
   const v = Number(star.dataset.v);
   const day = data.day;
+  const account = data.account;
   miniRateBusy = true;
   const shown = rateShow(v, row);
   try {
     const r = await maid.api("POST", "/api/rate", { day, value: v });
     await shown;
-    miniRated = { day, v };
+    if (account !== data?.account) return;
+    rememberDayRating(account, day, v);
     say(r.text, { ms: 5000, mood: rinaMood(rateEv(v)), stay: true });
     maid.changed();
   } catch (e) {
     await shown;
+    if (account !== data?.account) return;
     say(errText(e), { kind: "error", ms: 6000, stay: true });
   } finally {
     miniRateBusy = false;

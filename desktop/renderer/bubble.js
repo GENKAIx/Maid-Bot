@@ -556,6 +556,7 @@ function say(text, { kind = "", label = "", hero = null, plan = null, block = ""
           const account = data?.account;
           const shown = rateShow(Number(m[2]));
           const r = await maid.api("POST", "/api/rate", { day: m[1], value: Number(m[2]) });
+          rememberDayRating(account, m[1], Number(m[2]));
           maid.changed();
           await shown;
           // Пока летели звёзды, человек мог закрыть итог или открыть другое письмо.

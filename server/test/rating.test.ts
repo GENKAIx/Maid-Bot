@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApi } from "../src/api.ts";
+import { todayJson } from "../src/api/today.ts";
 import { hashPassword } from "../src/auth.ts";
 import { Store, type User } from "../src/db.ts";
 import type { ChatMessage, LlmCall } from "../src/llm.ts";
@@ -127,6 +128,11 @@ test("оценка дня: кнопка в виджете (/api/rate)", async ()
     assert.equal(r.status, 200);
     assert.match(r.json.text, /⭐ 5\/10/);
     assert.deepEqual(await ratings(store, u.id), [5]);
+    // После обновления виджет смотрит на rating_day в /api/today, в том числе после оценки из письма.
+    const evening = zonedToUtc(DAY, "21:00", TZ);
+    const snapshot = await todayJson(store, u, evening);
+    assert.equal(snapshot.metrics.find(m => m.key === "rating_day")?.value, 5);
+    assert.equal((await todayJson(store, u, new Date(+evening + 86400000))).metrics.some(m => m.key === "rating_day"), false);
     assert.equal((await call("/api/rate", { day: DAY, value: 11 }, token)).status, 400);
     assert.equal((await call("/api/rate", { day: "вчера", value: 5 }, token)).status, 400);
     assert.equal((await call("/api/rate", { day: DAY, value: 5 })).status, 401);

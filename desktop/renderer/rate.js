@@ -34,12 +34,15 @@ function rateFly(el, frames, opts) {
  *  когда всё долетело. */
 async function rateShow(v, row = $("#bubbleActions")) {
   const stars = [...row.querySelectorAll(".rate-star")].slice(0, v);
+  const prompt = row.closest(".mini-rate");
   reactEv(rateEv(v));
   if (!stars.length) return;
   row.classList.add("rated"); // наведение больше не перекрашивает ряд, повторный щелчок не пройдёт
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     stars.forEach((s) => s.classList.add("on"));
-    return rateWait(600);
+    await rateWait(600);
+    prompt?.remove();
+    return;
   }
   for (const [i, s] of stars.entries()) {
     s.classList.add("on");
@@ -49,11 +52,16 @@ async function rateShow(v, row = $("#bubbleActions")) {
   await rateWait(220);
 
   const jobs = [];
+  // Снимаем координаты до сжатия карточки, а цель полёта — уже после.
+  // Копии живут поверх окна, поэтому серый ряд под ними больше не нужен.
+  const flying = v <= 3 || v >= 7;
+  const rects = flying ? stars.map(s => s.querySelector("img").getBoundingClientRect()) : [];
+  if (flying) prompt?.remove();
   if (v <= 3) {
     // Плохой день: звёзды гаснут и осыпаются.
     popTone(-9, { vol: 0.2, soft: true });
     stars.forEach((s, i) => {
-      const c = rateClone(s.querySelector("img").getBoundingClientRect());
+      const c = rateClone(rects[i]);
       s.classList.remove("on");
       jobs.push(rateFly(c, [
         { transform: "translate(0, 0) rotate(0deg)", filter: "grayscale(0)", opacity: 1 },
@@ -71,7 +79,7 @@ async function rateShow(v, row = $("#bubbleActions")) {
     const face = $("#face").getBoundingClientRect();
     const to = { x: face.left + face.width / 2, y: face.top + face.height * 0.42 };
     stars.forEach((s, i) => {
-      const r = s.querySelector("img").getBoundingClientRect();
+      const r = rects[i];
       const c = rateClone(r);
       s.classList.remove("on"); // со своего места звезда улетела
       const dx = to.x - (r.left + r.width / 2);
@@ -97,4 +105,5 @@ async function rateShow(v, row = $("#bubbleActions")) {
     }
   }
   await Promise.all(jobs);
+  if (!flying) prompt?.remove(); // 4–6 подпрыгивают на месте, пока ряд ещё виден.
 }
