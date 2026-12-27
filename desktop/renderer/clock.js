@@ -739,10 +739,24 @@ async function moveTask(t, day, li) {
   }
   setTimeout(() => load(), 400);
 }
+async function clearTaskDue(t, due) {
+  try {
+    const r = await maid.api("POST", `/api/tasks/${t.id}`, { due_date: null, if_due: due, if_status: "open" });
+    farPlans.clear();
+    maid.changed();
+    popTone(2);
+    say(`«${t.title}» теперь без срока.`, { ms: 5000, undo: r.undo ?? null });
+  } catch (err) {
+    say(`Не вышло: ${errText(err)}`, { kind: "error", emotion: "worried", ms: 6000 });
+  }
+  void load();
+}
 // done — как отметить задачу сделанной там, откуда открыли меню (по умолчанию — галочка карточки в панели планов).
 function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
   closePlanMenu();
   const task = data.tasks?.find((row) => row.id === t.id);
+  // date_iso у задачи без срока может быть сегодняшним днём для переноса. Снимаем только реальный срок.
+  const due = task?.due_date;
   const account = data.account;
   const item = (act, text) => `<button type="button" data-act="${act}">${text}</button>`;
   const menu = document.createElement("div");
@@ -752,6 +766,7 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
   menu.innerHTML = item("repeat", "🔁 Создать серию планов…")
     + `<hr>`
     + item("time", "🕒 Задать время")
+    + (due ? item("nodue", `⌀ Убрать срок <span>${esc(shortDay(due))}</span>`) : "")
     + item("move", "↪ Перенести…")
     + (task && Array.isArray(data.task_groups) ? item("group", "Перенести в группу") : "")
     + item("copy", "⧉ Копия на завтра")
@@ -763,7 +778,8 @@ function openTaskMenu(t, li, x, y, done = () => doneTaskHere(t.id)) {
     if (!act) return;
     closePlanMenu();
     if (act === "repeat") return openRepeat(t);
-    if (act === "time") return openTime(t, x, y);
+    if (act === "time") return openTime(t, x, y, due);
+    if (act === "nodue" && due) return clearTaskDue(t, due);
     if (act === "move") return openMovePick(t.title, dayAfter(next, -1), x, y, (day) => moveTask(t, day, li));
     if (act === "group") return widgetTaskGroups.picker(task, account, x, y);
     if (act === "copy") return copyTask(t, next);
@@ -2088,7 +2104,9 @@ const turnedTask = new Set(); // id планов, ставших задачам�
 async function clearPlanTime(e) {
   try {
     turnedTask.add(e.id);
-    const r = await maid.api("POST", `/api/events/${e.id}/task`, {});
+    const r = await maid.api("POST", `/api/events/${e.id}/task`, {
+      if_slot: { date_iso: e.date_iso, time: e.time, end_time: e.end_time ?? null },
+    });
     popTone(2);
     say(`Убрала время у «${e.title}» — теперь это задача на этот день ✓`, { ms: 5000, undo: r.undo ?? null });
     farPlans.clear();
@@ -2098,6 +2116,7 @@ async function clearPlanTime(e) {
     const msg = String(err?.message ?? err);
     say(/время ЧЧ:ММ|нужно status|нет такого адреса|404/.test(msg) ? "Сервер ещё не умеет убирать время — его нужно обновить." : `Не вышло: ${errText(msg)}`, { kind: "error", retry: () => clearPlanTime(e), emotion: "worried", ms: 6000 });
   }
+  void load();
 }
 
 // Конфликты: план перенесли, скопировали или сдвинули на время, которое уже занято другим планом того дня, — горничная говорит,
@@ -2330,18 +2349,24 @@ function openMoveDate(title, from, x, y, go) {
 }
 
 // --- окно времени плана (ПКМ → «Задать время») ---
-function openTime(e, x, y) {
+function openTime(e, x, y, due = null) {
   const box = document.createElement("div");
   box.className = "pl-menu rp-box tm-box";
+  const hasTime = !e.task && e.time;
+  const current = hasTime ? `${shortDay(e.date_iso)} · ${e.time}` : due ? `Срок ${shortDay(due)}` : "";
   box.innerHTML = `<div class="rp-top"><b>${e.time ? "Время плана" : "Задать время"}</b><span class="rp-name">${esc(e.title)}</span><button type="button" class="rp-x" data-x title="Закрыть">✕</button></div>
+    ${current ? `<div class="tm-current"><span>${esc(current)}</span><button type="button" data-clear>${hasTime ? "Убрать время" : "Убрать срок"}</button></div>` : ""}
     <label class="rp-row"><span>Начало</span><input type="time" data-in="time" value="${esc(e.time ?? "")}"></label>
     <label class="rp-row tm-end"><span>Конец</span><span class="tm-endin"><input type="time" data-in="end" value="${esc(e.end_time ?? "")}"><button type="button" class="rp-x" data-noend title="Без конца">✕</button></span></label>
     <div class="tm-err"></div>
     <div class="tm-act"><button type="button" class="tm-more" data-addend>+ Время конца</button><button type="button" class="tm-save" data-save>Сохранить</button></div>`;
   showPlanMenu(box, x, y, true);
-  const start = box.querySelector('[data-in="time"]');
-  const end = box.querySelector('[data-in="end"]');
+  const start = /** @type {HTMLInputElement} */ (box.querySelector('[data-in="time"]'));
+  const end = /** @type {HTMLInputElement} */ (box.querySelector('[data-in="end"]'));
   const err = box.querySelector(".tm-err");
+  const submit = /** @type {HTMLButtonElement} */ (box.querySelector("[data-save]"));
+  const syncSave = () => { submit.disabled = !start.value && !hasTime; };
+  syncSave();
   // Конец — по желанию: строка появляется по «+ Время конца», ✕ убирает её снова.
   const endShown = (on) => {
     box.classList.toggle("has-end", on);
@@ -2355,8 +2380,9 @@ function openTime(e, x, y) {
     keepIn(box);
   };
   const save = () => {
+    if (start.validity.badInput || end.validity.badInput) return fail("Введите время полностью");
     // Стёрли время у плана — он становится задачей без времени (как «⌀ Убрать время»).
-    if (!start.value && !e.task && e.time) {
+    if (!start.value && hasTime) {
       closePlanMenu();
       return clearPlanTime(e);
     }
@@ -2369,6 +2395,10 @@ function openTime(e, x, y) {
   };
   box.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-x]")) return closePlanMenu();
+    if (ev.target.closest("[data-clear]")) {
+      closePlanMenu();
+      return hasTime ? clearPlanTime(e) : clearTaskDue(e, due);
+    }
     if (ev.target.closest("[data-addend]")) {
       endShown(true);
       return end.focus();
@@ -2377,10 +2407,10 @@ function openTime(e, x, y) {
     if (ev.target.closest("[data-save]")) save();
   });
   box.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") save();
+    if (ev.key === "Enter" && (ev.target === start || ev.target === end) && !submit.disabled) save();
     if (ev.key === "Escape") closePlanMenu();
   });
-  box.addEventListener("input", () => (err.textContent = ""));
+  box.addEventListener("input", () => { err.textContent = ""; syncSave(); });
 }
 
 /** Окно выросло (новые строки) — не уходить за низ экрана. */

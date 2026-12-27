@@ -121,6 +121,14 @@ async function checkEventGroup(store: Store, uid: number, id: number | null) {
   if (id !== null && !(await store.taskGroups(uid)).some(g => g.id === id)) throw new HttpError(404, "нет группы задач");
 }
 
+const SlotTime = z.string().refine(isTime, "время ЧЧ:ММ").nullable();
+const EventSlot = z.object({ date_iso: Day, time: SlotTime, end_time: SlotTime });
+function checkSlot(e: EventRow, slot?: z.infer<typeof EventSlot>) {
+  if (slot && (slot.date_iso !== e.date_iso || slot.time !== e.time || slot.end_time !== e.end_time)) {
+    throw new HttpError(409, "дата или время плана уже изменились");
+  }
+}
+
 /** Сначала блокировка доски (если операция затрагивает группу), затем самой записи. */
 async function lockedEvent(store: Store, uid: number, id: number, board: boolean) {
   if (board) await store.lockTaskBoard(uid);
@@ -289,9 +297,11 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
   // статусом tasked — не «отменён» и не в корзине. Ответ — новая задача.
   const evTask = p.match(/^\/api\/events\/(\d+)\/task$/);
   if (m === "POST" && evTask) {
+    const { if_slot } = parseBody(z.object({ if_slot: EventSlot.optional() }), await readJson(req));
     return store.transaction(async () => {
       const e = await lockedEvent(store, u.id, Number(evTask[1]), true);
       if (e.status !== "active") throw new HttpError(409, "план уже закрыт");
+      checkSlot(e, if_slot);
       let id = 0;
       // «↩ Вернуть» откатывает: план снова в планах со своим временем, задача — в удалённые.
       const undo = await pipeline.manual(u, `↪ ${e.title}`, async (log) => {
@@ -364,7 +374,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       // Обратная отметка с доски и из виджета не должна вернуть удалённое в другом месте.
       if_done: z.literal(true).optional(),
       // Галочка свёрнутого виджета относится к дате и времени, которые человек видел на карточке.
-      if_slot: z.object({ date_iso: Day, time: Time.nullable(), end_time: Time.nullable() }).optional(),
+      if_slot: EventSlot.optional(),
       group_id: GroupId.optional(), if_group: GroupId.optional(),
     }), body);
     const fields = Boolean(b.status || b.date || b.time !== undefined || b.title || b.remind !== undefined);
@@ -394,10 +404,7 @@ export async function plansRoutes(r: ApiReq, c: ApiCtx): Promise<unknown> {
       if (b.if_active && e.status !== "active") {
         throw new HttpError(409, e.status === "done" ? "план уже отмечен: состоялся" : "план уже убран — вернуть его можно в «Корзине»");
       }
-      const slot = b.if_slot;
-      if (slot && (slot.date_iso !== e.date_iso || slot.time !== e.time || slot.end_time !== e.end_time)) {
-        throw new HttpError(409, "дата или время плана уже изменились");
-      }
+      checkSlot(e, b.if_slot);
       const what = b.status === "done" ? "✓" : b.status === "cancelled" ? "✕" : b.status || b.title ? "✎" : "↪";
       const undo = await pipeline.manual(u, `${what} ${e.title}`, async (log) => {
         // Журнал читается в обратном порядке. Сначала отменяем перенос с блокировкой доски,
