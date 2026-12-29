@@ -65,7 +65,8 @@ const s = {
   console, Math, JSON, Map, Set, Number, String, Date, Promise, Object, Array, Boolean, RegExp, Error,
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   document: { createElement: () => button() },
-  $: (q) => q === ".al-countdown circle" ? { animate(_frames, timing) { ringDuration = timing.duration; } }
+  $: (q) => q === "#stage" ? { classList: { toggle(c, on) { if (c === "alarm-open") s.alarmOpen = on; } } }
+    : q === ".al-countdown circle" ? { animate(_frames, timing) { ringDuration = timing.duration; } }
     : (q === "#inbox" ? box : q === "#bubble" ? bubble : q === "#modePanel" ? { addEventListener: (_e, fn) => { click = fn; } } : null),
   setInterval: (fn) => { tick = fn; return 1; }, setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {},
   matchMedia: () => ({ matches: false }),
@@ -135,6 +136,7 @@ async function sim() {
   setup();
   // 1–2. ⏰ открывает панель; первая вкладка — «Вчера»; два вопроса одной привычки — один ряд; задача на сегодня не попадает.
   check(A.open() === true, "⏰ не открывает панель");
+  check(s.alarmOpen === true, "чат не скрыт на время загрузки вчерашних дел");
   await flush();
   check(s.lp?.steps[0].alarm && s.lp.manual === true, "панель не открыта руками");
   check(A.al.tab === "y", "первая вкладка не «Вчера»");
@@ -319,6 +321,7 @@ async function sim() {
   addN({ id: 7, text: "⏰ Пора: 15:00 — Обед", buttons: [], kind: "plan" }, at(Y, 15));
   A.open(); await flush();
   check(s.rinaHush === true, "панель открыта, а rinaHush не поднят");
+  check(s.alarmOpen === true, "при открытом будильнике доступен ввод по наведению");
   s.reply = () => ({ undo: 501 });
   await tap("p:21", "mark");
   check(s.farPlans.size === 0, "после отметки плана farPlans не сброшен (карточка справа)");
@@ -395,6 +398,7 @@ async function sim() {
   s.setTimeout = st; s.lpFoldBack = false;
   check(delays.includes(1150) && said.length === 1 && said[0][1].stay === true, "итог при свёртке назад сказан до неё или не над карточкой");
   check(s.rinaHush === false, "панель закрыта, а rinaHush остался");
+  check(s.alarmOpen === false, "после закрытия будильника чат остался заблокирован");
   s.collapsed = false;
 
   // 18. Решение 82: раскрытие ведёт разбор сверху вниз. «Вчера»: h:3 (21:00), h:1 (22:00), p:21, t:10; «Сегодня»: h:2 (×N), p:20.

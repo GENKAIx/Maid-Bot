@@ -46,6 +46,12 @@ const AL_SWEEP_MS = 3000; // «Прочитать все» в ⏰ даёт тр�
  *  title, when, need, count, seen, noticeIds, due, ev, res: null | { s, to, undo, prev, seen, ext }, undo (шаг ×N), busy, err,
  *  letter, hold }. res.s: done | skipped | failed | seen | nothad | deleted | moved | covered; ext — учтено при сверке. */
 let al = null;
+// Скрываем ввод сразу по щелчку, ещё до загрузки вчерашних дел в alStart.
+function alSetSession(session) {
+  al = session;
+  rinaHush = Boolean(session);
+  $("#stage").classList.toggle("alarm-open", Boolean(session));
+}
 let alRangeAt = 0;
 
 ibAlarmOpen = alOpen;
@@ -66,8 +72,7 @@ function alOpen() {
   if (b?.dataset?.ask || (b?.dataset?.hg != null && !b.classList.contains("hidden"))) { b.dataset.ask = ""; hideBubble(); }
   maid.track?.("widget.inbox");
   const s = { day: data.day, rows: [], tab: "t", focus: null, shut: false, kept: {}, pick: null, ses: null, swept: null, seenJson: lastJson, seenV: daySyncSeen, open: false };
-  al = s;
-  rinaHush = true;
+  alSetSession(s);
   alStart(s);
   return true;
 }
@@ -82,8 +87,7 @@ async function alStart(s) {
   s.had = alOpenRows().length > 0;
   const panel = { key: "alarm", mode: "alarm", alarm: true, title: "Напоминания", numbers: [], period: { from: data.day, to: data.day }, head: alHeadHtml, html: alPageHtml, onClose: alClosed };
   if (!lpOpen({ panel }, { manual: true })) {
-    al = null;
-    rinaHush = false;
+    alSetSession(null);
   }
   drawInbox();
 }
@@ -833,8 +837,7 @@ function alCommit(s) {
 function alClosed({ user = false } = {}) {
   if (!al) return;
   const s = al;
-  al = null;
-  rinaHush = false;
+  alSetSession(null);
   if (s.pick) hideBubble();
   if (s.swept) clearTimeout(s.swept.timer);
   if (s.done) clearTimeout(s.done.timer);

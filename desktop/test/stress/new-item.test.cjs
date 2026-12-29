@@ -59,9 +59,9 @@ test("Панель дня — дело без даты, срок, время в 
     await page.locator("#planClock .pl-add").click();
     await input.waitFor();
   };
-  const capture = async name => {
+  const capture = async (name, target = page) => {
     if (process.env.WIDGET_ITEM_SHOTS) {
-      await page.screenshot({ path: path.join(process.env.WIDGET_ITEM_SHOTS, name + ".png"), animations: "disabled" });
+      await target.screenshot({ path: path.join(process.env.WIDGET_ITEM_SHOTS, name + ".png"), animations: "disabled" });
     }
   };
   await page.goto(rig.url + "?shift=" + srv.shiftMs, { waitUntil: "domcontentloaded" });
@@ -77,7 +77,40 @@ test("Панель дня — дело без даты, срок, время в 
   await open();
   await input.fill("Купить подарок маме");
   await pick("date").click();
+  await capture("item-week", form);
+  // Общий календарь в облачке светлый. В тёмной форме фон и подписи должны оставаться контрастными.
+  const checkWeek = async () => {
+    const colors = await form.locator(".mv-day").evaluateAll(days => days.map(btn => {
+      const rgb = value => value.match(/[\d.]+/g).map(Number);
+      const [r, g, b, a = 1] = rgb(getComputedStyle(btn).backgroundColor);
+      const base = rgb(getComputedStyle(btn.closest("form")).backgroundColor);
+      const luminance = channels => channels.slice(0, 3).reduce((sum, v, i) => {
+        const c = v / 255;
+        return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      }, 0);
+      const bg = luminance([r, g, b].map((v, i) => v * a + base[i] * (1 - a)));
+      const ratios = [btn, btn.querySelector("b"), btn.querySelector("span")].map(el => {
+        const fg = luminance(rgb(getComputedStyle(el).color));
+        return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+      });
+      return [btn.className, Math.min(...ratios)];
+    }));
+    assert.equal(colors.length, 7);
+    for (const [name, ratio] of colors) assert.ok(ratio >= 4.5, `${name} — контраст ${ratio.toFixed(2)}:1`);
+  };
+  await checkWeek();
+  const weekend = form.locator(".mv-day.off").last();
+  await weekend.hover();
+  await checkWeek();
+  await weekend.click();
+  await pick("date").click();
+  await form.locator(".mv-day.off.on").waitFor();
+  await checkWeek();
+  await capture("item-week-selected", form);
+  const selectedBg = await weekend.evaluate(el => getComputedStyle(el).backgroundColor);
   await form.locator('[data-mv="month"]').click();
+  await form.locator(".mv-d.off.on").hover();
+  assert.equal(await form.locator(".mv-d.off.on").evaluate(el => getComputedStyle(el).backgroundColor), selectedBg);
   await capture("item-calendar");
   await form.locator('[data-mv="week"]').click();
   await form.locator(`[data-day="${next}"]`).click();

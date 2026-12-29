@@ -32,13 +32,38 @@ test("Будильник после прочтения — закрытие по
     page.on("pageerror", e => errors.push(e.message));
     await page.goto(rig.url + "?shift=" + srv.shiftMs, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => data?.account === 98);
-    await page.evaluate(folded => { hideBubble(); setCollapsed(folded); openGroup("alarm"); }, folded);
+    await page.evaluate(folded => { hideBubble(); setCollapsed(folded); }, folded);
+    const alarm = page.locator('.ib[data-group="alarm"]');
+    const ask = page.locator("#miniAsk");
+    const input = page.locator("#miniInput");
+    const top = page.locator("#mini .mini-top");
+    await alarm.click();
     const panel = page.locator("#modePanel");
     const read = panel.locator("[data-alall]");
     const undo = panel.locator("[data-alback]");
     const close = panel.getByRole("button", { name: "Закрыть", exact: true });
     await read.waitFor();
     await panel.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+    if (folded) {
+      const before = await panel.boundingBox();
+      await top.hover();
+      assert.equal(await ask.isVisible(), false, "по пути от будильника к делам чат не появляется");
+      assert.deepEqual(await panel.boundingBox(), before, "список не сдвигается");
+      await read.hover();
+      assert.deepEqual(await panel.boundingBox(), before);
+      await close.click();
+      await top.hover();
+      await input.fill("Мой черновик");
+      await alarm.click();
+      await read.waitFor();
+      await top.hover();
+      assert.equal(await ask.isVisible(), false, "черновик не раскрывает чат поверх дел");
+      // Только состояние интерфейса, без доступа к микрофону.
+      await ask.evaluate(el => el.classList.add("recording"));
+      assert.equal(await page.locator("#miniMic").isVisible(), true);
+      await ask.evaluate(el => el.classList.remove("recording"));
+      assert.equal(await ask.isVisible(), false);
+    }
     await read.click();
     assert.equal(await panel.locator(".al-head .lp-x").count(), 0);
     assert.equal(await close.count(), 1);
@@ -60,6 +85,10 @@ test("Будильник после прочтения — закрытие по
     }
     await page.mouse.click(x, y);
     assert.equal(await page.evaluate(() => lp === null && al === null), true);
+    if (folded) {
+      assert.equal(await input.isVisible(), true);
+      assert.equal(await input.inputValue(), "Мой черновик");
+    }
     assert.equal(await page.evaluate(() => data.tasks.length), count);
     assert.equal(await page.locator("#bubble:not(.hidden)").count(), 1);
     assert.deepEqual(errors, []);

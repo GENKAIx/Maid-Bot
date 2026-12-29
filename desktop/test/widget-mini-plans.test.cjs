@@ -107,7 +107,7 @@ test("ручной список прокручивается к делу без 
 
 test("под свёрнутой карточкой при просмотре планов скрыт ввод, прокрутка не сдвигает отметки", () => {
   const css = read("style.css");
-  assert.match(css, /\.stage\.folded:has\(#planClock\.mini-manual\) \.mini-ask \{ display: none; \}/);
+  assert.match(css, /\.stage\.folded:not\(\.alarm-open\):not\(:has\(#planClock\.mini-manual\)\)[^{]+\{ --mini-ask-display: flex; --mini-reserve: 30px;/);
   assert.match(css, /#planClock\.mini-manual \.pl-list \{[^}]*scrollbar-gutter: stable;[^}]*margin-right: -4px;/);
   assert.match(css, /\.mini-manual \.pl-card\[aria-current="true"\] \{ background: linear-gradient\(/);
 });
